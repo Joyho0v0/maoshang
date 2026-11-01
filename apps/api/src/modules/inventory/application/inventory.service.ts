@@ -56,6 +56,7 @@ export class InventoryService {
 
   async createOperation(principal: AuthorizationPrincipal, input: InventoryOperationInput, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {
     this.assertWrite(principal);
+    if (input.operationType === 'ISSUE') throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
     if (input.operationType === 'ADJUSTMENT' && (input.reason === undefined || input.reason.trim().length === 0)) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'reason', code: 'REQUIRED', message: 'Adjustment reason is required.' }] });
     try {
       if (input.lines.length < 1 || input.lines.length > 100) throw new InventoryInvariantError('DECIMAL_STRING');
@@ -81,9 +82,9 @@ export class InventoryService {
     }
   }
 
-  async releaseReservation(principal: AuthorizationPrincipal, id: string, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {
+  async releaseReservation(principal: AuthorizationPrincipal, id: string, expectedVersion: number, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {
     this.assertWrite(principal);
-    return this.store.releaseReservation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, reservationId: id });
+    return this.store.releaseReservation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, reservationId: id, expectedVersion });
   }
 
   async reverseOperation(principal: AuthorizationPrincipal, id: string, expectedVersion: number, input: InventoryReverseInput, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {

@@ -13,6 +13,8 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
   let actorCsrf = '';
   let reviewerCookie = '';
   let reviewerCsrf = '';
+  let scopedCookie = '';
+  let scopedCsrf = '';
 
   beforeAll(async () => {
     const databaseUrl = process.env.DATABASE_URL;
@@ -24,12 +26,14 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
       authenticationProvider: new ControlledAuthenticationProvider([
         { username: 'be-imp-05-actor@example.test', subject: 'be-imp-05-actor-subject', passwordHash: hashControlledPassword('pw') },
         { username: 'be-imp-05-reviewer@example.test', subject: 'be-imp-05-reviewer-subject', passwordHash: hashControlledPassword('pw') },
+        { username: 'be-imp-05-scoped@example.test', subject: 'be-imp-05-scoped-subject', passwordHash: hashControlledPassword('pw') },
       ]),
     });
     await app.init();
     const http = app.getHttpAdapter().getInstance();
     [actorCookie, actorCsrf] = await login(http, 'be-imp-05-actor@example.test');
     [reviewerCookie, reviewerCsrf] = await login(http, 'be-imp-05-reviewer@example.test');
+    [scopedCookie, scopedCsrf] = await login(http, 'be-imp-05-scoped@example.test');
   });
 
   afterAll(async () => { if (app !== undefined) await app.close(); if (pool !== undefined) await pool.end(); });
@@ -49,6 +53,10 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(order.statusCode).toBe(201);
     const receipt = await http.inject({ method: 'POST', url: '/api/v1/inventory/initial-receipts', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-receipt-1' }, payload: { operationType: 'INITIAL_RECEIPT', lines: [{ skuId: sku.json().id, quantity: '5', unit: 'PCS' }] } });
     expect(receipt.statusCode).toBe(201);
+    const directIssue = await http.inject({ method: 'POST', url: '/api/v1/inventory/issues', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-direct-issue-1' }, payload: { operationType: 'ISSUE', lines: [{ skuId: sku.json().id, quantity: '1', unit: 'PCS' }] } });
+    expect(directIssue.statusCode).toBe(409);
+    expect(directIssue.json()).toMatchObject({ code: 'BUSINESS_RULE_VIOLATION' });
+    await expect(pool.query<{ on_hand: string; reserved: string }>('SELECT on_hand::text,reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2', [organizationId, sku.json().id])).resolves.toMatchObject({ rows: [{ on_hand: '5.000000', reserved: '0.000000' }] });
     const balance = await http.inject({ method: 'GET', url: '/api/v1/inventory/balances?page%5Bsize%5D=10', headers: { cookie: actorCookie } });
     expect(balance.statusCode).toBe(200);
     expect(balance.json().data).toEqual([expect.objectContaining({ skuId: sku.json().id, onHand: '5.000000', reserved: '0.000000', available: '5.000000' })]);
@@ -56,6 +64,14 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(payment.statusCode).toBe(201);
     const submitted = await http.inject({ method: 'POST', url: '/api/v1/payments/' + payment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-submit-1', 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
     expect(submitted.statusCode).toBe(200);
+    const scopedHeaders = { cookie: scopedCookie, 'x-csrf-token': scopedCsrf };
+    const scopedList = await http.inject({ method: 'GET', url: '/api/v1/payments?page%5Bsize%5D=10', headers: { cookie: scopedCookie } });
+    expect(scopedList.statusCode).toBe(200);
+    expect(scopedList.json().data).toEqual([]);
+    const scopedGet = await http.inject({ method: 'GET', url: '/api/v1/payments/' + payment.json().id, headers: { cookie: scopedCookie } });
+    expect(scopedGet.statusCode).toBe(404);
+    const scopedReview = await http.inject({ method: 'POST', url: '/api/v1/payments/' + payment.json().id + '/review', headers: { ...scopedHeaders, 'idempotency-key': 'be-imp-05-scoped-review-1', 'if-match': '"v2"' }, payload: { action: 'APPROVE' } });
+    expect(scopedReview.statusCode).toBe(403);
     const approvedRequest = { method: 'POST' as const, url: '/api/v1/payments/' + payment.json().id + '/review', headers: { ...reviewerHeaders, 'idempotency-key': 'be-imp-05-approve-1', 'if-match': '"v2"' }, payload: { action: 'APPROVE' } };
     const approved = await http.inject(approvedRequest);
     expect(approved.statusCode).toBe(200);
@@ -94,6 +110,29 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(rejectedApproval.json()).toMatchObject({ code: 'INVENTORY_INSUFFICIENT', meta: { shortages: [expect.objectContaining({ requested: '10.000000' })] } });
     const unchanged = await pool.query<{ payment_status: string; order_stage: string; reservation_count: number; reserved: string }>('SELECT p.status AS payment_status,o.stage AS order_stage,(SELECT count(*)::int FROM inventory.reservation r WHERE r.payment_id=p.id) AS reservation_count,(SELECT reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2) AS reserved FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE p.id=$3', [organizationId, sku.json().id, insufficientPayment.json().id]);
     expect(unchanged.rows[0]).toEqual({ payment_status: 'PENDING_REVIEW', order_stage: 'INITIAL_CONTACT', reservation_count: 0, reserved: '2.000000' });
+
+    const cancelledOrder = await http.inject({ method: 'POST', url: '/api/v1/orders', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-order-cancelled-1' }, payload: { customerId: customer.json().id, orderNo: 'BE-IMP-05-ORDER-CANCELLED', currency: 'USD', lines: [{ skuId: sku.json().id, quantity: '1', unitPrice: '10.00' }] } });
+    expect(cancelledOrder.statusCode).toBe(201);
+    const cancelledPayment = await http.inject({ method: 'POST', url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-payment-cancelled-1' }, payload: { orderId: cancelledOrder.json().id, amount: '10.00', currency: 'USD', method: 'BANK_TRANSFER' } });
+    expect(cancelledPayment.statusCode).toBe(201);
+    const cancelledSubmit = await http.inject({ method: 'POST', url: '/api/v1/payments/' + cancelledPayment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-submit-cancelled-1', 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
+    expect(cancelledSubmit.statusCode).toBe(200);
+    const cancelled = await http.inject({ method: 'POST', url: '/api/v1/orders/' + cancelledOrder.json().id + '/transitions', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-cancel-order-1', 'if-match': '"v1"' }, payload: { action: 'CANCEL' } });
+    expect(cancelled.statusCode).toBe(200);
+    const cancelledApproval = await http.inject({ method: 'POST', url: '/api/v1/payments/' + cancelledPayment.json().id + '/review', headers: { ...reviewerHeaders, 'idempotency-key': 'be-imp-05-approve-cancelled-1', 'if-match': '"v2"' }, payload: { action: 'APPROVE' } });
+    expect(cancelledApproval.statusCode).toBe(409);
+    await expect(pool.query<{ payment_status: string; order_status: string; reservation_count: number }>('SELECT p.status AS payment_status,o.status AS order_status,(SELECT count(*)::int FROM inventory.reservation r WHERE r.payment_id=p.id) AS reservation_count FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE p.id=$1', [cancelledPayment.json().id])).resolves.toMatchObject({ rows: [{ payment_status: 'PENDING_REVIEW', order_status: 'CANCELLED', reservation_count: 0 }] });
+
+    const standaloneReservation = await http.inject({ method: 'POST', url: '/api/v1/inventory/reservations', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-release-stale-1' }, payload: { skuId: sku.json().id, quantity: '1', unit: 'PCS' } });
+    expect(standaloneReservation.statusCode).toBe(201);
+    const staleRelease = await http.inject({ method: 'POST', url: '/api/v1/inventory/reservations/' + standaloneReservation.json().id + '/release', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-release-stale-command-1', 'if-match': '"v999"' }, payload: { action: 'RELEASE' } });
+    expect(staleRelease.statusCode).toBe(409);
+    expect(staleRelease.json()).toMatchObject({ code: 'VERSION_CONFLICT' });
+    await expect(pool.query<{ status: string; version: number }>('SELECT status,version FROM inventory.reservation WHERE organization_id=$1 AND id=$2', [organizationId, standaloneReservation.json().id])).resolves.toMatchObject({ rows: [{ status: 'ACTIVE', version: 1 }] });
+
+    const reversedPayment = await http.inject({ method: 'POST', url: '/api/v1/payments/' + payment.json().id + '/reverse', headers: { ...reviewerHeaders, 'idempotency-key': 'be-imp-05-payment-reverse-1', 'if-match': '"v3"' }, payload: { action: 'REVERSE' } });
+    expect(reversedPayment.statusCode).toBe(200);
+    await expect(pool.query<{ release_operations: number; release_movements: number; released_quantity: string; reservation_status: string }>('SELECT (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND operation_type=\'RELEASE\' AND id IN (SELECT operation_id FROM inventory.movement WHERE reservation_id=r.id)) AS release_operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id=r.id AND movement_type=\'RELEASE\') AS release_movements,rl.released_quantity::text,r.status AS reservation_status FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE r.payment_id=$2', [organizationId, payment.json().id])).resolves.toMatchObject({ rows: [{ release_operations: 1, release_movements: 1, released_quantity: '2.000000', reservation_status: 'RELEASED' }] });
   });
 });
 
@@ -116,9 +155,16 @@ async function seed(pool: pg.Pool): Promise<void> {
     for (const [scopeId, resourceType] of [[scopeIds[0], 'ORGANIZATION'], [scopeIds[1], 'CUSTOMER'], [scopeIds[2], 'ORDER'], [scopeIds[3], 'INVENTORY']] as const) await pool.query('INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,$4,\'ALL_ORG\') ON CONFLICT DO NOTHING', [scopeId, organizationIdForSeed(), id, resourceType]);
   }
   await pool.query('INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [groupIdForSeed(), organizationIdForSeed(), 'BE-IMP-05-GROUP', 'BE IMP 05 Group']);
+  await pool.query('INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [otherGroupIdForSeed(), organizationIdForSeed(), 'BE-IMP-05-OTHER-GROUP', 'BE IMP 05 Other Group']);
   await pool.query('INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary) VALUES ($1,$2,$3,$4,true) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000705', organizationIdForSeed(), actorIdForSeed(), groupIdForSeed()]);
+  await pool.query('INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,\'LOCAL_PASSWORD\',$3,$4,$5) ON CONFLICT DO NOTHING', [scopedUserIdForSeed(), organizationIdForSeed(), 'be-imp-05-scoped-subject', 'be-imp-05-scoped@example.test', 'Scoped User']);
+  await pool.query('INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000713', organizationIdForSeed(), scopedUserIdForSeed(), '00000000-0000-4000-8000-000000001002']);
+  await pool.query('INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,\'ORDER\',\'GROUP_SET\') ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000714', organizationIdForSeed(), scopedUserIdForSeed()]);
+  await pool.query('INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000714', organizationIdForSeed(), otherGroupIdForSeed()]);
 }
 function organizationIdForSeed(): string { return '00000000-0000-4000-8000-000000000701'; }
 function actorIdForSeed(): string { return '00000000-0000-4000-8000-000000000702'; }
 function reviewerIdForSeed(): string { return '00000000-0000-4000-8000-000000000703'; }
 function groupIdForSeed(): string { return '00000000-0000-4000-8000-000000000704'; }
+function otherGroupIdForSeed(): string { return '00000000-0000-4000-8000-000000000715'; }
+function scopedUserIdForSeed(): string { return '00000000-0000-4000-8000-000000000712'; }
