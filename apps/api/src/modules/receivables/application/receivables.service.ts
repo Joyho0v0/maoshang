@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
 import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
+import { PaymentInvariantError } from '../domain/receivables.js';
 import type { PostgresReceivablesStore, PaymentCreateInput, PaymentFilters, PaymentPage, PaymentRecord } from '../infrastructure/postgres-receivables.store.js';
 
 export interface PaymentCommandInput { action: string; reason?: string; metadata?: Record<string, unknown> }
@@ -34,19 +35,31 @@ export class ReceivablesService {
 
   async submitReview(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, requestId: string, client: PoolClient): Promise<PaymentRecord> {
     this.assertCreate(principal);
-    return this.store.submitReview(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion });
+    return this.withPaymentInvariantHandling(principal, 'payment.submit-review', paymentId, requestId, () => this.store.submitReview(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion }));
   }
 
   async review(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
     this.assertReview(principal);
     if (command.action !== 'APPROVE' && command.action !== 'REJECT') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'action', code: 'ENUM', message: 'Review action must be APPROVE or REJECT.' }] });
-    return this.store.review(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, action: command.action, ...(command.reason === undefined ? {} : { reason: command.reason }) });
+    const action = command.action as 'APPROVE' | 'REJECT';
+    return this.withPaymentInvariantHandling(principal, 'payment.review', paymentId, requestId, () => this.store.review(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, action, ...(command.reason === undefined ? {} : { reason: command.reason }) }));
   }
 
   async reverse(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
     this.assertReview(principal);
     if (command.action !== 'REVERSE') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'action', code: 'ENUM', message: 'Reverse action must be REVERSE.' }] });
-    return this.store.reverse(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, ...(command.reason === undefined ? {} : { reason: command.reason }) });
+    return this.withPaymentInvariantHandling(principal, 'payment.reverse', paymentId, requestId, () => this.store.reverse(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, ...(command.reason === undefined ? {} : { reason: command.reason }) }));
+  }
+
+  private async withPaymentInvariantHandling<T>(principal: AuthorizationPrincipal, action: string, paymentId: string, requestId: string, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (!(error instanceof PaymentInvariantError)) throw error;
+      await this.store.recordAudit?.({ organizationId: principal.organizationId, actorUserId: principal.userId, action, resourceType: 'PAYMENT', resourceId: paymentId, outcome: 'FAILED', requestId, reason: error.code });
+      if (error.code === 'DUTY_SEPARATION') throw new DomainProblemError('PERMISSION_DENIED', 403);
+      throw new DomainProblemError('INVALID_TRANSITION', 409);
+    }
   }
 
   private assertRead(principal: AuthorizationPrincipal): void {

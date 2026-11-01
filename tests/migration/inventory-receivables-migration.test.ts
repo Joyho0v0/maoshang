@@ -9,6 +9,13 @@ describe('Inventory / Receivables integrity migration', () => {
     expect(sql).toMatch(/FOREIGN KEY \(organization_id, order_id\)\s+REFERENCES orders\.order_header \(organization_id, id\)/i);
     expect(sql).toMatch(/inventory_reservation_organization_payment_fk/i);
     expect(sql).toMatch(/FOREIGN KEY \(organization_id, payment_id\)\s+REFERENCES receivables\.payment \(organization_id, id\)/i);
+    expect(sql).toMatch(/inventory_operation_actor_idx/i);
+    expect(sql).toMatch(/inventory_reservation_line_location_idx/i);
+    expect(sql).toMatch(/inventory_movement_location_idx/i);
+    expect(sql).toMatch(/inventory_observation_location_idx/i);
+    expect(sql).toMatch(/receivables_payment_submitter_idx/i);
+    expect(sql).toMatch(/receivables_payment_proof_attached_by_idx/i);
+    expect(sql).toMatch(/receivables_review_status_check/i);
     expect(sql).not.toMatch(/CREATE TABLE|DROP TABLE|DROP SCHEMA/i);
   });
 
@@ -40,6 +47,24 @@ describe('Inventory / Receivables integrity migration', () => {
       await expect(client.query('INSERT INTO inventory.reservation (id,organization_id,payment_id) VALUES ($1,$2,$3)', ['00000000-0000-4000-8000-000000000804', organizationId, '00000000-0000-4000-8000-000000000805'])).rejects.toThrow();
       await client.query('ROLLBACK TO SAVEPOINT invalid_reservation_payment');
       await client.query('COMMIT');
+      const indexes = await client.query<{ indexname: string }>(`SELECT indexname FROM pg_indexes WHERE schemaname IN ('inventory', 'receivables') AND indexname = ANY($1::text[])`, [[
+        'inventory_operation_actor_idx',
+        'inventory_reservation_line_location_idx',
+        'inventory_movement_location_idx',
+        'inventory_observation_location_idx',
+        'receivables_payment_submitter_idx',
+        'receivables_payment_proof_attached_by_idx',
+      ]]);
+      expect(indexes.rows.map((row) => row.indexname).sort()).toEqual([
+        'inventory_movement_location_idx',
+        'inventory_observation_location_idx',
+        'inventory_operation_actor_idx',
+        'inventory_reservation_line_location_idx',
+        'receivables_payment_proof_attached_by_idx',
+        'receivables_payment_submitter_idx',
+      ]);
+      const checks = await client.query<{ conname: string }>(`SELECT conname FROM pg_constraint WHERE conrelid = 'receivables.review'::regclass AND conname = 'receivables_review_status_check'`);
+      expect(checks.rows).toEqual([{ conname: 'receivables_review_status_check' }]);
     } finally {
       await client.end().catch(() => undefined);
       const cleanup = new pg.Client({ connectionString: adminUrl.toString() });

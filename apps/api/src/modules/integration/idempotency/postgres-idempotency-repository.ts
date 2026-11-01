@@ -130,6 +130,7 @@ export interface PostgresIdempotencyOptions {
 const DEFAULT_LEASE_DURATION_MS = 30_000;
 const DEFAULT_LOCK_TIMEOUT_MS = 1_000;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 5_000;
+const MAX_DEADLOCK_RETRIES = 2;
 
 export class PostgresIdempotencyRepository {
   private readonly options: Required<PostgresIdempotencyOptions>;
@@ -143,21 +144,24 @@ export class PostgresIdempotencyRepository {
   }
 
   async withTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(
-        "SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)",
-        [String(this.options.lockTimeoutMs) + 'ms', String(this.options.statementTimeoutMs) + 'ms'],
-      );
-      const result = await work(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
+    for (let attempt = 0; ; attempt += 1) {
+      const client = await this.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          "SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)",
+          [String(this.options.lockTimeoutMs) + 'ms', String(this.options.statementTimeoutMs) + 'ms'],
+        );
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        if (isDeadlockError(error) && attempt < MAX_DEADLOCK_RETRIES) continue;
+        throw error;
+      } finally {
+        client.release();
+      }
     }
   }
 
@@ -404,7 +408,11 @@ function isPostgresTimeoutError(error: unknown): boolean {
   return typeof error === 'object'
     && error !== null
     && 'code' in error
-    && ((error as { code?: unknown }).code === '55P03' || (error as { code?: unknown }).code === '57014');
+    && ((error as { code?: unknown }).code === '40P01' || (error as { code?: unknown }).code === '55P03' || (error as { code?: unknown }).code === '57014');
+}
+
+function isDeadlockError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: unknown }).code === '40P01';
 }
 
 function positiveIntegerOption(value: number | undefined, fallback: number, name: string): number {

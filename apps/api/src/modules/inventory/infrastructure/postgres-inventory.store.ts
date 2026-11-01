@@ -45,7 +45,7 @@ export class PostgresInventoryStore {
     if (filters.skuIds !== undefined) { values.push(filters.skuIds); conditions.push(`b.sku_id = ANY($${++index}::uuid[])`); }
     if (filters.locationIds !== undefined) { values.push(filters.locationIds); conditions.push(`b.location_id = ANY($${++index}::uuid[])`); }
     if (filters.statuses !== undefined && filters.statuses.some((value) => value !== 'ACTIVE')) throw new DomainProblemError('UNKNOWN_FILTER', 400);
-    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(b.updated_at, b.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(b.updated_at, b.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
+    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(b.${sortColumn}, b.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(b.${sortColumn}, b.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
     values.push(size + 1);
     const result = await this.pool.query<BalanceRow>(`SELECT b.id,b.organization_id,b.version,b.created_at,b.updated_at,b.sku_id,b.location_id,b.on_hand::text,b.reserved::text,b.below_threshold,s.unit,s.low_stock_threshold::text FROM inventory.balance b JOIN catalog.sku s ON s.organization_id=b.organization_id AND s.id=b.sku_id WHERE ${conditions.join(' AND ')} ORDER BY b.${sortColumn} ${descending ? 'DESC' : 'ASC'}, b.id ${descending ? 'DESC' : 'ASC'} LIMIT $${++index}`, values);
     const rows = result.rows.slice(0, size); const last = rows.at(-1);
@@ -53,12 +53,12 @@ export class PostgresInventoryStore {
   }
 
   async listMovements(filters: InventoryFilters): Promise<InventoryPage<InventoryMovementRecord>> {
-    const { sort, descending, cursor, size, values, conditions } = this.listQuery(filters, 'movement');
+    const { sort, sortColumn, descending, cursor, size, values, conditions } = this.listQuery(filters, 'movement');
     let index = values.length;
     if (filters.skuIds !== undefined) { values.push(filters.skuIds); conditions.push(`m.sku_id = ANY($${++index}::uuid[])`); }
     if (filters.locationIds !== undefined) { values.push(filters.locationIds); conditions.push(`m.location_id = ANY($${++index}::uuid[])`); }
     if (filters.statuses !== undefined && filters.statuses.length > 0) throw new DomainProblemError('UNKNOWN_FILTER', 400);
-    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(m.created_at, m.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(m.created_at, m.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
+    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(m.${sortColumn}, m.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(m.${sortColumn}, m.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
     values.push(size + 1);
     const result = await this.pool.query<MovementRow>(`SELECT m.id,m.organization_id,m.created_at,m.sku_id,m.location_id,m.quantity::text,m.unit,m.movement_type,m.operation_id,m.occurred_at FROM inventory.movement m WHERE ${conditions.join(' AND ')} ORDER BY m.created_at ${descending ? 'DESC' : 'ASC'}, m.id ${descending ? 'DESC' : 'ASC'} LIMIT $${++index}`, values);
     const rows = result.rows.slice(0, size); const last = rows.at(-1);
@@ -69,24 +69,26 @@ export class PostgresInventoryStore {
     const { sort, sortColumn, descending, cursor, size, values, conditions } = this.listQuery(filters, 'reservation');
     let index = values.length;
     if (filters.statuses !== undefined) { values.push(filters.statuses); conditions.push(`r.status = ANY($${++index}::text[])`); }
-    if (filters.skuIds !== undefined) { values.push(filters.skuIds); conditions.push(`EXISTS (SELECT 1 FROM inventory.reservation_line rl WHERE rl.organization_id=r.organization_id AND rl.reservation_id=r.id AND rl.sku_id = ANY($${++index}::uuid[]))`); }
-    if (filters.locationIds !== undefined) { values.push(filters.locationIds); conditions.push(`EXISTS (SELECT 1 FROM inventory.reservation_line rl WHERE rl.organization_id=r.organization_id AND rl.reservation_id=r.id AND rl.location_id = ANY($${++index}::uuid[]))`); }
-    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(r.updated_at, r.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(r.updated_at, r.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
+    const lineFilterClauses = ['line.organization_id=r.organization_id', 'line.reservation_id=r.id'];
+    if (filters.skuIds !== undefined) { values.push(filters.skuIds); const parameter = ++index; lineFilterClauses.push(`line.sku_id = ANY($${parameter}::uuid[])`); }
+    if (filters.locationIds !== undefined) { values.push(filters.locationIds); const parameter = ++index; lineFilterClauses.push(`line.location_id = ANY($${parameter}::uuid[])`); }
+    if (filters.skuIds !== undefined || filters.locationIds !== undefined) conditions.push(`EXISTS (SELECT 1 FROM inventory.reservation_line line WHERE ${lineFilterClauses.join(' AND ')})`);
+    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(r.${sortColumn}, r.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(r.${sortColumn}, r.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
     values.push(size + 1);
-    const result = await this.pool.query<ReservationRow>(`SELECT r.id,r.organization_id,r.version,r.created_at,r.updated_at,rl.sku_id,rl.quantity::text,rl.unit,r.status FROM inventory.reservation r JOIN LATERAL (SELECT sku_id,quantity,unit FROM inventory.reservation_line WHERE organization_id=r.organization_id AND reservation_id=r.id ORDER BY id LIMIT 1) rl ON true WHERE ${conditions.join(' AND ')} ORDER BY r.${sortColumn} ${descending ? 'DESC' : 'ASC'}, r.id ${descending ? 'DESC' : 'ASC'} LIMIT $${++index}`, values);
+    const result = await this.pool.query<ReservationRow>(`SELECT r.id,r.organization_id,r.version,r.created_at,r.updated_at,rl.sku_id,rl.quantity::text,rl.unit,r.status FROM inventory.reservation r JOIN LATERAL (SELECT line.sku_id,line.quantity,line.unit FROM inventory.reservation_line line WHERE ${lineFilterClauses.join(' AND ')} ORDER BY line.id LIMIT 1) rl ON true WHERE ${conditions.join(' AND ')} ORDER BY r.${sortColumn} ${descending ? 'DESC' : 'ASC'}, r.id ${descending ? 'DESC' : 'ASC'} LIMIT $${++index}`, values);
     const rows = result.rows.slice(0, size); const last = rows.at(-1);
     return { data: rows.map(mapReservation), page: { hasNext: result.rows.length > size, nextCursor: result.rows.length > size && last !== undefined ? createCursor({ updatedAt: last.updated_at.toISOString(), id: last.id }, sort, filtersForCursor(filters)) : null } };
   }
 
   async listObservations(filters: InventoryFilters): Promise<InventoryPage<InventoryObservationRecord>> {
-    const { sort, descending, cursor, size, values, conditions } = this.listQuery(filters, 'observation');
+    const { sort, sortColumn, descending, cursor, size, values, conditions } = this.listQuery(filters, 'observation');
     let index = values.length;
     if (filters.skuIds !== undefined) { values.push(filters.skuIds); conditions.push(`o.sku_id = ANY($${++index}::uuid[])`); }
     if (filters.locationIds !== undefined) { values.push(filters.locationIds); conditions.push(`o.location_id = ANY($${++index}::uuid[])`); }
     if (filters.statuses !== undefined && filters.statuses.length > 0) throw new DomainProblemError('UNKNOWN_FILTER', 400);
-    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(o.observed_at, o.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(o.observed_at, o.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
+    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(o.${sortColumn}, o.id) < ($${++index}::timestamptz, $${++index}::uuid)` : `(o.${sortColumn}, o.id) > ($${++index}::timestamptz, $${++index}::uuid)`); }
     values.push(size + 1);
-    const result = await this.pool.query<ObservationRow>(`SELECT o.id,o.organization_id,o.created_at,o.sku_id,o.location_id,o.observed_at,o.on_hand::text,o.reserved::text,o.unit,o.source,o.note FROM inventory.observation o WHERE ${conditions.join(' AND ')} ORDER BY o.observed_at ${descending ? 'DESC' : 'ASC'}, o.id ${descending ? 'DESC' : 'ASC'} LIMIT $${++index}`, values);
+    const result = await this.pool.query<ObservationRow>(`SELECT o.id,o.organization_id,o.created_at,o.sku_id,o.location_id,o.observed_at,o.on_hand::text,o.reserved::text,o.unit,o.source,o.note FROM inventory.observation o WHERE ${conditions.join(' AND ')} ORDER BY o.${sortColumn} ${descending ? 'DESC' : 'ASC'}, o.id ${descending ? 'DESC' : 'ASC'} LIMIT $${++index}`, values);
     const rows = result.rows.slice(0, size); const last = rows.at(-1);
     return { data: rows.map(mapObservation), page: { hasNext: result.rows.length > size, nextCursor: result.rows.length > size && last !== undefined ? createCursor({ updatedAt: last.observed_at.toISOString(), id: last.id }, sort, filtersForCursor(filters)) : null } };
   }
@@ -106,19 +108,19 @@ export class PostgresInventoryStore {
     try { return await this.findOperationWithClient(client, organizationId, id); } finally { client.release(); }
   }
 
-  async createOperation(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; operationType: 'INITIAL_RECEIPT' | 'RECEIPT' | 'ADJUSTMENT' | 'ISSUE'; lines: readonly InventoryLine[]; }): Promise<InventoryOperationRecord> {
+  async createOperation(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; operationType: 'INITIAL_RECEIPT' | 'RECEIPT' | 'ADJUSTMENT' | 'ISSUE'; lines: readonly InventoryLine[]; reason?: string; }): Promise<InventoryOperationRecord> {
     const operationId = randomUUID();
     const normalized = input.lines.map((line) => ({ ...line, quantity: input.operationType === 'ADJUSTMENT' ? normalizeInventorySignedQuantity(line.quantity) : normalizeInventoryQuantity(line.quantity) }));
     await this.lockBalances(client, input.organizationId, normalized);
-    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,$3,$4)', [operationId, input.organizationId, input.operationType, input.actorUserId]);
+    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,reason,actor_user_id) VALUES ($1,$2,$3,$4,$5)', [operationId, input.organizationId, input.operationType, input.reason ?? null, input.actorUserId]);
     for (const line of normalized) {
       const delta = input.operationType === 'ISSUE' ? `-${line.quantity}` : line.quantity;
       const movementType = input.operationType === 'INITIAL_RECEIPT' ? 'RECEIPT' : input.operationType === 'ISSUE' ? 'ISSUE' : 'ADJUSTMENT';
       await this.applyBalance(client, input.organizationId, line, delta, input.operationType === 'ISSUE');
       await this.insertMovement(client, { organizationId: input.organizationId, operationId, line, quantity: delta, movementType });
     }
-    await audit(client, input.organizationId, input.actorUserId, 'inventory.operation.created', operationId, input.requestId, { operationType: input.operationType, lineCount: normalized.length });
-    await outbox(client, input.organizationId, operationId, 'inventory.operation.created', { operationId, operationType: input.operationType, requestId: input.requestId });
+    await audit(client, input.organizationId, input.actorUserId, 'inventory.operation.created', operationId, input.requestId, { operationType: input.operationType, lineCount: normalized.length, ...(input.reason === undefined ? {} : { reason: input.reason }) });
+    await outbox(client, input.organizationId, operationId, 'inventory.operation.created', { operationId, operationType: input.operationType, requestId: input.requestId, ...(input.reason === undefined ? {} : { reason: input.reason }) });
     const result = await this.findOperationWithClient(client, input.organizationId, operationId);
     if (result === undefined) throw new Error('Inventory operation insert returned no row.');
     return result;
@@ -269,8 +271,8 @@ export class PostgresInventoryStore {
     const row = result.rows[0]; return row === undefined ? undefined : mapReservation(row);
   }
 
-  private listQuery(filters: InventoryFilters, kind: 'balance' | 'movement' | 'reservation' | 'observation'): { sort: string; sortColumn: 'updated_at' | 'created_at'; descending: boolean; cursor: ReturnType<typeof parseCursor>; size: number; values: unknown[]; conditions: string[] } {
-    const sort = parseSort(filters.sort); const descending = sort.startsWith('-'); const sortColumn = kind === 'balance' || kind === 'reservation' ? 'updated_at' : 'created_at'; const cursor = parseCursor(filters.after, sort, filtersForCursor(filters)); const organizationId = this.requireOrganization(filters);
+  private listQuery(filters: InventoryFilters, kind: 'balance' | 'movement' | 'reservation' | 'observation'): { sort: string; sortColumn: 'updated_at' | 'created_at' | 'observed_at'; descending: boolean; cursor: ReturnType<typeof parseCursor>; size: number; values: unknown[]; conditions: string[] } {
+    const sort = parseSort(filters.sort); const descending = sort.startsWith('-'); const sortColumn = kind === 'balance' || kind === 'reservation' ? (sort.includes('createdAt') ? 'created_at' : 'updated_at') : kind === 'observation' ? 'observed_at' : 'created_at'; const organizationId = this.requireOrganization(filters); const cursor = parseCursor(filters.after, sort, filtersForCursor(filters));
     const alias = kind === 'balance' ? 'b' : kind === 'movement' ? 'm' : kind === 'reservation' ? 'r' : 'o';
     return { sort, sortColumn, descending, cursor, size: parsePageSize(filters.size), values: [organizationId], conditions: [`${alias}.organization_id = $1`] };
   }
@@ -278,7 +280,7 @@ export class PostgresInventoryStore {
   private requireOrganization(filters: InventoryFilters): string { if (typeof filters.organizationId !== 'string' || filters.organizationId.length === 0) throw new Error('Missing organization id.'); return filters.organizationId; }
 }
 
-function filtersForCursor(filters: InventoryFilters): Record<string, unknown> { return { statuses: filters.statuses ?? [], skuIds: filters.skuIds ?? [], locationIds: filters.locationIds ?? [] }; }
+function filtersForCursor(filters: InventoryFilters): Record<string, unknown> { return { organizationId: filters.organizationId ?? null, statuses: filters.statuses ?? [], skuIds: filters.skuIds ?? [], locationIds: filters.locationIds ?? [] }; }
 function mapBalance(row: BalanceRow): InventoryBalanceRecord { const available = addInventoryQuantities(row.on_hand, `-${row.reserved}`); return { id: row.id, organizationId: row.organization_id, version: Number(row.version), createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), skuId: row.sku_id, locationId: row.location_id, onHand: row.on_hand, reserved: row.reserved, available, unit: row.unit, belowThreshold: row.below_threshold || compareInventoryQuantities(available, row.low_stock_threshold) < 0 }; }
 function mapMovement(row: MovementRow): InventoryMovementRecord { return { id: row.id, organizationId: row.organization_id, version: 1, createdAt: row.created_at.toISOString(), updatedAt: row.created_at.toISOString(), skuId: row.sku_id, locationId: row.location_id, quantity: row.quantity, unit: row.unit, movementType: row.movement_type, operationId: row.operation_id, occurredAt: row.occurred_at.toISOString() }; }
 function mapReservation(row: ReservationRow): InventoryReservationRecord { return { id: row.id, organizationId: row.organization_id, version: Number(row.version), createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), skuId: row.sku_id, quantity: row.quantity, unit: row.unit, status: row.status }; }

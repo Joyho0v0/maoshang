@@ -65,7 +65,7 @@ export class InventoryService {
         input.lines.map((line) => ({ skuId: line.skuId, quantity: line.quantity, unit: line.unit ?? '', locationId: line.locationId ?? locationId! })),
         { allowSignedQuantity: input.operationType === 'ADJUSTMENT' },
       );
-      return await this.store.createOperation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, operationType: input.operationType, lines });
+      return await this.store.createOperation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, operationType: input.operationType, lines, ...(input.reason === undefined ? {} : { reason: input.reason.trim() }) });
     } catch (error) {
       throw normalizeInventoryError(error);
     }
@@ -114,7 +114,7 @@ export class InventoryService {
 
 function hasOrganizationScope(principal: AuthorizationPrincipal): boolean {
   const scope = principal.scopes.get('INVENTORY') ?? principal.scopes.get('ORGANIZATION');
-  return scope !== undefined && (scope.scopeType !== 'GROUP_SET' || scope.groupIds.length > 0);
+  return scope !== undefined && scope.scopeType === 'ALL_ORG';
 }
 
 function normalizeInventoryError(error: unknown): unknown {

@@ -16,18 +16,22 @@ interface PaymentRow extends QueryResultRow { id: string; organization_id: strin
 export class PostgresReceivablesStore {
   constructor(private readonly pool: Pool) {}
 
+  async recordAudit(input: { organizationId: string; actorUserId: string; action: string; resourceType: string; resourceId: string; outcome: 'FAILED'; requestId: string; reason: string }): Promise<void> {
+    await this.pool.query('INSERT INTO audit.audit_event (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,reason,request_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [randomUUID(), input.organizationId, input.actorUserId, input.action, input.resourceType, input.resourceId, input.outcome, input.reason, input.requestId]);
+  }
+
   async listPayments(filters: PaymentFilters): Promise<PaymentPage> {
     const organizationId = this.requireOrganization(filters);
-    const sort = parseSort(filters.sort); const descending = sort.startsWith('-'); const cursor = parseCursor(filters.after, sort, cursorFilters(filters)); const size = parsePageSize(filters.size);
+    const sort = parseSort(filters.sort); const descending = sort.startsWith('-'); const sortColumn = sort.includes('createdAt') ? 'created_at' : 'updated_at'; const cursor = parseCursor(filters.after, sort, cursorFilters(filters)); const size = parsePageSize(filters.size);
     const values: unknown[] = [organizationId]; const conditions = ['p.organization_id = $1', 'o.organization_id = $1']; let index = 1;
     appendPaymentScope(conditions, values, filters.principal, 'o'); index = values.length;
-    if (filters.statuses !== undefined) { values.push(filters.statuses.map(toInternalStatus)); conditions.push('p.status = ANY($' + (++index) + '::text[])'); }
+    if (filters.statuses !== undefined) { values.push([...new Set(filters.statuses.flatMap(toInternalStatuses))]); conditions.push('p.status = ANY($' + (++index) + '::text[])'); }
     if (filters.orderIds !== undefined) { values.push(filters.orderIds); conditions.push('p.order_id = ANY($' + (++index) + '::uuid[])'); }
-    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? '(p.updated_at,p.id) < ($' + (++index) + '::timestamptz,$' + (++index) + '::uuid)' : '(p.updated_at,p.id) > ($' + (++index) + '::timestamptz,$' + (++index) + '::uuid)'); }
+    if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(p.${sortColumn},p.id) < ($${++index}::timestamptz,$${++index}::uuid)` : `(p.${sortColumn},p.id) > ($${++index}::timestamptz,$${++index}::uuid)`); }
     values.push(size + 1);
-    const result = await this.pool.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.amount::text,p.currency,p.method,p.status,p.metadata FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + conditions.join(' AND ') + ' ORDER BY p.updated_at ' + (descending ? 'DESC' : 'ASC') + ',p.id ' + (descending ? 'DESC' : 'ASC') + ' LIMIT $' + (++index), values);
+    const result = await this.pool.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.amount::text,p.currency,p.method,p.status,p.metadata FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + conditions.join(' AND ') + ` ORDER BY p.${sortColumn} ` + (descending ? 'DESC' : 'ASC') + ',p.id ' + (descending ? 'DESC' : 'ASC') + ' LIMIT $' + (++index), values);
     const rows = result.rows.slice(0, size); const last = rows.at(-1);
-    return { data: rows.map(mapPayment), page: { hasNext: result.rows.length > size, nextCursor: result.rows.length > size && last !== undefined ? createCursor({ updatedAt: last.updated_at.toISOString(), id: last.id }, sort, cursorFilters(filters)) : null } };
+    return { data: rows.map(mapPayment), page: { hasNext: result.rows.length > size, nextCursor: result.rows.length > size && last !== undefined ? createCursor({ updatedAt: (sortColumn === 'created_at' ? last.created_at : last.updated_at).toISOString(), id: last.id }, sort, cursorFilters(filters)) : null } };
   }
 
   async findPayment(organizationId: string, id: string, principal: AuthorizationPrincipal): Promise<PaymentRecord | undefined> {
@@ -212,7 +216,7 @@ export function normalizePaymentAmount(value: string): string {
   }
   return whole + '.' + (fraction + '0000').slice(0, 4);
 }
-function toInternalStatus(value: string): PaymentStatus { if (value === 'PENDING') return 'PENDING'; if (value === 'PAID') return 'APPROVED'; if (value === 'FAILED') return 'REJECTED'; if (value === 'REVERSED') return 'REVERSED'; throw new DomainProblemError('UNKNOWN_FILTER', 400); }
+function toInternalStatuses(value: string): readonly PaymentStatus[] { if (value === 'PENDING') return ['PENDING', 'PENDING_REVIEW']; if (value === 'PAID') return ['APPROVED']; if (value === 'FAILED') return ['REJECTED']; if (value === 'REVERSED') return ['REVERSED']; throw new DomainProblemError('UNKNOWN_FILTER', 400); }
 function externalStatus(value: PaymentStatus): PaymentRecord['status'] { return value === 'APPROVED' ? 'PAID' : value === 'REJECTED' ? 'FAILED' : value === 'PENDING_REVIEW' ? 'PENDING' : value; }
 function mapPayment(row: PaymentRow): PaymentRecord { return { id: row.id, organizationId: row.organization_id, version: Number(row.version), createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), orderId: row.order_id, amount: row.amount, currency: row.currency, method: row.method, status: externalStatus(row.status), metadata: row.metadata }; }
 function appendPaymentScope(conditions: string[], values: unknown[], principal: AuthorizationPrincipal | undefined, orderAlias: string): void {
@@ -240,7 +244,11 @@ function paymentScopeMatches(principal: AuthorizationPrincipal, order: { owner_u
   if (scope.scopeType === 'OWN') return scope.resourceType !== 'ORGANIZATION' && order.owner_user_id === principal.userId;
   return order.business_group_id !== null && scope.groupIds.includes(order.business_group_id);
 }
-function cursorFilters(filters: PaymentFilters): Record<string, unknown> { return { statuses: filters.statuses ?? [], orderIds: filters.orderIds ?? [] }; }
+function cursorFilters(filters: PaymentFilters): Record<string, unknown> { return { organizationId: filters.organizationId ?? null, scope: paymentScopeFingerprint(filters.principal), statuses: filters.statuses ?? [], orderIds: filters.orderIds ?? [] }; }
+function paymentScopeFingerprint(principal: AuthorizationPrincipal | undefined): Record<string, unknown> | null {
+  if (principal === undefined) return null;
+  return { userId: principal.userId, scopes: [...principal.scopes.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([resourceType, scope]) => ({ resourceType, scopeType: scope.scopeType, groupIds: [...scope.groupIds].sort() })) };
+}
 function versionConflict(payment: PaymentRow): DomainProblemError { return new DomainProblemError('VERSION_CONFLICT', 409, { currentVersion: payment.version, currentEtag: '"v' + payment.version + '"', resourceHref: '/api/v1/payments/' + payment.id }); }
 async function audit(client: PoolClient, organizationId: string, actorUserId: string, action: string, resourceId: string, requestId: string, after: Record<string, unknown>): Promise<void> { await client.query('INSERT INTO audit.audit_event (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,after_summary) VALUES ($1,$2,$3,$4,\'PAYMENT\',$5,\'SUCCEEDED\',$6,$7::jsonb)', [randomUUID(), organizationId, actorUserId, action, resourceId, requestId, JSON.stringify(after)]); }
 async function inventoryAudit(client: PoolClient, organizationId: string, actorUserId: string, action: string, resourceId: string, requestId: string, after: Record<string, unknown>): Promise<void> { await client.query('INSERT INTO audit.audit_event (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,after_summary) VALUES ($1,$2,$3,$4,\'INVENTORY\',$5,\'SUCCEEDED\',$6,$7::jsonb)', [randomUUID(), organizationId, actorUserId, action, resourceId, requestId, JSON.stringify(after)]); }

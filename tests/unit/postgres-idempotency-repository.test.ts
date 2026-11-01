@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { vi } from 'vitest';
 import { PostgresIdempotencyRepository } from '../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
 
 describe('Postgres idempotency transaction safety', () => {
@@ -45,5 +46,25 @@ describe('Postgres idempotency transaction safety', () => {
     expect(complete?.values?.[3]).toBe('{}');
     expect(JSON.stringify(complete?.values)).not.toContain(locator);
     expect(JSON.stringify(complete?.values)).not.toContain('secret');
+  });
+
+  it('retries a deadlocked transaction a bounded number of times', async () => {
+    const attempts: string[] = [];
+    const client = {
+      query: vi.fn(async (text: string) => {
+        attempts.push(text);
+        return { rows: [], rowCount: 0 };
+      }),
+      release: vi.fn(),
+    } as unknown as PoolClient;
+    const pool = { connect: async () => client } as unknown as Pool;
+    const repository = new PostgresIdempotencyRepository(pool);
+    const work = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }))
+      .mockResolvedValueOnce('committed');
+
+    await expect(repository.withTransaction(work)).resolves.toBe('committed');
+    expect(work).toHaveBeenCalledTimes(2);
+    expect(attempts.filter((text) => text === 'BEGIN')).toHaveLength(2);
   });
 });
