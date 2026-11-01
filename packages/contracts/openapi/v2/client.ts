@@ -12022,6 +12022,17 @@ function validateOrderLines(order: { currency?: string; lines?: unknown[] }): vo
     }
   }
 }
+function validateReservationCommandResponse(operationId: string, payload: unknown, input: Record<string, unknown>): void {
+  const result = payload as { reservation?: { id?: unknown }; operation?: { operationType?: unknown; lines?: unknown[] } };
+  const expectedType = operationId === 'releaseInventoryReservationV2' ? 'RELEASE' : 'ISSUE';
+  if (result.operation?.operationType !== expectedType) throw new Error('reservation command operation type must match invoked operation');
+  const pathReservationId = (input.pathParams as Record<string, unknown> | undefined)?.reservationId;
+  if (result.reservation?.id !== pathReservationId) throw new Error('reservation command result reservation id must match path parameter');
+  const requestLines = ((input.body as { lines?: unknown[] } | undefined)?.lines ?? []) as Array<{ reservationLineId?: unknown; quantity?: unknown }>;
+  const operationLines = (result.operation?.lines ?? []) as Array<{ reservationLineId?: unknown; quantity?: unknown }>;
+  const key = (line: { reservationLineId?: unknown; quantity?: unknown }) => String(line.reservationLineId) + '|' + String(line.quantity);
+  if (requestLines.map(key).sort().join(',') !== operationLines.map(key).sort().join(',')) throw new Error('reservation command operation lines must match request lines');
+}
 function validateResponseSemantics(operation: { readonly operationId: string; readonly locationTemplate?: string; readonly responses?: Record<string, { readonly headers?: Record<string, unknown> }> }, status: number, payload: unknown, headers: Record<string, string>, input: Record<string, unknown>): void {
   const state = (payload as { state?: string } | undefined)?.state;
   const retry = headers['Retry-After'];
@@ -12054,5 +12065,6 @@ function validateResponseSemantics(operation: { readonly operationId: string; re
     if (expected === undefined || typeof id !== 'string' || headers.Location !== expected) throw new Error('201 Location must identify this operation collection and body id');
   }
   if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId) && (headers.Location !== undefined || headers['Content-Location'] !== undefined)) throw new Error('reservation command 200 forbids Location and Content-Location');
+  if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId)) validateReservationCommandResponse(operation.operationId, payload, input);
   if (status === 200 && ['attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId)) { const id = (payload as { id?: unknown } | undefined)?.id; if (typeof id !== 'string' || headers['Content-Location'] !== '/api/v2/payments/' + id) throw new Error('payment command Content-Location must identify the payment'); }
 }

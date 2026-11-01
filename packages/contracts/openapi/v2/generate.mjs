@@ -228,6 +228,17 @@ function validateOrderLines(order: { currency?: string; lines?: unknown[] }): vo
     }
   }
 }
+function validateReservationCommandResponse(operationId: string, payload: unknown, input: Record<string, unknown>): void {
+  const result = payload as { reservation?: { id?: unknown }; operation?: { operationType?: unknown; lines?: unknown[] } };
+  const expectedType = operationId === 'releaseInventoryReservationV2' ? 'RELEASE' : 'ISSUE';
+  if (result.operation?.operationType !== expectedType) throw new Error('reservation command operation type must match invoked operation');
+  const pathReservationId = (input.pathParams as Record<string, unknown> | undefined)?.reservationId;
+  if (result.reservation?.id !== pathReservationId) throw new Error('reservation command result reservation id must match path parameter');
+  const requestLines = ((input.body as { lines?: unknown[] } | undefined)?.lines ?? []) as Array<{ reservationLineId?: unknown; quantity?: unknown }>;
+  const operationLines = (result.operation?.lines ?? []) as Array<{ reservationLineId?: unknown; quantity?: unknown }>;
+  const key = (line: { reservationLineId?: unknown; quantity?: unknown }) => String(line.reservationLineId) + '|' + String(line.quantity);
+  if (requestLines.map(key).sort().join(',') !== operationLines.map(key).sort().join(',')) throw new Error('reservation command operation lines must match request lines');
+}
 function validateResponseSemantics(operation: { readonly operationId: string; readonly locationTemplate?: string; readonly responses?: Record<string, { readonly headers?: Record<string, unknown> }> }, status: number, payload: unknown, headers: Record<string, string>, input: Record<string, unknown>): void {
   const state = (payload as { state?: string } | undefined)?.state;
   const retry = headers['Retry-After'];
@@ -260,6 +271,7 @@ function validateResponseSemantics(operation: { readonly operationId: string; re
     if (expected === undefined || typeof id !== 'string' || headers.Location !== expected) throw new Error('201 Location must identify this operation collection and body id');
   }
   if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId) && (headers.Location !== undefined || headers['Content-Location'] !== undefined)) throw new Error('reservation command 200 forbids Location and Content-Location');
+  if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId)) validateReservationCommandResponse(operation.operationId, payload, input);
   if (status === 200 && ['attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId)) { const id = (payload as { id?: unknown } | undefined)?.id; if (typeof id !== 'string' || headers['Content-Location'] !== '/api/v2/payments/' + id) throw new Error('payment command Content-Location must identify the payment'); }
 }`,
   ];
@@ -333,6 +345,13 @@ function validateOrderLines(order) {
     } else if (value.itemKind === 'NON_STANDARD' && (value.priceSnapshot?.sourceKind !== 'MANUAL_QUOTE' || value.priceSnapshot.sourceCurrency !== order.currency || value.fxSnapshot !== null)) throw new Error('NON_STANDARD snapshot semantics are invalid');
   }
 }
+function validateReservationCommandResponse(operationId, payload, input) {
+  const result = payload ?? {}; const expectedType = operationId === 'releaseInventoryReservationV2' ? 'RELEASE' : 'ISSUE';
+  if (result.operation?.operationType !== expectedType) throw new Error('reservation command operation type must match invoked operation');
+  if (result.reservation?.id !== input.pathParams?.reservationId) throw new Error('reservation command result reservation id must match path parameter');
+  const requestLines = input.body?.lines ?? []; const operationLines = result.operation?.lines ?? []; const key = (line) => String(line.reservationLineId) + '|' + String(line.quantity);
+  if (requestLines.map(key).sort().join(',') !== operationLines.map(key).sort().join(',')) throw new Error('reservation command operation lines must match request lines');
+}
 function validateResponseSemantics(operation, status, payload, headers, input) {
   const state = payload?.state; const retry = headers['Retry-After']; const replay = headers['Idempotent-Replay']; const declaredReplay = operation.responses?.[String(status)]?.headers?.['Idempotent-Replay'] !== undefined;
   if (status >= 400 && payload?.status !== status) throw new Error('Problem status must match HTTP status');
@@ -342,7 +361,7 @@ function validateResponseSemantics(operation, status, payload, headers, input) {
   if (['releaseInventoryReservationV2', 'issueInventoryReservationV2', 'createSimpleInventoryObservationV2', 'createInitialReceiptV2', 'createInventoryReceiptV2', 'createInventoryAdjustmentV2', 'reverseInventoryOperationV2', 'createPaymentV2', 'attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId) && (status === 202 || status === 503)) { const observedOperationId = status === 503 ? payload?.meta?.operationId : payload?.operationId; if (observedOperationId !== operation.operationId) throw new Error('Command response operationId must match invoked operation'); }
   if (status === 202 && operation.operationId !== 'getCommandStatusV2' && retry === undefined) throw new Error('202 command response requires Retry-After'); for (const name of ['Location', 'Content-Location']) { const value = headers[name]; if (value !== undefined && (!/^\\/api\\/v2\\//.test(value) || /[?#]/.test(value))) throw new Error('Invalid canonical href header ' + name); } if (status === 202 && headers['Content-Location'] !== '/api/v2/commands/status') throw new Error('202 Content-Location must be the command status resource');
   if (status === 201 && operation.operationId.startsWith('create')) { const collection = { createProductV2: 'products', createSkuV2: 'skus', createOrderV2: 'orders' }[operation.operationId]; const expected = operation.locationTemplate !== undefined ? operation.locationTemplate.replace('{id}', String(payload?.id ?? '')) : collection === undefined ? undefined : '/api/v2/' + collection + '/' + payload?.id; if (expected === undefined || typeof payload?.id !== 'string' || headers.Location !== expected) throw new Error('201 Location must identify this operation collection and body id'); }
-  if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId) && (headers.Location !== undefined || headers['Content-Location'] !== undefined)) throw new Error('reservation command 200 forbids Location and Content-Location'); if (status === 200 && ['attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId)) { if (typeof payload?.id !== 'string' || headers['Content-Location'] !== '/api/v2/payments/' + payload.id) throw new Error('payment command Content-Location must identify the payment'); }
+  if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId) && (headers.Location !== undefined || headers['Content-Location'] !== undefined)) throw new Error('reservation command 200 forbids Location and Content-Location'); if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId)) validateReservationCommandResponse(operation.operationId, payload, input); if (status === 200 && ['attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId)) { if (typeof payload?.id !== 'string' || headers['Content-Location'] !== '/api/v2/payments/' + payload.id) throw new Error('payment command Content-Location must identify the payment'); }
 }`,
   ].join('\n') + '\n';
 }
@@ -384,6 +403,39 @@ function runtimeValidatorTypescript() {
     if (typeof value !== 'string' || !/^-?(?:0|[1-9][0-9]{0,11})\\.[0-9]{6}$/.test(value)) return undefined;
     const negative = value.startsWith('-'); const unsigned = negative ? value.slice(1) : value; const [whole, fraction] = unsigned.split('.') as [string, string]; const result = BigInt(whole) * 1000000n + BigInt(fraction); return negative ? -result : result;
   }
+  function decimalMagnitude(value: bigint): bigint { return value < 0n ? -value : value; }
+  function inventoryDeltaErrors(kind: string, item: Record<string, unknown>, instancePath: string): unknown[] {
+    const quantity = decimalMicros(item.quantity); const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); const failures: unknown[] = [];
+    const error = (message: string) => failures.push({ instancePath, keyword: 'x-invariant', params: {}, message });
+    if (quantity === undefined || onHandDelta === undefined || reservedDelta === undefined) return failures;
+    if ((kind === 'INITIAL_RECEIPT' || kind === 'RECEIPT') && (onHandDelta !== quantity || reservedDelta !== 0n)) error('receipt deltas must equal onHandDelta=quantity and reservedDelta=0');
+    if (kind === 'RESERVATION' && (onHandDelta !== 0n || reservedDelta !== quantity)) error('reservation deltas must equal onHandDelta=0 and reservedDelta=quantity');
+    if ((kind === 'RELEASE' || kind === 'EXPIRY_RELEASE') && (onHandDelta !== 0n || reservedDelta !== -quantity)) error('release deltas must equal onHandDelta=0 and reservedDelta=negative quantity');
+    if (kind === 'ISSUE' && (onHandDelta !== -quantity || reservedDelta !== -quantity)) error('issue deltas must equal negative quantity');
+    if (kind === 'ADJUSTMENT' && (decimalMagnitude(onHandDelta) !== quantity || reservedDelta !== 0n)) error('adjustment quantity must equal absolute onHandDelta and reservedDelta=0');
+    return failures;
+  }
+  function reservationStateErrors(item: Record<string, unknown>, instancePath: string): unknown[] {
+    if (!Array.isArray(item.lines)) return [];
+    let total = 0n; let active = 0n; let consumed = 0n; let released = 0n;
+    for (const line of item.lines as Record<string, unknown>[]) { const quantity = decimalMicros(line.quantity); const lineActive = decimalMicros(line.activeQuantity); const lineConsumed = decimalMicros(line.consumedQuantity); const lineReleased = decimalMicros(line.releasedQuantity); if (quantity === undefined || lineActive === undefined || lineConsumed === undefined || lineReleased === undefined) return []; total += quantity; active += lineActive; consumed += lineConsumed; released += lineReleased; }
+    const status = item.status; const valid = status === 'ACTIVE' ? active > 0n && consumed === 0n : status === 'PARTIALLY_CONSUMED' ? active > 0n && consumed > 0n : status === 'CONSUMED' ? active === 0n && consumed === total && released === 0n : status === 'RELEASED' ? active === 0n && released === total && consumed === 0n : status === 'EXPIRED' ? item.expiresAt !== null && active === 0n && released > 0n && consumed + released === total : false;
+    return valid ? [] : [{ instancePath, keyword: 'x-invariant', params: {}, message: 'reservation status must match aggregate line quantities' }];
+  }
+  function reservationCommandErrors(item: Record<string, unknown>, instancePath: string): unknown[] {
+    const reservation = item.reservation as Record<string, unknown> | undefined; const operation = item.operation as Record<string, unknown> | undefined; if (reservation === undefined || operation === undefined || typeof reservation !== 'object' || typeof operation !== 'object') return [];
+    const failures: unknown[] = []; const error = (message: string, path = instancePath) => failures.push({ instancePath: path, keyword: 'x-invariant', params: {}, message });
+    if (reservation.organizationId !== operation.organizationId) error('reservation command result organization must match');
+    if (operation.operationType !== 'RELEASE' && operation.operationType !== 'ISSUE') error('reservation command result operation type must be RELEASE or ISSUE');
+    if (operation.reservationId !== reservation.id) error('reservation command operation reservationId must match reservation id');
+    const lines = new Map<string, Record<string, unknown>>((reservation.lines as Record<string, unknown>[] ?? []).map((line) => [String(line.id), line]));
+    for (const [index, line] of (operation.lines as Record<string, unknown>[] ?? []).entries()) {
+      const path = instancePath + '/operation/lines/' + index; const reservationLineId = line.reservationLineId; const reservationLine = typeof reservationLineId === 'string' ? lines.get(reservationLineId) : undefined; if (reservationLine === undefined) { error('operation line reservationLineId must belong to reservation lines', path); continue; }
+      if (line.skuId !== reservationLine.skuId || line.locationId !== reservationLine.locationId || line.unit !== reservationLine.unit) error('operation line item identity must match reservation line', path);
+      const quantity = decimalMicros(line.quantity); const projected = decimalMicros(operation.operationType === 'RELEASE' ? reservationLine.releasedQuantity : reservationLine.consumedQuantity); if (quantity !== undefined && projected !== undefined && projected < quantity) error('reservation command operation quantity must be reflected in returned projection', path);
+    }
+    return failures;
+  }
   function inventorySemanticErrors(schemaName: string, value: unknown, instancePath = ''): unknown[] {
     if (typeof value !== 'object' || value === null) return [];
     const item = value as Record<string, unknown>; const failures: unknown[] = [];
@@ -392,13 +444,13 @@ function runtimeValidatorTypescript() {
     if (schemaName === 'InventoryBalancePageV2' && Array.isArray(item.data)) item.data.forEach((child, index) => nested('InventoryBalanceV2', child, instancePath + '/data/' + index));
     if (schemaName === 'InventoryMovementPageV2' && Array.isArray(item.data)) item.data.forEach((child, index) => nested('InventoryMovementV2', child, instancePath + '/data/' + index));
     if (schemaName === 'InventoryReservationPageV2' && Array.isArray(item.data)) item.data.forEach((child, index) => nested('InventoryReservationV2', child, instancePath + '/data/' + index));
-    if (schemaName === 'InventoryReservationCommandResultV2') { nested('InventoryReservationV2', item.reservation, instancePath + '/reservation'); nested('InventoryOperationV2', item.operation, instancePath + '/operation'); }
-    if (schemaName === 'InventoryReservationV2' && Array.isArray(item.lines)) item.lines.forEach((child, index) => nested('InventoryReservationLineV2', child, instancePath + '/lines/' + index));
-    if (schemaName === 'InventoryOperationV2' && item.operationType === 'ISSUE' && Array.isArray(item.lines)) item.lines.forEach((child, index) => nested('InventoryOperationIssueLineV2', child, instancePath + '/lines/' + index));
+    if (schemaName === 'InventoryReservationCommandResultV2') { failures.push(...reservationCommandErrors(item, instancePath)); nested('InventoryReservationV2', item.reservation, instancePath + '/reservation'); nested('InventoryOperationV2', item.operation, instancePath + '/operation'); }
+    if (schemaName === 'InventoryReservationV2') { failures.push(...reservationStateErrors(item, instancePath)); if (Array.isArray(item.lines)) item.lines.forEach((child, index) => nested('InventoryReservationLineV2', child, instancePath + '/lines/' + index)); }
+    if (schemaName === 'InventoryOperationV2' && Array.isArray(item.lines)) item.lines.forEach((child, index) => { const path = instancePath + '/lines/' + index; if (item.operationType === 'ISSUE') nested('InventoryOperationIssueLineV2', child, path); if (typeof item.operationType === 'string') failures.push(...inventoryDeltaErrors(item.operationType, child as Record<string, unknown>, path)); });
     if (schemaName === 'InventoryBalanceV2') { const onHand = decimalMicros(item.onHand); const reserved = decimalMicros(item.reserved); const available = decimalMicros(item.available); if (onHand !== undefined && reserved !== undefined && available !== undefined && available !== onHand - reserved) error('available must equal onHand minus reserved'); }
     if (schemaName === 'InventoryReservationLineV2') { const quantity = decimalMicros(item.quantity); const active = decimalMicros(item.activeQuantity); const consumed = decimalMicros(item.consumedQuantity); const released = decimalMicros(item.releasedQuantity); if (quantity !== undefined && active !== undefined && consumed !== undefined && released !== undefined && quantity !== active + consumed + released) error('quantity must equal activeQuantity plus consumedQuantity plus releasedQuantity'); }
-    if (schemaName === 'InventoryMovementV2') { const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); if (onHandDelta === 0n && reservedDelta === 0n) error('at least one movement delta must be non-zero'); }
-    if (schemaName === 'InventoryOperationIssueLineV2') { const quantity = decimalMicros(item.quantity); const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); if (quantity !== undefined && onHandDelta !== undefined && reservedDelta !== undefined && (onHandDelta !== -quantity || reservedDelta !== -quantity)) error('issue deltas must equal negative quantity'); }
+    if (schemaName === 'InventoryMovementV2') { const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); if (onHandDelta === 0n && reservedDelta === 0n) error('at least one movement delta must be non-zero'); if (typeof item.movementType === 'string') failures.push(...inventoryDeltaErrors(item.movementType, item, instancePath)); }
+    if (schemaName === 'InventoryOperationIssueLineV2') failures.push(...inventoryDeltaErrors('ISSUE', item, instancePath));
     return failures;
   }`,
     "  return { validate(schemaName, value) { let validator = validators.get(schemaName); if (validator === undefined) { const compiled = ajv.compile({ $ref: '#/components/schemas/' + schemaName }); validator = compiled; validators.set(schemaName, compiled); } const current = validator!; const valid = current(value); errors = current.errors; if (!valid) return false; const stateErrors = schemaName === 'OrderV2' ? orderStateErrors(value) : schemaName === 'OrderPage' && typeof value === 'object' && value !== null && Array.isArray((value as { readonly data?: unknown[] }).data) ? (value as { readonly data: unknown[] }).data.flatMap(orderStateErrors) : []; const semanticErrors = inventorySemanticErrors(schemaName, value); if (stateErrors.length > 0 || semanticErrors.length > 0) { errors = [...stateErrors, ...semanticErrors]; return false; } return true; }, validateSchema(schema, value) { const current = ajv.compile(schema); const valid = current(value); errors = current.errors; return valid; }, get errors() { return errors; } };",
@@ -427,19 +479,47 @@ function runtimeValidatorJavascript() {
     if (typeof value !== 'string' || !/^-?(?:0|[1-9][0-9]{0,11})\\.[0-9]{6}$/.test(value)) return undefined;
     const negative = value.startsWith('-'); const unsigned = negative ? value.slice(1) : value; const [whole, fraction] = unsigned.split('.'); const result = BigInt(whole) * 1000000n + BigInt(fraction); return negative ? -result : result;
   }
+  function decimalMagnitude(value) { return value < 0n ? -value : value; }
+  function inventoryDeltaErrors(kind, item, instancePath) {
+    const quantity = decimalMicros(item.quantity); const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); const failures = []; const error = (message) => failures.push({ instancePath, keyword: 'x-invariant', params: {}, message });
+    if (quantity === undefined || onHandDelta === undefined || reservedDelta === undefined) return failures;
+    if ((kind === 'INITIAL_RECEIPT' || kind === 'RECEIPT') && (onHandDelta !== quantity || reservedDelta !== 0n)) error('receipt deltas must equal onHandDelta=quantity and reservedDelta=0');
+    if (kind === 'RESERVATION' && (onHandDelta !== 0n || reservedDelta !== quantity)) error('reservation deltas must equal onHandDelta=0 and reservedDelta=quantity');
+    if ((kind === 'RELEASE' || kind === 'EXPIRY_RELEASE') && (onHandDelta !== 0n || reservedDelta !== -quantity)) error('release deltas must equal onHandDelta=0 and reservedDelta=negative quantity');
+    if (kind === 'ISSUE' && (onHandDelta !== -quantity || reservedDelta !== -quantity)) error('issue deltas must equal negative quantity');
+    if (kind === 'ADJUSTMENT' && (decimalMagnitude(onHandDelta) !== quantity || reservedDelta !== 0n)) error('adjustment quantity must equal absolute onHandDelta and reservedDelta=0');
+    return failures;
+  }
+  function reservationStateErrors(item, instancePath) {
+    if (!Array.isArray(item.lines)) return [];
+    let total = 0n; let active = 0n; let consumed = 0n; let released = 0n;
+    for (const line of item.lines) { const quantity = decimalMicros(line.quantity); const lineActive = decimalMicros(line.activeQuantity); const lineConsumed = decimalMicros(line.consumedQuantity); const lineReleased = decimalMicros(line.releasedQuantity); if (quantity === undefined || lineActive === undefined || lineConsumed === undefined || lineReleased === undefined) return []; total += quantity; active += lineActive; consumed += lineConsumed; released += lineReleased; }
+    const valid = item.status === 'ACTIVE' ? active > 0n && consumed === 0n : item.status === 'PARTIALLY_CONSUMED' ? active > 0n && consumed > 0n : item.status === 'CONSUMED' ? active === 0n && consumed === total && released === 0n : item.status === 'RELEASED' ? active === 0n && released === total && consumed === 0n : item.status === 'EXPIRED' ? item.expiresAt !== null && active === 0n && released > 0n && consumed + released === total : false;
+    return valid ? [] : [{ instancePath, keyword: 'x-invariant', params: {}, message: 'reservation status must match aggregate line quantities' }];
+  }
+  function reservationCommandErrors(item, instancePath) {
+    const reservation = item.reservation; const operation = item.operation; if (reservation === undefined || operation === undefined || typeof reservation !== 'object' || typeof operation !== 'object') return [];
+    const failures = []; const error = (message, path = instancePath) => failures.push({ instancePath: path, keyword: 'x-invariant', params: {}, message });
+    if (reservation.organizationId !== operation.organizationId) error('reservation command result organization must match');
+    if (operation.operationType !== 'RELEASE' && operation.operationType !== 'ISSUE') error('reservation command result operation type must be RELEASE or ISSUE');
+    if (operation.reservationId !== reservation.id) error('reservation command operation reservationId must match reservation id');
+    const lines = new Map((reservation.lines ?? []).map((line) => [String(line.id), line]));
+    for (const [index, line] of (operation.lines ?? []).entries()) { const path = instancePath + '/operation/lines/' + index; const reservationLine = typeof line.reservationLineId === 'string' ? lines.get(line.reservationLineId) : undefined; if (reservationLine === undefined) { error('operation line reservationLineId must belong to reservation lines', path); continue; } if (line.skuId !== reservationLine.skuId || line.locationId !== reservationLine.locationId || line.unit !== reservationLine.unit) error('operation line item identity must match reservation line', path); const quantity = decimalMicros(line.quantity); const projected = decimalMicros(operation.operationType === 'RELEASE' ? reservationLine.releasedQuantity : reservationLine.consumedQuantity); if (quantity !== undefined && projected !== undefined && projected < quantity) error('reservation command operation quantity must be reflected in returned projection', path); }
+    return failures;
+  }
   function inventorySemanticErrors(schemaName, value, instancePath = '') {
     if (typeof value !== 'object' || value === null) return [];
     const item = value; const failures = []; const error = (message, path = instancePath) => failures.push({ instancePath: path, keyword: 'x-invariant', params: {}, message }); const nested = (schema, child, path) => failures.push(...inventorySemanticErrors(schema, child, path));
     if (schemaName === 'InventoryBalancePageV2' && Array.isArray(item.data)) item.data.forEach((child, index) => nested('InventoryBalanceV2', child, instancePath + '/data/' + index));
     if (schemaName === 'InventoryMovementPageV2' && Array.isArray(item.data)) item.data.forEach((child, index) => nested('InventoryMovementV2', child, instancePath + '/data/' + index));
     if (schemaName === 'InventoryReservationPageV2' && Array.isArray(item.data)) item.data.forEach((child, index) => nested('InventoryReservationV2', child, instancePath + '/data/' + index));
-    if (schemaName === 'InventoryReservationCommandResultV2') { nested('InventoryReservationV2', item.reservation, instancePath + '/reservation'); nested('InventoryOperationV2', item.operation, instancePath + '/operation'); }
-    if (schemaName === 'InventoryReservationV2' && Array.isArray(item.lines)) item.lines.forEach((child, index) => nested('InventoryReservationLineV2', child, instancePath + '/lines/' + index));
-    if (schemaName === 'InventoryOperationV2' && item.operationType === 'ISSUE' && Array.isArray(item.lines)) item.lines.forEach((child, index) => nested('InventoryOperationIssueLineV2', child, instancePath + '/lines/' + index));
+    if (schemaName === 'InventoryReservationCommandResultV2') { failures.push(...reservationCommandErrors(item, instancePath)); nested('InventoryReservationV2', item.reservation, instancePath + '/reservation'); nested('InventoryOperationV2', item.operation, instancePath + '/operation'); }
+    if (schemaName === 'InventoryReservationV2') { failures.push(...reservationStateErrors(item, instancePath)); if (Array.isArray(item.lines)) item.lines.forEach((child, index) => nested('InventoryReservationLineV2', child, instancePath + '/lines/' + index)); }
+    if (schemaName === 'InventoryOperationV2' && Array.isArray(item.lines)) item.lines.forEach((child, index) => { const path = instancePath + '/lines/' + index; if (item.operationType === 'ISSUE') nested('InventoryOperationIssueLineV2', child, path); if (typeof item.operationType === 'string') failures.push(...inventoryDeltaErrors(item.operationType, child, path)); });
     if (schemaName === 'InventoryBalanceV2') { const onHand = decimalMicros(item.onHand); const reserved = decimalMicros(item.reserved); const available = decimalMicros(item.available); if (onHand !== undefined && reserved !== undefined && available !== undefined && available !== onHand - reserved) error('available must equal onHand minus reserved'); }
     if (schemaName === 'InventoryReservationLineV2') { const quantity = decimalMicros(item.quantity); const active = decimalMicros(item.activeQuantity); const consumed = decimalMicros(item.consumedQuantity); const released = decimalMicros(item.releasedQuantity); if (quantity !== undefined && active !== undefined && consumed !== undefined && released !== undefined && quantity !== active + consumed + released) error('quantity must equal activeQuantity plus consumedQuantity plus releasedQuantity'); }
-    if (schemaName === 'InventoryMovementV2') { const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); if (onHandDelta === 0n && reservedDelta === 0n) error('at least one movement delta must be non-zero'); }
-    if (schemaName === 'InventoryOperationIssueLineV2') { const quantity = decimalMicros(item.quantity); const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); if (quantity !== undefined && onHandDelta !== undefined && reservedDelta !== undefined && (onHandDelta !== -quantity || reservedDelta !== -quantity)) error('issue deltas must equal negative quantity'); }
+    if (schemaName === 'InventoryMovementV2') { const onHandDelta = decimalMicros(item.onHandDelta); const reservedDelta = decimalMicros(item.reservedDelta); if (onHandDelta === 0n && reservedDelta === 0n) error('at least one movement delta must be non-zero'); if (typeof item.movementType === 'string') failures.push(...inventoryDeltaErrors(item.movementType, item, instancePath)); }
+    if (schemaName === 'InventoryOperationIssueLineV2') failures.push(...inventoryDeltaErrors('ISSUE', item, instancePath));
     return failures;
   }`,
     "  return { validate(schemaName, value) { let validator = validators.get(schemaName); if (validator === undefined) { validator = ajv.compile({ $ref: '#/components/schemas/' + schemaName }); validators.set(schemaName, validator); } const valid = validator(value); errors = validator.errors; if (!valid) return false; const stateErrors = schemaName === 'OrderV2' ? orderStateErrors(value) : schemaName === 'OrderPage' && value && Array.isArray(value.data) ? value.data.flatMap(orderStateErrors) : []; const semanticErrors = inventorySemanticErrors(schemaName, value); if (stateErrors.length > 0 || semanticErrors.length > 0) { errors = [...stateErrors, ...semanticErrors]; return false; } return true; }, validateSchema(schema, value) { const validator = ajv.compile(schema); const valid = validator(value); errors = validator.errors; return valid; }, get errors() { return errors; } };",

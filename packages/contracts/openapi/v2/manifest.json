@@ -8,7 +8,7 @@
   "generatedClientNamespace": "@autoflow/contracts-v2/client",
   "openapiSha256": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
   "generatedTypesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
-  "generatedClientSha256": "ae59ed4ea8776ce212a1ef7b3136feb523f588cb1446ac170a01a0d530c14637",
+  "generatedClientSha256": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f",
   "operationCount": 39,
   "operationIds": [
     "getCsrfTokenV2",
@@ -59,7 +59,7 @@
   "candidateDigests": {
     "openapi": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
     "generatedTypes": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
-    "generatedClient": "ae59ed4ea8776ce212a1ef7b3136feb523f588cb1446ac170a01a0d530c14637"
+    "generatedClient": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f"
   },
   "oldV2": {
     "version": "2.0.0-review",
@@ -71,7 +71,7 @@
     "version": "2.1.0-review",
     "openapiSha256": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
     "generatedTypesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
-    "generatedClientSha256": "ae59ed4ea8776ce212a1ef7b3136feb523f588cb1446ac170a01a0d530c14637"
+    "generatedClientSha256": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f"
   },
   "initialization": {
     "mode": "CLEAN_INIT",

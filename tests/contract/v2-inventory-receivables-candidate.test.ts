@@ -307,8 +307,85 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     await expect(client('listInventoryReservationsV2', { data: [badReservation], page }, readHeaders)).rejects.toThrow(/Invalid response schema/);
     await expect(client('getInventoryReservationV2', badReservation, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema/);
     await expect(client('getInventoryOperationV2', badIssueOperation, { ...readHeaders, ETag: '"v1"' })).rejects.toThrow(/Invalid response schema/);
-    await expect(client('releaseInventoryReservationV2', { reservation: badReservation, operation: fixtures.inventoryReceivables.reservationCommand200.operation }, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema/);
-    await expect(client('issueInventoryReservationV2', { reservation, operation: badIssueOperation }, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema/);
+    await expect(client('releaseInventoryReservationV2', { reservation: badReservation, operation: fixtures.inventoryReceivables.reservationCommand200.operation }, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema|operation lines/);
+    await expect(client('issueInventoryReservationV2', { reservation, operation: badIssueOperation }, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema|operation lines/);
+  });
+
+  it('binds reservation command results, ledger deltas, and aggregate reservation status', async () => {
+    const document = JSON.parse(await text('document.json')) as Record<string, any>;
+    const fixtures = await json('fixtures.json');
+    const validator = createV2RuntimeValidator(document);
+    const result = fixtures.inventoryReceivables.reservationCommand200;
+    const reservation = result.reservation;
+    const operation = result.operation;
+    const id = '77777777-7777-4777-8777-777777777777';
+
+    expect(validator.validate('InventoryReservationCommandResultV2', result)).toBe(true);
+    expect(validator.validate('InventoryReservationCommandResultV2', {
+      reservation,
+      operation: { ...operation, organizationId: id },
+    })).toBe(false);
+    expect(validator.validate('InventoryReservationV2', { ...reservation, status: 'CONSUMED' })).toBe(false);
+
+    const receiptLine = { ...operation.lines[0], movementType: 'RECEIPT', reservationLineId: null, quantity: '2.000000', onHandDelta: '1.000000', reservedDelta: '0.000000' };
+    const receipt = { ...operation, operationType: 'RECEIPT', reasonCode: null, note: null, reservationId: null, lines: [receiptLine] };
+    expect(validator.validate('InventoryOperationV2', receipt)).toBe(false);
+    expect(validator.validate('InventoryMovementV2', { id, organizationId: id, operationId: id, reservationId: null, reservationLineId: null, skuId: id, locationId: id, movementType: 'RECEIPT', quantity: '2.000000', onHandDelta: '1.000000', reservedDelta: '0.000000', unit: 'piece', occurredAt: '2026-11-02T00:00:00Z', createdAt: '2026-11-02T00:00:00Z' })).toBe(false);
+
+    const deltaCases = [
+      ['INITIAL_RECEIPT', 'RECEIPT', '2.000000', '0.000000', null, null, null],
+      ['RECEIPT', 'RECEIPT', '2.000000', '0.000000', null, null, null],
+      ['RESERVATION', 'RESERVATION', '0.000000', '2.000000', reservation.id, null, reservation.lines[0].id],
+      ['RELEASE', 'RELEASE', '0.000000', '-2.000000', reservation.id, 'USER_RELEASE', reservation.lines[0].id],
+      ['EXPIRY_RELEASE', 'EXPIRY_RELEASE', '0.000000', '-2.000000', reservation.id, 'EXPIRY', reservation.lines[0].id],
+      ['ADJUSTMENT', 'ADJUSTMENT', '-2.000000', '0.000000', null, 'DATA_CORRECTION', null],
+      ['ISSUE', 'ISSUE', '-2.000000', '-2.000000', reservation.id, null, reservation.lines[0].id],
+    ] as const;
+    for (const [operationType, movementType, onHandDelta, reservedDelta, reservationId, reasonCode, reservationLineId] of deltaCases) {
+      const line = { ...operation.lines[0], movementType, quantity: '2.000000', onHandDelta, reservedDelta, reservationLineId };
+      const candidate = { ...operation, operationType, reasonCode, note: operationType === 'ADJUSTMENT' || operationType === 'RELEASE' ? 'reviewed' : null, reservationId, reversalOfOperationId: null, lines: [line] };
+      expect(validator.validate('InventoryOperationV2', candidate), operationType).toBe(true);
+      expect(validator.validate('InventoryOperationV2', { ...candidate, lines: [{ ...line, quantity: '1.000000' }] }), operationType).toBe(false);
+      expect(validator.validate('InventoryMovementV2', { id, organizationId: id, operationId: id, reservationId, reservationLineId, skuId: line.skuId, locationId: line.locationId, movementType, quantity: '2.000000', onHandDelta, reservedDelta, unit: line.unit, occurredAt: '2026-11-02T00:00:00Z', createdAt: '2026-11-02T00:00:00Z' }), movementType).toBe(true);
+      expect(validator.validate('InventoryMovementV2', { id, organizationId: id, operationId: id, reservationId, reservationLineId, skuId: line.skuId, locationId: line.locationId, movementType, quantity: '1.000000', onHandDelta, reservedDelta, unit: line.unit, occurredAt: '2026-11-02T00:00:00Z', createdAt: '2026-11-02T00:00:00Z' }), movementType).toBe(false);
+    }
+
+    const statusCases = [
+      ['ACTIVE', '2.000000', '0.000000', '0.000000'],
+      ['PARTIALLY_CONSUMED', '1.000000', '1.000000', '0.000000'],
+      ['CONSUMED', '0.000000', '2.000000', '0.000000'],
+      ['RELEASED', '0.000000', '0.000000', '2.000000'],
+      ['EXPIRED', '0.000000', '1.000000', '1.000000'],
+    ] as const;
+    for (const [status, activeQuantity, consumedQuantity, releasedQuantity] of statusCases) expect(validator.validate('InventoryReservationV2', { ...reservation, status, lines: [{ ...reservation.lines[0], activeQuantity, consumedQuantity, releasedQuantity }] }), status).toBe(true);
+    expect(validator.validate('InventoryReservationV2', { ...reservation, expiresAt: null, status: 'EXPIRED', lines: [{ ...reservation.lines[0], activeQuantity: '0.000000', consumedQuantity: '1.000000', releasedQuantity: '1.000000' }] })).toBe(false);
+
+    const issuedReservation = {
+      ...reservation,
+      status: 'CONSUMED',
+      lines: [{ ...reservation.lines[0], activeQuantity: '0.000000', consumedQuantity: '2.000000', releasedQuantity: '0.000000' }],
+    };
+    const issueOperation = {
+      ...operation,
+      operationType: 'ISSUE',
+      reasonCode: null,
+      note: null,
+      lines: [{ ...operation.lines[0], movementType: 'ISSUE', quantity: '2.000000', onHandDelta: '-2.000000', reservedDelta: '-2.000000' }],
+    };
+    const issueResult = { reservation: issuedReservation, operation: issueOperation };
+    const headers = { 'X-CSRF-Token': 'csrf-token-value-with-at-least-16', 'Idempotency-Key': 'r3-command-result', 'If-Match': '"v1"', 'X-Request-ID': id };
+    const call = (operationId: string, payload: unknown, reservationId = reservation.id) => new GeneratedV2Client({ validator, fetch: async () => new Response(JSON.stringify(payload), { status: 200, headers: { 'X-Request-ID': id, 'Cache-Control': 'no-store', ETag: '"v2"' } }) }).call(operationId as any, {
+      pathParams: { reservationId }, headers, body: operationId === 'issueInventoryReservationV2' ? { action: 'ISSUE', lines: [{ reservationLineId: reservation.lines[0].id, quantity: '2.000000' }] } : { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: 'release requested', lines: [{ reservationLineId: reservation.lines[0].id, quantity: '2.000000' }] },
+    } as any);
+
+    await expect(call('releaseInventoryReservationV2', result)).resolves.toMatchObject({ status: 200 });
+    await expect(call('issueInventoryReservationV2', issueResult)).resolves.toMatchObject({ status: 200 });
+    await expect(call('releaseInventoryReservationV2', { reservation, operation: { ...operation, organizationId: id } })).rejects.toThrow(/Invalid response schema/);
+    await expect(call('releaseInventoryReservationV2', { reservation, operation: { ...operation, reservationId: id } })).rejects.toThrow(/Invalid response schema/);
+    await expect(call('releaseInventoryReservationV2', issueResult)).rejects.toThrow(/operation type|reservation command/);
+    await expect(call('issueInventoryReservationV2', result)).rejects.toThrow(/operation type|reservation command/);
+    await expect(call('releaseInventoryReservationV2', result, id)).rejects.toThrow(/reservation id|reservation command/);
+    await expect(call('releaseInventoryReservationV2', { reservation, operation: { ...operation, lines: [{ ...operation.lines[0], quantity: '1.000000' }] } })).rejects.toThrow(/operation lines/);
   });
 
   it('ships machine evidence, fixture branches, generated exhaustiveness, and all digest provenance', async () => {
@@ -342,7 +419,10 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(client).toContain('releaseInventoryReservationV2');
     expect(validator).toContain('MutationRecovery503ProblemV2');
     expect(JSON.parse(document).info.version).toBe('2.1.0-review');
-    expect(sha256(await text('openapi.yaml'))).toMatch(/^[0-9a-f]{64}$/);
+    expect(manifest.openapiSha256).toBe(sha256(await text('openapi.yaml')));
+    expect(manifest.generatedTypesSha256).toBe(sha256(types));
+    expect(manifest.generatedClientSha256).toBe(sha256(client));
+    expect(manifest.newV2).toMatchObject({ openapiSha256: manifest.openapiSha256, generatedTypesSha256: manifest.generatedTypesSha256, generatedClientSha256: manifest.generatedClientSha256 });
   });
 
   it('validates the new synchronous and recovery fixture bodies through the generated AJV runtime', async () => {
@@ -373,7 +453,7 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     const validator = createV2RuntimeValidator(document);
     const uuid = '77777777-7777-4777-8777-777777777777';
     const commandHeaders = { 'X-CSRF-Token': 'csrf-token-value-with-at-least-16', 'Idempotency-Key': 'gate3-idem', 'If-Match': '"v1"', 'X-Request-ID': uuid };
-    const releaseBody = { action: 'RELEASE' as const, reasonCode: 'USER_RELEASE' as const, note: 'release requested', lines: [{ reservationLineId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', quantity: '1.000000' }] };
+    const releaseBody = { action: 'RELEASE' as const, reasonCode: 'USER_RELEASE' as const, note: 'release requested', lines: [{ reservationLineId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', quantity: '2.000000' }] };
     const issueBody = { action: 'ISSUE' as const, lines: [{ reservationLineId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', quantity: '1.000000' }] };
     const client = (status: number, payload: unknown, headers: Record<string, string>) => new GeneratedV2Client({ validator, fetch: async () => new Response(JSON.stringify(payload), { status, headers }) });
     const callFixture = (fixture: any, payload: unknown) => client(fixture.status, payload, fixture.headers).call(fixture.operationId, {
