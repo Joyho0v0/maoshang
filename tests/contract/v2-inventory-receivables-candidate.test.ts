@@ -278,6 +278,39 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(resolvedRef(source.components.responses.ProblemDependency502V2, source).headers?.['Content-Location']).toBeUndefined();
   });
 
+  it('rejects invariant violations when they are embedded in real top-level responses and generated-client operations', async () => {
+    const document = JSON.parse(await text('document.json')) as Record<string, any>;
+    const fixtures = await json('fixtures.json');
+    const validator = createV2RuntimeValidator(document);
+    const id = '77777777-7777-4777-8777-777777777777';
+    const reservation = fixtures.inventoryReceivables.reservationCommand200.reservation;
+    const badReservationLine = { ...reservation.lines[0], activeQuantity: '1.000000', consumedQuantity: '0.000000', releasedQuantity: '0.000000' };
+    const badReservation = { ...reservation, lines: [badReservationLine] };
+    const badIssueLine = { ...fixtures.inventoryReceivables.reservationCommand200.operation.lines[0], movementType: 'ISSUE', quantity: '2.000000', onHandDelta: '-1.000000', reservedDelta: '-1.000000' };
+    const badIssueOperation = { ...fixtures.inventoryReceivables.reservationCommand200.operation, operationType: 'ISSUE', reasonCode: null, note: null, lines: [badIssueLine] };
+    const validBalance = { id, organizationId: id, version: 1, skuId: id, locationId: id, unit: 'piece', lowStockThreshold: '1.000000', onHand: '3.000000', reserved: '1.000000', available: '2.000000', belowThreshold: false, createdAt: '2026-11-02T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z' };
+    const badBalance = { ...validBalance, available: '1.000000' };
+    const validMovement = { id, organizationId: id, operationId: id, reservationId: null, reservationLineId: null, skuId: id, locationId: id, movementType: 'ADJUSTMENT', quantity: '1.000000', onHandDelta: '1.000000', reservedDelta: '0.000000', unit: 'piece', occurredAt: '2026-11-02T00:00:00Z', createdAt: '2026-11-02T00:00:00Z' };
+    const badMovement = { ...validMovement, onHandDelta: '0.000000', reservedDelta: '0.000000' };
+    const page = { nextCursor: null, hasNext: false };
+    expect(validator.validate('InventoryReservationV2', badReservation)).toBe(false);
+    expect(validator.validate('InventoryReservationPageV2', { data: [badReservation], page })).toBe(false);
+    expect(validator.validate('InventoryReservationCommandResultV2', { reservation: badReservation, operation: fixtures.inventoryReceivables.reservationCommand200.operation })).toBe(false);
+    expect(validator.validate('InventoryOperationV2', badIssueOperation)).toBe(false);
+    expect(validator.validate('InventoryReservationCommandResultV2', { reservation, operation: badIssueOperation })).toBe(false);
+    expect(validator.validate('InventoryMovementPageV2', { data: [badMovement], page })).toBe(false);
+    expect(validator.validate('InventoryBalancePageV2', { data: [badBalance], page })).toBe(false);
+    const client = (operationId: string, payload: unknown, responseHeaders: Record<string, string>) => new GeneratedV2Client({ validator, fetch: async () => new Response(JSON.stringify(payload), { status: 200, headers: responseHeaders }) }).call(operationId as any, operationId === 'listInventoryBalancesV2' || operationId === 'listInventoryMovementsV2' || operationId === 'listInventoryReservationsV2' ? {} : operationId === 'getInventoryReservationV2' ? { pathParams: { reservationId: reservation.id } } : operationId === 'getInventoryOperationV2' ? { pathParams: { operationId: fixtures.inventoryReceivables.operationGet.href.split('/').pop() } } : { pathParams: { reservationId: reservation.id }, headers: { 'X-CSRF-Token': 'csrf-token-value-with-at-least-16', 'Idempotency-Key': 'top-level-invariant', 'If-Match': '"v1"', 'X-Request-ID': id }, body: operationId === 'issueInventoryReservationV2' ? { action: 'ISSUE', lines: [{ reservationLineId: reservation.lines[0].id, quantity: '1.000000' }] } : { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: 'release requested', lines: [{ reservationLineId: reservation.lines[0].id, quantity: '1.000000' }] } } as any);
+    const readHeaders = { 'X-Request-ID': id, 'Cache-Control': 'no-store' };
+    await expect(client('listInventoryBalancesV2', { data: [badBalance], page }, readHeaders)).rejects.toThrow(/Invalid response schema/);
+    await expect(client('listInventoryMovementsV2', { data: [badMovement], page }, readHeaders)).rejects.toThrow(/Invalid response schema/);
+    await expect(client('listInventoryReservationsV2', { data: [badReservation], page }, readHeaders)).rejects.toThrow(/Invalid response schema/);
+    await expect(client('getInventoryReservationV2', badReservation, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema/);
+    await expect(client('getInventoryOperationV2', badIssueOperation, { ...readHeaders, ETag: '"v1"' })).rejects.toThrow(/Invalid response schema/);
+    await expect(client('releaseInventoryReservationV2', { reservation: badReservation, operation: fixtures.inventoryReceivables.reservationCommand200.operation }, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema/);
+    await expect(client('issueInventoryReservationV2', { reservation, operation: badIssueOperation }, { ...readHeaders, ETag: '"v2"' })).rejects.toThrow(/Invalid response schema/);
+  });
+
   it('ships machine evidence, fixture branches, generated exhaustiveness, and all digest provenance', async () => {
     const manifest = await json('manifest.json');
     const fixtures = await json('fixtures.json');
