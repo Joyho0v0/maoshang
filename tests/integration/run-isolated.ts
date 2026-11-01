@@ -11,6 +11,7 @@ const MIGRATION_FILES = [
   ['004', '004_crm_catalog_orders.sql'],
   ['005', '005_catalog_orders_v2_expand.sql'],
   ['006', '006_catalog_orders_v2_dual_version.sql'],
+  ['007', '007_inventory_receivables.sql'],
 ] as const;
 
 const FIXED_BOOTSTRAP_FILES = new Set([
@@ -18,13 +19,14 @@ const FIXED_BOOTSTRAP_FILES = new Set([
   'idempotency-postgres.test.ts',
   'outbox-postgres.test.ts',
   'v2-catalog-orders-http-postgres.test.ts',
+  'inventory-receivables-http-postgres.test.ts',
 ]);
 
 export function bootstrapForIntegrationFile(fileName: string): string[] {
   if (!FIXED_BOOTSTRAP_FILES.has(fileName)) return [];
-  return fileName === 'v2-catalog-orders-http-postgres.test.ts'
+  return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts'
     ? MIGRATION_FILES.map(([number]) => number)
-    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006').map(([number]) => number);
+    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007').map(([number]) => number);
 }
 
 export function databaseNameForIntegrationFile(fileName: string, index: number, pid: number, suffix: string): string {

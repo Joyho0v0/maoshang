@@ -33,6 +33,12 @@ import { PostgresOrdersStore } from './modules/orders/infrastructure/postgres-or
 import { V2Controller } from './modules/v2/v2.controller.js';
 import { PostgresOrderFileAuthorizationResolver } from './modules/v2/order-file-authorization.resolver.js';
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../packages/contracts/openapi/v2/runtime-validator.js';
+import { InventoryController } from './modules/inventory/transport/inventory.controller.js';
+import { InventoryService } from './modules/inventory/application/inventory.service.js';
+import { PostgresInventoryStore } from './modules/inventory/infrastructure/postgres-inventory.store.js';
+import { ReceivablesController } from './modules/receivables/transport/receivables.controller.js';
+import { ReceivablesService } from './modules/receivables/application/receivables.service.js';
+import { PostgresReceivablesStore } from './modules/receivables/infrastructure/postgres-receivables.store.js';
 
 @Injectable()
 export class DatabasePoolProvider implements OnModuleDestroy {
@@ -48,7 +54,7 @@ export class DatabasePoolProvider implements OnModuleDestroy {
 }
 
 @Module({
-  controllers: [CsrfController, SessionController, CommandStatusController, IdentityController, FilesController, CrmController, CatalogController, OrdersController, V2Controller],
+  controllers: [CsrfController, SessionController, CommandStatusController, IdentityController, FilesController, CrmController, CatalogController, OrdersController, InventoryController, ReceivablesController, V2Controller],
   providers: [
     CsrfService,
     {
@@ -129,8 +135,28 @@ export class DatabasePoolProvider implements OnModuleDestroy {
       useFactory: (store: PostgresOrdersStore) => new OrdersService(store),
       inject: [PostgresOrdersStore],
     },
+    {
+      provide: PostgresInventoryStore,
+      useFactory: (database: DatabasePoolProvider) => new PostgresInventoryStore(database.pool),
+      inject: [DatabasePoolProvider],
+    },
+    {
+      provide: InventoryService,
+      useFactory: (store: PostgresInventoryStore) => new InventoryService(store),
+      inject: [PostgresInventoryStore],
+    },
+    {
+      provide: PostgresReceivablesStore,
+      useFactory: (database: DatabasePoolProvider) => new PostgresReceivablesStore(database.pool),
+      inject: [DatabasePoolProvider],
+    },
+    {
+      provide: ReceivablesService,
+      useFactory: (store: PostgresReceivablesStore) => new ReceivablesService(store),
+      inject: [PostgresReceivablesStore],
+    },
   ],
-  exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, DatabasePoolProvider, 'DATABASE_POOL'],
+  exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
 })
 export class AppModule {
   static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider): DynamicModule {

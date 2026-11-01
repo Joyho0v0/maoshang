@@ -182,5 +182,10 @@ function asStringRecord(value: unknown): Record<string, string> {
 
 function asQueryRecord(value: unknown): Record<string, string | number | boolean | readonly (string | number | boolean)[] | undefined> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, Array.isArray(item) ? item : item])) as Record<string, string | number | boolean | readonly (string | number | boolean)[] | undefined>;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalizeQueryValue(key, item)])) as Record<string, string | number | boolean | readonly (string | number | boolean)[] | undefined>;
+}
+
+function normalizeQueryValue(key: string, value: unknown): unknown {
+  if (key === 'page[size]' && typeof value === 'string' && /^[0-9]+$/.test(value)) return Number(value);
+  return value;
 }

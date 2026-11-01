@@ -1,0 +1,68 @@
+import type { PoolClient } from 'pg';
+import { DomainProblemError } from '../../../common/http/domain-error.js';
+import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
+import type { PostgresReceivablesStore, PaymentCreateInput, PaymentFilters, PaymentPage, PaymentRecord } from '../infrastructure/postgres-receivables.store.js';
+
+export interface PaymentCommandInput { action: string; reason?: string; metadata?: Record<string, unknown> }
+
+export class ReceivablesService {
+  constructor(private readonly store: PostgresReceivablesStore) {}
+
+  async listPayments(principal: AuthorizationPrincipal, filters: PaymentFilters): Promise<PaymentPage> {
+    this.assertRead(principal);
+    return this.store.listPayments({ ...filters, organizationId: principal.organizationId });
+  }
+
+  async getPayment(principal: AuthorizationPrincipal, id: string): Promise<PaymentRecord> {
+    this.assertRead(principal);
+    const value = await this.store.findPayment(principal.organizationId, id);
+    if (value === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    return value;
+  }
+
+  async createPayment(principal: AuthorizationPrincipal, input: PaymentCreateInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
+    this.assertCreate(principal);
+    return this.store.createPayment(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, value: input });
+  }
+
+  async attachProof(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
+    this.assertCreate(principal);
+    const fileId = typeof command.metadata?.fileId === 'string' ? command.metadata.fileId : undefined;
+    if (command.action !== 'ATTACH_PROOF' || fileId === undefined) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'metadata.fileId', code: 'REQUIRED', message: 'Proof file id is required.' }] });
+    return this.store.attachProof(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, fileId });
+  }
+
+  async submitReview(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, requestId: string, client: PoolClient): Promise<PaymentRecord> {
+    this.assertCreate(principal);
+    return this.store.submitReview(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, paymentId, expectedVersion });
+  }
+
+  async review(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
+    this.assertReview(principal);
+    if (command.action !== 'APPROVE' && command.action !== 'REJECT') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'action', code: 'ENUM', message: 'Review action must be APPROVE or REJECT.' }] });
+    return this.store.review(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, paymentId, expectedVersion, action: command.action, ...(command.reason === undefined ? {} : { reason: command.reason }) });
+  }
+
+  async reverse(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
+    this.assertReview(principal);
+    if (command.action !== 'REVERSE') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'action', code: 'ENUM', message: 'Reverse action must be REVERSE.' }] });
+    return this.store.reverse(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, paymentId, expectedVersion, ...(command.reason === undefined ? {} : { reason: command.reason }) });
+  }
+
+  private assertRead(principal: AuthorizationPrincipal): void {
+    if (principal.status !== 'ACTIVE' || !principal.permissions.has('payment.read') || !hasOrganizationScope(principal)) throw new DomainProblemError('PERMISSION_DENIED', 403);
+  }
+
+  private assertCreate(principal: AuthorizationPrincipal): void {
+    if (principal.status !== 'ACTIVE' || !principal.permissions.has('payment.create') || !hasOrganizationScope(principal)) throw new DomainProblemError('PERMISSION_DENIED', 403);
+  }
+
+  private assertReview(principal: AuthorizationPrincipal): void {
+    if (principal.status !== 'ACTIVE' || !principal.permissions.has('payment.review') || !hasOrganizationScope(principal)) throw new DomainProblemError('PERMISSION_DENIED', 403);
+  }
+}
+
+function hasOrganizationScope(principal: AuthorizationPrincipal): boolean {
+  const scope = principal.scopes.get('PAYMENT') ?? principal.scopes.get('ORDER') ?? principal.scopes.get('ORGANIZATION');
+  return scope !== undefined && (scope.scopeType !== 'GROUP_SET' || scope.groupIds.length > 0);
+}

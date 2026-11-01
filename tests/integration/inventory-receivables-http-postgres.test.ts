@@ -1,0 +1,124 @@
+import 'reflect-metadata';
+import pg from 'pg';
+import type { FastifyInstance } from 'fastify';
+import { createApp } from '../../apps/api/src/main.js';
+import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
+
+describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
+  const organizationId = '00000000-0000-4000-8000-000000000701';
+  const actorId = '00000000-0000-4000-8000-000000000702';
+  let pool: pg.Pool | undefined;
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let actorCookie = '';
+  let actorCsrf = '';
+  let reviewerCookie = '';
+  let reviewerCsrf = '';
+
+  beforeAll(async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (databaseUrl === undefined) return;
+    pool = new pg.Pool({ connectionString: databaseUrl, max: 8 });
+    await seed(pool);
+    app = await createApp({
+      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 's'.repeat(32) },
+      authenticationProvider: new ControlledAuthenticationProvider([
+        { username: 'be-imp-05-actor@example.test', subject: 'be-imp-05-actor-subject', passwordHash: hashControlledPassword('pw') },
+        { username: 'be-imp-05-reviewer@example.test', subject: 'be-imp-05-reviewer-subject', passwordHash: hashControlledPassword('pw') },
+      ]),
+    });
+    await app.init();
+    const http = app.getHttpAdapter().getInstance();
+    [actorCookie, actorCsrf] = await login(http, 'be-imp-05-actor@example.test');
+    [reviewerCookie, reviewerCsrf] = await login(http, 'be-imp-05-reviewer@example.test');
+  });
+
+  afterAll(async () => { if (app !== undefined) await app.close(); if (pool !== undefined) await pool.end(); });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('posts inventory and atomically approves or rolls back deposit reservation', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const actorHeaders = { cookie: actorCookie, 'x-csrf-token': actorCsrf };
+    const reviewerHeaders = { cookie: reviewerCookie, 'x-csrf-token': reviewerCsrf };
+    const product = await http.inject({ method: 'POST', url: '/api/v1/products', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-product-1' }, payload: { name: 'Inventory Widget', productCode: 'BE-IMP-05-W', unit: 'PCS' } });
+    expect(product.statusCode).toBe(201);
+    const sku = await http.inject({ method: 'POST', url: '/api/v1/skus', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-sku-1' }, payload: { productId: product.json().id, skuCode: 'BE-IMP-05-SKU', name: 'Inventory Widget SKU', unit: 'PCS' } });
+    expect(sku.statusCode).toBe(201);
+    const customer = await http.inject({ method: 'POST', url: '/api/v1/customers', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-customer-1' }, payload: { name: 'Inventory Customer', ownerUserId: actorId } });
+    expect(customer.statusCode).toBe(201);
+    const order = await http.inject({ method: 'POST', url: '/api/v1/orders', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-order-1' }, payload: { customerId: customer.json().id, orderNo: 'BE-IMP-05-ORDER-1', currency: 'USD', lines: [{ skuId: sku.json().id, quantity: '2', unitPrice: '10.00' }] } });
+    expect(order.statusCode).toBe(201);
+    const receipt = await http.inject({ method: 'POST', url: '/api/v1/inventory/initial-receipts', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-receipt-1' }, payload: { operationType: 'INITIAL_RECEIPT', lines: [{ skuId: sku.json().id, quantity: '5', unit: 'PCS' }] } });
+    expect(receipt.statusCode).toBe(201);
+    const balance = await http.inject({ method: 'GET', url: '/api/v1/inventory/balances?page%5Bsize%5D=10', headers: { cookie: actorCookie } });
+    expect(balance.statusCode).toBe(200);
+    expect(balance.json().data).toEqual([expect.objectContaining({ skuId: sku.json().id, onHand: '5.000000', reserved: '0.000000', available: '5.000000' })]);
+    const payment = await http.inject({ method: 'POST', url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-payment-1' }, payload: { orderId: order.json().id, amount: '20.00', currency: 'USD', method: 'BANK_TRANSFER' } });
+    expect(payment.statusCode).toBe(201);
+    const submitted = await http.inject({ method: 'POST', url: '/api/v1/payments/' + payment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-submit-1', 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
+    expect(submitted.statusCode).toBe(200);
+    const approvedRequest = { method: 'POST' as const, url: '/api/v1/payments/' + payment.json().id + '/review', headers: { ...reviewerHeaders, 'idempotency-key': 'be-imp-05-approve-1', 'if-match': '"v2"' }, payload: { action: 'APPROVE' } };
+    const approved = await http.inject(approvedRequest);
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json()).toMatchObject({ status: 'PAID', orderId: order.json().id, version: 3 });
+    const approvedReplay = await http.inject(approvedRequest);
+    expect(approvedReplay.statusCode).toBe(200);
+    expect(approvedReplay.headers['idempotent-replay']).toBe('true');
+    const approvedBalance = await http.inject({ method: 'GET', url: '/api/v1/inventory/balances?page%5Bsize%5D=10', headers: { cookie: actorCookie } });
+    expect(approvedBalance.json().data).toEqual([expect.objectContaining({ reserved: '2.000000', available: '3.000000' })]);
+
+    const blockedReverse = await http.inject({ method: 'POST', url: '/api/v1/inventory/operations/' + receipt.json().id + '/reverse', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-reverse-blocked-1', 'if-match': '"v1"' }, payload: { operationType: 'REVERSAL', lines: [{ skuId: sku.json().id, quantity: '5', unit: 'PCS' }] } });
+    expect(blockedReverse.statusCode).toBe(409);
+    expect(blockedReverse.json()).toMatchObject({ code: 'REVERSAL_WOULD_VIOLATE_INVARIANT', meta: { violations: [expect.objectContaining({ skuId: sku.json().id, reserved: '2.000000' })] } });
+
+    const secondReceipt = await http.inject({ method: 'POST', url: '/api/v1/inventory/receipts', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-receipt-2' }, payload: { operationType: 'RECEIPT', lines: [{ skuId: sku.json().id, quantity: '1', unit: 'PCS' }] } });
+    expect(secondReceipt.statusCode).toBe(201);
+    const reversed = await http.inject({ method: 'POST', url: '/api/v1/inventory/operations/' + secondReceipt.json().id + '/reverse', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-reverse-2', 'if-match': '"v1"' }, payload: { operationType: 'REVERSAL', lines: [{ skuId: sku.json().id, quantity: '1', unit: 'PCS' }] } });
+    expect(reversed.statusCode).toBe(201);
+    expect(reversed.headers.location).toBe('/api/v1/inventory/operations/' + reversed.json().id);
+    expect(reversed.json()).toMatchObject({ operationType: 'REVERSAL', status: 'POSTED', lines: [expect.objectContaining({ quantity: '-1.000000', movementType: 'REVERSAL' })] });
+    const originalAfterReverse = await http.inject({ method: 'GET', url: '/api/v1/inventory/operations/' + secondReceipt.json().id, headers: { cookie: actorCookie } });
+    expect(originalAfterReverse.statusCode).toBe(200);
+    expect(originalAfterReverse.json()).toMatchObject({ status: 'REVERSED', reversalOperationId: reversed.json().id, reversalHref: '/api/v1/inventory/operations/' + reversed.json().id });
+    const repeatedReverse = await http.inject({ method: 'POST', url: '/api/v1/inventory/operations/' + secondReceipt.json().id + '/reverse', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-reverse-2-repeat', 'if-match': '"v2"' }, payload: { operationType: 'REVERSAL', lines: [{ skuId: sku.json().id, quantity: '1', unit: 'PCS' }] } });
+    expect(repeatedReverse.statusCode).toBe(409);
+    expect(repeatedReverse.json()).toMatchObject({ code: 'OPERATION_ALREADY_REVERSED', meta: { reversalOperationId: reversed.json().id } });
+    const balanceAfterReverse = await http.inject({ method: 'GET', url: '/api/v1/inventory/balances?page%5Bsize%5D=10', headers: { cookie: actorCookie } });
+    expect(balanceAfterReverse.json().data).toEqual([expect.objectContaining({ onHand: '5.000000', reserved: '2.000000', available: '3.000000' })]);
+
+    const insufficientOrder = await http.inject({ method: 'POST', url: '/api/v1/orders', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-order-2' }, payload: { customerId: customer.json().id, orderNo: 'BE-IMP-05-ORDER-2', currency: 'USD', lines: [{ skuId: sku.json().id, quantity: '10', unitPrice: '10.00' }] } });
+    const insufficientPayment = await http.inject({ method: 'POST', url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-payment-2' }, payload: { orderId: insufficientOrder.json().id, amount: '100.00', currency: 'USD', method: 'BANK_TRANSFER' } });
+    const insufficientSubmit = await http.inject({ method: 'POST', url: '/api/v1/payments/' + insufficientPayment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-submit-2', 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
+    expect(insufficientSubmit.statusCode).toBe(200);
+    const rejectedApproval = await http.inject({ method: 'POST', url: '/api/v1/payments/' + insufficientPayment.json().id + '/review', headers: { ...reviewerHeaders, 'idempotency-key': 'be-imp-05-approve-2', 'if-match': '"v2"' }, payload: { action: 'APPROVE' } });
+    expect(rejectedApproval.statusCode).toBe(409);
+    expect(rejectedApproval.json()).toMatchObject({ code: 'INVENTORY_INSUFFICIENT', meta: { shortages: [expect.objectContaining({ requested: '10.000000' })] } });
+    const unchanged = await pool.query<{ payment_status: string; order_stage: string; reservation_count: number; reserved: string }>('SELECT p.status AS payment_status,o.stage AS order_stage,(SELECT count(*)::int FROM inventory.reservation r WHERE r.payment_id=p.id) AS reservation_count,(SELECT reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2) AS reserved FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE p.id=$3', [organizationId, sku.json().id, insufficientPayment.json().id]);
+    expect(unchanged.rows[0]).toEqual({ payment_status: 'PENDING_REVIEW', order_stage: 'INITIAL_CONTACT', reservation_count: 0, reserved: '2.000000' });
+  });
+});
+
+async function login(http: FastifyInstance, username: string): Promise<[string, string]> {
+  const csrf = await http.inject({ method: 'GET', url: '/api/v1/auth/csrf' });
+  const bootstrapCookie = cookieFrom(csrf.headers['set-cookie']);
+  const csrfToken = csrf.json<{ csrfToken: string }>().csrfToken;
+  const login = await http.inject({ method: 'POST', url: '/api/v1/auth/sessions', headers: { cookie: bootstrapCookie, 'x-csrf-token': csrfToken }, payload: { provider: 'LOCAL_PASSWORD', username, password: 'pw' } });
+  expect(login.statusCode).toBe(201);
+  return [cookieFrom(login.headers['set-cookie']), login.json().csrfToken as string];
+}
+
+function cookieFrom(value: string | string[] | undefined): string { const first = Array.isArray(value) ? value[0] : value; return (first ?? '').split(';')[0] ?? ''; }
+
+async function seed(pool: pg.Pool): Promise<void> {
+  await pool.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [organizationIdForSeed(), 'be-imp-05', 'BE IMP 05']);
+  for (const [id, subject, username, roleBindingId, scopeIds] of [[actorIdForSeed(), 'be-imp-05-actor-subject', 'be-imp-05-actor@example.test', '00000000-0000-4000-8000-000000000708', ['00000000-0000-4000-8000-000000000709', '00000000-0000-4000-8000-00000000070a', '00000000-0000-4000-8000-00000000070b', '00000000-0000-4000-8000-00000000070c']], [reviewerIdForSeed(), 'be-imp-05-reviewer-subject', 'be-imp-05-reviewer@example.test', '00000000-0000-4000-8000-00000000070d', ['00000000-0000-4000-8000-00000000070e', '00000000-0000-4000-8000-00000000070f', '00000000-0000-4000-8000-000000000710', '00000000-0000-4000-8000-000000000711']]] as const) {
+    await pool.query('INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,\'LOCAL_PASSWORD\',$3,$4,$5) ON CONFLICT DO NOTHING', [id, organizationIdForSeed(), subject, username, username]);
+    await pool.query('INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [roleBindingId, organizationIdForSeed(), id, '00000000-0000-4000-8000-000000001001']);
+    for (const [scopeId, resourceType] of [[scopeIds[0], 'ORGANIZATION'], [scopeIds[1], 'CUSTOMER'], [scopeIds[2], 'ORDER'], [scopeIds[3], 'INVENTORY']] as const) await pool.query('INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,$4,\'ALL_ORG\') ON CONFLICT DO NOTHING', [scopeId, organizationIdForSeed(), id, resourceType]);
+  }
+  await pool.query('INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [groupIdForSeed(), organizationIdForSeed(), 'BE-IMP-05-GROUP', 'BE IMP 05 Group']);
+  await pool.query('INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary) VALUES ($1,$2,$3,$4,true) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000705', organizationIdForSeed(), actorIdForSeed(), groupIdForSeed()]);
+}
+function organizationIdForSeed(): string { return '00000000-0000-4000-8000-000000000701'; }
+function actorIdForSeed(): string { return '00000000-0000-4000-8000-000000000702'; }
+function reviewerIdForSeed(): string { return '00000000-0000-4000-8000-000000000703'; }
+function groupIdForSeed(): string { return '00000000-0000-4000-8000-000000000704'; }
