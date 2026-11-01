@@ -288,11 +288,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/inventory/issues": {
+    "/inventory/reservations/{reservationId}/issue": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                reservationId: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -604,7 +606,8 @@ export interface components {
         PublicInventoryReverseReasonCodeV2: "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION";
         /** @enum {string} */
         InventoryOwnerReasonCodeV2: "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY";
-        InventoryOperationReasonCodeV2: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY");
+        /** @enum {string} */
+        InventoryOperationReasonCodeV2: "STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY";
         /** @enum {string} */
         InventoryReasonCodeV2: "STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION";
         InventoryReleaseReasonCodeV2: ("USER_RELEASE" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY");
@@ -955,7 +958,7 @@ export interface components {
             operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
             /** @enum {string} */
             status: "POSTED" | "REVERSED";
-            reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+            reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
             note: string | null;
             reservationId: string | null;
             reversalOfOperationId: string | null;
@@ -1099,7 +1102,7 @@ export interface components {
                 operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                 /** @enum {string} */
                 status: "POSTED" | "REVERSED";
-                reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                 note: string | null;
                 reservationId: string | null;
                 reversalOfOperationId: string | null;
@@ -1373,6 +1376,8 @@ export interface components {
             /** @constant */
             action?: "APPROVE";
             /** @constant */
+            fromStatus?: "PENDING_REVIEW";
+            /** @constant */
             toStatus?: "APPROVED";
             reason?: null;
         }) | ({
@@ -1393,6 +1398,8 @@ export interface components {
         } & {
             /** @constant */
             action?: "REJECT";
+            /** @constant */
+            fromStatus?: "PENDING_REVIEW";
             /** @constant */
             toStatus?: "REJECTED";
             reason?: string;
@@ -1415,6 +1422,8 @@ export interface components {
         } & {
             /** @constant */
             action?: "REVERSE";
+            /** @constant */
+            fromStatus?: "APPROVED";
             /** @constant */
             toStatus?: "REVERSED";
             reason?: string;
@@ -1480,6 +1489,8 @@ export interface components {
             /** @constant */
             action?: "APPROVE";
             /** @constant */
+            fromStatus?: "PENDING_REVIEW";
+            /** @constant */
             toStatus?: "APPROVED";
             reason?: null;
         };
@@ -1501,6 +1512,8 @@ export interface components {
         } & {
             /** @constant */
             action?: "REJECT";
+            /** @constant */
+            fromStatus?: "PENDING_REVIEW";
             /** @constant */
             toStatus?: "REJECTED";
             reason?: string;
@@ -1524,6 +1537,8 @@ export interface components {
         } & {
             /** @constant */
             action?: "REVERSE";
+            /** @constant */
+            fromStatus?: "APPROVED";
             /** @constant */
             toStatus?: "REVERSED";
             reason?: string;
@@ -1556,120 +1571,6 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-            proofs?: {
-                /** Format: uuid */
-                id: string;
-                /** Format: uuid */
-                fileId: string;
-                fileHref: string;
-                /** Format: uuid */
-                attachedBy: string;
-                /** Format: date-time */
-                attachedAt: string;
-            }[];
-            reviewHistory?: (({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "SUBMIT_REVIEW";
-                /** @constant */
-                fromStatus?: "PENDING";
-                /** @constant */
-                toStatus?: "PENDING_REVIEW";
-                reason?: null;
-                note?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "APPROVE";
-                /** @constant */
-                toStatus?: "APPROVED";
-                reason?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "REJECT";
-                /** @constant */
-                toStatus?: "REJECTED";
-                reason?: string;
-                note?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "REVERSE";
-                /** @constant */
-                toStatus?: "REVERSED";
-                reason?: string;
-                note?: null;
-            }))[];
-            summary?: {
-                currency: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedDepositAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedBalanceAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedRefundAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                netApprovedAmount: string;
-                proofCount: number;
-                reviewCount: number;
-            };
         };
         PaymentCoreV2: {
             /** Format: uuid */
@@ -1698,120 +1599,6 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-            proofs?: {
-                /** Format: uuid */
-                id: string;
-                /** Format: uuid */
-                fileId: string;
-                fileHref: string;
-                /** Format: uuid */
-                attachedBy: string;
-                /** Format: date-time */
-                attachedAt: string;
-            }[];
-            reviewHistory?: (({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "SUBMIT_REVIEW";
-                /** @constant */
-                fromStatus?: "PENDING";
-                /** @constant */
-                toStatus?: "PENDING_REVIEW";
-                reason?: null;
-                note?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "APPROVE";
-                /** @constant */
-                toStatus?: "APPROVED";
-                reason?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "REJECT";
-                /** @constant */
-                toStatus?: "REJECTED";
-                reason?: string;
-                note?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "REVERSE";
-                /** @constant */
-                toStatus?: "REVERSED";
-                reason?: string;
-                note?: null;
-            }))[];
-            summary?: {
-                currency: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedDepositAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedBalanceAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedRefundAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                netApprovedAmount: string;
-                proofCount: number;
-                reviewCount: number;
-            };
         };
         PaymentDetailV2: {
             /** Format: uuid */
@@ -1840,120 +1627,6 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-            proofs?: {
-                /** Format: uuid */
-                id: string;
-                /** Format: uuid */
-                fileId: string;
-                fileHref: string;
-                /** Format: uuid */
-                attachedBy: string;
-                /** Format: date-time */
-                attachedAt: string;
-            }[];
-            reviewHistory?: (({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "SUBMIT_REVIEW";
-                /** @constant */
-                fromStatus?: "PENDING";
-                /** @constant */
-                toStatus?: "PENDING_REVIEW";
-                reason?: null;
-                note?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "APPROVE";
-                /** @constant */
-                toStatus?: "APPROVED";
-                reason?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "REJECT";
-                /** @constant */
-                toStatus?: "REJECTED";
-                reason?: string;
-                note?: null;
-            }) | ({
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                /** @enum {string} */
-                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                /** @enum {string} */
-                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                reason: string | null;
-                note: string | null;
-                /** Format: uuid */
-                actorUserId: string;
-                /** Format: date-time */
-                occurredAt: string;
-            } & {
-                /** @constant */
-                action?: "REVERSE";
-                /** @constant */
-                toStatus?: "REVERSED";
-                reason?: string;
-                note?: null;
-            }))[];
-            summary?: {
-                currency: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedDepositAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedBalanceAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                approvedRefundAmount: string;
-                /** @description Canonical non-negative numeric(19,4) amount */
-                netApprovedAmount: string;
-                proofCount: number;
-                reviewCount: number;
-            };
         } & {
             proofs: {
                 /** Format: uuid */
@@ -2009,6 +1682,8 @@ export interface components {
                 /** @constant */
                 action?: "APPROVE";
                 /** @constant */
+                fromStatus?: "PENDING_REVIEW";
+                /** @constant */
                 toStatus?: "APPROVED";
                 reason?: null;
             }) | ({
@@ -2029,6 +1704,8 @@ export interface components {
             } & {
                 /** @constant */
                 action?: "REJECT";
+                /** @constant */
+                fromStatus?: "PENDING_REVIEW";
                 /** @constant */
                 toStatus?: "REJECTED";
                 reason?: string;
@@ -2051,6 +1728,8 @@ export interface components {
             } & {
                 /** @constant */
                 action?: "REVERSE";
+                /** @constant */
+                fromStatus?: "APPROVED";
                 /** @constant */
                 toStatus?: "REVERSED";
                 reason?: string;
@@ -2100,27 +1779,25 @@ export interface components {
             lines: {
                 /** Format: uuid */
                 reservationLineId: string;
-                /** @description Positive numeric(18,6): at most 12 integer and 6 fractional digits */
+                /** @description Canonical positive numeric(18,6) quantity */
                 quantity: string;
             }[];
         };
         InventoryReservationIssueLineRequestV2: {
             /** Format: uuid */
             reservationLineId: string;
-            /** @description Positive numeric(18,6): at most 12 integer and 6 fractional digits */
+            /** @description Canonical positive numeric(18,6) quantity */
             quantity: string;
         };
         InventoryReservationIssueRequestV2: {
             /** @constant */
             action: "ISSUE";
             /** Format: uuid */
-            reservationId: string;
-            /** Format: uuid */
             deliveryId?: string;
             lines: {
                 /** Format: uuid */
                 reservationLineId: string;
-                /** @description Positive numeric(18,6): at most 12 integer and 6 fractional digits */
+                /** @description Canonical positive numeric(18,6) quantity */
                 quantity: string;
             }[];
         };
@@ -2404,120 +2081,6 @@ export interface components {
                 createdAt: string;
                 /** Format: date-time */
                 updatedAt: string;
-                proofs?: {
-                    /** Format: uuid */
-                    id: string;
-                    /** Format: uuid */
-                    fileId: string;
-                    fileHref: string;
-                    /** Format: uuid */
-                    attachedBy: string;
-                    /** Format: date-time */
-                    attachedAt: string;
-                }[];
-                reviewHistory?: (({
-                    /** Format: uuid */
-                    id: string;
-                    /** @enum {string} */
-                    action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                    /** @enum {string} */
-                    fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    /** @enum {string} */
-                    toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    reason: string | null;
-                    note: string | null;
-                    /** Format: uuid */
-                    actorUserId: string;
-                    /** Format: date-time */
-                    occurredAt: string;
-                } & {
-                    /** @constant */
-                    action?: "SUBMIT_REVIEW";
-                    /** @constant */
-                    fromStatus?: "PENDING";
-                    /** @constant */
-                    toStatus?: "PENDING_REVIEW";
-                    reason?: null;
-                    note?: null;
-                }) | ({
-                    /** Format: uuid */
-                    id: string;
-                    /** @enum {string} */
-                    action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                    /** @enum {string} */
-                    fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    /** @enum {string} */
-                    toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    reason: string | null;
-                    note: string | null;
-                    /** Format: uuid */
-                    actorUserId: string;
-                    /** Format: date-time */
-                    occurredAt: string;
-                } & {
-                    /** @constant */
-                    action?: "APPROVE";
-                    /** @constant */
-                    toStatus?: "APPROVED";
-                    reason?: null;
-                }) | ({
-                    /** Format: uuid */
-                    id: string;
-                    /** @enum {string} */
-                    action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                    /** @enum {string} */
-                    fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    /** @enum {string} */
-                    toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    reason: string | null;
-                    note: string | null;
-                    /** Format: uuid */
-                    actorUserId: string;
-                    /** Format: date-time */
-                    occurredAt: string;
-                } & {
-                    /** @constant */
-                    action?: "REJECT";
-                    /** @constant */
-                    toStatus?: "REJECTED";
-                    reason?: string;
-                    note?: null;
-                }) | ({
-                    /** Format: uuid */
-                    id: string;
-                    /** @enum {string} */
-                    action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                    /** @enum {string} */
-                    fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    /** @enum {string} */
-                    toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                    reason: string | null;
-                    note: string | null;
-                    /** Format: uuid */
-                    actorUserId: string;
-                    /** Format: date-time */
-                    occurredAt: string;
-                } & {
-                    /** @constant */
-                    action?: "REVERSE";
-                    /** @constant */
-                    toStatus?: "REVERSED";
-                    reason?: string;
-                    note?: null;
-                }))[];
-                summary?: {
-                    currency: string;
-                    /** @description Canonical non-negative numeric(19,4) amount */
-                    approvedDepositAmount: string;
-                    /** @description Canonical non-negative numeric(19,4) amount */
-                    approvedBalanceAmount: string;
-                    /** @description Canonical non-negative numeric(19,4) amount */
-                    approvedRefundAmount: string;
-                    /** @description Canonical non-negative numeric(19,4) amount */
-                    netApprovedAmount: string;
-                    proofCount: number;
-                    reviewCount: number;
-                };
             }[];
             page: {
                 nextCursor: string | null;
@@ -30396,7 +29959,7 @@ export interface components {
                         operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                         /** @enum {string} */
                         status: "POSTED" | "REVERSED";
-                        reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                        reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                         note: string | null;
                         reservationId: string | null;
                         reversalOfOperationId: string | null;
@@ -30613,7 +30176,7 @@ export interface components {
                     operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                     /** @enum {string} */
                     status: "POSTED" | "REVERSED";
-                    reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                    reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                     note: string | null;
                     reservationId: string | null;
                     reversalOfOperationId: string | null;
@@ -30734,7 +30297,7 @@ export interface components {
                     operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                     /** @enum {string} */
                     status: "POSTED" | "REVERSED";
-                    reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                    reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                     note: string | null;
                     reservationId: string | null;
                     reversalOfOperationId: string | null;
@@ -30870,120 +30433,6 @@ export interface components {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
-                        proofs?: {
-                            /** Format: uuid */
-                            id: string;
-                            /** Format: uuid */
-                            fileId: string;
-                            fileHref: string;
-                            /** Format: uuid */
-                            attachedBy: string;
-                            /** Format: date-time */
-                            attachedAt: string;
-                        }[];
-                        reviewHistory?: (({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "SUBMIT_REVIEW";
-                            /** @constant */
-                            fromStatus?: "PENDING";
-                            /** @constant */
-                            toStatus?: "PENDING_REVIEW";
-                            reason?: null;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "APPROVE";
-                            /** @constant */
-                            toStatus?: "APPROVED";
-                            reason?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REJECT";
-                            /** @constant */
-                            toStatus?: "REJECTED";
-                            reason?: string;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REVERSE";
-                            /** @constant */
-                            toStatus?: "REVERSED";
-                            reason?: string;
-                            note?: null;
-                        }))[];
-                        summary?: {
-                            currency: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedDepositAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedBalanceAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedRefundAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            netApprovedAmount: string;
-                            proofCount: number;
-                            reviewCount: number;
-                        };
                     }[];
                     page: {
                         nextCursor: string | null;
@@ -31028,120 +30477,6 @@ export interface components {
                     createdAt: string;
                     /** Format: date-time */
                     updatedAt: string;
-                    proofs?: {
-                        /** Format: uuid */
-                        id: string;
-                        /** Format: uuid */
-                        fileId: string;
-                        fileHref: string;
-                        /** Format: uuid */
-                        attachedBy: string;
-                        /** Format: date-time */
-                        attachedAt: string;
-                    }[];
-                    reviewHistory?: (({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "SUBMIT_REVIEW";
-                        /** @constant */
-                        fromStatus?: "PENDING";
-                        /** @constant */
-                        toStatus?: "PENDING_REVIEW";
-                        reason?: null;
-                        note?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "APPROVE";
-                        /** @constant */
-                        toStatus?: "APPROVED";
-                        reason?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "REJECT";
-                        /** @constant */
-                        toStatus?: "REJECTED";
-                        reason?: string;
-                        note?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "REVERSE";
-                        /** @constant */
-                        toStatus?: "REVERSED";
-                        reason?: string;
-                        note?: null;
-                    }))[];
-                    summary?: {
-                        currency: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedDepositAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedBalanceAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedRefundAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        netApprovedAmount: string;
-                        proofCount: number;
-                        reviewCount: number;
-                    };
                 } & {
                     proofs: {
                         /** Format: uuid */
@@ -31197,6 +30532,8 @@ export interface components {
                         /** @constant */
                         action?: "APPROVE";
                         /** @constant */
+                        fromStatus?: "PENDING_REVIEW";
+                        /** @constant */
                         toStatus?: "APPROVED";
                         reason?: null;
                     }) | ({
@@ -31217,6 +30554,8 @@ export interface components {
                     } & {
                         /** @constant */
                         action?: "REJECT";
+                        /** @constant */
+                        fromStatus?: "PENDING_REVIEW";
                         /** @constant */
                         toStatus?: "REJECTED";
                         reason?: string;
@@ -31239,6 +30578,8 @@ export interface components {
                     } & {
                         /** @constant */
                         action?: "REVERSE";
+                        /** @constant */
+                        fromStatus?: "APPROVED";
                         /** @constant */
                         toStatus?: "REVERSED";
                         reason?: string;
@@ -31298,120 +30639,6 @@ export interface components {
                     createdAt: string;
                     /** Format: date-time */
                     updatedAt: string;
-                    proofs?: {
-                        /** Format: uuid */
-                        id: string;
-                        /** Format: uuid */
-                        fileId: string;
-                        fileHref: string;
-                        /** Format: uuid */
-                        attachedBy: string;
-                        /** Format: date-time */
-                        attachedAt: string;
-                    }[];
-                    reviewHistory?: (({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "SUBMIT_REVIEW";
-                        /** @constant */
-                        fromStatus?: "PENDING";
-                        /** @constant */
-                        toStatus?: "PENDING_REVIEW";
-                        reason?: null;
-                        note?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "APPROVE";
-                        /** @constant */
-                        toStatus?: "APPROVED";
-                        reason?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "REJECT";
-                        /** @constant */
-                        toStatus?: "REJECTED";
-                        reason?: string;
-                        note?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "REVERSE";
-                        /** @constant */
-                        toStatus?: "REVERSED";
-                        reason?: string;
-                        note?: null;
-                    }))[];
-                    summary?: {
-                        currency: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedDepositAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedBalanceAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedRefundAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        netApprovedAmount: string;
-                        proofCount: number;
-                        reviewCount: number;
-                    };
                 } & {
                     proofs: {
                         /** Format: uuid */
@@ -31467,6 +30694,8 @@ export interface components {
                         /** @constant */
                         action?: "APPROVE";
                         /** @constant */
+                        fromStatus?: "PENDING_REVIEW";
+                        /** @constant */
                         toStatus?: "APPROVED";
                         reason?: null;
                     }) | ({
@@ -31487,6 +30716,8 @@ export interface components {
                     } & {
                         /** @constant */
                         action?: "REJECT";
+                        /** @constant */
+                        fromStatus?: "PENDING_REVIEW";
                         /** @constant */
                         toStatus?: "REJECTED";
                         reason?: string;
@@ -31509,6 +30740,8 @@ export interface components {
                     } & {
                         /** @constant */
                         action?: "REVERSE";
+                        /** @constant */
+                        fromStatus?: "APPROVED";
                         /** @constant */
                         toStatus?: "REVERSED";
                         reason?: string;
@@ -31568,120 +30801,6 @@ export interface components {
                     createdAt: string;
                     /** Format: date-time */
                     updatedAt: string;
-                    proofs?: {
-                        /** Format: uuid */
-                        id: string;
-                        /** Format: uuid */
-                        fileId: string;
-                        fileHref: string;
-                        /** Format: uuid */
-                        attachedBy: string;
-                        /** Format: date-time */
-                        attachedAt: string;
-                    }[];
-                    reviewHistory?: (({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "SUBMIT_REVIEW";
-                        /** @constant */
-                        fromStatus?: "PENDING";
-                        /** @constant */
-                        toStatus?: "PENDING_REVIEW";
-                        reason?: null;
-                        note?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "APPROVE";
-                        /** @constant */
-                        toStatus?: "APPROVED";
-                        reason?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "REJECT";
-                        /** @constant */
-                        toStatus?: "REJECTED";
-                        reason?: string;
-                        note?: null;
-                    }) | ({
-                        /** Format: uuid */
-                        id: string;
-                        /** @enum {string} */
-                        action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                        /** @enum {string} */
-                        fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        /** @enum {string} */
-                        toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                        reason: string | null;
-                        note: string | null;
-                        /** Format: uuid */
-                        actorUserId: string;
-                        /** Format: date-time */
-                        occurredAt: string;
-                    } & {
-                        /** @constant */
-                        action?: "REVERSE";
-                        /** @constant */
-                        toStatus?: "REVERSED";
-                        reason?: string;
-                        note?: null;
-                    }))[];
-                    summary?: {
-                        currency: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedDepositAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedBalanceAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        approvedRefundAmount: string;
-                        /** @description Canonical non-negative numeric(19,4) amount */
-                        netApprovedAmount: string;
-                        proofCount: number;
-                        reviewCount: number;
-                    };
                 } & {
                     proofs: {
                         /** Format: uuid */
@@ -31737,6 +30856,8 @@ export interface components {
                         /** @constant */
                         action?: "APPROVE";
                         /** @constant */
+                        fromStatus?: "PENDING_REVIEW";
+                        /** @constant */
                         toStatus?: "APPROVED";
                         reason?: null;
                     }) | ({
@@ -31757,6 +30878,8 @@ export interface components {
                     } & {
                         /** @constant */
                         action?: "REJECT";
+                        /** @constant */
+                        fromStatus?: "PENDING_REVIEW";
                         /** @constant */
                         toStatus?: "REJECTED";
                         reason?: string;
@@ -31779,6 +30902,8 @@ export interface components {
                     } & {
                         /** @constant */
                         action?: "REVERSE";
+                        /** @constant */
+                        fromStatus?: "APPROVED";
                         /** @constant */
                         toStatus?: "REVERSED";
                         reason?: string;
@@ -32140,7 +31265,7 @@ export interface components {
                     lines: {
                         /** Format: uuid */
                         reservationLineId: string;
-                        /** @description Positive numeric(18,6): at most 12 integer and 6 fractional digits */
+                        /** @description Canonical positive numeric(18,6) quantity */
                         quantity: string;
                     }[];
                 };
@@ -32152,13 +31277,11 @@ export interface components {
                     /** @constant */
                     action: "ISSUE";
                     /** Format: uuid */
-                    reservationId: string;
-                    /** Format: uuid */
                     deliveryId?: string;
                     lines: {
                         /** Format: uuid */
                         reservationLineId: string;
-                        /** @description Positive numeric(18,6): at most 12 integer and 6 fractional digits */
+                        /** @description Canonical positive numeric(18,6) quantity */
                         quantity: string;
                     }[];
                 };
@@ -52538,7 +51661,7 @@ export interface operations {
                     lines: {
                         /** Format: uuid */
                         reservationLineId: string;
-                        /** @description Positive numeric(18,6): at most 12 integer and 6 fractional digits */
+                        /** @description Canonical positive numeric(18,6) quantity */
                         quantity: string;
                     }[];
                 };
@@ -52601,7 +51724,7 @@ export interface operations {
                             operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                             /** @enum {string} */
                             status: "POSTED" | "REVERSED";
-                            reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                            reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                             note: string | null;
                             reservationId: string | null;
                             reversalOfOperationId: string | null;
@@ -53692,7 +52815,9 @@ export interface operations {
                 "If-Match": string;
                 "X-Request-ID": string;
             };
-            path?: never;
+            path: {
+                reservationId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -53701,13 +52826,11 @@ export interface operations {
                     /** @constant */
                     action: "ISSUE";
                     /** Format: uuid */
-                    reservationId: string;
-                    /** Format: uuid */
                     deliveryId?: string;
                     lines: {
                         /** Format: uuid */
                         reservationLineId: string;
-                        /** @description Positive numeric(18,6): at most 12 integer and 6 fractional digits */
+                        /** @description Canonical positive numeric(18,6) quantity */
                         quantity: string;
                     }[];
                 };
@@ -53770,7 +52893,7 @@ export interface operations {
                             operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                             /** @enum {string} */
                             status: "POSTED" | "REVERSED";
-                            reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                            reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                             note: string | null;
                             reservationId: string | null;
                             reversalOfOperationId: string | null;
@@ -56480,7 +55603,7 @@ export interface operations {
                         operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                         /** @enum {string} */
                         status: "POSTED" | "REVERSED";
-                        reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                        reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                         note: string | null;
                         reservationId: string | null;
                         reversalOfOperationId: string | null;
@@ -56903,7 +56026,7 @@ export interface operations {
                         operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                         /** @enum {string} */
                         status: "POSTED" | "REVERSED";
-                        reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                        reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                         note: string | null;
                         reservationId: string | null;
                         reversalOfOperationId: string | null;
@@ -57959,7 +57082,7 @@ export interface operations {
                         operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                         /** @enum {string} */
                         status: "POSTED" | "REVERSED";
-                        reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                        reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                         note: string | null;
                         reservationId: string | null;
                         reversalOfOperationId: string | null;
@@ -59017,7 +58140,7 @@ export interface operations {
                         operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                         /** @enum {string} */
                         status: "POSTED" | "REVERSED";
-                        reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                        reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                         note: string | null;
                         reservationId: string | null;
                         reversalOfOperationId: string | null;
@@ -60070,7 +59193,7 @@ export interface operations {
                         operationType: "INITIAL_RECEIPT" | "RECEIPT" | "ADJUSTMENT" | "RESERVATION" | "RELEASE" | "EXPIRY_RELEASE" | "ISSUE" | "REVERSAL";
                         /** @enum {string} */
                         status: "POSTED" | "REVERSED";
-                        reasonCode: (("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION") | ("USER_RELEASE" | "DATA_CORRECTION") | ("DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "DATA_CORRECTION") | ("ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY")) | null;
+                        reasonCode: ("STOCK_COUNT_CORRECTION" | "DAMAGE" | "LOSS" | "FOUND" | "DATA_CORRECTION" | "USER_RELEASE" | "DUPLICATE_ENTRY" | "WRONG_QUANTITY" | "WRONG_SKU_LOCATION" | "ORDER_CANCEL" | "ORDER_DECREASE" | "PAYMENT_REVERSE" | "EXPIRY") | null;
                         note: string | null;
                         reservationId: string | null;
                         reversalOfOperationId: string | null;
@@ -61205,120 +60328,6 @@ export interface operations {
                             createdAt: string;
                             /** Format: date-time */
                             updatedAt: string;
-                            proofs?: {
-                                /** Format: uuid */
-                                id: string;
-                                /** Format: uuid */
-                                fileId: string;
-                                fileHref: string;
-                                /** Format: uuid */
-                                attachedBy: string;
-                                /** Format: date-time */
-                                attachedAt: string;
-                            }[];
-                            reviewHistory?: (({
-                                /** Format: uuid */
-                                id: string;
-                                /** @enum {string} */
-                                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                                /** @enum {string} */
-                                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                /** @enum {string} */
-                                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                reason: string | null;
-                                note: string | null;
-                                /** Format: uuid */
-                                actorUserId: string;
-                                /** Format: date-time */
-                                occurredAt: string;
-                            } & {
-                                /** @constant */
-                                action?: "SUBMIT_REVIEW";
-                                /** @constant */
-                                fromStatus?: "PENDING";
-                                /** @constant */
-                                toStatus?: "PENDING_REVIEW";
-                                reason?: null;
-                                note?: null;
-                            }) | ({
-                                /** Format: uuid */
-                                id: string;
-                                /** @enum {string} */
-                                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                                /** @enum {string} */
-                                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                /** @enum {string} */
-                                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                reason: string | null;
-                                note: string | null;
-                                /** Format: uuid */
-                                actorUserId: string;
-                                /** Format: date-time */
-                                occurredAt: string;
-                            } & {
-                                /** @constant */
-                                action?: "APPROVE";
-                                /** @constant */
-                                toStatus?: "APPROVED";
-                                reason?: null;
-                            }) | ({
-                                /** Format: uuid */
-                                id: string;
-                                /** @enum {string} */
-                                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                                /** @enum {string} */
-                                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                /** @enum {string} */
-                                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                reason: string | null;
-                                note: string | null;
-                                /** Format: uuid */
-                                actorUserId: string;
-                                /** Format: date-time */
-                                occurredAt: string;
-                            } & {
-                                /** @constant */
-                                action?: "REJECT";
-                                /** @constant */
-                                toStatus?: "REJECTED";
-                                reason?: string;
-                                note?: null;
-                            }) | ({
-                                /** Format: uuid */
-                                id: string;
-                                /** @enum {string} */
-                                action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                                /** @enum {string} */
-                                fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                /** @enum {string} */
-                                toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                                reason: string | null;
-                                note: string | null;
-                                /** Format: uuid */
-                                actorUserId: string;
-                                /** Format: date-time */
-                                occurredAt: string;
-                            } & {
-                                /** @constant */
-                                action?: "REVERSE";
-                                /** @constant */
-                                toStatus?: "REVERSED";
-                                reason?: string;
-                                note?: null;
-                            }))[];
-                            summary?: {
-                                currency: string;
-                                /** @description Canonical non-negative numeric(19,4) amount */
-                                approvedDepositAmount: string;
-                                /** @description Canonical non-negative numeric(19,4) amount */
-                                approvedBalanceAmount: string;
-                                /** @description Canonical non-negative numeric(19,4) amount */
-                                approvedRefundAmount: string;
-                                /** @description Canonical non-negative numeric(19,4) amount */
-                                netApprovedAmount: string;
-                                proofCount: number;
-                                reviewCount: number;
-                            };
                         }[];
                         page: {
                             nextCursor: string | null;
@@ -61657,120 +60666,6 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
-                        proofs?: {
-                            /** Format: uuid */
-                            id: string;
-                            /** Format: uuid */
-                            fileId: string;
-                            fileHref: string;
-                            /** Format: uuid */
-                            attachedBy: string;
-                            /** Format: date-time */
-                            attachedAt: string;
-                        }[];
-                        reviewHistory?: (({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "SUBMIT_REVIEW";
-                            /** @constant */
-                            fromStatus?: "PENDING";
-                            /** @constant */
-                            toStatus?: "PENDING_REVIEW";
-                            reason?: null;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "APPROVE";
-                            /** @constant */
-                            toStatus?: "APPROVED";
-                            reason?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REJECT";
-                            /** @constant */
-                            toStatus?: "REJECTED";
-                            reason?: string;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REVERSE";
-                            /** @constant */
-                            toStatus?: "REVERSED";
-                            reason?: string;
-                            note?: null;
-                        }))[];
-                        summary?: {
-                            currency: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedDepositAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedBalanceAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedRefundAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            netApprovedAmount: string;
-                            proofCount: number;
-                            reviewCount: number;
-                        };
                     } & {
                         proofs: {
                             /** Format: uuid */
@@ -61826,6 +60721,8 @@ export interface operations {
                             /** @constant */
                             action?: "APPROVE";
                             /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
+                            /** @constant */
                             toStatus?: "APPROVED";
                             reason?: null;
                         }) | ({
@@ -61846,6 +60743,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REJECT";
+                            /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
                             /** @constant */
                             toStatus?: "REJECTED";
                             reason?: string;
@@ -61868,6 +60767,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REVERSE";
+                            /** @constant */
+                            fromStatus?: "APPROVED";
                             /** @constant */
                             toStatus?: "REVERSED";
                             reason?: string;
@@ -62844,120 +61745,6 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
-                        proofs?: {
-                            /** Format: uuid */
-                            id: string;
-                            /** Format: uuid */
-                            fileId: string;
-                            fileHref: string;
-                            /** Format: uuid */
-                            attachedBy: string;
-                            /** Format: date-time */
-                            attachedAt: string;
-                        }[];
-                        reviewHistory?: (({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "SUBMIT_REVIEW";
-                            /** @constant */
-                            fromStatus?: "PENDING";
-                            /** @constant */
-                            toStatus?: "PENDING_REVIEW";
-                            reason?: null;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "APPROVE";
-                            /** @constant */
-                            toStatus?: "APPROVED";
-                            reason?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REJECT";
-                            /** @constant */
-                            toStatus?: "REJECTED";
-                            reason?: string;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REVERSE";
-                            /** @constant */
-                            toStatus?: "REVERSED";
-                            reason?: string;
-                            note?: null;
-                        }))[];
-                        summary?: {
-                            currency: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedDepositAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedBalanceAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedRefundAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            netApprovedAmount: string;
-                            proofCount: number;
-                            reviewCount: number;
-                        };
                     } & {
                         proofs: {
                             /** Format: uuid */
@@ -63013,6 +61800,8 @@ export interface operations {
                             /** @constant */
                             action?: "APPROVE";
                             /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
+                            /** @constant */
                             toStatus?: "APPROVED";
                             reason?: null;
                         }) | ({
@@ -63033,6 +61822,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REJECT";
+                            /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
                             /** @constant */
                             toStatus?: "REJECTED";
                             reason?: string;
@@ -63055,6 +61846,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REVERSE";
+                            /** @constant */
+                            fromStatus?: "APPROVED";
                             /** @constant */
                             toStatus?: "REVERSED";
                             reason?: string;
@@ -63412,120 +62205,6 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
-                        proofs?: {
-                            /** Format: uuid */
-                            id: string;
-                            /** Format: uuid */
-                            fileId: string;
-                            fileHref: string;
-                            /** Format: uuid */
-                            attachedBy: string;
-                            /** Format: date-time */
-                            attachedAt: string;
-                        }[];
-                        reviewHistory?: (({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "SUBMIT_REVIEW";
-                            /** @constant */
-                            fromStatus?: "PENDING";
-                            /** @constant */
-                            toStatus?: "PENDING_REVIEW";
-                            reason?: null;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "APPROVE";
-                            /** @constant */
-                            toStatus?: "APPROVED";
-                            reason?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REJECT";
-                            /** @constant */
-                            toStatus?: "REJECTED";
-                            reason?: string;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REVERSE";
-                            /** @constant */
-                            toStatus?: "REVERSED";
-                            reason?: string;
-                            note?: null;
-                        }))[];
-                        summary?: {
-                            currency: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedDepositAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedBalanceAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedRefundAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            netApprovedAmount: string;
-                            proofCount: number;
-                            reviewCount: number;
-                        };
                     } & {
                         proofs: {
                             /** Format: uuid */
@@ -63581,6 +62260,8 @@ export interface operations {
                             /** @constant */
                             action?: "APPROVE";
                             /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
+                            /** @constant */
                             toStatus?: "APPROVED";
                             reason?: null;
                         }) | ({
@@ -63601,6 +62282,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REJECT";
+                            /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
                             /** @constant */
                             toStatus?: "REJECTED";
                             reason?: string;
@@ -63623,6 +62306,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REVERSE";
+                            /** @constant */
+                            fromStatus?: "APPROVED";
                             /** @constant */
                             toStatus?: "REVERSED";
                             reason?: string;
@@ -64686,120 +63371,6 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
-                        proofs?: {
-                            /** Format: uuid */
-                            id: string;
-                            /** Format: uuid */
-                            fileId: string;
-                            fileHref: string;
-                            /** Format: uuid */
-                            attachedBy: string;
-                            /** Format: date-time */
-                            attachedAt: string;
-                        }[];
-                        reviewHistory?: (({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "SUBMIT_REVIEW";
-                            /** @constant */
-                            fromStatus?: "PENDING";
-                            /** @constant */
-                            toStatus?: "PENDING_REVIEW";
-                            reason?: null;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "APPROVE";
-                            /** @constant */
-                            toStatus?: "APPROVED";
-                            reason?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REJECT";
-                            /** @constant */
-                            toStatus?: "REJECTED";
-                            reason?: string;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REVERSE";
-                            /** @constant */
-                            toStatus?: "REVERSED";
-                            reason?: string;
-                            note?: null;
-                        }))[];
-                        summary?: {
-                            currency: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedDepositAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedBalanceAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedRefundAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            netApprovedAmount: string;
-                            proofCount: number;
-                            reviewCount: number;
-                        };
                     } & {
                         proofs: {
                             /** Format: uuid */
@@ -64855,6 +63426,8 @@ export interface operations {
                             /** @constant */
                             action?: "APPROVE";
                             /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
+                            /** @constant */
                             toStatus?: "APPROVED";
                             reason?: null;
                         }) | ({
@@ -64875,6 +63448,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REJECT";
+                            /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
                             /** @constant */
                             toStatus?: "REJECTED";
                             reason?: string;
@@ -64897,6 +63472,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REVERSE";
+                            /** @constant */
+                            fromStatus?: "APPROVED";
                             /** @constant */
                             toStatus?: "REVERSED";
                             reason?: string;
@@ -65971,120 +64548,6 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
-                        proofs?: {
-                            /** Format: uuid */
-                            id: string;
-                            /** Format: uuid */
-                            fileId: string;
-                            fileHref: string;
-                            /** Format: uuid */
-                            attachedBy: string;
-                            /** Format: date-time */
-                            attachedAt: string;
-                        }[];
-                        reviewHistory?: (({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "SUBMIT_REVIEW";
-                            /** @constant */
-                            fromStatus?: "PENDING";
-                            /** @constant */
-                            toStatus?: "PENDING_REVIEW";
-                            reason?: null;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "APPROVE";
-                            /** @constant */
-                            toStatus?: "APPROVED";
-                            reason?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REJECT";
-                            /** @constant */
-                            toStatus?: "REJECTED";
-                            reason?: string;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REVERSE";
-                            /** @constant */
-                            toStatus?: "REVERSED";
-                            reason?: string;
-                            note?: null;
-                        }))[];
-                        summary?: {
-                            currency: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedDepositAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedBalanceAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedRefundAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            netApprovedAmount: string;
-                            proofCount: number;
-                            reviewCount: number;
-                        };
                     } & {
                         proofs: {
                             /** Format: uuid */
@@ -66140,6 +64603,8 @@ export interface operations {
                             /** @constant */
                             action?: "APPROVE";
                             /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
+                            /** @constant */
                             toStatus?: "APPROVED";
                             reason?: null;
                         }) | ({
@@ -66160,6 +64625,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REJECT";
+                            /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
                             /** @constant */
                             toStatus?: "REJECTED";
                             reason?: string;
@@ -66182,6 +64649,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REVERSE";
+                            /** @constant */
+                            fromStatus?: "APPROVED";
                             /** @constant */
                             toStatus?: "REVERSED";
                             reason?: string;
@@ -67246,120 +65715,6 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
-                        proofs?: {
-                            /** Format: uuid */
-                            id: string;
-                            /** Format: uuid */
-                            fileId: string;
-                            fileHref: string;
-                            /** Format: uuid */
-                            attachedBy: string;
-                            /** Format: date-time */
-                            attachedAt: string;
-                        }[];
-                        reviewHistory?: (({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "SUBMIT_REVIEW";
-                            /** @constant */
-                            fromStatus?: "PENDING";
-                            /** @constant */
-                            toStatus?: "PENDING_REVIEW";
-                            reason?: null;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "APPROVE";
-                            /** @constant */
-                            toStatus?: "APPROVED";
-                            reason?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REJECT";
-                            /** @constant */
-                            toStatus?: "REJECTED";
-                            reason?: string;
-                            note?: null;
-                        }) | ({
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            action: "SUBMIT_REVIEW" | "APPROVE" | "REJECT" | "REVERSE";
-                            /** @enum {string} */
-                            fromStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            /** @enum {string} */
-                            toStatus: "PENDING" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REVERSED";
-                            reason: string | null;
-                            note: string | null;
-                            /** Format: uuid */
-                            actorUserId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        } & {
-                            /** @constant */
-                            action?: "REVERSE";
-                            /** @constant */
-                            toStatus?: "REVERSED";
-                            reason?: string;
-                            note?: null;
-                        }))[];
-                        summary?: {
-                            currency: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedDepositAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedBalanceAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            approvedRefundAmount: string;
-                            /** @description Canonical non-negative numeric(19,4) amount */
-                            netApprovedAmount: string;
-                            proofCount: number;
-                            reviewCount: number;
-                        };
                     } & {
                         proofs: {
                             /** Format: uuid */
@@ -67415,6 +65770,8 @@ export interface operations {
                             /** @constant */
                             action?: "APPROVE";
                             /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
+                            /** @constant */
                             toStatus?: "APPROVED";
                             reason?: null;
                         }) | ({
@@ -67435,6 +65792,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REJECT";
+                            /** @constant */
+                            fromStatus?: "PENDING_REVIEW";
                             /** @constant */
                             toStatus?: "REJECTED";
                             reason?: string;
@@ -67457,6 +65816,8 @@ export interface operations {
                         } & {
                             /** @constant */
                             action?: "REVERSE";
+                            /** @constant */
+                            fromStatus?: "APPROVED";
                             /** @constant */
                             toStatus?: "REVERSED";
                             reason?: string;

@@ -6,9 +6,9 @@
   "artifactNamespace": "catalog-orders-inventory-receivables-v2-review",
   "generatedTypesNamespace": "@autoflow/contracts-v2/types",
   "generatedClientNamespace": "@autoflow/contracts-v2/client",
-  "openapiSha256": "9a1c0a9ccf443e905fcad58d196f9a38d99d66f80871f8643f94e6d386a66225",
-  "generatedTypesSha256": "801bcb04a1549effb960c58479e3a67d13a6cee1610658c760027fbf79303fe1",
-  "generatedClientSha256": "afcc17e5edac99f3de4ebd4e31bbf19f7b0aa31d8759b6d54cd3769f2539ab51",
+  "openapiSha256": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
+  "generatedTypesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
+  "generatedClientSha256": "ae59ed4ea8776ce212a1ef7b3136feb523f588cb1446ac170a01a0d530c14637",
   "operationCount": 39,
   "operationIds": [
     "getCsrfTokenV2",
@@ -57,9 +57,9 @@
     "generatedClient": "b4a017cef65a11018f70321f624e3456708d55fdea638b9683a57fb610b5712c"
   },
   "candidateDigests": {
-    "openapi": "9a1c0a9ccf443e905fcad58d196f9a38d99d66f80871f8643f94e6d386a66225",
-    "generatedTypes": "801bcb04a1549effb960c58479e3a67d13a6cee1610658c760027fbf79303fe1",
-    "generatedClient": "afcc17e5edac99f3de4ebd4e31bbf19f7b0aa31d8759b6d54cd3769f2539ab51"
+    "openapi": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
+    "generatedTypes": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
+    "generatedClient": "ae59ed4ea8776ce212a1ef7b3136feb523f588cb1446ac170a01a0d530c14637"
   },
   "oldV2": {
     "version": "2.0.0-review",
@@ -69,9 +69,9 @@
   },
   "newV2": {
     "version": "2.1.0-review",
-    "openapiSha256": "9a1c0a9ccf443e905fcad58d196f9a38d99d66f80871f8643f94e6d386a66225",
-    "generatedTypesSha256": "801bcb04a1549effb960c58479e3a67d13a6cee1610658c760027fbf79303fe1",
-    "generatedClientSha256": "afcc17e5edac99f3de4ebd4e31bbf19f7b0aa31d8759b6d54cd3769f2539ab51"
+    "openapiSha256": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
+    "generatedTypesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
+    "generatedClientSha256": "ae59ed4ea8776ce212a1ef7b3136feb523f588cb1446ac170a01a0d530c14637"
   },
   "initialization": {
     "mode": "CLEAN_INIT",

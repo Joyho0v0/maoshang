@@ -483,7 +483,8 @@ paths:
         '500': { $ref: '#/components/responses/Problem500Mutation' }
         '502': { $ref: '#/components/responses/ProblemDependency502V2' }
         '503': { $ref: '#/components/responses/MutationRecovery503V2' }
-  /inventory/issues:
+  /inventory/reservations/{reservationId}/issue:
+    parameters: [{ $ref: '#/components/parameters/ReservationId' }]
     post:
       tags: [inventory]
       operationId: issueInventoryReservationV2
@@ -997,7 +998,7 @@ components:
     PublicInventoryReleaseReasonCodeV2: { type: string, enum: [USER_RELEASE, DATA_CORRECTION] }
     PublicInventoryReverseReasonCodeV2: { type: string, enum: [DUPLICATE_ENTRY, WRONG_QUANTITY, WRONG_SKU_LOCATION, DATA_CORRECTION] }
     InventoryOwnerReasonCodeV2: { type: string, enum: [ORDER_CANCEL, ORDER_DECREASE, PAYMENT_REVERSE, EXPIRY] }
-    InventoryOperationReasonCodeV2: { oneOf: [{ $ref: '#/components/schemas/PublicInventoryAdjustmentReasonCodeV2' }, { $ref: '#/components/schemas/PublicInventoryReleaseReasonCodeV2' }, { $ref: '#/components/schemas/PublicInventoryReverseReasonCodeV2' }, { $ref: '#/components/schemas/InventoryOwnerReasonCodeV2' }] }
+    InventoryOperationReasonCodeV2: { type: string, enum: [STOCK_COUNT_CORRECTION, DAMAGE, LOSS, FOUND, DATA_CORRECTION, USER_RELEASE, DUPLICATE_ENTRY, WRONG_QUANTITY, WRONG_SKU_LOCATION, ORDER_CANCEL, ORDER_DECREASE, PAYMENT_REVERSE, EXPIRY] }
     InventoryReasonCodeV2: { $ref: '#/components/schemas/PublicInventoryAdjustmentReasonCodeV2' }
     InventoryReleaseReasonCodeV2: { oneOf: [{ $ref: '#/components/schemas/PublicInventoryReleaseReasonCodeV2' }, { $ref: '#/components/schemas/InventoryOwnerReasonCodeV2' }] }
     InventoryReverseReasonCodeV2: { $ref: '#/components/schemas/PublicInventoryReverseReasonCodeV2' }
@@ -1010,16 +1011,19 @@ components:
       type: object
       required: [id, organizationId, version, skuId, locationId, unit, lowStockThreshold, onHand, reserved, available, belowThreshold, createdAt, updatedAt]
       properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, unit: { type: string, minLength: 1, maxLength: 32 }, lowStockThreshold: { $ref: '#/components/schemas/DecimalQuantityV2' }, onHand: { $ref: '#/components/schemas/DecimalQuantityV2' }, reserved: { $ref: '#/components/schemas/DecimalQuantityV2' }, available: { $ref: '#/components/schemas/DecimalQuantityV2' }, belowThreshold: { type: boolean }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' } }
+      x-semantic-invariants: [availableEqualsOnHandMinusReserved]
       additionalProperties: false
     InventoryMovementV2:
       type: object
       required: [id, organizationId, operationId, reservationId, reservationLineId, skuId, locationId, movementType, quantity, onHandDelta, reservedDelta, unit, occurredAt, createdAt]
       properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, operationId: { $ref: '#/components/schemas/Uuid' }, reservationId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, reservationLineId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, movementType: { $ref: '#/components/schemas/InventoryMovementTypeV2' }, quantity: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, onHandDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' }, reservedDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' }, unit: { type: string, minLength: 1, maxLength: 32 }, occurredAt: { $ref: '#/components/schemas/DateTime' }, createdAt: { $ref: '#/components/schemas/DateTime' } }
+      x-semantic-invariants: [oneMovementDeltaNonZero]
       additionalProperties: false
     InventoryReservationLineV2:
       type: object
       required: [id, skuId, locationId, quantity, activeQuantity, consumedQuantity, releasedQuantity, unit]
       properties: { id: { $ref: '#/components/schemas/Uuid' }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, quantity: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, activeQuantity: { $ref: '#/components/schemas/DecimalQuantityV2' }, consumedQuantity: { $ref: '#/components/schemas/DecimalQuantityV2' }, releasedQuantity: { $ref: '#/components/schemas/DecimalQuantityV2' }, unit: { type: string, minLength: 1, maxLength: 32 } }
+      x-semantic-invariants: [reservationQuantityConservation]
       additionalProperties: false
     InventoryReservationV2:
       type: object
@@ -1053,6 +1057,7 @@ components:
       unevaluatedProperties: false
     InventoryOperationIssueLineV2:
       allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: ISSUE }, reservationLineId: { $ref: '#/components/schemas/Uuid' }, onHandDelta: { type: string, pattern: '^-?(?=.*[1-9])(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' }, reservedDelta: { type: string, pattern: '^-?(?=.*[1-9])(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' } } }]
+      x-semantic-invariants: [issueDeltasEqualNegativeQuantity]
       unevaluatedProperties: false
     InventoryOperationReversalLineV2:
       allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: REVERSAL }, onHandDelta: { $ref: '#/components/schemas/NonZeroSignedDecimalQuantityV2' }, reservedDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' } } }]
@@ -1110,19 +1115,19 @@ components:
     PaymentReviewHistoryBaseV2:
       type: object
       required: [id, action, fromStatus, toStatus, reason, note, actorUserId, occurredAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, action: { type: string, enum: [SUBMIT_REVIEW, APPROVE, REJECT, REVERSE] }, fromStatus: { $ref: '#/components/schemas/PaymentStatusV2' }, toStatus: { $ref: '#/components/schemas/PaymentStatusV2' }, reason: { anyOf: [{ type: string, minLength: 1, maxLength: 2048, pattern: '.*\\S.*' }, { type: 'null' }] }, note: { anyOf: [{ type: string, minLength: 1, maxLength: 2048, pattern: '.*\\S.*' }, { type: 'null' }] }, actorUserId: { $ref: '#/components/schemas/Uuid' }, occurredAt: { $ref: '#/components/schemas/DateTime' } }
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, action: { type: string, enum: [SUBMIT_REVIEW, APPROVE, REJECT, REVERSE] }, fromStatus: { $ref: '#/components/schemas/PaymentStatusV2' }, toStatus: { $ref: '#/components/schemas/PaymentStatusV2' }, reason: { anyOf: [{ type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, { type: 'null' }] }, note: { anyOf: [{ type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, { type: 'null' }] }, actorUserId: { $ref: '#/components/schemas/Uuid' }, occurredAt: { $ref: '#/components/schemas/DateTime' } }
       additionalProperties: false
     PaymentReviewSubmitHistoryV2:
       allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: SUBMIT_REVIEW }, fromStatus: { const: PENDING }, toStatus: { const: PENDING_REVIEW }, reason: { type: 'null' }, note: { type: 'null' } } }]
       unevaluatedProperties: false
     PaymentReviewApproveHistoryV2:
-      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: APPROVE }, toStatus: { const: APPROVED }, reason: { type: 'null' } } }]
+      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: APPROVE }, fromStatus: { const: PENDING_REVIEW }, toStatus: { const: APPROVED }, reason: { type: 'null' } } }]
       unevaluatedProperties: false
     PaymentReviewRejectHistoryV2:
-      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: REJECT }, toStatus: { const: REJECTED }, reason: { type: string, minLength: 1, pattern: '.*\\S.*' }, note: { type: 'null' } } }]
+      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: REJECT }, fromStatus: { const: PENDING_REVIEW }, toStatus: { const: REJECTED }, reason: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, note: { type: 'null' } } }]
       unevaluatedProperties: false
     PaymentReviewReverseHistoryV2:
-      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: REVERSE }, toStatus: { const: REVERSED }, reason: { type: string, minLength: 1, pattern: '.*\\S.*' }, note: { type: 'null' } } }]
+      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: REVERSE }, fromStatus: { const: APPROVED }, toStatus: { const: REVERSED }, reason: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, note: { type: 'null' } } }]
       unevaluatedProperties: false
     PaymentSummaryV2:
       allOf: [{ $ref: '#/components/schemas/PaymentCoreV2' }]
@@ -1130,8 +1135,7 @@ components:
     PaymentCoreV2:
       type: object
       required: [id, organizationId, orderId, paymentType, amount, currency, method, status, version, proofCount, reviewCount, createdBy, submittedBy, submittedAt, createdAt, updatedAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, orderId: { $ref: '#/components/schemas/Uuid' }, paymentType: { $ref: '#/components/schemas/PaymentTypeV2' }, amount: { $ref: '#/components/schemas/DecimalAmountV2' }, currency: { $ref: '#/components/schemas/Currency' }, method: { $ref: '#/components/schemas/PaymentMethodV2' }, status: { $ref: '#/components/schemas/PaymentStatusV2' }, version: { type: integer, minimum: 1 }, proofCount: { type: integer, minimum: 0, maximum: 20 }, reviewCount: { type: integer, minimum: 0, maximum: 3 }, createdBy: { $ref: '#/components/schemas/Uuid' }, submittedBy: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, submittedAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' }, proofs: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PaymentProofV2' } }, reviewHistory: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/PaymentReviewHistoryV2' } }, summary: { $ref: '#/components/schemas/OrderPaymentSummaryV2' } }
-      additionalProperties: false
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, orderId: { $ref: '#/components/schemas/Uuid' }, paymentType: { $ref: '#/components/schemas/PaymentTypeV2' }, amount: { $ref: '#/components/schemas/DecimalAmountV2' }, currency: { $ref: '#/components/schemas/Currency' }, method: { $ref: '#/components/schemas/PaymentMethodV2' }, status: { $ref: '#/components/schemas/PaymentStatusV2' }, version: { type: integer, minimum: 1 }, proofCount: { type: integer, minimum: 0, maximum: 20 }, reviewCount: { type: integer, minimum: 0, maximum: 3 }, createdBy: { $ref: '#/components/schemas/Uuid' }, submittedBy: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, submittedAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' } }
     PaymentDetailV2:
       allOf:
         - { $ref: '#/components/schemas/PaymentCoreV2' }
@@ -1142,7 +1146,7 @@ components:
     OrderPaymentSummaryV2:
       type: object
       required: [currency, approvedDepositAmount, approvedBalanceAmount, approvedRefundAmount, netApprovedAmount, proofCount, reviewCount]
-      properties: { currency: { $ref: '#/components/schemas/Currency' }, approvedDepositAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, approvedBalanceAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, approvedRefundAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, netApprovedAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, proofCount: { type: integer, minimum: 0, maximum: 20 }, reviewCount: { type: integer, minimum: 0, maximum: 3 } }
+      properties: { currency: { $ref: '#/components/schemas/Currency' }, approvedDepositAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, approvedBalanceAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, approvedRefundAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, netApprovedAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, proofCount: { type: integer, minimum: 0, maximum: 2147483647 }, reviewCount: { type: integer, minimum: 0, maximum: 2147483647 } }
       additionalProperties: false
     InventoryLineRequestV2:
       type: object
@@ -1157,12 +1161,12 @@ components:
     InventoryReservationIssueLineRequestV2:
       type: object
       required: [reservationLineId, quantity]
-      properties: { reservationLineId: { $ref: '#/components/schemas/Uuid' }, quantity: { $ref: '#/components/schemas/DecimalQuantity' } }
+      properties: { reservationLineId: { $ref: '#/components/schemas/Uuid' }, quantity: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' } }
       additionalProperties: false
     InventoryReservationIssueRequestV2:
       type: object
-      required: [action, reservationId, lines]
-      properties: { action: { const: ISSUE }, reservationId: { $ref: '#/components/schemas/Uuid' }, deliveryId: { $ref: '#/components/schemas/Uuid' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationIssueLineRequestV2' } } }
+      required: [action, lines]
+      properties: { action: { const: ISSUE }, deliveryId: { $ref: '#/components/schemas/Uuid' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationIssueLineRequestV2' } } }
       additionalProperties: false
     InventoryObservationCreateRequestV2:
       type: object
@@ -1212,12 +1216,12 @@ components:
     PaymentApproveRequestV2:
       type: object
       required: [action]
-      properties: { action: { const: APPROVE }, note: { type: string, maxLength: 2048 } }
+      properties: { action: { const: APPROVE }, note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' } }
       additionalProperties: false
     PaymentRejectRequestV2:
       type: object
       required: [action, reason]
-      properties: { action: { const: REJECT }, reason: { type: string, minLength: 1, maxLength: 2048 } }
+      properties: { action: { const: REJECT }, reason: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' } }
       additionalProperties: false
     PaymentReviewRequestV2:
       oneOf: [{ $ref: '#/components/schemas/PaymentApproveRequestV2' }, { $ref: '#/components/schemas/PaymentRejectRequestV2' }]
@@ -1225,7 +1229,7 @@ components:
     PaymentReverseRequestV2:
       type: object
       required: [action, reason]
-      properties: { action: { const: REVERSE }, reason: { type: string, minLength: 1, maxLength: 2048 } }
+      properties: { action: { const: REVERSE }, reason: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' } }
       additionalProperties: false
     InventoryBalancePageV2:
       type: object

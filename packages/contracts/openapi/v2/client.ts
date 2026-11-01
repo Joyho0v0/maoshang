@@ -6365,9 +6365,18 @@ export const operations = {
   "issueInventoryReservationV2": {
     "operationId": "issueInventoryReservationV2",
     "method": "POST",
-    "path": "/inventory/issues",
+    "path": "/inventory/reservations/{reservationId}/issue",
     "requestSchema": "InventoryReservationIssueRequestV2",
     "parameters": [
+      {
+        "name": "reservationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/ReservationId"
+      },
       {
         "name": "X-CSRF-Token",
         "in": "header",
@@ -11832,7 +11841,7 @@ export type OperationInputMap = {
   "listInventoryReservationsV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[status]"?: components['schemas']["InventoryReservationStatusV2"]; "filter[skuId]"?: components['schemas']["Uuid"]; "filter[locationId]"?: components['schemas']["Uuid"]; "filter[orderId]"?: components['schemas']["Uuid"]; "filter[paymentId]"?: components['schemas']["Uuid"]; "sort"?: components['schemas']["InventoryReservationSortV2"] }; headers: ListInventoryReservationsV2Headers };
   "getInventoryReservationV2": { pathParams: { "reservationId": components['schemas']["Uuid"] }; headers: GetInventoryReservationV2Headers };
   "releaseInventoryReservationV2": { pathParams: { "reservationId": components['schemas']["Uuid"] }; headers: ReleaseInventoryReservationV2Headers; body: components['schemas']["InventoryReservationReleaseRequestV2"] };
-  "issueInventoryReservationV2": { headers: IssueInventoryReservationV2Headers; body: components['schemas']["InventoryReservationIssueRequestV2"] };
+  "issueInventoryReservationV2": { pathParams: { "reservationId": components['schemas']["Uuid"] }; headers: IssueInventoryReservationV2Headers; body: components['schemas']["InventoryReservationIssueRequestV2"] };
   "listSimpleInventoryObservationsV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[skuId]"?: components['schemas']["Uuid"]; "filter[availabilityStatus]"?: components['schemas']["AvailabilityStatusV2"]; "sort"?: components['schemas']["InventoryObservationSortV2"] }; headers: ListSimpleInventoryObservationsV2Headers };
   "createSimpleInventoryObservationV2": { headers: CreateSimpleInventoryObservationV2Headers; body: components['schemas']["InventoryObservationCreateRequestV2"] };
   "getSimpleInventoryObservationV2": { pathParams: { "observationId": components['schemas']["Uuid"] }; headers: GetSimpleInventoryObservationV2Headers };
@@ -12030,6 +12039,10 @@ function validateResponseSemantics(operation: { readonly operationId: string; re
     if ((state === 'IN_PROGRESS' || state === 'RECOVERY_REQUIRED') && retry === undefined) throw new Error(state + ' command status requires Retry-After');
     if (state !== 'IN_PROGRESS' && state !== 'RECOVERY_REQUIRED' && retry !== undefined) throw new Error('terminal command status forbids Retry-After');
     if (headers['Content-Location'] !== '/api/v2/commands/status') throw new Error('command status Content-Location must be canonical');
+  }
+  if (['releaseInventoryReservationV2', 'issueInventoryReservationV2', 'createSimpleInventoryObservationV2', 'createInitialReceiptV2', 'createInventoryReceiptV2', 'createInventoryAdjustmentV2', 'reverseInventoryOperationV2', 'createPaymentV2', 'attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId) && (status === 202 || status === 503)) {
+    const observedOperationId = status === 503 ? (payload as { meta?: { operationId?: unknown } } | undefined)?.meta?.operationId : (payload as { operationId?: unknown } | undefined)?.operationId;
+    if (observedOperationId !== operation.operationId) throw new Error('Command response operationId must match invoked operation');
   }
   if (status === 202 && operation.operationId !== 'getCommandStatusV2' && retry === undefined) throw new Error('202 command response requires Retry-After');
   for (const name of ['Location', 'Content-Location']) { const value = headers[name]; if (value !== undefined && (!/^\/api\/v2\//.test(value) || /[?#]/.test(value))) throw new Error('Invalid canonical href header ' + name); }
