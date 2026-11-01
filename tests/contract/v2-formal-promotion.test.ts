@@ -10,9 +10,10 @@ const root = resolve(new URL('../..', import.meta.url).pathname);
 const formal = resolve(root, 'packages/contracts/openapi/v2');
 const review = resolve(root, 'docs/review-only/be-imp-04-v2');
 
-const approvedOpenApiSha = '48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6';
-const approvedTypesSha = 'f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888';
-const approvedClientSha = '22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c';
+const oldV2OpenApiSha = '48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6';
+const candidateOpenApiSha = '4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3';
+const candidateTypesSha = 'c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde';
+const candidateClientSha = 'a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964';
 
 function sha256(value: Buffer): string {
   return createHash('sha256').update(value).digest('hex');
@@ -23,14 +24,17 @@ async function mustRead(path: string): Promise<Buffer> {
 }
 
 describe('formal Catalog + Orders v2 promotion', () => {
-  it('promotes the reviewed artifact byte-for-byte without touching v1', async () => {
+  it('keeps the old v2 baseline byte-identical while recording the additive review candidate', async () => {
     const v2 = await mustRead(resolve(formal, 'openapi.yaml'));
-    expect(sha256(v2)).toBe(approvedOpenApiSha);
-    expect(v2.equals(await mustRead(resolve(formal, 'openapi.baseline.yaml')))).toBe(true);
-    expect(v2.equals(await mustRead(resolve(review, 'openapi.yaml')))).toBe(true);
+    expect(sha256(v2)).toBe(candidateOpenApiSha);
+    expect(v2.equals(await mustRead(resolve(formal, 'openapi.baseline.yaml')))).toBe(false);
+    expect(sha256(await mustRead(resolve(formal, 'openapi.baseline.yaml')))).toBe(oldV2OpenApiSha);
+    const oldReview = await mustRead(resolve(review, 'openapi.yaml'));
+    expect(v2.equals(oldReview)).toBe(false);
+    expect(sha256(oldReview)).toBe(oldV2OpenApiSha);
 
-    const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; basePath: string; openapiSha256: string; generatedTypesSha256: string; generatedClientSha256: string };
-    expect(manifest).toMatchObject({ status: 'FROZEN', basePath: '/api/v2', openapiSha256: approvedOpenApiSha, generatedTypesSha256: approvedTypesSha, generatedClientSha256: approvedClientSha });
+    const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; basePath: string; newV2: { openapiSha256: string; generatedTypesSha256: string; generatedClientSha256: string } };
+    expect(manifest).toMatchObject({ status: 'PENDING_REVIEW', basePath: '/api/v2', newV2: { openapiSha256: candidateOpenApiSha, generatedTypesSha256: candidateTypesSha, generatedClientSha256: candidateClientSha } });
 
     const v1OpenApi = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/openapi.yaml')));
     const v1Types = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/generated.ts')));

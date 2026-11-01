@@ -1,13 +1,15 @@
 {
-  "status": "FROZEN",
+  "status": "PENDING_REVIEW",
+  "candidateVersion": "2.1.0-review",
+  "contractStatus": "PENDING_REVIEW",
   "basePath": "/api/v2",
-  "artifactNamespace": "catalog-orders-v2",
+  "artifactNamespace": "catalog-orders-inventory-receivables-v2-review",
   "generatedTypesNamespace": "@autoflow/contracts-v2/types",
   "generatedClientNamespace": "@autoflow/contracts-v2/client",
-  "openapiSha256": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6",
-  "generatedTypesSha256": "f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888",
-  "generatedClientSha256": "22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c",
-  "operationCount": 18,
+  "openapiSha256": "4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3",
+  "generatedTypesSha256": "c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde",
+  "generatedClientSha256": "a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964",
+  "operationCount": 39,
   "operationIds": [
     "getCsrfTokenV2",
     "getCurrentSessionV2",
@@ -26,7 +28,28 @@
     "updateOrderV2",
     "transitionOrderV2",
     "getFileStatusV2",
-    "createFileDownloadIntentV2"
+    "createFileDownloadIntentV2",
+    "listInventoryBalancesV2",
+    "listInventoryMovementsV2",
+    "listInventoryReservationsV2",
+    "getInventoryReservationV2",
+    "releaseInventoryReservationV2",
+    "issueInventoryReservationV2",
+    "listInventoryObservationsV2",
+    "createInventoryObservationV2",
+    "getInventoryObservationV2",
+    "getInventoryOperationV2",
+    "createInitialReceiptV2",
+    "createInventoryReceiptV2",
+    "createInventoryAdjustmentV2",
+    "reverseInventoryOperationV2",
+    "listPaymentsV2",
+    "createPaymentV2",
+    "getPaymentV2",
+    "attachPaymentProofV2",
+    "submitPaymentReviewV2",
+    "reviewPaymentV2",
+    "reversePaymentV2"
   ],
   "v1Digests": {
     "openapi": "a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c",
@@ -34,9 +57,21 @@
     "generatedClient": "b4a017cef65a11018f70321f624e3456708d55fdea638b9683a57fb610b5712c"
   },
   "candidateDigests": {
-    "openapi": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6",
-    "generatedTypes": "f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888",
-    "generatedClient": "22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c"
+    "openapi": "4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3",
+    "generatedTypes": "c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde",
+    "generatedClient": "a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964"
+  },
+  "oldV2": {
+    "version": "2.0.0-review",
+    "openapiSha256": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6",
+    "generatedTypesSha256": "f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888",
+    "generatedClientSha256": "22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c"
+  },
+  "newV2": {
+    "version": "2.1.0-review",
+    "openapiSha256": "4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3",
+    "generatedTypesSha256": "c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde",
+    "generatedClientSha256": "a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964"
   },
   "initialization": {
     "mode": "CLEAN_INIT",

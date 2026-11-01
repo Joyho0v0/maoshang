@@ -253,8 +253,7 @@ export const operations = {
         "in": "header",
         "required": true,
         "schema": {
-          "type": "string",
-          "pattern": "^(create|update|transition)(Product|Sku|Order)V2$"
+          "$ref": "#/components/schemas/CommandOperationIdV2"
         },
         "$ref": "#/components/parameters/CommandOperationHeader"
       },
@@ -4930,6 +4929,6779 @@ export const operations = {
         }
       }
     }
+  },
+  "listInventoryBalancesV2": {
+    "operationId": "listInventoryBalancesV2",
+    "method": "GET",
+    "path": "/inventory/balances",
+    "parameters": [
+      {
+        "name": "page[after]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/CursorV2"
+        },
+        "$ref": "#/components/parameters/PageAfter"
+      },
+      {
+        "name": "page[size]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "$ref": "#/components/parameters/PageSize"
+      },
+      {
+        "name": "filter[skuId]",
+        "in": "query",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 100
+        },
+        "$ref": "#/components/parameters/InventoryBalanceSkuFilter"
+      },
+      {
+        "name": "filter[locationId]",
+        "in": "query",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 100
+        },
+        "$ref": "#/components/parameters/InventoryBalanceLocationFilter"
+      },
+      {
+        "name": "filter[belowThreshold]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        },
+        "$ref": "#/components/parameters/InventoryBalanceBelowThresholdFilter"
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/InventoryBalanceSortV2"
+        },
+        "$ref": "#/components/parameters/InventoryBalanceSort"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryBalancePageV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    },
+    "cursorBinding": {
+      "version": 2,
+      "resource": "INVENTORY_BALANCE",
+      "fields": [
+        "organization",
+        "scopeFingerprint",
+        "sort",
+        "filters",
+        "pageSize",
+        "lastTuple"
+      ],
+      "defaultSort": "-updatedAt,-id",
+      "filterAllowlist": [
+        "skuId",
+        "locationId",
+        "belowThreshold"
+      ],
+      "tieBreaker": "id"
+    }
+  },
+  "listInventoryMovementsV2": {
+    "operationId": "listInventoryMovementsV2",
+    "method": "GET",
+    "path": "/inventory/movements",
+    "parameters": [
+      {
+        "name": "page[after]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/CursorV2"
+        },
+        "$ref": "#/components/parameters/PageAfter"
+      },
+      {
+        "name": "page[size]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "$ref": "#/components/parameters/PageSize"
+      },
+      {
+        "name": "filter[skuId]",
+        "in": "query",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 100
+        },
+        "$ref": "#/components/parameters/InventoryMovementSkuFilter"
+      },
+      {
+        "name": "filter[locationId]",
+        "in": "query",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 100
+        },
+        "$ref": "#/components/parameters/InventoryMovementLocationFilter"
+      },
+      {
+        "name": "filter[operationId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryMovementOperationFilter"
+      },
+      {
+        "name": "filter[reservationId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryMovementReservationFilter"
+      },
+      {
+        "name": "filter[movementType]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/InventoryMovementTypeV2"
+        },
+        "$ref": "#/components/parameters/InventoryMovementTypeFilter"
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/InventoryMovementSortV2"
+        },
+        "$ref": "#/components/parameters/InventoryMovementSort"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryMovementPageV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    },
+    "cursorBinding": {
+      "version": 2,
+      "resource": "INVENTORY_MOVEMENT",
+      "fields": [
+        "organization",
+        "scopeFingerprint",
+        "sort",
+        "filters",
+        "pageSize",
+        "lastTuple"
+      ],
+      "defaultSort": "-occurredAt,-id",
+      "filterAllowlist": [
+        "skuId",
+        "locationId",
+        "operationId",
+        "reservationId",
+        "movementType"
+      ],
+      "tieBreaker": "id"
+    }
+  },
+  "listInventoryReservationsV2": {
+    "operationId": "listInventoryReservationsV2",
+    "method": "GET",
+    "path": "/inventory/reservations",
+    "parameters": [
+      {
+        "name": "page[after]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/CursorV2"
+        },
+        "$ref": "#/components/parameters/PageAfter"
+      },
+      {
+        "name": "page[size]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "$ref": "#/components/parameters/PageSize"
+      },
+      {
+        "name": "filter[status]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/InventoryReservationStatusV2"
+        },
+        "$ref": "#/components/parameters/InventoryReservationStatusFilter"
+      },
+      {
+        "name": "filter[skuId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryReservationSkuFilter"
+      },
+      {
+        "name": "filter[locationId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryReservationLocationFilter"
+      },
+      {
+        "name": "filter[orderId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryReservationOrderFilter"
+      },
+      {
+        "name": "filter[paymentId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryReservationPaymentFilter"
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/InventoryReservationSortV2"
+        },
+        "$ref": "#/components/parameters/InventoryReservationSort"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryReservationPageV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    },
+    "cursorBinding": {
+      "version": 2,
+      "resource": "INVENTORY_RESERVATION",
+      "fields": [
+        "organization",
+        "scopeFingerprint",
+        "sort",
+        "filters",
+        "pageSize",
+        "lastTuple"
+      ],
+      "defaultSort": "-updatedAt,-id",
+      "filterAllowlist": [
+        "status",
+        "skuId",
+        "locationId",
+        "orderId",
+        "paymentId"
+      ],
+      "tieBreaker": "id"
+    }
+  },
+  "getInventoryReservationV2": {
+    "operationId": "getInventoryReservationV2",
+    "method": "GET",
+    "path": "/inventory/reservations/{reservationId}",
+    "parameters": [
+      {
+        "name": "reservationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/ReservationId"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryReservationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    }
+  },
+  "releaseInventoryReservationV2": {
+    "operationId": "releaseInventoryReservationV2",
+    "method": "POST",
+    "path": "/inventory/reservations/{reservationId}/release",
+    "requestSchema": "InventoryReservationReleaseRequestV2",
+    "parameters": [
+      {
+        "name": "reservationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/ReservationId"
+      },
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"v[1-9][0-9]*\"$"
+        },
+        "$ref": "#/components/parameters/IfMatchHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryReservationCommandResultV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "428": {
+        "schema": "Problem428",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    }
+  },
+  "issueInventoryReservationV2": {
+    "operationId": "issueInventoryReservationV2",
+    "method": "POST",
+    "path": "/inventory/reservations/{reservationId}/issue",
+    "requestSchema": "InventoryReservationIssueRequestV2",
+    "parameters": [
+      {
+        "name": "reservationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/ReservationId"
+      },
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"v[1-9][0-9]*\"$"
+        },
+        "$ref": "#/components/parameters/IfMatchHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryReservationCommandResultV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "428": {
+        "schema": "Problem428",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    }
+  },
+  "listInventoryObservationsV2": {
+    "operationId": "listInventoryObservationsV2",
+    "method": "GET",
+    "path": "/inventory/observations",
+    "parameters": [
+      {
+        "name": "page[after]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/CursorV2"
+        },
+        "$ref": "#/components/parameters/PageAfter"
+      },
+      {
+        "name": "page[size]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "$ref": "#/components/parameters/PageSize"
+      },
+      {
+        "name": "filter[skuId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryObservationSkuFilter"
+      },
+      {
+        "name": "filter[locationId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/InventoryObservationLocationFilter"
+      },
+      {
+        "name": "filter[availabilityStatus]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/AvailabilityStatusV2"
+        },
+        "$ref": "#/components/parameters/InventoryObservationStatusFilter"
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/InventoryObservationSortV2"
+        },
+        "$ref": "#/components/parameters/InventoryObservationSort"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryObservationPageV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    },
+    "cursorBinding": {
+      "version": 2,
+      "resource": "INVENTORY_OBSERVATION",
+      "fields": [
+        "organization",
+        "scopeFingerprint",
+        "sort",
+        "filters",
+        "pageSize",
+        "lastTuple"
+      ],
+      "defaultSort": "-observedAt,-id",
+      "filterAllowlist": [
+        "skuId",
+        "locationId",
+        "availabilityStatus"
+      ],
+      "tieBreaker": "id"
+    }
+  },
+  "createInventoryObservationV2": {
+    "operationId": "createInventoryObservationV2",
+    "method": "POST",
+    "path": "/inventory/observations",
+    "requestSchema": "InventoryObservationCreateRequestV2",
+    "parameters": [
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "201": {
+        "schema": "InventoryObservationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/[A-Za-z0-9._~!$&'()*+,;=:@/-]+$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    },
+    "locationTemplate": "/api/v2/inventory/observations/{id}"
+  },
+  "getInventoryObservationV2": {
+    "operationId": "getInventoryObservationV2",
+    "method": "GET",
+    "path": "/inventory/observations/{observationId}",
+    "parameters": [
+      {
+        "name": "observationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/ObservationId"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryObservationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    }
+  },
+  "getInventoryOperationV2": {
+    "operationId": "getInventoryOperationV2",
+    "method": "GET",
+    "path": "/inventory/operations/{operationId}",
+    "parameters": [
+      {
+        "name": "operationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/OperationId"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "InventoryOperationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    }
+  },
+  "createInitialReceiptV2": {
+    "operationId": "createInitialReceiptV2",
+    "method": "POST",
+    "path": "/inventory/initial-receipts",
+    "requestSchema": "InventoryInitialReceiptCreateRequestV2",
+    "parameters": [
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "201": {
+        "schema": "InventoryOperationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/[A-Za-z0-9._~!$&'()*+,;=:@/-]+$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    },
+    "locationTemplate": "/api/v2/inventory/operations/{id}"
+  },
+  "createInventoryReceiptV2": {
+    "operationId": "createInventoryReceiptV2",
+    "method": "POST",
+    "path": "/inventory/receipts",
+    "requestSchema": "InventoryReceiptCreateRequestV2",
+    "parameters": [
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "201": {
+        "schema": "InventoryOperationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/[A-Za-z0-9._~!$&'()*+,;=:@/-]+$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    },
+    "locationTemplate": "/api/v2/inventory/operations/{id}"
+  },
+  "createInventoryAdjustmentV2": {
+    "operationId": "createInventoryAdjustmentV2",
+    "method": "POST",
+    "path": "/inventory/adjustments",
+    "requestSchema": "InventoryAdjustmentCreateRequestV2",
+    "parameters": [
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "201": {
+        "schema": "InventoryOperationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/[A-Za-z0-9._~!$&'()*+,;=:@/-]+$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    },
+    "locationTemplate": "/api/v2/inventory/operations/{id}"
+  },
+  "reverseInventoryOperationV2": {
+    "operationId": "reverseInventoryOperationV2",
+    "method": "POST",
+    "path": "/inventory/operations/{operationId}/reverse",
+    "requestSchema": "InventoryOperationReverseRequestV2",
+    "parameters": [
+      {
+        "name": "operationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/OperationId"
+      },
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"v[1-9][0-9]*\"$"
+        },
+        "$ref": "#/components/parameters/IfMatchHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "201": {
+        "schema": "InventoryOperationV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/[A-Za-z0-9._~!$&'()*+,;=:@/-]+$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "428": {
+        "schema": "Problem428",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    }
+  },
+  "listPaymentsV2": {
+    "operationId": "listPaymentsV2",
+    "method": "GET",
+    "path": "/payments",
+    "parameters": [
+      {
+        "name": "page[after]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/CursorV2"
+        },
+        "$ref": "#/components/parameters/PageAfter"
+      },
+      {
+        "name": "page[size]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "$ref": "#/components/parameters/PageSize"
+      },
+      {
+        "name": "filter[status]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/PaymentStatusV2"
+        },
+        "$ref": "#/components/parameters/PaymentStatusFilter"
+      },
+      {
+        "name": "filter[paymentType]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/PaymentTypeV2"
+        },
+        "$ref": "#/components/parameters/PaymentTypeFilter"
+      },
+      {
+        "name": "filter[orderId]",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/PaymentOrderFilter"
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/PaymentSortV2"
+        },
+        "$ref": "#/components/parameters/PaymentSort"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "PaymentPageV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    },
+    "cursorBinding": {
+      "version": 2,
+      "resource": "PAYMENT",
+      "fields": [
+        "organization",
+        "scopeFingerprint",
+        "sort",
+        "filters",
+        "pageSize",
+        "lastTuple"
+      ],
+      "defaultSort": "-updatedAt,-id",
+      "filterAllowlist": [
+        "status",
+        "paymentType",
+        "orderId"
+      ],
+      "tieBreaker": "id"
+    }
+  },
+  "createPaymentV2": {
+    "operationId": "createPaymentV2",
+    "method": "POST",
+    "path": "/payments",
+    "requestSchema": "PaymentCreateRequestV2",
+    "parameters": [
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "201": {
+        "schema": "PaymentDetailV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/[A-Za-z0-9._~!$&'()*+,;=:@/-]+$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    },
+    "locationTemplate": "/api/v2/payments/{id}"
+  },
+  "getPaymentV2": {
+    "operationId": "getPaymentV2",
+    "method": "GET",
+    "path": "/payments/{paymentId}",
+    "parameters": [
+      {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/PaymentId"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "PaymentDetailV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      }
+    }
+  },
+  "attachPaymentProofV2": {
+    "operationId": "attachPaymentProofV2",
+    "method": "POST",
+    "path": "/payments/{paymentId}/proofs",
+    "requestSchema": "PaymentProofCreateRequestV2",
+    "parameters": [
+      {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/PaymentId"
+      },
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"v[1-9][0-9]*\"$"
+        },
+        "$ref": "#/components/parameters/IfMatchHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "PaymentDetailV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/payments/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "428": {
+        "schema": "Problem428",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    }
+  },
+  "submitPaymentReviewV2": {
+    "operationId": "submitPaymentReviewV2",
+    "method": "POST",
+    "path": "/payments/{paymentId}/submit-review",
+    "requestSchema": "PaymentSubmitReviewRequestV2",
+    "parameters": [
+      {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/PaymentId"
+      },
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"v[1-9][0-9]*\"$"
+        },
+        "$ref": "#/components/parameters/IfMatchHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "PaymentDetailV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/payments/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "428": {
+        "schema": "Problem428",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    }
+  },
+  "reviewPaymentV2": {
+    "operationId": "reviewPaymentV2",
+    "method": "POST",
+    "path": "/payments/{paymentId}/review",
+    "requestSchema": "PaymentReviewRequestV2",
+    "parameters": [
+      {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/PaymentId"
+      },
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"v[1-9][0-9]*\"$"
+        },
+        "$ref": "#/components/parameters/IfMatchHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "PaymentDetailV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/payments/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "428": {
+        "schema": "Problem428",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    }
+  },
+  "reversePaymentV2": {
+    "operationId": "reversePaymentV2",
+    "method": "POST",
+    "path": "/payments/{paymentId}/reverse",
+    "requestSchema": "PaymentReverseRequestV2",
+    "parameters": [
+      {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/PaymentId"
+      },
+      {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "$ref": "#/components/parameters/CsrfHeader"
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\x21-\\x7E]+$"
+        },
+        "$ref": "#/components/parameters/IdempotencyHeader"
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"v[1-9][0-9]*\"$"
+        },
+        "$ref": "#/components/parameters/IfMatchHeader"
+      },
+      {
+        "name": "X-Request-ID",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "$ref": "#/components/parameters/RequestIdRequiredHeader"
+      }
+    ],
+    "responses": {
+      "200": {
+        "schema": "PaymentDetailV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"v[1-9][0-9]*\"$"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^/api/v2/payments/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "schema": "Problem400",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "schema": "Problem401",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "403": {
+        "schema": "Problem403",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "409": {
+        "schema": "Problem409",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "428": {
+        "schema": "Problem428",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "429": {
+        "schema": "Problem429",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "schema": "Problem500",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
+      "502": {
+        "schema": "Problem502",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        }
+      },
+      "503": {
+        "schema": "Problem503",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          }
+        }
+      }
+    }
   }
 };
 export class GeneratedV2Client {
@@ -4941,7 +11713,7 @@ export class GeneratedV2Client {
     const path = operation.path.replace(/\{([^}]+)\}/g, (_match, name) => encodeURIComponent(input.pathParams?.[name] ?? (() => { throw new Error('Missing path parameter: ' + name); })()));
     const absolute = /^https?:\/\//i.test(this.baseUrl);
     const url = absolute ? new URL(this.baseUrl + path) : new URL(this.baseUrl + path, 'http://v2-contract.invalid');
-    for (const [key, value] of Object.entries(input.query ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));
+    for (const [key, value] of Object.entries(input.query ?? {})) if (value !== undefined) { if (Array.isArray(value)) for (const item of value) url.searchParams.append(key, String(item)); else url.searchParams.set(key, String(value)); }
     const headers = new Headers({ Accept: 'application/json', ...(input.headers ?? {}) });
     if (input.body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
     const response = await this.fetchImpl(absolute ? url.toString() : url.pathname + url.search, { method: operation.method, credentials: 'include', headers, ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }) });
@@ -4966,7 +11738,7 @@ function validateOperationInput(operation, input, validator) {
   if (operation.requestSchema !== undefined) { if (!Object.hasOwn(input, 'body') || !validator.validate(operation.requestSchema, input.body)) throw new Error('Invalid ' + operation.requestSchema + ' request body.'); } else if (Object.hasOwn(input, 'body')) throw new Error('Operation does not accept a request body.');
   validateSemanticInput(operation, input);
 }
-function validateSemanticInput(operation, input) { const query = input.query; if (query !== undefined) { const declared = new Set((operation.parameters ?? []).filter((parameter) => parameter.in === 'query').map((parameter) => parameter.name)); for (const [key, value] of Object.entries(query)) { if (!declared.has(key) || Array.isArray(value)) throw new Error('Invalid or duplicate query parameter: ' + key); } } if (operation.cursorBinding && query?.['page[after]'] !== undefined) validateCursorBinding(operation, query); const body = input.body; if (operation.operationId === 'updateOrderV2' && body?.lines !== undefined) { const ids = new Set(); const images = new Set(); for (const line of body.lines) { if (line.lineId !== null && ids.has(String(line.lineId))) throw new Error('Duplicate replacement lineId'); if (line.lineId !== null) ids.add(String(line.lineId)); if (line.imageFileId !== null && images.has(String(line.imageFileId))) throw new Error('An image file cannot be reused by multiple lines'); if (line.imageFileId !== null) images.add(String(line.imageFileId)); } } }
+function validateSemanticInput(operation, input) { const query = input.query; if (query !== undefined) { const declared = new Map((operation.parameters ?? []).filter((parameter) => parameter.in === 'query').map((parameter) => [parameter.name, parameter])); for (const [key, value] of Object.entries(query)) { const parameter = declared.get(key); if (parameter === undefined || (Array.isArray(value) && parameter.schema?.type !== 'array')) throw new Error('Invalid or duplicate query parameter: ' + key); } } if (operation.cursorBinding && query?.['page[after]'] !== undefined) validateCursorBinding(operation, query); const body = input.body; if (operation.operationId === 'updateOrderV2' && body?.lines !== undefined) { const ids = new Set(); const images = new Set(); for (const line of body.lines) { if (line.lineId !== null && ids.has(String(line.lineId))) throw new Error('Duplicate replacement lineId'); if (line.lineId !== null) ids.add(String(line.lineId)); if (line.imageFileId !== null && images.has(String(line.imageFileId))) throw new Error('An image file cannot be reused by multiple lines'); if (line.imageFileId !== null) images.add(String(line.imageFileId)); } } }
 function validateCursorBinding(operation, query) { const raw = String(query['page[after]']); if (!/^v2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(raw)) throw new Error('Invalid opaque cursor'); }
 function canonicalFilters(query) { return JSON.stringify(Object.fromEntries(Object.entries(query).filter(([key]) => key.startsWith('filter[')).sort(([a], [b]) => a.localeCompare(b)))); }
 function nextOrderStage(stage) { return { INITIAL_CONTACT: 'QUOTING', QUOTING: 'QUOTE_FOLLOW_UP', QUOTE_FOLLOW_UP: 'DEPOSIT_PENDING', DEPOSIT_PENDING: 'DEPOSIT_CONFIRMED', DEPOSIT_CONFIRMED: 'FULFILLMENT', FULFILLMENT: 'FOB_COMPLETED', FOB_COMPLETED: 'CLOSED' }[stage]; }
@@ -5003,5 +11775,6 @@ function validateResponseSemantics(operation, status, payload, headers, input) {
   if (replay !== undefined && replay !== 'true') throw new Error('Idempotent-Replay must be true'); if (replay !== undefined && !declaredReplay) throw new Error('Idempotent-Replay is forbidden for this response'); if (replay !== undefined && (status === 502 || status === 503 || (status === 500 && payload?.retryable === true))) throw new Error('recoverable problem cannot be replayed'); if ([429, 500, 502, 503].includes(status) && headers['Cache-Control'] !== 'no-store') throw new Error('Problem response requires Cache-Control no-store');
   if (operation.operationId === 'getCommandStatusV2') { const commandOperation = findHeader(input?.headers, 'X-Command-Operation'); if (commandOperation !== undefined && payload?.operationId !== commandOperation) throw new Error('CommandStatus operationId must match X-Command-Operation'); if ((state === 'IN_PROGRESS' || state === 'RECOVERY_REQUIRED') && retry === undefined) throw new Error(state + ' command status requires Retry-After'); if (state !== 'IN_PROGRESS' && state !== 'RECOVERY_REQUIRED' && retry !== undefined) throw new Error('terminal command status forbids Retry-After'); if (headers['Content-Location'] !== '/api/v2/commands/status') throw new Error('command status Content-Location must be canonical'); }
   if (status === 202 && operation.operationId !== 'getCommandStatusV2' && retry === undefined) throw new Error('202 command response requires Retry-After'); for (const name of ['Location', 'Content-Location']) { const value = headers[name]; if (value !== undefined && (!/^\/api\/v2\//.test(value) || /[?#]/.test(value))) throw new Error('Invalid canonical href header ' + name); } if (status === 202 && headers['Content-Location'] !== '/api/v2/commands/status') throw new Error('202 Content-Location must be the command status resource');
-  if (status === 201 && operation.operationId.startsWith('create')) { const collection = { createProductV2: 'products', createSkuV2: 'skus', createOrderV2: 'orders' }[operation.operationId]; if (collection === undefined || typeof payload?.id !== 'string' || headers.Location !== '/api/v2/' + collection + '/' + payload.id) throw new Error('201 Location must identify this operation collection and body id'); }
+  if (status === 201 && operation.operationId.startsWith('create')) { const collection = { createProductV2: 'products', createSkuV2: 'skus', createOrderV2: 'orders' }[operation.operationId]; const expected = operation.locationTemplate !== undefined ? operation.locationTemplate.replace('{id}', String(payload?.id ?? '')) : collection === undefined ? undefined : '/api/v2/' + collection + '/' + payload?.id; if (expected === undefined || typeof payload?.id !== 'string' || headers.Location !== expected) throw new Error('201 Location must identify this operation collection and body id'); }
+  if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId) && (headers.Location !== undefined || headers['Content-Location'] !== undefined)) throw new Error('reservation command 200 forbids Location and Content-Location'); if (status === 200 && ['attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId)) { if (typeof payload?.id !== 'string' || headers['Content-Location'] !== '/api/v2/payments/' + payload.id) throw new Error('payment command Content-Location must identify the payment'); }
 }

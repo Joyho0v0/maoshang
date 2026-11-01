@@ -52,7 +52,7 @@ function operationDefinitions(document) {
           })),
         }];
       }));
-      return { operationId: operation.operationId, method: method.toUpperCase(), path, requestSchema: schemaName(requestBody), parameters, responses, cursorBinding: operation['x-cursor-binding'] };
+      return { operationId: operation.operationId, method: method.toUpperCase(), path, requestSchema: schemaName(requestBody), parameters, responses, cursorBinding: operation['x-cursor-binding'], locationTemplate: operation['x-location-template'] };
     }),
   );
 }
@@ -98,6 +98,7 @@ function operationMetadata(operations) {
     parameters: operation.parameters,
     responses: operation.responses,
     cursorBinding: operation.cursorBinding,
+    locationTemplate: operation.locationTemplate,
   }]));
 }
 
@@ -159,7 +160,7 @@ function clientTypescript(operations) {
     "    const path = operation.path.replace(/\\{([^}]+)\\}/g, (_match, name: string) => encodeURIComponent(pathParams[name] ?? (() => { throw new Error('Missing path parameter: ' + name); })()));",
     "    const absolute = /^https?:\\/\\//i.test(this.baseUrl);",
     "    const url = absolute ? new URL(this.baseUrl + path) : new URL(this.baseUrl + path, 'http://v2-contract.invalid');",
-    "    for (const [key, value] of Object.entries(('query' in input ? input.query : {}) ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));",
+    "    for (const [key, value] of Object.entries(('query' in input ? input.query : {}) ?? {})) if (value !== undefined) { if (Array.isArray(value)) for (const item of value) url.searchParams.append(key, String(item)); else url.searchParams.set(key, String(value)); }",
     "    const headers = new Headers({ Accept: 'application/json', ...(('headers' in input ? input.headers : undefined) as Record<string, string> | undefined) });",
     "    const body = 'body' in input ? input.body : undefined;",
     "    if (body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');",
@@ -184,8 +185,8 @@ function clientTypescript(operations) {
     "  if (operation.requestSchema !== undefined) { if (!Object.hasOwn(input, 'body') || !validator.validate(operation.requestSchema, input.body)) throw new Error('Invalid ' + operation.requestSchema + ' request body.'); } else if (Object.hasOwn(input, 'body')) throw new Error('Operation does not accept a request body.');",
     "  validateSemanticInput(operation, input, validator);",
     "}",
-    "function validateSemanticInput(operation: { readonly operationId: string; readonly parameters?: readonly { readonly name: string; readonly in: string }[]; readonly cursorBinding?: { readonly resource?: string; readonly defaultSort?: string } }, input: Record<string, unknown>, validator: RuntimeValidator): void {",
-    "  const query = input.query as Record<string, unknown> | undefined; if (query !== undefined) { const declared = new Set((operation.parameters ?? []).filter((parameter) => parameter.in === 'query').map((parameter) => parameter.name)); for (const [key, value] of Object.entries(query)) { if (!declared.has(key) || Array.isArray(value)) throw new Error('Invalid or duplicate query parameter: ' + key); } } if (operation.cursorBinding && query?.['page[after]'] !== undefined) validateCursorBinding(operation, query);",
+    "function validateSemanticInput(operation: { readonly operationId: string; readonly parameters?: readonly { readonly name: string; readonly in: string; readonly schema?: { readonly type?: string } }[]; readonly cursorBinding?: { readonly resource?: string; readonly defaultSort?: string } }, input: Record<string, unknown>, validator: RuntimeValidator): void {",
+    "  const query = input.query as Record<string, unknown> | undefined; if (query !== undefined) { const declared = new Map((operation.parameters ?? []).filter((parameter) => parameter.in === 'query').map((parameter) => [parameter.name, parameter])); for (const [key, value] of Object.entries(query)) { const parameter = declared.get(key); if (parameter === undefined || (Array.isArray(value) && parameter.schema?.type !== 'array')) throw new Error('Invalid or duplicate query parameter: ' + key); } } if (operation.cursorBinding && query?.['page[after]'] !== undefined) validateCursorBinding(operation, query);",
     "  const body = input.body as Record<string, unknown> | undefined; if (operation.operationId === 'updateOrderV2' && body?.lines !== undefined) { const ids = new Set<string>(); const images = new Set<string>(); for (const line of body.lines as Array<Record<string, unknown>>) { if (line.lineId !== null && ids.has(String(line.lineId))) throw new Error('Duplicate replacement lineId'); if (line.lineId !== null) ids.add(String(line.lineId)); if (line.imageFileId !== null && images.has(String(line.imageFileId))) throw new Error('An image file cannot be reused by multiple lines'); if (line.imageFileId !== null) images.add(String(line.imageFileId)); } }",
     "}",
     "function validateCursorBinding(operation: { readonly operationId: string; readonly cursorBinding?: { readonly resource?: string; readonly defaultSort?: string } }, query: Record<string, unknown>): void {",
@@ -227,7 +228,7 @@ function validateOrderLines(order: { currency?: string; lines?: unknown[] }): vo
     }
   }
 }
-function validateResponseSemantics(operation: { readonly operationId: string; readonly responses?: Record<string, { readonly headers?: Record<string, unknown> }> }, status: number, payload: unknown, headers: Record<string, string>, input: Record<string, unknown>): void {
+function validateResponseSemantics(operation: { readonly operationId: string; readonly locationTemplate?: string; readonly responses?: Record<string, { readonly headers?: Record<string, unknown> }> }, status: number, payload: unknown, headers: Record<string, string>, input: Record<string, unknown>): void {
   const state = (payload as { state?: string } | undefined)?.state;
   const retry = headers['Retry-After'];
   const replay = headers['Idempotent-Replay'];
@@ -251,8 +252,11 @@ function validateResponseSemantics(operation: { readonly operationId: string; re
   if (status === 201 && operation.operationId.startsWith('create')) {
     const collection = ({ createProductV2: 'products', createSkuV2: 'skus', createOrderV2: 'orders' } as Record<string, string>)[operation.operationId];
     const id = (payload as { id?: unknown } | undefined)?.id;
-    if (collection === undefined || typeof id !== 'string' || headers.Location !== '/api/v2/' + collection + '/' + id) throw new Error('201 Location must identify this operation collection and body id');
+    const expected = operation.locationTemplate !== undefined ? operation.locationTemplate.replace('{id}', String(id ?? '')) : collection === undefined ? undefined : '/api/v2/' + collection + '/' + id;
+    if (expected === undefined || typeof id !== 'string' || headers.Location !== expected) throw new Error('201 Location must identify this operation collection and body id');
   }
+  if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId) && (headers.Location !== undefined || headers['Content-Location'] !== undefined)) throw new Error('reservation command 200 forbids Location and Content-Location');
+  if (status === 200 && ['attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId)) { const id = (payload as { id?: unknown } | undefined)?.id; if (typeof id !== 'string' || headers['Content-Location'] !== '/api/v2/payments/' + id) throw new Error('payment command Content-Location must identify the payment'); }
 }`,
   ];
   return lines.join('\n') + '\n';
@@ -270,7 +274,7 @@ function clientJavascript(operations) {
     "    const path = operation.path.replace(/\\{([^}]+)\\}/g, (_match, name) => encodeURIComponent(input.pathParams?.[name] ?? (() => { throw new Error('Missing path parameter: ' + name); })()));",
     "    const absolute = /^https?:\\/\\//i.test(this.baseUrl);",
     "    const url = absolute ? new URL(this.baseUrl + path) : new URL(this.baseUrl + path, 'http://v2-contract.invalid');",
-    "    for (const [key, value] of Object.entries(input.query ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));",
+    "    for (const [key, value] of Object.entries(input.query ?? {})) if (value !== undefined) { if (Array.isArray(value)) for (const item of value) url.searchParams.append(key, String(item)); else url.searchParams.set(key, String(value)); }",
     "    const headers = new Headers({ Accept: 'application/json', ...(input.headers ?? {}) });",
     "    if (input.body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');",
     "    const response = await this.fetchImpl(absolute ? url.toString() : url.pathname + url.search, { method: operation.method, credentials: 'include', headers, ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }) });",
@@ -295,7 +299,7 @@ function clientJavascript(operations) {
     "  if (operation.requestSchema !== undefined) { if (!Object.hasOwn(input, 'body') || !validator.validate(operation.requestSchema, input.body)) throw new Error('Invalid ' + operation.requestSchema + ' request body.'); } else if (Object.hasOwn(input, 'body')) throw new Error('Operation does not accept a request body.');",
     "  validateSemanticInput(operation, input);",
     "}",
-    "function validateSemanticInput(operation, input) { const query = input.query; if (query !== undefined) { const declared = new Set((operation.parameters ?? []).filter((parameter) => parameter.in === 'query').map((parameter) => parameter.name)); for (const [key, value] of Object.entries(query)) { if (!declared.has(key) || Array.isArray(value)) throw new Error('Invalid or duplicate query parameter: ' + key); } } if (operation.cursorBinding && query?.['page[after]'] !== undefined) validateCursorBinding(operation, query); const body = input.body; if (operation.operationId === 'updateOrderV2' && body?.lines !== undefined) { const ids = new Set(); const images = new Set(); for (const line of body.lines) { if (line.lineId !== null && ids.has(String(line.lineId))) throw new Error('Duplicate replacement lineId'); if (line.lineId !== null) ids.add(String(line.lineId)); if (line.imageFileId !== null && images.has(String(line.imageFileId))) throw new Error('An image file cannot be reused by multiple lines'); if (line.imageFileId !== null) images.add(String(line.imageFileId)); } } }",
+    "function validateSemanticInput(operation, input) { const query = input.query; if (query !== undefined) { const declared = new Map((operation.parameters ?? []).filter((parameter) => parameter.in === 'query').map((parameter) => [parameter.name, parameter])); for (const [key, value] of Object.entries(query)) { const parameter = declared.get(key); if (parameter === undefined || (Array.isArray(value) && parameter.schema?.type !== 'array')) throw new Error('Invalid or duplicate query parameter: ' + key); } } if (operation.cursorBinding && query?.['page[after]'] !== undefined) validateCursorBinding(operation, query); const body = input.body; if (operation.operationId === 'updateOrderV2' && body?.lines !== undefined) { const ids = new Set(); const images = new Set(); for (const line of body.lines) { if (line.lineId !== null && ids.has(String(line.lineId))) throw new Error('Duplicate replacement lineId'); if (line.lineId !== null) ids.add(String(line.lineId)); if (line.imageFileId !== null && images.has(String(line.imageFileId))) throw new Error('An image file cannot be reused by multiple lines'); if (line.imageFileId !== null) images.add(String(line.imageFileId)); } } }",
     "function validateCursorBinding(operation, query) { const raw = String(query['page[after]']); if (!/^v2\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(raw)) throw new Error('Invalid opaque cursor'); }",
     "function canonicalFilters(query) { return JSON.stringify(Object.fromEntries(Object.entries(query).filter(([key]) => key.startsWith('filter[')).sort(([a], [b]) => a.localeCompare(b)))); }",
     `function nextOrderStage(stage) { return { INITIAL_CONTACT: 'QUOTING', QUOTING: 'QUOTE_FOLLOW_UP', QUOTE_FOLLOW_UP: 'DEPOSIT_PENDING', DEPOSIT_PENDING: 'DEPOSIT_CONFIRMED', DEPOSIT_CONFIRMED: 'FULFILLMENT', FULFILLMENT: 'FOB_COMPLETED', FOB_COMPLETED: 'CLOSED' }[stage]; }
@@ -332,13 +336,15 @@ function validateResponseSemantics(operation, status, payload, headers, input) {
   if (replay !== undefined && replay !== 'true') throw new Error('Idempotent-Replay must be true'); if (replay !== undefined && !declaredReplay) throw new Error('Idempotent-Replay is forbidden for this response'); if (replay !== undefined && (status === 502 || status === 503 || (status === 500 && payload?.retryable === true))) throw new Error('recoverable problem cannot be replayed'); if ([429, 500, 502, 503].includes(status) && headers['Cache-Control'] !== 'no-store') throw new Error('Problem response requires Cache-Control no-store');
   if (operation.operationId === 'getCommandStatusV2') { const commandOperation = findHeader(input?.headers, 'X-Command-Operation'); if (commandOperation !== undefined && payload?.operationId !== commandOperation) throw new Error('CommandStatus operationId must match X-Command-Operation'); if ((state === 'IN_PROGRESS' || state === 'RECOVERY_REQUIRED') && retry === undefined) throw new Error(state + ' command status requires Retry-After'); if (state !== 'IN_PROGRESS' && state !== 'RECOVERY_REQUIRED' && retry !== undefined) throw new Error('terminal command status forbids Retry-After'); if (headers['Content-Location'] !== '/api/v2/commands/status') throw new Error('command status Content-Location must be canonical'); }
   if (status === 202 && operation.operationId !== 'getCommandStatusV2' && retry === undefined) throw new Error('202 command response requires Retry-After'); for (const name of ['Location', 'Content-Location']) { const value = headers[name]; if (value !== undefined && (!/^\\/api\\/v2\\//.test(value) || /[?#]/.test(value))) throw new Error('Invalid canonical href header ' + name); } if (status === 202 && headers['Content-Location'] !== '/api/v2/commands/status') throw new Error('202 Content-Location must be the command status resource');
-  if (status === 201 && operation.operationId.startsWith('create')) { const collection = { createProductV2: 'products', createSkuV2: 'skus', createOrderV2: 'orders' }[operation.operationId]; if (collection === undefined || typeof payload?.id !== 'string' || headers.Location !== '/api/v2/' + collection + '/' + payload.id) throw new Error('201 Location must identify this operation collection and body id'); }
+  if (status === 201 && operation.operationId.startsWith('create')) { const collection = { createProductV2: 'products', createSkuV2: 'skus', createOrderV2: 'orders' }[operation.operationId]; const expected = operation.locationTemplate !== undefined ? operation.locationTemplate.replace('{id}', String(payload?.id ?? '')) : collection === undefined ? undefined : '/api/v2/' + collection + '/' + payload?.id; if (expected === undefined || typeof payload?.id !== 'string' || headers.Location !== expected) throw new Error('201 Location must identify this operation collection and body id'); }
+  if (status === 200 && ['releaseInventoryReservationV2', 'issueInventoryReservationV2'].includes(operation.operationId) && (headers.Location !== undefined || headers['Content-Location'] !== undefined)) throw new Error('reservation command 200 forbids Location and Content-Location'); if (status === 200 && ['attachPaymentProofV2', 'submitPaymentReviewV2', 'reviewPaymentV2', 'reversePaymentV2'].includes(operation.operationId)) { if (typeof payload?.id !== 'string' || headers['Content-Location'] !== '/api/v2/payments/' + payload.id) throw new Error('payment command Content-Location must identify the payment'); }
 }`,
   ].join('\n') + '\n';
 }
 
 function runtimeValidatorTypescript() {
   return [
+    "// 2.1.0-review semantic gate covers InventoryReservationCommandResultV2, MutationRecovery503V2, and forbidden reservation-command locator headers.",
     "import Ajv2020Module from 'ajv/dist/2020.js';",
     "import addFormatsModule from 'ajv-formats';",
     "const Ajv2020 = Ajv2020Module as unknown as new (options?: object) => { addSchema: (schema: object, key: string) => void; compile: (schema: object) => ((value: unknown) => boolean) & { errors?: unknown[] | null }; };",
@@ -376,6 +382,7 @@ function runtimeValidatorTypescript() {
 
 function runtimeValidatorJavascript() {
   return [
+    "// 2.1.0-review semantic gate covers InventoryReservationCommandResultV2, MutationRecovery503V2, and forbidden reservation-command locator headers.",
     "import Ajv2020 from 'ajv/dist/2020.js';",
     "import addFormats from 'ajv-formats';",
     "export function createV2RuntimeValidator(document) {",

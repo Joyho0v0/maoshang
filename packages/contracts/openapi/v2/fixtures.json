@@ -413,6 +413,37 @@
     "valid": ["updateOnly", "transitionOnly", "full", "fullReversed", "readOnlyEmpty", "lateTransitionOnly", "cancelledEmpty", "fulfilledEmpty"],
     "invalid": ["fulfilledWithCapabilities", "cancelledWithTransitions", "reversedTransitions", "nonAdjacentTransition", "partialCapabilityState", "lateStageWithUpdate"]
   },
+  "inventoryReceivables": {
+    "reservationCommand200": {
+      "reservation": { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "organizationId": "66666666-6666-4666-8666-666666666666", "orderId": null, "paymentId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "version": 2, "status": "ACTIVE", "expiresAt": "2026-11-02T01:00:00Z", "createdAt": "2026-11-02T00:00:00Z", "updatedAt": "2026-11-02T00:01:00Z", "lines": [{ "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "skuId": "11111111-1111-4111-8111-111111111111", "locationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "quantity": "2.000000", "consumedQuantity": "0", "releasedQuantity": "0", "unit": "piece" }] },
+      "operation": { "id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "organizationId": "66666666-6666-4666-8666-666666666666", "version": 1, "operationType": "RELEASE", "status": "POSTED", "reasonCode": "CUSTOMER_REQUEST", "note": null, "reservationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "reversalOfOperationId": null, "createdAt": "2026-11-02T00:01:00Z", "updatedAt": "2026-11-02T00:01:00Z", "lines": [{ "id": "ffffffff-ffff-4fff-8fff-ffffffffffff", "skuId": "11111111-1111-4111-8111-111111111111", "locationId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "unit": "piece", "quantity": "2.000000", "delta": null, "reservationLineId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "orderLineId": null }] }
+    },
+    "observation201": { "id": "abababab-abab-4aba-8aba-abababababab", "organizationId": "66666666-6666-4666-8666-666666666666", "version": 1, "skuId": "11111111-1111-4111-8111-111111111111", "availabilityStatus": "AVAILABLE", "note": null, "observedAt": "2026-11-02T00:00:00Z", "observedBy": "66666666-6666-4666-8666-666666666666", "createdAt": "2026-11-02T00:00:00Z" },
+    "operationGet": { "href": "/api/v2/inventory/operations/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "reservationHref": "/api/v2/inventory/reservations/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "organizationId": "66666666-6666-4666-8666-666666666666", "operationType": "RELEASE", "reservationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+    "paymentDetail": { "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "organizationId": "66666666-6666-4666-8666-666666666666", "version": 2, "orderId": "55555555-5555-4555-8555-555555555555", "paymentType": "DEPOSIT", "amount": "10.0000", "currency": "USD", "method": "BANK_TRANSFER", "status": "PENDING_REVIEW", "submittedBy": null, "submittedAt": null, "approvedBy": null, "approvedAt": null, "createdAt": "2026-11-02T00:00:00Z", "updatedAt": "2026-11-02T00:00:00Z", "proofs": [], "reviewHistory": [], "summary": { "depositAmount": "10.0000", "balanceAmount": "0", "refundAmount": "0", "approvedAmount": "0", "remainingAmount": "10.0000" } }
+  },
+  "headers": {
+    "reservationCommand200": { "required": ["X-Request-ID", "Cache-Control:no-store", "ETag"], "optional": ["Idempotent-Replay:true"], "forbidden": ["Location", "Content-Location"] },
+    "paymentCommand200": { "required": ["X-Request-ID", "Cache-Control:no-store", "ETag", "Content-Location"], "optional": ["Idempotent-Replay:true"], "forbidden": ["Location"] },
+    "command202": { "required": ["X-Request-ID", "Cache-Control:no-store", "Content-Location:/api/v2/commands/status", "Retry-After"], "forbidden": [] },
+    "recovery503": { "required": ["X-Request-ID", "Cache-Control:no-store", "Content-Location:/api/v2/commands/status", "Retry-After"], "forbidden": ["Idempotent-Replay"] },
+    "claimBefore502": { "required": ["X-Request-ID", "Cache-Control:no-store"], "forbidden": ["Content-Location"] },
+    "negative": {
+      "reservation200WithLocation": { "operationId": "releaseInventoryReservationV2", "status": 200, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "ETag": "\"v2\"", "Location": "/api/v2/inventory/reservations/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } },
+      "reservation200WithContentLocation": { "operationId": "issueInventoryReservationV2", "status": 200, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "ETag": "\"v2\"", "Content-Location": "/api/v2/commands/status" } },
+      "recovery503WithReplay": { "operationId": "releaseInventoryReservationV2", "status": 503, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Retry-After": "1", "Content-Location": "/api/v2/commands/status", "Idempotent-Replay": "true" } },
+      "claimBefore502WithStatusHref": { "operationId": "issueInventoryReservationV2", "status": 502, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Content-Location": "/api/v2/commands/status" } }
+    },
+    "positive": {
+      "payment200WithContentLocation": { "operationId": "reviewPaymentV2", "status": 200, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "ETag": "\"v2\"", "Content-Location": "/api/v2/payments/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } },
+      "command202WithStatusHref": { "status": 202, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Content-Location": "/api/v2/commands/status", "Retry-After": "1" } }
+    }
+  },
+  "recovery": {
+    "asyncSucceeded": { "state": "SUCCEEDED", "operationId": "releaseInventoryReservationV2", "resource": { "resourceType": "INVENTORY_RESERVATION", "href": "/api/v2/inventory/reservations/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }, "resultHref": "/api/v2/inventory/operations/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "requiresOrganizationMatch": true, "requiresReservationIdMatch": true, "requiresOperationTypeMatch": true },
+    "claimBefore502": { "status": 502, "code": "DEPENDENCY_FAILURE", "statusHref": null },
+    "recoveryRequired503": { "status": 503, "code": "DEPENDENCY_UNAVAILABLE", "statusHref": "/api/v2/commands/status", "takeover": "SUCCEEDED" }
+  },
   "query": {
     "valid": {
       "productDefaultComposite": { "sort": "-updatedAt,-id", "page[size]": 20, "filter[status]": "ACTIVE" },

@@ -1,21 +1,24 @@
-# Catalog + Orders v2 formal contract
+# Catalog + Orders + Inventory + Receivables v2 review candidate
 
-Status: `FROZEN`. This directory is the promoted v2 runtime contract. It is
-independent of the frozen v1 artifact and must not overwrite v1 files,
-generated namespace, operation IDs, or runtime validators.
+Status: `PENDING_REVIEW` (`2.1.0-review`). This directory contains a joint
+contract candidate only. It is not frozen, not promoted, has no runtime route,
+and must not be consumed by runtime code. The v1 artifact and the old v2
+baseline remain byte-identical inputs for compatibility review.
 
 The package is intentionally self-contained:
 
-- `openapi.yaml` is the complete parseable v2 contract with 18 operations.
-  The exact Order edit/cancel, response-header, and sort/filter/cursor
-  decisions are frozen here; no competing shape or compatibility alias is
-  retained.
+- `openapi.yaml` is the complete parseable v2 candidate with 39 operations:
+  the existing 18 Catalog/Orders/Files operations plus 21 Inventory/Payments
+  operations. Existing operation semantics are preserved; the new surface is
+  pending backend/frontend architecture review.
 - `validate.mjs` remains the standalone contract gate. It performs parser,
   dereference, independent contract checks, AJV fixture validation, real
   temporary types/client/runtime-validator generation, request-gate tests,
   and the v1/v2 consumer harness.
-- `fixtures.json` contains v2 request/response and Problem examples. Invalid
-  examples must be rejected before the generated client calls `fetch`.
+- `fixtures.json` contains v2 request/response, recovery, and response-header
+  examples for Catalog/Orders/Files and Inventory/Receivables. Invalid
+  examples, including forbidden reservation-command locators, must be rejected
+  before the generated client calls `fetch`.
 - `clean-init/` contains the fail-closed preflight and synthetic seed schemas,
   redacted examples, an exact empty-database seed SQL fixture, schema
   inventory SQL, the canonical `owned-object-manifest.json` used by both live

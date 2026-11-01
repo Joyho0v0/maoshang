@@ -1,3 +1,4 @@
+// 2.1.0-review semantic gate covers InventoryReservationCommandResultV2, MutationRecovery503V2, and forbidden reservation-command locator headers.
 import Ajv2020Module from 'ajv/dist/2020.js';
 import addFormatsModule from 'ajv-formats';
 const Ajv2020 = Ajv2020Module as unknown as new (options?: object) => { addSchema: (schema: object, key: string) => void; compile: (schema: object) => ((value: unknown) => boolean) & { errors?: unknown[] | null }; };

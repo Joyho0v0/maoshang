@@ -1,0 +1,19 @@
+{
+  "readOnly": true,
+  "candidateVersion": "2.1.0-review",
+  "affectedFiles": [
+    "apps/web/src/session-runtime.ts",
+    "apps/web/src/pending-command.ts",
+    "apps/web/src/api/href-allowlist.ts",
+    "apps/web/src/query/cache-keys.ts",
+    "apps/web/src/files/bridge.ts"
+  ],
+  "switchPoints": {
+    "sessionRuntime": "currently consumes v1 command-status href; v2 requires apiVersion and versioned href allowlist",
+    "pendingCommand": "currently has no apiVersion/statusHref/operationId fields; v2 recovery needs all three",
+    "hrefAllowlist": "must admit only /api/v2 inventory, operation, observation, reservation, payment and command-status hrefs",
+    "queryCache": "must include apiVersion and operationId with cursor/filter/sort dimensions",
+    "filesBridge": "payment proof remains Files-owned and must use the Files bridge"
+  },
+  "implementationStatus": "not changed in Gate 3"
+}
