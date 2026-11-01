@@ -1,12 +1,13 @@
 {
-  "status": "PENDING_REVIEW",
+  "status": "FROZEN",
   "candidateVersion": "2.1.0-review",
-  "contractStatus": "PENDING_REVIEW",
+  "contractStatus": "FROZEN",
   "basePath": "/api/v2",
   "artifactNamespace": "catalog-orders-inventory-receivables-v2-review",
   "generatedTypesNamespace": "@autoflow/contracts-v2/types",
   "generatedClientNamespace": "@autoflow/contracts-v2/client",
-  "openapiSha256": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
+  "openapiSha256": "47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7",
+  "documentSha256": "3b85150606259b8601884912b22e44a25572c0e02f1f90aa25851cc071f53287",
   "generatedTypesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
   "generatedClientSha256": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f",
   "operationCount": 39,
@@ -57,7 +58,8 @@
     "generatedClient": "b4a017cef65a11018f70321f624e3456708d55fdea638b9683a57fb610b5712c"
   },
   "candidateDigests": {
-    "openapi": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
+    "openapi": "47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7",
+    "document": "3b85150606259b8601884912b22e44a25572c0e02f1f90aa25851cc071f53287",
     "generatedTypes": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
     "generatedClient": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f"
   },
@@ -69,7 +71,8 @@
   },
   "newV2": {
     "version": "2.1.0-review",
-    "openapiSha256": "b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525",
+    "openapiSha256": "47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7",
+    "documentSha256": "3b85150606259b8601884912b22e44a25572c0e02f1f90aa25851cc071f53287",
     "generatedTypesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
     "generatedClientSha256": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f"
   },

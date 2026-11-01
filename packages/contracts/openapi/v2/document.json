@@ -1,10 +1,10 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Autoflow Catalog and Orders API v2 (review-only)",
+    "title": "Autoflow Catalog and Orders API v2 (frozen contract candidate)",
     "version": "2.1.0-review",
-    "description": "Joint Inventory and Receivables contract candidate. It is pending review, not frozen, not promoted, and must not be consumed by runtime code.",
-    "x-contract-status": "PENDING_REVIEW",
+    "description": "Joint Inventory and Receivables frozen contract candidate. The semantic contract is frozen for promotion input; runtime route activation remains gated by Gate 4.",
+    "x-contract-status": "FROZEN",
     "x-v1-artifact-unchanged": true
   },
   "servers": [

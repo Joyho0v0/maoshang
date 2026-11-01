@@ -11,7 +11,8 @@ const formal = resolve(root, 'packages/contracts/openapi/v2');
 const review = resolve(root, 'docs/review-only/be-imp-04-v2');
 
 const oldV2OpenApiSha = '48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6';
-const candidateOpenApiSha = 'b73da19e69a6de05c324eb6bc8a44ff0a2415ca849622c7da1fbcbb4077bc525';
+const candidateOpenApiSha = '47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7';
+const candidateDocumentSha = '3b85150606259b8601884912b22e44a25572c0e02f1f90aa25851cc071f53287';
 const candidateTypesSha = '403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01';
 const candidateClientSha = 'bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f';
 
@@ -33,8 +34,8 @@ describe('formal Catalog + Orders v2 promotion', () => {
     expect(v2.equals(oldReview)).toBe(false);
     expect(sha256(oldReview)).toBe(oldV2OpenApiSha);
 
-    const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; basePath: string; newV2: { openapiSha256: string; generatedTypesSha256: string; generatedClientSha256: string } };
-    expect(manifest).toMatchObject({ status: 'PENDING_REVIEW', basePath: '/api/v2', newV2: { openapiSha256: candidateOpenApiSha, generatedTypesSha256: candidateTypesSha, generatedClientSha256: candidateClientSha } });
+    const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; contractStatus?: string; basePath: string; documentSha256?: string; newV2: { version?: string; openapiSha256: string; documentSha256?: string; generatedTypesSha256: string; generatedClientSha256: string } };
+    expect(manifest).toMatchObject({ status: 'FROZEN', contractStatus: 'FROZEN', basePath: '/api/v2', documentSha256: candidateDocumentSha, newV2: { version: '2.1.0-review', openapiSha256: candidateOpenApiSha, documentSha256: candidateDocumentSha, generatedTypesSha256: candidateTypesSha, generatedClientSha256: candidateClientSha } });
 
     const v1OpenApi = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/openapi.yaml')));
     const v1Types = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/generated.ts')));
@@ -52,6 +53,19 @@ describe('formal Catalog + Orders v2 promotion', () => {
     expect(generated[0]!.toString('utf8')).toContain('export interface paths');
     expect(generated[1]!.toString('utf8')).toContain('GeneratedV2Client');
     expect(generated[2]!.toString('utf8')).toContain('createV2RuntimeValidator');
+  });
+
+  it('has no pre-promotion lifecycle residue in the promoted metadata', async () => {
+    const source = parse((await mustRead(resolve(formal, 'openapi.yaml'))).toString('utf8')) as { info: { description: string; 'x-contract-status': string } };
+    const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; contractStatus: string };
+    const approvedDiff = JSON.parse(await (await mustRead(resolve(formal, 'approved-diff.json'))).toString('utf8')) as { to: { status: string } };
+    const readme = (await mustRead(resolve(formal, 'README.md'))).toString('utf8');
+    const lifecycleMetadata = [source.info.description, source.info['x-contract-status'], manifest.status, manifest.contractStatus, approvedDiff.to.status, readme].join('\n');
+    expect(lifecycleMetadata).not.toMatch(/PENDING_REVIEW|not frozen|not promoted/i);
+    expect(source.info['x-contract-status']).toBe('FROZEN');
+    expect(manifest.status).toBe('FROZEN');
+    expect(manifest.contractStatus).toBe('FROZEN');
+    expect(approvedDiff.to.status).toBe('FROZEN');
   });
 
   it('ships additive 005/006 migrations and no legacy backfill engine', async () => {

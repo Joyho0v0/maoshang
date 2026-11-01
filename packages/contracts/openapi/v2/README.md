@@ -1,16 +1,16 @@
-# Catalog + Orders + Inventory + Receivables v2 review candidate
+# Catalog + Orders + Inventory + Receivables v2 frozen contract candidate
 
-Status: `PENDING_REVIEW` (`2.1.0-review`). This directory contains a joint
-contract candidate only. It is not frozen, not promoted, has no runtime route,
-and must not be consumed by runtime code. The v1 artifact and the old v2
-baseline remain byte-identical inputs for compatibility review.
+Status: `FROZEN` (`2.1.0-review`). This directory contains the joint frozen
+contract candidate. Runtime route activation remains gated by Gate 4. The v1
+artifact and the old v2 baseline remain byte-identical inputs for compatibility
+verification.
 
 The package is intentionally self-contained:
 
 - `openapi.yaml` is the complete parseable v2 candidate with 39 operations:
   the existing 18 Catalog/Orders/Files operations plus 21 Inventory/Payments
-  operations. Existing operation semantics are preserved; the new surface is
-  pending backend/frontend architecture review.
+  operations. Existing operation semantics are preserved and the complete
+  surface is frozen for the promotion input.
 - `validate.mjs` remains the standalone contract gate. It performs parser,
   dereference, independent contract checks, AJV fixture validation, real
   temporary types/client/runtime-validator generation, request-gate tests,
@@ -34,7 +34,7 @@ The package is intentionally self-contained:
   path. `migrations/post-data-forward-fix.sql` only validates existing facts;
   neither file resets, truncates, deletes, or invents data.
 
-## Review-only commands
+## Contract verification commands
 
 Use the repository's pinned Node/npm toolchain from the repository root:
 

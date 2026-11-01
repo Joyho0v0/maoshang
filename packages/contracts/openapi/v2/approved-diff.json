@@ -1,6 +1,6 @@
 {
   "from": { "version": "2.0.0-review", "openapiSha256": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6", "typesSha256": "f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888", "clientSha256": "22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c" },
-  "to": { "version": "2.1.0-review", "status": "PENDING_REVIEW" },
+  "to": { "version": "2.1.0-review", "status": "FROZEN" },
   "oldOperationCount": 18,
   "newOperationCount": 39,
   "preservedOperationIds": ["getCsrfTokenV2", "getCurrentSessionV2", "getCommandStatusV2", "listProductsV2", "createProductV2", "getProductV2", "updateProductV2", "listSkusV2", "createSkuV2", "getSkuV2", "updateSkuV2", "listOrdersV2", "createOrderV2", "getOrderV2", "updateOrderV2", "transitionOrderV2", "getFileStatusV2", "createFileDownloadIntentV2"],

@@ -89,8 +89,7 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     const baseline = parse(baselineText) as any;
     const operationIds = Object.values(source.paths).flatMap((item: any) => Object.values(item).filter((entry: any) => entry?.operationId).map((entry: any) => entry.operationId));
 
-    expect(source.info).toMatchObject({ version: '2.1.0-review', 'x-contract-status': 'PENDING_REVIEW' });
-    expect(source.info['x-contract-status']).not.toBe('FROZEN');
+    expect(source.info).toMatchObject({ version: '2.1.0-review', 'x-contract-status': 'FROZEN' });
     expect(sourceText).not.toBe(baselineText);
     expect(Object.values(baseline.paths).flatMap((item: any) => Object.values(item).filter((entry: any) => entry?.operationId).map((entry: any) => entry.operationId))).toEqual(oldOperationIds);
     for (const [path, item] of Object.entries(baseline.paths as Record<string, any>)) {
@@ -411,7 +410,7 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     const diff = await json('approved-diff.json');
     const headers = await json('header-matrix.json');
     const consumers = await json('consumer-inventory.json');
-    expect(manifest).toMatchObject({ status: 'PENDING_REVIEW', candidateVersion: '2.1.0-review', operationCount: 39, openapiSha256: manifest.newV2.openapiSha256, generatedTypesSha256: manifest.newV2.generatedTypesSha256, generatedClientSha256: manifest.newV2.generatedClientSha256 });
+    expect(manifest).toMatchObject({ status: 'FROZEN', contractStatus: 'FROZEN', candidateVersion: '2.1.0-review', operationCount: 39, openapiSha256: manifest.newV2.openapiSha256, documentSha256: manifest.newV2.documentSha256, generatedTypesSha256: manifest.newV2.generatedTypesSha256, generatedClientSha256: manifest.newV2.generatedClientSha256 });
     expect(manifest.oldV2).toMatchObject({ openapiSha256: '48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6', generatedTypesSha256: 'f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888', generatedClientSha256: '22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c' });
     expect(manifest.newV2.openapiSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.newV2.generatedTypesSha256).toMatch(/^[0-9a-f]{64}$/);
@@ -437,9 +436,10 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(validator).toContain('MutationRecovery503ProblemV2');
     expect(JSON.parse(document).info.version).toBe('2.1.0-review');
     expect(manifest.openapiSha256).toBe(sha256(await text('openapi.yaml')));
+    expect(manifest.documentSha256).toBe(sha256(await text('document.json')));
     expect(manifest.generatedTypesSha256).toBe(sha256(types));
     expect(manifest.generatedClientSha256).toBe(sha256(client));
-    expect(manifest.newV2).toMatchObject({ openapiSha256: manifest.openapiSha256, generatedTypesSha256: manifest.generatedTypesSha256, generatedClientSha256: manifest.generatedClientSha256 });
+    expect(manifest.newV2).toMatchObject({ openapiSha256: manifest.openapiSha256, documentSha256: manifest.documentSha256, generatedTypesSha256: manifest.generatedTypesSha256, generatedClientSha256: manifest.generatedClientSha256 });
   });
 
   it('validates the new synchronous and recovery fixture bodies through the generated AJV runtime', async () => {
