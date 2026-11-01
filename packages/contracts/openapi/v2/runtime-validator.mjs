@@ -32,7 +32,7 @@ export function createV2RuntimeValidator(document) {
     if (!Array.isArray(item.lines)) return [];
     let total = 0n; let active = 0n; let consumed = 0n; let released = 0n;
     for (const line of item.lines) { const quantity = decimalMicros(line.quantity); const lineActive = decimalMicros(line.activeQuantity); const lineConsumed = decimalMicros(line.consumedQuantity); const lineReleased = decimalMicros(line.releasedQuantity); if (quantity === undefined || lineActive === undefined || lineConsumed === undefined || lineReleased === undefined) return []; total += quantity; active += lineActive; consumed += lineConsumed; released += lineReleased; }
-    const valid = item.status === 'ACTIVE' ? active > 0n && consumed === 0n : item.status === 'PARTIALLY_CONSUMED' ? active > 0n && consumed > 0n : item.status === 'CONSUMED' ? active === 0n && consumed === total && released === 0n : item.status === 'RELEASED' ? active === 0n && released === total && consumed === 0n : item.status === 'EXPIRED' ? item.expiresAt !== null && active === 0n && released > 0n && consumed + released === total : false;
+    const valid = item.status === 'ACTIVE' ? active > 0n && consumed === 0n : item.status === 'PARTIALLY_CONSUMED' ? active > 0n && consumed > 0n : item.status === 'CONSUMED' ? active === 0n && consumed > 0n : item.status === 'RELEASED' ? active === 0n && released > 0n : item.status === 'EXPIRED' ? item.expiresAt !== null && active === 0n && released > 0n && consumed + released === total : false;
     return valid ? [] : [{ instancePath, keyword: 'x-invariant', params: {}, message: 'reservation status must match aggregate line quantities' }];
   }
   function reservationCommandErrors(item, instancePath) {
