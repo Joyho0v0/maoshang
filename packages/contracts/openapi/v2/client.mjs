@@ -4960,15 +4960,8 @@ export const operations = {
         "name": "filter[skuId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryBalanceSkuFilter"
       },
@@ -4976,15 +4969,8 @@ export const operations = {
         "name": "filter[locationId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryBalanceLocationFilter"
       },
@@ -5179,12 +5165,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listInventoryBalancesV2",
       "resource": "INVENTORY_BALANCE",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -5227,15 +5218,8 @@ export const operations = {
         "name": "filter[skuId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryMovementSkuFilter"
       },
@@ -5243,15 +5227,8 @@ export const operations = {
         "name": "filter[locationId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryMovementLocationFilter"
       },
@@ -5464,12 +5441,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listInventoryMovementsV2",
       "resource": "INVENTORY_MOVEMENT",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -5737,12 +5719,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listInventoryReservationsV2",
       "resource": "INVENTORY_RESERVATION",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -6044,6 +6031,48 @@ export const operations = {
           }
         }
       },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
       "400": {
         "schema": "Problem400",
         "contentType": "application/problem+json",
@@ -6295,7 +6324,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -6332,18 +6361,9 @@ export const operations = {
   "issueInventoryReservationV2": {
     "operationId": "issueInventoryReservationV2",
     "method": "POST",
-    "path": "/inventory/reservations/{reservationId}/issue",
+    "path": "/inventory/issues",
     "requestSchema": "InventoryReservationIssueRequestV2",
     "parameters": [
-      {
-        "name": "reservationId",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "$ref": "#/components/schemas/Uuid"
-        },
-        "$ref": "#/components/parameters/ReservationId"
-      },
       {
         "name": "X-CSRF-Token",
         "in": "header",
@@ -6423,6 +6443,48 @@ export const operations = {
           }
         }
       },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
       "400": {
         "schema": "Problem400",
         "contentType": "application/problem+json",
@@ -6674,7 +6736,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -6708,8 +6770,8 @@ export const operations = {
       }
     }
   },
-  "listInventoryObservationsV2": {
-    "operationId": "listInventoryObservationsV2",
+  "listSimpleInventoryObservationsV2": {
+    "operationId": "listSimpleInventoryObservationsV2",
     "method": "GET",
     "path": "/inventory/observations",
     "parameters": [
@@ -6744,15 +6806,6 @@ export const operations = {
         "$ref": "#/components/parameters/InventoryObservationSkuFilter"
       },
       {
-        "name": "filter[locationId]",
-        "in": "query",
-        "required": false,
-        "schema": {
-          "$ref": "#/components/schemas/Uuid"
-        },
-        "$ref": "#/components/parameters/InventoryObservationLocationFilter"
-      },
-      {
         "name": "filter[availabilityStatus]",
         "in": "query",
         "required": false,
@@ -6782,7 +6835,7 @@ export const operations = {
     ],
     "responses": {
       "200": {
-        "schema": "InventoryObservationPageV2",
+        "schema": "SimpleInventoryObservationPageV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {
@@ -6943,26 +6996,30 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listSimpleInventoryObservationsV2",
       "resource": "INVENTORY_OBSERVATION",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
       "defaultSort": "-observedAt,-id",
       "filterAllowlist": [
         "skuId",
-        "locationId",
         "availabilityStatus"
       ],
       "tieBreaker": "id"
     }
   },
-  "createInventoryObservationV2": {
-    "operationId": "createInventoryObservationV2",
+  "createSimpleInventoryObservationV2": {
+    "operationId": "createSimpleInventoryObservationV2",
     "method": "POST",
     "path": "/inventory/observations",
     "requestSchema": "InventoryObservationCreateRequestV2",
@@ -7002,7 +7059,7 @@ export const operations = {
     ],
     "responses": {
       "201": {
-        "schema": "InventoryObservationV2",
+        "schema": "SimpleInventoryObservationV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {
@@ -7280,7 +7337,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -7315,8 +7372,8 @@ export const operations = {
     },
     "locationTemplate": "/api/v2/inventory/observations/{id}"
   },
-  "getInventoryObservationV2": {
-    "operationId": "getInventoryObservationV2",
+  "getSimpleInventoryObservationV2": {
+    "operationId": "getSimpleInventoryObservationV2",
     "method": "GET",
     "path": "/inventory/observations/{observationId}",
     "parameters": [
@@ -7341,7 +7398,7 @@ export const operations = {
     ],
     "responses": {
       "200": {
-        "schema": "InventoryObservationV2",
+        "schema": "SimpleInventoryObservationV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {
@@ -8020,7 +8077,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -8374,7 +8431,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -8728,7 +8785,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -9157,7 +9214,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -9426,12 +9483,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listPaymentsV2",
       "resource": "PAYMENT",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -9763,7 +9825,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -10385,7 +10447,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -10813,7 +10875,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -11241,7 +11303,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -11669,7 +11731,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {

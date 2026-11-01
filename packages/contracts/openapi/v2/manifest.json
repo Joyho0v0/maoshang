@@ -6,9 +6,9 @@
   "artifactNamespace": "catalog-orders-inventory-receivables-v2-review",
   "generatedTypesNamespace": "@autoflow/contracts-v2/types",
   "generatedClientNamespace": "@autoflow/contracts-v2/client",
-  "openapiSha256": "4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3",
-  "generatedTypesSha256": "c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde",
-  "generatedClientSha256": "a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964",
+  "openapiSha256": "9a1c0a9ccf443e905fcad58d196f9a38d99d66f80871f8643f94e6d386a66225",
+  "generatedTypesSha256": "801bcb04a1549effb960c58479e3a67d13a6cee1610658c760027fbf79303fe1",
+  "generatedClientSha256": "afcc17e5edac99f3de4ebd4e31bbf19f7b0aa31d8759b6d54cd3769f2539ab51",
   "operationCount": 39,
   "operationIds": [
     "getCsrfTokenV2",
@@ -35,9 +35,9 @@
     "getInventoryReservationV2",
     "releaseInventoryReservationV2",
     "issueInventoryReservationV2",
-    "listInventoryObservationsV2",
-    "createInventoryObservationV2",
-    "getInventoryObservationV2",
+    "listSimpleInventoryObservationsV2",
+    "createSimpleInventoryObservationV2",
+    "getSimpleInventoryObservationV2",
     "getInventoryOperationV2",
     "createInitialReceiptV2",
     "createInventoryReceiptV2",
@@ -57,9 +57,9 @@
     "generatedClient": "b4a017cef65a11018f70321f624e3456708d55fdea638b9683a57fb610b5712c"
   },
   "candidateDigests": {
-    "openapi": "4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3",
-    "generatedTypes": "c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde",
-    "generatedClient": "a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964"
+    "openapi": "9a1c0a9ccf443e905fcad58d196f9a38d99d66f80871f8643f94e6d386a66225",
+    "generatedTypes": "801bcb04a1549effb960c58479e3a67d13a6cee1610658c760027fbf79303fe1",
+    "generatedClient": "afcc17e5edac99f3de4ebd4e31bbf19f7b0aa31d8759b6d54cd3769f2539ab51"
   },
   "oldV2": {
     "version": "2.0.0-review",
@@ -69,9 +69,9 @@
   },
   "newV2": {
     "version": "2.1.0-review",
-    "openapiSha256": "4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3",
-    "generatedTypesSha256": "c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde",
-    "generatedClientSha256": "a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964"
+    "openapiSha256": "9a1c0a9ccf443e905fcad58d196f9a38d99d66f80871f8643f94e6d386a66225",
+    "generatedTypesSha256": "801bcb04a1549effb960c58479e3a67d13a6cee1610658c760027fbf79303fe1",
+    "generatedClientSha256": "afcc17e5edac99f3de4ebd4e31bbf19f7b0aa31d8759b6d54cd3769f2539ab51"
   },
   "initialization": {
     "mode": "CLEAN_INIT",

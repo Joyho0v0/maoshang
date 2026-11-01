@@ -11,9 +11,9 @@ const formal = resolve(root, 'packages/contracts/openapi/v2');
 const review = resolve(root, 'docs/review-only/be-imp-04-v2');
 
 const oldV2OpenApiSha = '48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6';
-const candidateOpenApiSha = '4fad2e4d408d7646709d01cfe20adb8019ef5a4c61d1ccbbc26cd6aea08c26d3';
-const candidateTypesSha = 'c8325eeed43345d57feb00c61e750f6ae4297a40d64b3a6c8fe22002c916bbde';
-const candidateClientSha = 'a783e76ab084078d757af1a5c8147a568ac86898850971af333a14e5ff759964';
+const candidateOpenApiSha = '9a1c0a9ccf443e905fcad58d196f9a38d99d66f80871f8643f94e6d386a66225';
+const candidateTypesSha = '801bcb04a1549effb960c58479e3a67d13a6cee1610658c760027fbf79303fe1';
+const candidateClientSha = 'afcc17e5edac99f3de4ebd4e31bbf19f7b0aa31d8759b6d54cd3769f2539ab51';
 
 function sha256(value: Buffer): string {
   return createHash('sha256').update(value).digest('hex');

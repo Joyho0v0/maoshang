@@ -2,18 +2,24 @@
   "readOnly": true,
   "candidateVersion": "2.1.0-review",
   "affectedFiles": [
-    "apps/web/src/session-runtime.ts",
+    "apps/web/src/core/session-runtime.ts:372",
+    "apps/web/src/core/types.ts:101",
+    "apps/web/src/core/security.ts:58",
+    "apps/web/src/core/domain-api.ts:165",
+    "apps/web/src/core/contract-adapter.ts:173"
+  ],
+  "nonexistentPaths": [
     "apps/web/src/pending-command.ts",
     "apps/web/src/api/href-allowlist.ts",
     "apps/web/src/query/cache-keys.ts",
     "apps/web/src/files/bridge.ts"
   ],
   "switchPoints": {
-    "sessionRuntime": "currently consumes v1 command-status href; v2 requires apiVersion and versioned href allowlist",
-    "pendingCommand": "currently has no apiVersion/statusHref/operationId fields; v2 recovery needs all three",
-    "hrefAllowlist": "must admit only /api/v2 inventory, operation, observation, reservation, payment and command-status hrefs",
-    "queryCache": "must include apiVersion and operationId with cursor/filter/sort dimensions",
-    "filesBridge": "payment proof remains Files-owned and must use the Files bridge"
+    "sessionRuntime": "apps/web/src/core/session-runtime.ts:372 currently consumes the v1 command-status href; v2 requires apiVersion and versioned href allowlist",
+    "pendingCommand": "apps/web/src/core/types.ts:101 PendingCommand has no apiVersion/statusHref field; v2 recovery needs versioned status and operation identity",
+    "hrefAllowlist": "apps/web/src/core/security.ts:58 is the existing href boundary; v2 inventory/payment resource and command-status paths must be added during runtime promotion",
+    "queryCache": "apps/web/src/core/domain-api.ts:165 is the current cache-key call site; no dedicated versioned query/cache-key module exists",
+    "filesBridge": "No corresponding Files bridge implementation exists in apps/web/src; payment proof remains Files-owned and must be wired during runtime promotion"
   },
   "implementationStatus": "not changed in Gate 3"
 }

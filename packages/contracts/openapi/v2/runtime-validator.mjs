@@ -1,4 +1,4 @@
-// 2.1.0-review semantic gate covers InventoryReservationCommandResultV2, MutationRecovery503V2, and forbidden reservation-command locator headers.
+// 2.1.0-review semantic gate covers InventoryReservationCommandResultV2, MutationRecovery503ProblemV2, and forbidden reservation-command locator headers.
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 export function createV2RuntimeValidator(document) {

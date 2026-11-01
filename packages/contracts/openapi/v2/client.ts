@@ -4964,15 +4964,8 @@ export const operations = {
         "name": "filter[skuId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryBalanceSkuFilter"
       },
@@ -4980,15 +4973,8 @@ export const operations = {
         "name": "filter[locationId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryBalanceLocationFilter"
       },
@@ -5183,12 +5169,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listInventoryBalancesV2",
       "resource": "INVENTORY_BALANCE",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -5231,15 +5222,8 @@ export const operations = {
         "name": "filter[skuId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryMovementSkuFilter"
       },
@@ -5247,15 +5231,8 @@ export const operations = {
         "name": "filter[locationId]",
         "in": "query",
         "required": false,
-        "style": "form",
-        "explode": true,
         "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "maxItems": 100
+          "$ref": "#/components/schemas/Uuid"
         },
         "$ref": "#/components/parameters/InventoryMovementLocationFilter"
       },
@@ -5468,12 +5445,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listInventoryMovementsV2",
       "resource": "INVENTORY_MOVEMENT",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -5741,12 +5723,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listInventoryReservationsV2",
       "resource": "INVENTORY_RESERVATION",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -6048,6 +6035,48 @@ export const operations = {
           }
         }
       },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
       "400": {
         "schema": "Problem400",
         "contentType": "application/problem+json",
@@ -6299,7 +6328,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -6336,18 +6365,9 @@ export const operations = {
   "issueInventoryReservationV2": {
     "operationId": "issueInventoryReservationV2",
     "method": "POST",
-    "path": "/inventory/reservations/{reservationId}/issue",
+    "path": "/inventory/issues",
     "requestSchema": "InventoryReservationIssueRequestV2",
     "parameters": [
-      {
-        "name": "reservationId",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "$ref": "#/components/schemas/Uuid"
-        },
-        "$ref": "#/components/parameters/ReservationId"
-      },
       {
         "name": "X-CSRF-Token",
         "in": "header",
@@ -6427,6 +6447,48 @@ export const operations = {
           }
         }
       },
+      "202": {
+        "schema": "CommandStatusInProgressV2",
+        "contentType": "application/json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Location": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "/api/v2/commands/status"
+            }
+          },
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
       "400": {
         "schema": "Problem400",
         "contentType": "application/problem+json",
@@ -6678,7 +6740,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -6712,8 +6774,8 @@ export const operations = {
       }
     }
   },
-  "listInventoryObservationsV2": {
-    "operationId": "listInventoryObservationsV2",
+  "listSimpleInventoryObservationsV2": {
+    "operationId": "listSimpleInventoryObservationsV2",
     "method": "GET",
     "path": "/inventory/observations",
     "parameters": [
@@ -6748,15 +6810,6 @@ export const operations = {
         "$ref": "#/components/parameters/InventoryObservationSkuFilter"
       },
       {
-        "name": "filter[locationId]",
-        "in": "query",
-        "required": false,
-        "schema": {
-          "$ref": "#/components/schemas/Uuid"
-        },
-        "$ref": "#/components/parameters/InventoryObservationLocationFilter"
-      },
-      {
         "name": "filter[availabilityStatus]",
         "in": "query",
         "required": false,
@@ -6786,7 +6839,7 @@ export const operations = {
     ],
     "responses": {
       "200": {
-        "schema": "InventoryObservationPageV2",
+        "schema": "SimpleInventoryObservationPageV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {
@@ -6947,26 +7000,30 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listSimpleInventoryObservationsV2",
       "resource": "INVENTORY_OBSERVATION",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
       "defaultSort": "-observedAt,-id",
       "filterAllowlist": [
         "skuId",
-        "locationId",
         "availabilityStatus"
       ],
       "tieBreaker": "id"
     }
   },
-  "createInventoryObservationV2": {
-    "operationId": "createInventoryObservationV2",
+  "createSimpleInventoryObservationV2": {
+    "operationId": "createSimpleInventoryObservationV2",
     "method": "POST",
     "path": "/inventory/observations",
     "requestSchema": "InventoryObservationCreateRequestV2",
@@ -7006,7 +7063,7 @@ export const operations = {
     ],
     "responses": {
       "201": {
-        "schema": "InventoryObservationV2",
+        "schema": "SimpleInventoryObservationV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {
@@ -7284,7 +7341,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -7319,8 +7376,8 @@ export const operations = {
     },
     "locationTemplate": "/api/v2/inventory/observations/{id}"
   },
-  "getInventoryObservationV2": {
-    "operationId": "getInventoryObservationV2",
+  "getSimpleInventoryObservationV2": {
+    "operationId": "getSimpleInventoryObservationV2",
     "method": "GET",
     "path": "/inventory/observations/{observationId}",
     "parameters": [
@@ -7345,7 +7402,7 @@ export const operations = {
     ],
     "responses": {
       "200": {
-        "schema": "InventoryObservationV2",
+        "schema": "SimpleInventoryObservationV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {
@@ -8024,7 +8081,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -8378,7 +8435,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -8732,7 +8789,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -9161,7 +9218,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -9430,12 +9487,17 @@ export const operations = {
     },
     "cursorBinding": {
       "version": 2,
+      "operationId": "listPaymentsV2",
       "resource": "PAYMENT",
       "fields": [
-        "organization",
+        "version",
+        "operationId",
+        "resource",
+        "organizationId",
         "scopeFingerprint",
+        "authzVersion",
         "sort",
-        "filters",
+        "normalizedFilters",
         "pageSize",
         "lastTuple"
       ],
@@ -9767,7 +9829,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -10389,7 +10451,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -10817,7 +10879,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -11245,7 +11307,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -11673,7 +11735,7 @@ export const operations = {
         }
       },
       "503": {
-        "schema": "Problem503",
+        "schema": "MutationRecovery503ProblemV2",
         "contentType": "application/problem+json",
         "headers": {
           "X-Request-ID": {
@@ -11731,9 +11793,9 @@ export type ListInventoryReservationsV2Headers = { "X-Request-ID"?: components['
 export type GetInventoryReservationV2Headers = { "X-Request-ID"?: components['schemas']["Uuid"] };
 export type ReleaseInventoryReservationV2Headers = { "X-CSRF-Token": string; "Idempotency-Key": string; "If-Match": string; "X-Request-ID": components['schemas']["Uuid"] };
 export type IssueInventoryReservationV2Headers = { "X-CSRF-Token": string; "Idempotency-Key": string; "If-Match": string; "X-Request-ID": components['schemas']["Uuid"] };
-export type ListInventoryObservationsV2Headers = { "X-Request-ID"?: components['schemas']["Uuid"] };
-export type CreateInventoryObservationV2Headers = { "X-CSRF-Token": string; "Idempotency-Key": string; "X-Request-ID": components['schemas']["Uuid"] };
-export type GetInventoryObservationV2Headers = { "X-Request-ID"?: components['schemas']["Uuid"] };
+export type ListSimpleInventoryObservationsV2Headers = { "X-Request-ID"?: components['schemas']["Uuid"] };
+export type CreateSimpleInventoryObservationV2Headers = { "X-CSRF-Token": string; "Idempotency-Key": string; "X-Request-ID": components['schemas']["Uuid"] };
+export type GetSimpleInventoryObservationV2Headers = { "X-Request-ID"?: components['schemas']["Uuid"] };
 export type GetInventoryOperationV2Headers = { "X-Request-ID"?: components['schemas']["Uuid"] };
 export type CreateInitialReceiptV2Headers = { "X-CSRF-Token": string; "Idempotency-Key": string; "X-Request-ID": components['schemas']["Uuid"] };
 export type CreateInventoryReceiptV2Headers = { "X-CSRF-Token": string; "Idempotency-Key": string; "X-Request-ID": components['schemas']["Uuid"] };
@@ -11765,15 +11827,15 @@ export type OperationInputMap = {
   "transitionOrderV2": { pathParams: { "id": components['schemas']["Uuid"] }; headers: TransitionOrderV2Headers; body: components['schemas']["OrderTransitionRequestV2"] };
   "getFileStatusV2": { pathParams: { "fileId": components['schemas']["Uuid"] }; headers: GetFileStatusV2Headers };
   "createFileDownloadIntentV2": { pathParams: { "fileId": components['schemas']["Uuid"] }; headers: CreateFileDownloadIntentV2Headers };
-  "listInventoryBalancesV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[skuId]"?: ReadonlyArray<string>; "filter[locationId]"?: ReadonlyArray<string>; "filter[belowThreshold]"?: boolean; "sort"?: components['schemas']["InventoryBalanceSortV2"] }; headers: ListInventoryBalancesV2Headers };
-  "listInventoryMovementsV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[skuId]"?: ReadonlyArray<string>; "filter[locationId]"?: ReadonlyArray<string>; "filter[operationId]"?: components['schemas']["Uuid"]; "filter[reservationId]"?: components['schemas']["Uuid"]; "filter[movementType]"?: components['schemas']["InventoryMovementTypeV2"]; "sort"?: components['schemas']["InventoryMovementSortV2"] }; headers: ListInventoryMovementsV2Headers };
+  "listInventoryBalancesV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[skuId]"?: components['schemas']["Uuid"]; "filter[locationId]"?: components['schemas']["Uuid"]; "filter[belowThreshold]"?: boolean; "sort"?: components['schemas']["InventoryBalanceSortV2"] }; headers: ListInventoryBalancesV2Headers };
+  "listInventoryMovementsV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[skuId]"?: components['schemas']["Uuid"]; "filter[locationId]"?: components['schemas']["Uuid"]; "filter[operationId]"?: components['schemas']["Uuid"]; "filter[reservationId]"?: components['schemas']["Uuid"]; "filter[movementType]"?: components['schemas']["InventoryMovementTypeV2"]; "sort"?: components['schemas']["InventoryMovementSortV2"] }; headers: ListInventoryMovementsV2Headers };
   "listInventoryReservationsV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[status]"?: components['schemas']["InventoryReservationStatusV2"]; "filter[skuId]"?: components['schemas']["Uuid"]; "filter[locationId]"?: components['schemas']["Uuid"]; "filter[orderId]"?: components['schemas']["Uuid"]; "filter[paymentId]"?: components['schemas']["Uuid"]; "sort"?: components['schemas']["InventoryReservationSortV2"] }; headers: ListInventoryReservationsV2Headers };
   "getInventoryReservationV2": { pathParams: { "reservationId": components['schemas']["Uuid"] }; headers: GetInventoryReservationV2Headers };
   "releaseInventoryReservationV2": { pathParams: { "reservationId": components['schemas']["Uuid"] }; headers: ReleaseInventoryReservationV2Headers; body: components['schemas']["InventoryReservationReleaseRequestV2"] };
-  "issueInventoryReservationV2": { pathParams: { "reservationId": components['schemas']["Uuid"] }; headers: IssueInventoryReservationV2Headers; body: components['schemas']["InventoryReservationIssueRequestV2"] };
-  "listInventoryObservationsV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[skuId]"?: components['schemas']["Uuid"]; "filter[locationId]"?: components['schemas']["Uuid"]; "filter[availabilityStatus]"?: components['schemas']["AvailabilityStatusV2"]; "sort"?: components['schemas']["InventoryObservationSortV2"] }; headers: ListInventoryObservationsV2Headers };
-  "createInventoryObservationV2": { headers: CreateInventoryObservationV2Headers; body: components['schemas']["InventoryObservationCreateRequestV2"] };
-  "getInventoryObservationV2": { pathParams: { "observationId": components['schemas']["Uuid"] }; headers: GetInventoryObservationV2Headers };
+  "issueInventoryReservationV2": { headers: IssueInventoryReservationV2Headers; body: components['schemas']["InventoryReservationIssueRequestV2"] };
+  "listSimpleInventoryObservationsV2": { query?: { "page[after]"?: components['schemas']["CursorV2"]; "page[size]"?: number; "filter[skuId]"?: components['schemas']["Uuid"]; "filter[availabilityStatus]"?: components['schemas']["AvailabilityStatusV2"]; "sort"?: components['schemas']["InventoryObservationSortV2"] }; headers: ListSimpleInventoryObservationsV2Headers };
+  "createSimpleInventoryObservationV2": { headers: CreateSimpleInventoryObservationV2Headers; body: components['schemas']["InventoryObservationCreateRequestV2"] };
+  "getSimpleInventoryObservationV2": { pathParams: { "observationId": components['schemas']["Uuid"] }; headers: GetSimpleInventoryObservationV2Headers };
   "getInventoryOperationV2": { pathParams: { "operationId": components['schemas']["Uuid"] }; headers: GetInventoryOperationV2Headers };
   "createInitialReceiptV2": { headers: CreateInitialReceiptV2Headers; body: components['schemas']["InventoryInitialReceiptCreateRequestV2"] };
   "createInventoryReceiptV2": { headers: CreateInventoryReceiptV2Headers; body: components['schemas']["InventoryReceiptCreateRequestV2"] };
@@ -11810,11 +11872,11 @@ export type OperationResponseMap = {
   "listInventoryMovementsV2": ContractResponse<components['schemas']["InventoryMovementPageV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store" }>;
   "listInventoryReservationsV2": ContractResponse<components['schemas']["InventoryReservationPageV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store" }>;
   "getInventoryReservationV2": ContractResponse<components['schemas']["InventoryReservationV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Cache-Control": "no-store" }>;
-  "releaseInventoryReservationV2": ContractResponse<components['schemas']["InventoryReservationCommandResultV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }>;
-  "issueInventoryReservationV2": ContractResponse<components['schemas']["InventoryReservationCommandResultV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }>;
-  "listInventoryObservationsV2": ContractResponse<components['schemas']["InventoryObservationPageV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store" }>;
-  "createInventoryObservationV2": ContractResponse<components['schemas']["InventoryObservationV2"], 201, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Location": string; "Cache-Control": "no-store"; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
-  "getInventoryObservationV2": ContractResponse<components['schemas']["InventoryObservationV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Cache-Control": "no-store" }>;
+  "releaseInventoryReservationV2": ContractResponse<components['schemas']["InventoryReservationCommandResultV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
+  "issueInventoryReservationV2": ContractResponse<components['schemas']["InventoryReservationCommandResultV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
+  "listSimpleInventoryObservationsV2": ContractResponse<components['schemas']["SimpleInventoryObservationPageV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store" }>;
+  "createSimpleInventoryObservationV2": ContractResponse<components['schemas']["SimpleInventoryObservationV2"], 201, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Location": string; "Cache-Control": "no-store"; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
+  "getSimpleInventoryObservationV2": ContractResponse<components['schemas']["SimpleInventoryObservationV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Cache-Control": "no-store" }>;
   "getInventoryOperationV2": ContractResponse<components['schemas']["InventoryOperationV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Cache-Control": "no-store" }>;
   "createInitialReceiptV2": ContractResponse<components['schemas']["InventoryOperationV2"], 201, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Location": string; "Cache-Control": "no-store"; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
   "createInventoryReceiptV2": ContractResponse<components['schemas']["InventoryOperationV2"], 201, { "X-Request-ID": components['schemas']["Uuid"]; "ETag": string; "Location": string; "Cache-Control": "no-store"; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
@@ -11851,23 +11913,23 @@ export type OperationErrorMap = {
   "listInventoryMovementsV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
   "listInventoryReservationsV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
   "getInventoryReservationV2": components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "releaseInventoryReservationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "issueInventoryReservationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "listInventoryObservationsV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "createInventoryObservationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "getInventoryObservationV2": components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
+  "releaseInventoryReservationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "issueInventoryReservationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "listSimpleInventoryObservationsV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
+  "createSimpleInventoryObservationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "getSimpleInventoryObservationV2": components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
   "getInventoryOperationV2": components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "createInitialReceiptV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "createInventoryReceiptV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "createInventoryAdjustmentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "reverseInventoryOperationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
+  "createInitialReceiptV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "createInventoryReceiptV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "createInventoryAdjustmentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "reverseInventoryOperationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
   "listPaymentsV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "createPaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
+  "createPaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
   "getPaymentV2": components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "attachPaymentProofV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "submitPaymentReviewV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "reviewPaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "reversePaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
+  "attachPaymentProofV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "submitPaymentReviewV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "reviewPaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "reversePaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
 };
 export class ApiProblemError<Id extends OperationId = OperationId> extends Error {
   constructor(readonly status: number, readonly problem: OperationErrorMap[Id], readonly headers: Readonly<Record<string, string>>) { super('API request failed.'); this.name = 'ApiProblemError'; }

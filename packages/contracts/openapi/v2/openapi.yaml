@@ -377,7 +377,7 @@ paths:
     get:
       tags: [inventory]
       operationId: listInventoryBalancesV2
-      x-cursor-binding: { version: 2, resource: INVENTORY_BALANCE, fields: [organization, scopeFingerprint, sort, filters, pageSize, lastTuple], defaultSort: '-updatedAt,-id', filterAllowlist: [skuId, locationId, belowThreshold], tieBreaker: id }
+      x-cursor-binding: { version: 2, operationId: listInventoryBalancesV2, resource: INVENTORY_BALANCE, fields: [version, operationId, resource, organizationId, scopeFingerprint, authzVersion, sort, normalizedFilters, pageSize, lastTuple], defaultSort: '-updatedAt,-id', filterAllowlist: [skuId, locationId, belowThreshold], tieBreaker: id }
       parameters:
         - { $ref: '#/components/parameters/PageAfter' }
         - { $ref: '#/components/parameters/PageSize' }
@@ -399,7 +399,7 @@ paths:
     get:
       tags: [inventory]
       operationId: listInventoryMovementsV2
-      x-cursor-binding: { version: 2, resource: INVENTORY_MOVEMENT, fields: [organization, scopeFingerprint, sort, filters, pageSize, lastTuple], defaultSort: '-occurredAt,-id', filterAllowlist: [skuId, locationId, operationId, reservationId, movementType], tieBreaker: id }
+      x-cursor-binding: { version: 2, operationId: listInventoryMovementsV2, resource: INVENTORY_MOVEMENT, fields: [version, operationId, resource, organizationId, scopeFingerprint, authzVersion, sort, normalizedFilters, pageSize, lastTuple], defaultSort: '-occurredAt,-id', filterAllowlist: [skuId, locationId, operationId, reservationId, movementType], tieBreaker: id }
       parameters:
         - { $ref: '#/components/parameters/PageAfter' }
         - { $ref: '#/components/parameters/PageSize' }
@@ -423,7 +423,7 @@ paths:
     get:
       tags: [inventory]
       operationId: listInventoryReservationsV2
-      x-cursor-binding: { version: 2, resource: INVENTORY_RESERVATION, fields: [organization, scopeFingerprint, sort, filters, pageSize, lastTuple], defaultSort: '-updatedAt,-id', filterAllowlist: [status, skuId, locationId, orderId, paymentId], tieBreaker: id }
+      x-cursor-binding: { version: 2, operationId: listInventoryReservationsV2, resource: INVENTORY_RESERVATION, fields: [version, operationId, resource, organizationId, scopeFingerprint, authzVersion, sort, normalizedFilters, pageSize, lastTuple], defaultSort: '-updatedAt,-id', filterAllowlist: [status, skuId, locationId, orderId, paymentId], tieBreaker: id }
       parameters:
         - { $ref: '#/components/parameters/PageAfter' }
         - { $ref: '#/components/parameters/PageSize' }
@@ -472,6 +472,7 @@ paths:
       requestBody: { $ref: '#/components/requestBodies/InventoryReservationReleaseRequestV2' }
       responses:
         '200': { $ref: '#/components/responses/InventoryReservationCommandResult' }
+        '202': { $ref: '#/components/responses/CommandStatusInProgress' }
         '400': { $ref: '#/components/responses/Problem400Mutation' }
         '401': { $ref: '#/components/responses/Problem401Mutation' }
         '403': { $ref: '#/components/responses/Problem403Mutation' }
@@ -482,8 +483,7 @@ paths:
         '500': { $ref: '#/components/responses/Problem500Mutation' }
         '502': { $ref: '#/components/responses/ProblemDependency502V2' }
         '503': { $ref: '#/components/responses/MutationRecovery503V2' }
-  /inventory/reservations/{reservationId}/issue:
-    parameters: [{ $ref: '#/components/parameters/ReservationId' }]
+  /inventory/issues:
     post:
       tags: [inventory]
       operationId: issueInventoryReservationV2
@@ -496,6 +496,7 @@ paths:
       requestBody: { $ref: '#/components/requestBodies/InventoryReservationIssueRequestV2' }
       responses:
         '200': { $ref: '#/components/responses/InventoryReservationCommandResult' }
+        '202': { $ref: '#/components/responses/CommandStatusInProgress' }
         '400': { $ref: '#/components/responses/Problem400Mutation' }
         '401': { $ref: '#/components/responses/Problem401Mutation' }
         '403': { $ref: '#/components/responses/Problem403Mutation' }
@@ -509,13 +510,12 @@ paths:
   /inventory/observations:
     get:
       tags: [inventory]
-      operationId: listInventoryObservationsV2
-      x-cursor-binding: { version: 2, resource: INVENTORY_OBSERVATION, fields: [organization, scopeFingerprint, sort, filters, pageSize, lastTuple], defaultSort: '-observedAt,-id', filterAllowlist: [skuId, locationId, availabilityStatus], tieBreaker: id }
+      operationId: listSimpleInventoryObservationsV2
+      x-cursor-binding: { version: 2, operationId: listSimpleInventoryObservationsV2, resource: INVENTORY_OBSERVATION, fields: [version, operationId, resource, organizationId, scopeFingerprint, authzVersion, sort, normalizedFilters, pageSize, lastTuple], defaultSort: '-observedAt,-id', filterAllowlist: [skuId, availabilityStatus], tieBreaker: id }
       parameters:
         - { $ref: '#/components/parameters/PageAfter' }
         - { $ref: '#/components/parameters/PageSize' }
         - { $ref: '#/components/parameters/InventoryObservationSkuFilter' }
-        - { $ref: '#/components/parameters/InventoryObservationLocationFilter' }
         - { $ref: '#/components/parameters/InventoryObservationStatusFilter' }
         - { $ref: '#/components/parameters/InventoryObservationSort' }
         - { $ref: '#/components/parameters/RequestIdHeader' }
@@ -530,7 +530,7 @@ paths:
         '503': { $ref: '#/components/responses/Problem503' }
     post:
       tags: [inventory]
-      operationId: createInventoryObservationV2
+      operationId: createSimpleInventoryObservationV2
       x-location-template: /api/v2/inventory/observations/{id}
       x-safety: { csrf: required, idempotency: required, ifMatch: exempt }
       parameters:
@@ -553,7 +553,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/ObservationId' }]
     get:
       tags: [inventory]
-      operationId: getInventoryObservationV2
+      operationId: getSimpleInventoryObservationV2
       parameters: [{ $ref: '#/components/parameters/RequestIdHeader' }]
       responses:
         '200': { $ref: '#/components/responses/InventoryObservation' }
@@ -674,7 +674,7 @@ paths:
     get:
       tags: [payments]
       operationId: listPaymentsV2
-      x-cursor-binding: { version: 2, resource: PAYMENT, fields: [organization, scopeFingerprint, sort, filters, pageSize, lastTuple], defaultSort: '-updatedAt,-id', filterAllowlist: [status, paymentType, orderId], tieBreaker: id }
+      x-cursor-binding: { version: 2, operationId: listPaymentsV2, resource: PAYMENT, fields: [version, operationId, resource, organizationId, scopeFingerprint, authzVersion, sort, normalizedFilters, pageSize, lastTuple], defaultSort: '-updatedAt,-id', filterAllowlist: [status, paymentType, orderId], tieBreaker: id }
       parameters:
         - { $ref: '#/components/parameters/PageAfter' }
         - { $ref: '#/components/parameters/PageSize' }
@@ -853,12 +853,12 @@ components:
     ObservationId: { name: observationId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
     OperationId: { name: operationId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
     PaymentId: { name: paymentId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
-    InventoryBalanceSkuFilter: { name: 'filter[skuId]', in: query, required: false, style: form, explode: true, schema: { type: array, items: { $ref: '#/components/schemas/Uuid' }, maxItems: 100 } }
-    InventoryBalanceLocationFilter: { name: 'filter[locationId]', in: query, required: false, style: form, explode: true, schema: { type: array, items: { $ref: '#/components/schemas/Uuid' }, maxItems: 100 } }
+    InventoryBalanceSkuFilter: { name: 'filter[skuId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
+    InventoryBalanceLocationFilter: { name: 'filter[locationId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
     InventoryBalanceBelowThresholdFilter: { name: 'filter[belowThreshold]', in: query, required: false, schema: { type: boolean } }
     InventoryBalanceSort: { name: sort, in: query, required: false, schema: { $ref: '#/components/schemas/InventoryBalanceSortV2' } }
-    InventoryMovementSkuFilter: { name: 'filter[skuId]', in: query, required: false, style: form, explode: true, schema: { type: array, items: { $ref: '#/components/schemas/Uuid' }, maxItems: 100 } }
-    InventoryMovementLocationFilter: { name: 'filter[locationId]', in: query, required: false, style: form, explode: true, schema: { type: array, items: { $ref: '#/components/schemas/Uuid' }, maxItems: 100 } }
+    InventoryMovementSkuFilter: { name: 'filter[skuId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
+    InventoryMovementLocationFilter: { name: 'filter[locationId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
     InventoryMovementOperationFilter: { name: 'filter[operationId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
     InventoryMovementReservationFilter: { name: 'filter[reservationId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
     InventoryMovementTypeFilter: { name: 'filter[movementType]', in: query, required: false, schema: { $ref: '#/components/schemas/InventoryMovementTypeV2' } }
@@ -870,7 +870,6 @@ components:
     InventoryReservationPaymentFilter: { name: 'filter[paymentId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
     InventoryReservationSort: { name: sort, in: query, required: false, schema: { $ref: '#/components/schemas/InventoryReservationSortV2' } }
     InventoryObservationSkuFilter: { name: 'filter[skuId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
-    InventoryObservationLocationFilter: { name: 'filter[locationId]', in: query, required: false, schema: { $ref: '#/components/schemas/Uuid' } }
     InventoryObservationStatusFilter: { name: 'filter[availabilityStatus]', in: query, required: false, schema: { $ref: '#/components/schemas/AvailabilityStatusV2' } }
     InventoryObservationSort: { name: sort, in: query, required: false, schema: { $ref: '#/components/schemas/InventoryObservationSortV2' } }
     PaymentStatusFilter: { name: 'filter[status]', in: query, required: false, schema: { $ref: '#/components/schemas/PaymentStatusV2' } }
@@ -949,9 +948,9 @@ components:
     InventoryReservationPage: { description: Inventory reservation page, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryReservationPageV2' } } } }
     InventoryReservation: { description: Inventory reservation, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryReservationV2' } } } }
     InventoryReservationCommandResult: { description: Synchronous reservation command result; Location and Content-Location are forbidden, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, ETag: { $ref: '#/components/headers/ETag' }, Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryReservationCommandResultV2' } } } }
-    InventoryObservationPage: { description: Inventory observation page, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryObservationPageV2' } } } }
-    InventoryObservation: { description: Inventory observation, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryObservationV2' } } } }
-    InventoryObservationCreated: { description: Created observation, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Location: { $ref: '#/components/headers/Location' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryObservationV2' } } } }
+    InventoryObservationPage: { description: Inventory observation page, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/SimpleInventoryObservationPageV2' } } } }
+    InventoryObservation: { description: Inventory observation, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/SimpleInventoryObservationV2' } } } }
+    InventoryObservationCreated: { description: Created observation, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Location: { $ref: '#/components/headers/Location' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' } }, content: { application/json: { schema: { $ref: '#/components/schemas/SimpleInventoryObservationV2' } } } }
     InventoryOperation: { description: Inventory operation, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryOperationV2' } } } }
     InventoryOperationCreated: { description: Created inventory operation, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Location: { $ref: '#/components/headers/Location' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' } }, content: { application/json: { schema: { $ref: '#/components/schemas/InventoryOperationV2' } } } }
     PaymentPage: { description: Payment page, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentPageV2' } } } }
@@ -959,7 +958,7 @@ components:
     PaymentCreated: { description: Created payment, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Location: { $ref: '#/components/headers/Location' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' } }, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentDetailV2' } } } }
     PaymentCommand: { description: Synchronous payment command result with payment content locator, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, ETag: { $ref: '#/components/headers/ETag' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, Content-Location: { $ref: '#/components/headers/PaymentContentLocation' }, Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' } }, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentDetailV2' } } } }
     ProblemDependency502V2: { description: Claim-before dependency failure; no command-status locator is declared, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' } }, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem502' } } } }
-    MutationRecovery503V2: { description: Mutation recovery required after unknown outcome, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, Retry-After: { $ref: '#/components/headers/RetryAfter' }, Content-Location: { $ref: '#/components/headers/CommandStatusContentLocation' } }, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem503' } } } }
+    MutationRecovery503V2: { description: Mutation recovery required after unknown outcome, headers: { X-Request-ID: { $ref: '#/components/headers/RequestId' }, Cache-Control: { $ref: '#/components/headers/CacheControl' }, Retry-After: { $ref: '#/components/headers/RetryAfter' }, Content-Location: { $ref: '#/components/headers/CommandStatusContentLocation' } }, content: { application/problem+json: { schema: { $ref: '#/components/schemas/MutationRecovery503ProblemV2' } } } }
   schemas:
     Uuid: { type: string, format: uuid }
     Currency: { type: string, pattern: '^[A-Z]{3}$' }
@@ -967,6 +966,12 @@ components:
     DecimalQuantity: { type: string, description: "Positive numeric(18,6): at most 12 integer and 6 fractional digits", pattern: '^(?:[1-9][0-9]{0,11}(?:\.[0-9]{1,6})?|0\.(?=[0-9]{1,6}$)0*[1-9][0-9]*)$' }
     DecimalThreshold: { type: string, description: "Non-negative numeric(18,6): at most 12 integer and 6 fractional digits", pattern: '^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$' }
     DecimalAmount: { type: string, description: "Non-negative numeric(19,4): at most 15 integer and 4 fractional digits", pattern: '^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,4})?$' }
+    DecimalQuantityV2: { type: string, description: "Canonical non-negative numeric(18,6) quantity", pattern: '^(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' }
+    PositiveDecimalQuantityV2: { type: string, description: "Canonical positive numeric(18,6) quantity", pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' }
+    SignedDecimalQuantityV2: { type: string, description: "Canonical signed numeric(18,6) quantity", pattern: '^(?!-0\.0{6}$)-?(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' }
+    NonZeroSignedDecimalQuantityV2: { type: string, description: "Canonical non-zero signed numeric(18,6) quantity", pattern: '^(?=.*[1-9])-?(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' }
+    DecimalAmountV2: { type: string, description: "Canonical positive numeric(19,4) amount", pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,14})\.[0-9]{4}$' }
+    NonNegativeDecimalAmountV2: { type: string, description: "Canonical non-negative numeric(19,4) amount", pattern: '^(?:0|[1-9][0-9]{0,14})\.[0-9]{4}$' }
     DecimalRate: { type: string, description: "Positive numeric(24,12): at most 12 integer and 12 fractional digits", pattern: '^(?:[1-9][0-9]{0,11}(?:\.[0-9]{1,12})?|0\.(?=[0-9]{1,12}$)0*[1-9][0-9]*)$' }
     RiskBufferBps: { type: integer, minimum: 0, maximum: 2000 }
     StandardizationMode: { type: string, enum: [STRICT, SIMPLE, NONE] }
@@ -977,20 +982,25 @@ components:
     OrderStage: { type: string, enum: [INITIAL_CONTACT, QUOTING, QUOTE_FOLLOW_UP, DEPOSIT_PENDING, DEPOSIT_CONFIRMED, FULFILLMENT, FOB_COMPLETED, CLOSED] }
     InventoryReservationStatusV2: { type: string, enum: [ACTIVE, PARTIALLY_CONSUMED, CONSUMED, RELEASED, EXPIRED] }
     AvailabilityStatusV2: { type: string, enum: [UNKNOWN, AVAILABLE, OUT_OF_STOCK] }
-    InventoryOperationTypeV2: { type: string, enum: [INITIAL_RECEIPT, RECEIPT, ADJUSTMENT, ISSUE, RESERVATION, RELEASE, REVERSAL] }
-    InventoryMovementTypeV2: { type: string, enum: [RECEIPT, ISSUE, ADJUSTMENT, RESERVATION, RELEASE, REVERSAL] }
+    InventoryOperationTypeV2: { type: string, enum: [INITIAL_RECEIPT, RECEIPT, ADJUSTMENT, RESERVATION, RELEASE, EXPIRY_RELEASE, ISSUE, REVERSAL] }
+    InventoryMovementTypeV2: { type: string, enum: [RECEIPT, ISSUE, ADJUSTMENT, RESERVATION, RELEASE, EXPIRY_RELEASE, REVERSAL] }
     InventoryOperationStatusV2: { type: string, enum: [POSTED, REVERSED] }
     PaymentTypeV2: { type: string, enum: [DEPOSIT, BALANCE, REFUND] }
     PaymentStatusV2: { type: string, enum: [PENDING, PENDING_REVIEW, APPROVED, REJECTED, REVERSED] }
     PaymentMethodV2: { type: string, enum: [BANK_TRANSFER, CASH, CARD, OTHER] }
-    InventoryBalanceSortV2: { type: string, enum: ['-updatedAt,-id', 'updatedAt,id', '-onHand,-id', 'onHand,id', '-available,-id', 'available,id', '-reserved,-id', 'reserved,id', '-skuId,-id', 'skuId,id'] }
-    InventoryMovementSortV2: { type: string, enum: ['-occurredAt,-id', 'occurredAt,id', '-createdAt,-id', 'createdAt,id', '-quantity,-id', 'quantity,id'] }
-    InventoryReservationSortV2: { type: string, enum: ['-updatedAt,-id', 'updatedAt,id', '-expiresAt,-id', 'expiresAt,id', '-createdAt,-id', 'createdAt,id'] }
+    InventoryBalanceSortV2: { type: string, enum: ['-updatedAt,-id', 'updatedAt,id', '-createdAt,-id', 'createdAt,id'] }
+    InventoryMovementSortV2: { type: string, enum: ['-occurredAt,-id', 'occurredAt,id', '-createdAt,-id', 'createdAt,id'] }
+    InventoryReservationSortV2: { type: string, enum: ['-updatedAt,-id', 'updatedAt,id', '-createdAt,-id', 'createdAt,id'] }
     InventoryObservationSortV2: { type: string, enum: ['-observedAt,-id', 'observedAt,id', '-createdAt,-id', 'createdAt,id'] }
-    PaymentSortV2: { type: string, enum: ['-updatedAt,-id', 'updatedAt,id', '-createdAt,-id', 'createdAt,id', '-amount,-id', 'amount,id'] }
-    InventoryReasonCodeV2: { type: string, enum: [CYCLE_COUNT, DAMAGE, CORRECTION, OTHER] }
-    InventoryReleaseReasonCodeV2: { type: string, enum: [CUSTOMER_REQUEST] }
-    InventoryReverseReasonCodeV2: { type: string, enum: [CORRECTION, DAMAGE, COUNT_ERROR] }
+    PaymentSortV2: { type: string, enum: ['-updatedAt,-id', 'updatedAt,id', '-createdAt,-id', 'createdAt,id'] }
+    PublicInventoryAdjustmentReasonCodeV2: { type: string, enum: [STOCK_COUNT_CORRECTION, DAMAGE, LOSS, FOUND, DATA_CORRECTION] }
+    PublicInventoryReleaseReasonCodeV2: { type: string, enum: [USER_RELEASE, DATA_CORRECTION] }
+    PublicInventoryReverseReasonCodeV2: { type: string, enum: [DUPLICATE_ENTRY, WRONG_QUANTITY, WRONG_SKU_LOCATION, DATA_CORRECTION] }
+    InventoryOwnerReasonCodeV2: { type: string, enum: [ORDER_CANCEL, ORDER_DECREASE, PAYMENT_REVERSE, EXPIRY] }
+    InventoryOperationReasonCodeV2: { oneOf: [{ $ref: '#/components/schemas/PublicInventoryAdjustmentReasonCodeV2' }, { $ref: '#/components/schemas/PublicInventoryReleaseReasonCodeV2' }, { $ref: '#/components/schemas/PublicInventoryReverseReasonCodeV2' }, { $ref: '#/components/schemas/InventoryOwnerReasonCodeV2' }] }
+    InventoryReasonCodeV2: { $ref: '#/components/schemas/PublicInventoryAdjustmentReasonCodeV2' }
+    InventoryReleaseReasonCodeV2: { oneOf: [{ $ref: '#/components/schemas/PublicInventoryReleaseReasonCodeV2' }, { $ref: '#/components/schemas/InventoryOwnerReasonCodeV2' }] }
+    InventoryReverseReasonCodeV2: { $ref: '#/components/schemas/PublicInventoryReverseReasonCodeV2' }
     InventoryLineV2:
       type: object
       required: [id, skuId, locationId, unit, quantity, delta, reservationLineId, orderLineId]
@@ -998,46 +1008,68 @@ components:
       additionalProperties: false
     InventoryBalanceV2:
       type: object
-      required: [id, organizationId, version, skuId, locationId, unit, onHand, reserved, available, belowThreshold, createdAt, updatedAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, unit: { type: string, minLength: 1, maxLength: 32 }, onHand: { $ref: '#/components/schemas/DecimalThreshold' }, reserved: { $ref: '#/components/schemas/DecimalThreshold' }, available: { $ref: '#/components/schemas/DecimalThreshold' }, belowThreshold: { type: boolean }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' } }
+      required: [id, organizationId, version, skuId, locationId, unit, lowStockThreshold, onHand, reserved, available, belowThreshold, createdAt, updatedAt]
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, unit: { type: string, minLength: 1, maxLength: 32 }, lowStockThreshold: { $ref: '#/components/schemas/DecimalQuantityV2' }, onHand: { $ref: '#/components/schemas/DecimalQuantityV2' }, reserved: { $ref: '#/components/schemas/DecimalQuantityV2' }, available: { $ref: '#/components/schemas/DecimalQuantityV2' }, belowThreshold: { type: boolean }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' } }
       additionalProperties: false
     InventoryMovementV2:
       type: object
-      required: [id, organizationId, version, operationId, reservationId, reservationLineId, skuId, locationId, movementType, quantity, onHandDelta, reservedDelta, unit, occurredAt, createdAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, operationId: { $ref: '#/components/schemas/Uuid' }, reservationId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, reservationLineId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, movementType: { $ref: '#/components/schemas/InventoryMovementTypeV2' }, quantity: { $ref: '#/components/schemas/DecimalQuantity' }, onHandDelta: { type: string, pattern: '^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$' }, reservedDelta: { type: string, pattern: '^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$' }, unit: { type: string, minLength: 1, maxLength: 32 }, occurredAt: { $ref: '#/components/schemas/DateTime' }, createdAt: { $ref: '#/components/schemas/DateTime' } }
+      required: [id, organizationId, operationId, reservationId, reservationLineId, skuId, locationId, movementType, quantity, onHandDelta, reservedDelta, unit, occurredAt, createdAt]
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, operationId: { $ref: '#/components/schemas/Uuid' }, reservationId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, reservationLineId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, movementType: { $ref: '#/components/schemas/InventoryMovementTypeV2' }, quantity: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, onHandDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' }, reservedDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' }, unit: { type: string, minLength: 1, maxLength: 32 }, occurredAt: { $ref: '#/components/schemas/DateTime' }, createdAt: { $ref: '#/components/schemas/DateTime' } }
       additionalProperties: false
     InventoryReservationLineV2:
       type: object
-      required: [id, skuId, locationId, quantity, consumedQuantity, releasedQuantity, unit]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, quantity: { $ref: '#/components/schemas/DecimalQuantity' }, consumedQuantity: { $ref: '#/components/schemas/DecimalThreshold' }, releasedQuantity: { $ref: '#/components/schemas/DecimalThreshold' }, unit: { type: string, minLength: 1, maxLength: 32 } }
+      required: [id, skuId, locationId, quantity, activeQuantity, consumedQuantity, releasedQuantity, unit]
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, quantity: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, activeQuantity: { $ref: '#/components/schemas/DecimalQuantityV2' }, consumedQuantity: { $ref: '#/components/schemas/DecimalQuantityV2' }, releasedQuantity: { $ref: '#/components/schemas/DecimalQuantityV2' }, unit: { type: string, minLength: 1, maxLength: 32 } }
       additionalProperties: false
     InventoryReservationV2:
       type: object
       required: [id, organizationId, orderId, paymentId, version, status, expiresAt, createdAt, updatedAt, lines]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, orderId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, paymentId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, version: { type: integer, minimum: 1 }, status: { $ref: '#/components/schemas/InventoryReservationStatusV2' }, expiresAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationLineV2' } } }
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, orderId: { $ref: '#/components/schemas/Uuid' }, paymentId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, status: { $ref: '#/components/schemas/InventoryReservationStatusV2' }, expiresAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationLineV2' } } }
       additionalProperties: false
-    InventoryObservationV2:
+    SimpleInventoryObservationV2:
       type: object
       required: [id, organizationId, version, skuId, availabilityStatus, note, observedAt, observedBy, createdAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { const: 1 }, skuId: { $ref: '#/components/schemas/Uuid' }, availabilityStatus: { $ref: '#/components/schemas/AvailabilityStatusV2' }, note: { anyOf: [{ type: string, maxLength: 2048 }, { type: 'null' }] }, observedAt: { $ref: '#/components/schemas/DateTime' }, observedBy: { $ref: '#/components/schemas/Uuid' }, createdAt: { $ref: '#/components/schemas/DateTime' } }
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { const: 1 }, skuId: { $ref: '#/components/schemas/Uuid' }, availabilityStatus: { $ref: '#/components/schemas/AvailabilityStatusV2' }, note: { type: string, maxLength: 2048, pattern: '.*\S.*' }, observedAt: { $ref: '#/components/schemas/DateTime' }, observedBy: { $ref: '#/components/schemas/Uuid' }, createdAt: { $ref: '#/components/schemas/DateTime' } }
       additionalProperties: false
     InventoryOperationLineV2:
       type: object
-      required: [id, skuId, locationId, unit, quantity, delta, reservationLineId, orderLineId]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, unit: { type: string, minLength: 1, maxLength: 32 }, quantity: { anyOf: [{ $ref: '#/components/schemas/DecimalQuantity' }, { type: 'null' }] }, delta: { anyOf: [{ type: string, pattern: '^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$' }, { type: 'null' }] }, reservationLineId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, orderLineId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] } }
+      required: [id, skuId, locationId, unit, movementType, quantity, reservationLineId, onHandDelta, reservedDelta]
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, unit: { type: string, minLength: 1, maxLength: 32 }, movementType: { $ref: '#/components/schemas/InventoryMovementTypeV2' }, quantity: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, reservationLineId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, onHandDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' }, reservedDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' } }
       additionalProperties: false
+    InventoryOperationInitialLineV2:
+      allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: RECEIPT }, reservationLineId: { type: 'null' }, onHandDelta: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, reservedDelta: { const: '0.000000' } } }]
+      unevaluatedProperties: false
+    InventoryOperationAdjustmentLineV2:
+      allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: ADJUSTMENT }, reservationLineId: { type: 'null' }, onHandDelta: { $ref: '#/components/schemas/NonZeroSignedDecimalQuantityV2' }, reservedDelta: { const: '0.000000' } } }]
+      unevaluatedProperties: false
+    InventoryOperationReservationLineV2:
+      allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: RESERVATION }, reservationLineId: { $ref: '#/components/schemas/Uuid' }, onHandDelta: { const: '0.000000' }, reservedDelta: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' } } }]
+      unevaluatedProperties: false
+    InventoryOperationReleaseLineV2:
+      allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: RELEASE }, reservationLineId: { $ref: '#/components/schemas/Uuid' }, onHandDelta: { const: '0.000000' }, reservedDelta: { type: string, pattern: '^-(?=.*[1-9])(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' } } }]
+      unevaluatedProperties: false
+    InventoryOperationExpiryReleaseLineV2:
+      allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: EXPIRY_RELEASE }, reservationLineId: { $ref: '#/components/schemas/Uuid' }, onHandDelta: { const: '0.000000' }, reservedDelta: { type: string, pattern: '^-(?=.*[1-9])(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' } } }]
+      unevaluatedProperties: false
+    InventoryOperationIssueLineV2:
+      allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: ISSUE }, reservationLineId: { $ref: '#/components/schemas/Uuid' }, onHandDelta: { type: string, pattern: '^-?(?=.*[1-9])(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' }, reservedDelta: { type: string, pattern: '^-?(?=.*[1-9])(?:0|[1-9][0-9]{0,11})\.[0-9]{6}$' } } }]
+      unevaluatedProperties: false
+    InventoryOperationReversalLineV2:
+      allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { type: object, properties: { movementType: { const: REVERSAL }, onHandDelta: { $ref: '#/components/schemas/NonZeroSignedDecimalQuantityV2' }, reservedDelta: { $ref: '#/components/schemas/SignedDecimalQuantityV2' } } }]
+      unevaluatedProperties: false
     InventoryOperationV2:
       type: object
       required: [id, organizationId, version, operationType, status, reasonCode, note, reservationId, reversalOfOperationId, createdAt, updatedAt, lines]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, operationType: { $ref: '#/components/schemas/InventoryOperationTypeV2' }, status: { $ref: '#/components/schemas/InventoryOperationStatusV2' }, reasonCode: { anyOf: [{ $ref: '#/components/schemas/InventoryReasonCodeV2' }, { $ref: '#/components/schemas/InventoryReleaseReasonCodeV2' }, { $ref: '#/components/schemas/InventoryReverseReasonCodeV2' }, { type: 'null' }] }, note: { anyOf: [{ type: string, maxLength: 2048 }, { type: 'null' }] }, reservationId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, reversalOfOperationId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryOperationLineV2' } } }
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, operationType: { $ref: '#/components/schemas/InventoryOperationTypeV2' }, status: { $ref: '#/components/schemas/InventoryOperationStatusV2' }, reasonCode: { anyOf: [{ $ref: '#/components/schemas/InventoryOperationReasonCodeV2' }, { type: 'null' }] }, note: { anyOf: [{ type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, { type: 'null' }] }, reservationId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, reversalOfOperationId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryOperationLineV2' } } }
       oneOf:
-        - { properties: { operationType: { const: INITIAL_RECEIPT }, reasonCode: { type: 'null' }, reservationId: { type: 'null' }, reversalOfOperationId: { type: 'null' } } }
-        - { properties: { operationType: { const: RECEIPT }, reasonCode: { type: 'null' }, reservationId: { type: 'null' }, reversalOfOperationId: { type: 'null' } } }
-        - { properties: { operationType: { const: ADJUSTMENT }, reasonCode: { $ref: '#/components/schemas/InventoryReasonCodeV2' }, reservationId: { type: 'null' }, reversalOfOperationId: { type: 'null' }, lines: { items: { allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { properties: { quantity: { type: 'null' }, delta: { type: string } } }] } } } }
-        - { properties: { operationType: { const: RESERVATION }, reasonCode: { type: 'null' }, reservationId: { $ref: '#/components/schemas/Uuid' }, reversalOfOperationId: { type: 'null' }, lines: { items: { allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { properties: { quantity: { $ref: '#/components/schemas/DecimalQuantity' }, delta: { type: 'null' }, reservationLineId: { $ref: '#/components/schemas/Uuid' } } }] } } } }
-        - { properties: { operationType: { const: ISSUE }, reasonCode: { type: 'null' }, reservationId: { $ref: '#/components/schemas/Uuid' }, reversalOfOperationId: { type: 'null' }, lines: { items: { allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { properties: { quantity: { $ref: '#/components/schemas/DecimalQuantity' }, delta: { type: 'null' }, reservationLineId: { $ref: '#/components/schemas/Uuid' } } }] } } } }
-        - { properties: { operationType: { const: RELEASE }, reasonCode: { $ref: '#/components/schemas/InventoryReleaseReasonCodeV2' }, reservationId: { $ref: '#/components/schemas/Uuid' }, reversalOfOperationId: { type: 'null' }, lines: { items: { allOf: [{ $ref: '#/components/schemas/InventoryOperationLineV2' }, { properties: { quantity: { $ref: '#/components/schemas/DecimalQuantity' }, delta: { type: 'null' }, reservationLineId: { $ref: '#/components/schemas/Uuid' } } }] } } } }
-        - { properties: { operationType: { const: REVERSAL }, reasonCode: { $ref: '#/components/schemas/InventoryReverseReasonCodeV2' }, reversalOfOperationId: { $ref: '#/components/schemas/Uuid' } } }
+        - { properties: { operationType: { const: INITIAL_RECEIPT }, reasonCode: { type: 'null' }, note: { type: 'null' }, reservationId: { type: 'null' }, reversalOfOperationId: { type: 'null' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationInitialLineV2' } } } }
+        - { properties: { operationType: { const: RECEIPT }, reasonCode: { type: 'null' }, note: { type: 'null' }, reservationId: { type: 'null' }, reversalOfOperationId: { type: 'null' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationInitialLineV2' } } } }
+        - { properties: { operationType: { const: ADJUSTMENT }, reasonCode: { $ref: '#/components/schemas/PublicInventoryAdjustmentReasonCodeV2' }, note: { type: string, minLength: 1, pattern: '.*\S.*' }, reservationId: { type: 'null' }, reversalOfOperationId: { type: 'null' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationAdjustmentLineV2' } } } }
+        - { properties: { operationType: { const: RESERVATION }, reasonCode: { type: 'null' }, note: { type: 'null' }, reservationId: { $ref: '#/components/schemas/Uuid' }, reversalOfOperationId: { type: 'null' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationReservationLineV2' } } } }
+        - { properties: { operationType: { const: RELEASE }, reasonCode: { $ref: '#/components/schemas/InventoryReleaseReasonCodeV2' }, note: { anyOf: [{ type: string, minLength: 1, pattern: '.*\S.*' }, { type: 'null' }] }, reservationId: { $ref: '#/components/schemas/Uuid' }, reversalOfOperationId: { type: 'null' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationReleaseLineV2' } } } }
+        - { properties: { operationType: { const: EXPIRY_RELEASE }, reasonCode: { const: EXPIRY }, note: { type: 'null' }, reservationId: { $ref: '#/components/schemas/Uuid' }, reversalOfOperationId: { type: 'null' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationExpiryReleaseLineV2' } } } }
+        - { properties: { operationType: { const: ISSUE }, reasonCode: { type: 'null' }, note: { type: 'null' }, reservationId: { $ref: '#/components/schemas/Uuid' }, reversalOfOperationId: { type: 'null' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationIssueLineV2' } } } }
+        - { properties: { operationType: { const: REVERSAL }, reasonCode: { $ref: '#/components/schemas/PublicInventoryReverseReasonCodeV2' }, note: { type: string, minLength: 1, pattern: '.*\S.*' }, reversalOfOperationId: { $ref: '#/components/schemas/Uuid' }, lines: { items: { $ref: '#/components/schemas/InventoryOperationReversalLineV2' } } } }
       discriminator: { propertyName: operationType }
       additionalProperties: false
     InventoryReservationCommandResultV2:
@@ -1047,53 +1079,80 @@ components:
       additionalProperties: false
     InventoryShortageDepositV2:
       type: object
-      required: [kind, orderLineId, skuId, requested, available, unit]
-      properties: { kind: { const: DEPOSIT_APPROVAL }, orderLineId: { $ref: '#/components/schemas/Uuid' }, skuId: { $ref: '#/components/schemas/Uuid' }, requested: { $ref: '#/components/schemas/DecimalQuantity' }, available: { $ref: '#/components/schemas/DecimalThreshold' }, unit: { type: string, minLength: 1, maxLength: 32 } }
+      required: [kind, skuId, locationId, orderLineIds, requested, available, unit]
+      properties: { kind: { const: DEPOSIT_APPROVAL }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, orderLineIds: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: { $ref: '#/components/schemas/Uuid' } }, requested: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, available: { $ref: '#/components/schemas/DecimalQuantityV2' }, unit: { type: string, minLength: 1, maxLength: 32 } }
       additionalProperties: false
     InventoryShortageReservationCommandV2:
       type: object
-      required: [kind, reservationLineId, requested, available, unit]
-      properties: { kind: { const: RESERVATION_COMMAND }, reservationLineId: { $ref: '#/components/schemas/Uuid' }, requested: { $ref: '#/components/schemas/DecimalQuantity' }, available: { $ref: '#/components/schemas/DecimalThreshold' }, unit: { type: string, minLength: 1, maxLength: 32 } }
+      required: [kind, skuId, locationId, reservationLineId, requested, available, unit]
+      properties: { kind: { const: RESERVATION_COMMAND }, skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, reservationLineId: { $ref: '#/components/schemas/Uuid' }, requested: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' }, available: { $ref: '#/components/schemas/DecimalQuantityV2' }, unit: { type: string, minLength: 1, maxLength: 32 } }
       additionalProperties: false
     InventoryShortageV2:
       oneOf: [{ $ref: '#/components/schemas/InventoryShortageDepositV2' }, { $ref: '#/components/schemas/InventoryShortageReservationCommandV2' }]
       discriminator: { propertyName: kind, mapping: { DEPOSIT_APPROVAL: '#/components/schemas/InventoryShortageDepositV2', RESERVATION_COMMAND: '#/components/schemas/InventoryShortageReservationCommandV2' } }
+    InventoryInsufficientProblemV2:
+      type: object
+      required: [type, title, status, code, requestId, retryable, meta]
+      properties: { type: { type: string, pattern: '^urn:autoflow:problem:[a-z0-9-]+$' }, title: { type: string, minLength: 1, maxLength: 256 }, status: { const: 409 }, code: { const: INVENTORY_INSUFFICIENT }, requestId: { $ref: '#/components/schemas/Uuid' }, retryable: { const: false }, detail: { type: string, maxLength: 2048 }, instance: { type: string, pattern: '^/api/v2/' }, meta: { type: object, required: [kind, shortages], properties: { kind: { const: INVENTORY_INSUFFICIENT }, shortages: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryShortageV2' } } }, additionalProperties: false } }
+      additionalProperties: false
     PaymentProofV2:
       type: object
-      required: [id, fileId, attachedBy, attachedAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, fileId: { $ref: '#/components/schemas/Uuid' }, attachedBy: { $ref: '#/components/schemas/Uuid' }, attachedAt: { $ref: '#/components/schemas/DateTime' } }
+      required: [id, fileId, fileHref, attachedBy, attachedAt]
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, fileId: { $ref: '#/components/schemas/Uuid' }, fileHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}$' }, attachedBy: { $ref: '#/components/schemas/Uuid' }, attachedAt: { $ref: '#/components/schemas/DateTime' } }
       additionalProperties: false
     PaymentReviewHistoryV2:
+      oneOf:
+        - { $ref: '#/components/schemas/PaymentReviewSubmitHistoryV2' }
+        - { $ref: '#/components/schemas/PaymentReviewApproveHistoryV2' }
+        - { $ref: '#/components/schemas/PaymentReviewRejectHistoryV2' }
+        - { $ref: '#/components/schemas/PaymentReviewReverseHistoryV2' }
+      discriminator: { propertyName: action }
+    PaymentReviewHistoryBaseV2:
       type: object
-      required: [id, action, actorId, reason, note, createdAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, action: { type: string, enum: [SUBMIT_REVIEW, APPROVE, REJECT, REVERSE] }, actorId: { $ref: '#/components/schemas/Uuid' }, reason: { anyOf: [{ type: string, minLength: 1, maxLength: 2048 }, { type: 'null' }] }, note: { anyOf: [{ type: string, minLength: 1, maxLength: 2048 }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' } }
+      required: [id, action, fromStatus, toStatus, reason, note, actorUserId, occurredAt]
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, action: { type: string, enum: [SUBMIT_REVIEW, APPROVE, REJECT, REVERSE] }, fromStatus: { $ref: '#/components/schemas/PaymentStatusV2' }, toStatus: { $ref: '#/components/schemas/PaymentStatusV2' }, reason: { anyOf: [{ type: string, minLength: 1, maxLength: 2048, pattern: '.*\\S.*' }, { type: 'null' }] }, note: { anyOf: [{ type: string, minLength: 1, maxLength: 2048, pattern: '.*\\S.*' }, { type: 'null' }] }, actorUserId: { $ref: '#/components/schemas/Uuid' }, occurredAt: { $ref: '#/components/schemas/DateTime' } }
       additionalProperties: false
+    PaymentReviewSubmitHistoryV2:
+      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: SUBMIT_REVIEW }, fromStatus: { const: PENDING }, toStatus: { const: PENDING_REVIEW }, reason: { type: 'null' }, note: { type: 'null' } } }]
+      unevaluatedProperties: false
+    PaymentReviewApproveHistoryV2:
+      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: APPROVE }, toStatus: { const: APPROVED }, reason: { type: 'null' } } }]
+      unevaluatedProperties: false
+    PaymentReviewRejectHistoryV2:
+      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: REJECT }, toStatus: { const: REJECTED }, reason: { type: string, minLength: 1, pattern: '.*\\S.*' }, note: { type: 'null' } } }]
+      unevaluatedProperties: false
+    PaymentReviewReverseHistoryV2:
+      allOf: [{ $ref: '#/components/schemas/PaymentReviewHistoryBaseV2' }, { type: object, properties: { action: { const: REVERSE }, toStatus: { const: REVERSED }, reason: { type: string, minLength: 1, pattern: '.*\\S.*' }, note: { type: 'null' } } }]
+      unevaluatedProperties: false
     PaymentSummaryV2:
-      type: object
-      required: [depositAmount, balanceAmount, refundAmount, approvedAmount, remainingAmount]
-      properties: { depositAmount: { $ref: '#/components/schemas/DecimalAmount' }, balanceAmount: { $ref: '#/components/schemas/DecimalAmount' }, refundAmount: { $ref: '#/components/schemas/DecimalAmount' }, approvedAmount: { $ref: '#/components/schemas/DecimalAmount' }, remainingAmount: { $ref: '#/components/schemas/DecimalAmount' } }
-      additionalProperties: false
+      allOf: [{ $ref: '#/components/schemas/PaymentCoreV2' }]
+      unevaluatedProperties: false
     PaymentCoreV2:
       type: object
-      required: [id, organizationId, version, orderId, paymentType, amount, currency, method, status, submittedBy, submittedAt, approvedBy, approvedAt, createdAt, updatedAt]
-      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, version: { type: integer, minimum: 1 }, orderId: { $ref: '#/components/schemas/Uuid' }, paymentType: { $ref: '#/components/schemas/PaymentTypeV2' }, amount: { $ref: '#/components/schemas/DecimalAmount' }, currency: { $ref: '#/components/schemas/Currency' }, method: { $ref: '#/components/schemas/PaymentMethodV2' }, status: { $ref: '#/components/schemas/PaymentStatusV2' }, submittedBy: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, submittedAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, approvedBy: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, approvedAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' }, proofs: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PaymentProofV2' } }, reviewHistory: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/PaymentReviewHistoryV2' } }, summary: { $ref: '#/components/schemas/PaymentSummaryV2' } }
+      required: [id, organizationId, orderId, paymentType, amount, currency, method, status, version, proofCount, reviewCount, createdBy, submittedBy, submittedAt, createdAt, updatedAt]
+      properties: { id: { $ref: '#/components/schemas/Uuid' }, organizationId: { $ref: '#/components/schemas/Uuid' }, orderId: { $ref: '#/components/schemas/Uuid' }, paymentType: { $ref: '#/components/schemas/PaymentTypeV2' }, amount: { $ref: '#/components/schemas/DecimalAmountV2' }, currency: { $ref: '#/components/schemas/Currency' }, method: { $ref: '#/components/schemas/PaymentMethodV2' }, status: { $ref: '#/components/schemas/PaymentStatusV2' }, version: { type: integer, minimum: 1 }, proofCount: { type: integer, minimum: 0, maximum: 20 }, reviewCount: { type: integer, minimum: 0, maximum: 3 }, createdBy: { $ref: '#/components/schemas/Uuid' }, submittedBy: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, submittedAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, createdAt: { $ref: '#/components/schemas/DateTime' }, updatedAt: { $ref: '#/components/schemas/DateTime' }, proofs: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PaymentProofV2' } }, reviewHistory: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/PaymentReviewHistoryV2' } }, summary: { $ref: '#/components/schemas/OrderPaymentSummaryV2' } }
       additionalProperties: false
     PaymentDetailV2:
       allOf:
         - { $ref: '#/components/schemas/PaymentCoreV2' }
         - type: object
           required: [proofs, reviewHistory, summary]
-          properties: { proofs: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PaymentProofV2' } }, reviewHistory: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/PaymentReviewHistoryV2' } }, summary: { $ref: '#/components/schemas/PaymentSummaryV2' } }
+          properties: { proofs: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PaymentProofV2' } }, reviewHistory: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/PaymentReviewHistoryV2' } }, summary: { $ref: '#/components/schemas/OrderPaymentSummaryV2' } }
       unevaluatedProperties: false
+    OrderPaymentSummaryV2:
+      type: object
+      required: [currency, approvedDepositAmount, approvedBalanceAmount, approvedRefundAmount, netApprovedAmount, proofCount, reviewCount]
+      properties: { currency: { $ref: '#/components/schemas/Currency' }, approvedDepositAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, approvedBalanceAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, approvedRefundAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, netApprovedAmount: { $ref: '#/components/schemas/NonNegativeDecimalAmountV2' }, proofCount: { type: integer, minimum: 0, maximum: 20 }, reviewCount: { type: integer, minimum: 0, maximum: 3 } }
+      additionalProperties: false
     InventoryLineRequestV2:
       type: object
-      required: [skuId, locationId, quantity, unit]
-      properties: { skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, quantity: { $ref: '#/components/schemas/DecimalQuantity' }, unit: { type: string, minLength: 1, maxLength: 32 } }
+      required: [skuId, locationId, quantity]
+      properties: { skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, quantity: { $ref: '#/components/schemas/PositiveDecimalQuantityV2' } }
       additionalProperties: false
     InventoryReservationReleaseRequestV2:
       type: object
-      required: [action, reasonCode]
-      properties: { action: { const: RELEASE }, reasonCode: { $ref: '#/components/schemas/InventoryReleaseReasonCodeV2' } }
+      required: [action, reasonCode, note, lines]
+      properties: { action: { const: RELEASE }, reasonCode: { $ref: '#/components/schemas/PublicInventoryReleaseReasonCodeV2' }, note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationIssueLineRequestV2' } } }
       additionalProperties: false
     InventoryReservationIssueLineRequestV2:
       type: object
@@ -1102,43 +1161,43 @@ components:
       additionalProperties: false
     InventoryReservationIssueRequestV2:
       type: object
-      required: [action, lines]
-      properties: { action: { const: ISSUE }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationIssueLineRequestV2' } } }
+      required: [action, reservationId, lines]
+      properties: { action: { const: ISSUE }, reservationId: { $ref: '#/components/schemas/Uuid' }, deliveryId: { $ref: '#/components/schemas/Uuid' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationIssueLineRequestV2' } } }
       additionalProperties: false
     InventoryObservationCreateRequestV2:
       type: object
-      required: [skuId, availabilityStatus, observedAt]
-      properties: { skuId: { $ref: '#/components/schemas/Uuid' }, availabilityStatus: { $ref: '#/components/schemas/AvailabilityStatusV2' }, note: { type: string, maxLength: 2048 }, observedAt: { $ref: '#/components/schemas/DateTime' } }
+      required: [skuId, availabilityStatus, note, observedAt]
+      properties: { skuId: { $ref: '#/components/schemas/Uuid' }, availabilityStatus: { $ref: '#/components/schemas/AvailabilityStatusV2' }, note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, observedAt: { $ref: '#/components/schemas/DateTime' } }
       additionalProperties: false
     InventoryInitialReceiptCreateRequestV2:
       type: object
       required: [action, lines]
-      properties: { action: { const: INITIAL_RECEIPT }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryLineRequestV2' } }, note: { type: string, maxLength: 2048 } }
+      properties: { action: { const: INITIAL_RECEIPT }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryLineRequestV2' } }, note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' } }
       additionalProperties: false
     InventoryReceiptCreateRequestV2:
       type: object
       required: [action, lines]
-      properties: { action: { const: RECEIPT }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryLineRequestV2' } }, note: { type: string, maxLength: 2048 } }
+      properties: { action: { const: RECEIPT }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryLineRequestV2' } }, note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' } }
       additionalProperties: false
     InventoryAdjustmentLineRequestV2:
       type: object
-      required: [skuId, locationId, delta, unit]
-      properties: { skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, delta: { type: string, pattern: '^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$' }, unit: { type: string, minLength: 1, maxLength: 32 } }
+      required: [skuId, locationId, quantityDelta]
+      properties: { skuId: { $ref: '#/components/schemas/Uuid' }, locationId: { $ref: '#/components/schemas/Uuid' }, quantityDelta: { $ref: '#/components/schemas/NonZeroSignedDecimalQuantityV2' } }
       additionalProperties: false
     InventoryAdjustmentCreateRequestV2:
       type: object
       required: [action, reasonCode, note, lines]
-      properties: { action: { const: ADJUSTMENT }, reasonCode: { $ref: '#/components/schemas/InventoryReasonCodeV2' }, note: { type: string, minLength: 1, maxLength: 2048 }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryAdjustmentLineRequestV2' } } }
+      properties: { action: { const: ADJUSTMENT }, reasonCode: { $ref: '#/components/schemas/PublicInventoryAdjustmentReasonCodeV2' }, note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' }, lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/InventoryAdjustmentLineRequestV2' } } }
       additionalProperties: false
     InventoryOperationReverseRequestV2:
       type: object
-      required: [action, reasonCode]
-      properties: { action: { const: REVERSE }, reasonCode: { $ref: '#/components/schemas/InventoryReverseReasonCodeV2' }, note: { type: string, maxLength: 2048 } }
+      required: [action, reasonCode, note]
+      properties: { action: { const: REVERSE }, reasonCode: { $ref: '#/components/schemas/PublicInventoryReverseReasonCodeV2' }, note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' } }
       additionalProperties: false
     PaymentCreateRequestV2:
       type: object
       required: [orderId, paymentType, amount, currency, method]
-      properties: { orderId: { $ref: '#/components/schemas/Uuid' }, paymentType: { $ref: '#/components/schemas/PaymentTypeV2' }, amount: { $ref: '#/components/schemas/DecimalAmount' }, currency: { $ref: '#/components/schemas/Currency' }, method: { $ref: '#/components/schemas/PaymentMethodV2' } }
+      properties: { orderId: { $ref: '#/components/schemas/Uuid' }, paymentType: { $ref: '#/components/schemas/PaymentTypeV2' }, amount: { $ref: '#/components/schemas/DecimalAmountV2' }, currency: { $ref: '#/components/schemas/Currency' }, method: { $ref: '#/components/schemas/PaymentMethodV2' } }
       additionalProperties: false
     PaymentProofCreateRequestV2:
       type: object
@@ -1183,15 +1242,15 @@ components:
       required: [data, page]
       properties: { data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/InventoryReservationV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }
       additionalProperties: false
-    InventoryObservationPageV2:
+    SimpleInventoryObservationPageV2:
       type: object
       required: [data, page]
-      properties: { data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/InventoryObservationV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }
+      properties: { data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SimpleInventoryObservationV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }
       additionalProperties: false
     PaymentPageV2:
       type: object
       required: [data, page]
-      properties: { data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/PaymentDetailV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }
+      properties: { data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/PaymentSummaryV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }
       additionalProperties: false
     CsrfToken:
       type: object
@@ -1441,7 +1500,7 @@ components:
       additionalProperties: false
     CommandOperationIdV2:
       type: string
-      enum: [createProductV2, updateProductV2, createSkuV2, updateSkuV2, createOrderV2, updateOrderV2, transitionOrderV2, releaseInventoryReservationV2, issueInventoryReservationV2, createInventoryObservationV2, createInitialReceiptV2, createInventoryReceiptV2, createInventoryAdjustmentV2, reverseInventoryOperationV2, createPaymentV2, attachPaymentProofV2, submitPaymentReviewV2, reviewPaymentV2, reversePaymentV2]
+      enum: [createProductV2, updateProductV2, createSkuV2, updateSkuV2, createOrderV2, updateOrderV2, transitionOrderV2, releaseInventoryReservationV2, issueInventoryReservationV2, createSimpleInventoryObservationV2, createInitialReceiptV2, createInventoryReceiptV2, createInventoryAdjustmentV2, reverseInventoryOperationV2, createPaymentV2, attachPaymentProofV2, submitPaymentReviewV2, reviewPaymentV2, reversePaymentV2]
     CommandStatusCommonV2:
       type: object
       required: [commandId, operationId, state, startedAt, expiresAt, retryAfterMs, completedAt, httpStatus, resource, resultHref, problem]
@@ -1470,35 +1529,43 @@ components:
         - { $ref: '#/components/schemas/CommandStatusCommonV2' }
         - type: object
           required: [state, completedAt, httpStatus, resource, resultHref, problem]
-          properties: { operationId: { not: { enum: [releaseInventoryReservationV2, issueInventoryReservationV2, createInventoryObservationV2, createInitialReceiptV2, createInventoryReceiptV2, createInventoryAdjustmentV2, reverseInventoryOperationV2, createPaymentV2, attachPaymentProofV2, submitPaymentReviewV2, reviewPaymentV2, reversePaymentV2] } }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { type: integer, minimum: 200, maximum: 299 }, resource: { $ref: '#/components/schemas/CommandResourceV2' }, resultHref: { anyOf: [{ type: string, pattern: '^/api/v2/' }, { type: 'null' }] }, problem: { type: 'null' } }
+          properties: { operationId: { not: { enum: [releaseInventoryReservationV2, issueInventoryReservationV2, createSimpleInventoryObservationV2, createInitialReceiptV2, createInventoryReceiptV2, createInventoryAdjustmentV2, reverseInventoryOperationV2, createPaymentV2, attachPaymentProofV2, submitPaymentReviewV2, reviewPaymentV2, reversePaymentV2] } }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { type: integer, minimum: 200, maximum: 299 }, resource: { $ref: '#/components/schemas/CommandResourceV2' }, resultHref: { anyOf: [{ type: string, pattern: '^/api/v2/' }, { type: 'null' }] }, problem: { type: 'null' } }
       unevaluatedProperties: false
-    CommandStatusSucceededInventoryReservationV2:
-      allOf:
-        - { $ref: '#/components/schemas/CommandStatusCommonV2' }
-        - type: object
-          required: [state, completedAt, httpStatus, resource, resultHref, problem]
-          properties: { operationId: { enum: [releaseInventoryReservationV2, issueInventoryReservationV2] }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { enum: [200] }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_RESERVATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/reservations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } }
+    CommandStatusSucceededReleaseInventoryReservationV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: releaseInventoryReservationV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 200 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_RESERVATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/reservations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
       unevaluatedProperties: false
-    CommandStatusSucceededInventoryOperationV2:
-      allOf:
-        - { $ref: '#/components/schemas/CommandStatusCommonV2' }
-        - type: object
-          required: [state, completedAt, httpStatus, resource, resultHref, problem]
-          properties: { operationId: { enum: [createInitialReceiptV2, createInventoryReceiptV2, createInventoryAdjustmentV2, reverseInventoryOperationV2] }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { enum: [201] }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_OPERATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } }
+    CommandStatusSucceededIssueInventoryReservationV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: issueInventoryReservationV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 200 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_RESERVATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/reservations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
       unevaluatedProperties: false
-    CommandStatusSucceededInventoryObservationV2:
-      allOf:
-        - { $ref: '#/components/schemas/CommandStatusCommonV2' }
-        - type: object
-          required: [state, completedAt, httpStatus, resource, resultHref, problem]
-          properties: { operationId: { const: createInventoryObservationV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 201 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_OBSERVATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/observations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: 'null' }, problem: { type: 'null' } }
+    CommandStatusSucceededSimpleObservationV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: createSimpleInventoryObservationV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 201 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_OBSERVATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/observations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/observations/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
       unevaluatedProperties: false
-    CommandStatusSucceededPaymentV2:
-      allOf:
-        - { $ref: '#/components/schemas/CommandStatusCommonV2' }
-        - type: object
-          required: [state, completedAt, httpStatus, resource, resultHref, problem]
-          properties: { operationId: { enum: [createPaymentV2, attachPaymentProofV2, submitPaymentReviewV2, reviewPaymentV2, reversePaymentV2] }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { enum: [200, 201] }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: PAYMENT }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { anyOf: [{ type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' }, { type: 'null' }] }, problem: { type: 'null' } }
+    CommandStatusSucceededInitialReceiptV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: createInitialReceiptV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 201 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_OPERATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededReceiptV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: createInventoryReceiptV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 201 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_OPERATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededAdjustmentV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: createInventoryAdjustmentV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 201 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_OPERATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededReverseInventoryOperationV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: reverseInventoryOperationV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 201 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: INVENTORY_OPERATION }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/inventory/operations/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededCreatePaymentV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: createPaymentV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 201 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: PAYMENT }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededPaymentProofV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: attachPaymentProofV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 200 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: PAYMENT }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededPaymentSubmitReviewV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: submitPaymentReviewV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 200 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: PAYMENT }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededPaymentReviewV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: reviewPaymentV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 200 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: PAYMENT }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
+      unevaluatedProperties: false
+    CommandStatusSucceededPaymentReverseV2:
+      allOf: [{ $ref: '#/components/schemas/CommandStatusCommonV2' }, { type: object, required: [state, completedAt, httpStatus, resource, resultHref, problem], properties: { operationId: { const: reversePaymentV2 }, state: { const: SUCCEEDED }, retryAfterMs: { const: 0 }, completedAt: { $ref: '#/components/schemas/DateTime' }, httpStatus: { const: 200 }, resource: { type: object, required: [resourceType, resourceId, href], properties: { resourceType: { const: PAYMENT }, resourceId: { $ref: '#/components/schemas/Uuid' }, href: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' } }, additionalProperties: false }, resultHref: { type: string, pattern: '^/api/v2/payments/[0-9a-f-]{36}$' }, problem: { type: 'null' } } }]
       unevaluatedProperties: false
     CommandStatusFailedV2:
       allOf:
@@ -1536,10 +1603,18 @@ components:
       oneOf:
         - { $ref: '#/components/schemas/CommandStatusInProgressV2' }
         - { $ref: '#/components/schemas/CommandStatusSucceededV2' }
-        - { $ref: '#/components/schemas/CommandStatusSucceededInventoryReservationV2' }
-        - { $ref: '#/components/schemas/CommandStatusSucceededInventoryOperationV2' }
-        - { $ref: '#/components/schemas/CommandStatusSucceededInventoryObservationV2' }
-        - { $ref: '#/components/schemas/CommandStatusSucceededPaymentV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededReleaseInventoryReservationV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededIssueInventoryReservationV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededSimpleObservationV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededInitialReceiptV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededReceiptV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededAdjustmentV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededReverseInventoryOperationV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededCreatePaymentV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededPaymentProofV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededPaymentSubmitReviewV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededPaymentReviewV2' }
+        - { $ref: '#/components/schemas/CommandStatusSucceededPaymentReverseV2' }
         - { $ref: '#/components/schemas/CommandStatusFailedV2' }
         - { $ref: '#/components/schemas/CommandStatusRecoveryV2' }
       discriminator: { propertyName: state }
@@ -1633,6 +1708,7 @@ components:
           unevaluatedProperties: false
     Problem409:
       oneOf:
+        - { $ref: '#/components/schemas/InventoryInsufficientProblemV2' }
         - allOf:
             - { $ref: '#/components/schemas/ProblemCommon' }
             - type: object
@@ -1709,6 +1785,11 @@ components:
           required: [status, code, retryable]
           properties: { status: { const: 503 }, code: { const: DEPENDENCY_UNAVAILABLE }, retryable: { const: true } }
       unevaluatedProperties: false
+    MutationRecovery503ProblemV2:
+      type: object
+      required: [type, title, status, code, requestId, retryable, meta]
+      properties: { type: { type: string, pattern: '^urn:autoflow:problem:[a-z0-9-]+$' }, title: { type: string, minLength: 1, maxLength: 256 }, status: { const: 503 }, code: { const: DEPENDENCY_UNAVAILABLE }, requestId: { $ref: '#/components/schemas/Uuid' }, retryable: { const: true }, detail: { type: string, maxLength: 2048 }, instance: { type: string, pattern: '^/api/v2/' }, meta: { type: object, required: [kind, operationId, commandStatusHref], properties: { kind: { const: IDEMPOTENCY }, operationId: { $ref: '#/components/schemas/CommandOperationIdV2' }, commandStatusHref: { const: /api/v2/commands/status } }, additionalProperties: false } }
+      additionalProperties: false
     ProblemTerminal:
       oneOf:
         - { $ref: '#/components/schemas/Problem400' }
