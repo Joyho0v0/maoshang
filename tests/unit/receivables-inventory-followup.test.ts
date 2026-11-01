@@ -76,4 +76,66 @@ describe('Inventory / Receivables follow-up invariants', () => {
     await store.listBalances({ organizationId: principal.organizationId, sort: '-createdAt,-id' });
     expect(query.mock.calls[0]?.[0]).toMatch(/ORDER BY b\.created_at DESC, b\.id DESC/);
   });
+
+  it('fails closed unsafe ISSUE mutations with the v1 transition problem', async () => {
+    const createOperation = vi.fn();
+    const store = { createOperation } as unknown as PostgresInventoryStore;
+    const service = new InventoryService(store);
+
+    await expect(service.createOperation(principal, {
+      operationType: 'ISSUE',
+      lines: [{ skuId: '00000000-0000-4000-8000-000000000907', quantity: '1', unit: 'PCS' }],
+    }, 'request-4', {} as never)).rejects.toMatchObject({ code: 'STATE_CONFLICT', status: 409 });
+    expect(createOperation).not.toHaveBeenCalled();
+  });
+
+  it('keeps payment scope misses on the frozen v1 command permission path', async () => {
+    const client = { query: vi.fn().mockResolvedValue({ rows: [] }) } as never;
+    const store = new PostgresReceivablesStore({ query: vi.fn() } as never);
+    const scopedPrincipal = { ...principal, scopes: new Map([
+      ['PAYMENT', { resourceType: 'PAYMENT' as const, scopeType: 'GROUP_SET' as const, groupIds: ['00000000-0000-4000-8000-000000000908'] }],
+    ]) };
+
+    await expect(store.submitReview(client, {
+      organizationId: principal.organizationId,
+      actorUserId: principal.userId,
+      principal: scopedPrincipal,
+      requestId: 'request-5',
+      paymentId: '00000000-0000-4000-8000-000000000909',
+      expectedVersion: 1,
+    })).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+  });
+
+  it('rejects the v1 reservation release before producing an enum-invalid response', async () => {
+    const releaseReservation = vi.fn();
+    const store = { releaseReservation } as unknown as PostgresInventoryStore;
+    const service = new InventoryService(store);
+
+    await expect(service.releaseReservation(principal, '00000000-0000-4000-8000-000000000910', 1, 'request-6', {} as never))
+      .rejects.toMatchObject({ code: 'STATE_CONFLICT', status: 409 });
+    expect(releaseReservation).not.toHaveBeenCalled();
+  });
+
+  it('locks an eligible order before its payment for payment commands', async () => {
+    const orderId = '00000000-0000-4000-8000-000000000911';
+    const paymentId = '00000000-0000-4000-8000-000000000912';
+    const queries: string[] = [];
+    const client = {
+      query: vi.fn(async (text: string) => {
+        queries.push(text);
+        if (text.includes('SELECT p.order_id')) return { rows: [{ order_id: orderId }] };
+        if (text.includes('FROM orders.order_header') && text.includes('FOR UPDATE')) return { rows: [{ id: orderId }] };
+        if (text.includes('FROM receivables.payment') && text.includes('FOR UPDATE')) return { rows: [{ id: paymentId, order_id: orderId }] };
+        return { rows: [] };
+      }),
+    } as never;
+    const store = new PostgresReceivablesStore({ query: vi.fn() } as never);
+
+    await (store as unknown as { lockPayment: (client: unknown, organizationId: string, id: string, principal: AuthorizationPrincipal) => Promise<unknown> })
+      .lockPayment(client, principal.organizationId, paymentId, principal);
+    const orderLock = queries.findIndex((query) => query.includes('FROM orders.order_header') && query.includes('FOR UPDATE'));
+    const paymentLock = queries.findIndex((query) => query.includes('FROM receivables.payment') && query.includes('FOR UPDATE'));
+    expect(orderLock).toBeGreaterThanOrEqual(0);
+    expect(paymentLock).toBeGreaterThan(orderLock);
+  });
 });

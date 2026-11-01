@@ -60,7 +60,7 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(restoreAdjustment.statusCode).toBe(201);
     const directIssue = await http.inject({ method: 'POST', url: '/api/v1/inventory/issues', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-direct-issue-1' }, payload: { operationType: 'ISSUE', lines: [{ skuId: sku.json().id, quantity: '1', unit: 'PCS' }] } });
     expect(directIssue.statusCode).toBe(409);
-    expect(directIssue.json()).toMatchObject({ code: 'BUSINESS_RULE_VIOLATION' });
+    expect(directIssue.json()).toMatchObject({ code: 'STATE_CONFLICT', retryable: false });
     await expect(pool.query<{ on_hand: string; reserved: string }>('SELECT on_hand::text,reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2', [organizationId, sku.json().id])).resolves.toMatchObject({ rows: [{ on_hand: '5.000000', reserved: '0.000000' }] });
     const balance = await http.inject({ method: 'GET', url: '/api/v1/inventory/balances?page%5Bsize%5D=10', headers: { cookie: actorCookie } });
     expect(balance.statusCode).toBe(200);
@@ -145,7 +145,11 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(standaloneReservation.statusCode).toBe(201);
     const staleRelease = await http.inject({ method: 'POST', url: '/api/v1/inventory/reservations/' + standaloneReservation.json().id + '/release', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-release-stale-command-1', 'if-match': '"v999"' }, payload: { action: 'RELEASE' } });
     expect(staleRelease.statusCode).toBe(409);
-    expect(staleRelease.json()).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(staleRelease.json()).toMatchObject({ code: 'STATE_CONFLICT', retryable: false });
+    await expect(pool.query<{ status: string; version: number }>('SELECT status,version FROM inventory.reservation WHERE organization_id=$1 AND id=$2', [organizationId, standaloneReservation.json().id])).resolves.toMatchObject({ rows: [{ status: 'ACTIVE', version: 1 }] });
+    const blockedRelease = await http.inject({ method: 'POST', url: '/api/v1/inventory/reservations/' + standaloneReservation.json().id + '/release', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-release-blocked-command-1', 'if-match': '"v1"' }, payload: { action: 'RELEASE' } });
+    expect(blockedRelease.statusCode).toBe(409);
+    expect(blockedRelease.json()).toMatchObject({ code: 'STATE_CONFLICT', retryable: false });
     await expect(pool.query<{ status: string; version: number }>('SELECT status,version FROM inventory.reservation WHERE organization_id=$1 AND id=$2', [organizationId, standaloneReservation.json().id])).resolves.toMatchObject({ rows: [{ status: 'ACTIVE', version: 1 }] });
 
     const reversedPayment = await http.inject({ method: 'POST', url: '/api/v1/payments/' + payment.json().id + '/reverse', headers: { ...reviewerHeaders, 'idempotency-key': 'be-imp-05-payment-reverse-1', 'if-match': '"v3"' }, payload: { action: 'REVERSE' } });

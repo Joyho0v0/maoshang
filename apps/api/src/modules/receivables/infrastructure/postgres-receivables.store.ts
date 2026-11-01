@@ -187,9 +187,18 @@ export class PostgresReceivablesStore {
   }
 
   private async lockPayment(client: PoolClient, organizationId: string, id: string, principal: AuthorizationPrincipal): Promise<PaymentRow | undefined> {
-    const values: unknown[] = [organizationId, id]; const conditions = ['p.organization_id=$1', 'p.id=$2', 'o.organization_id=$1'];
-    appendPaymentScope(conditions, values, principal, 'o');
-    const result = await client.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.amount::text,p.currency,p.method,p.status,p.metadata,p.submitted_by FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + conditions.join(' AND ') + ' FOR UPDATE OF p', values);
+    const routingValues: unknown[] = [organizationId, id]; const routingConditions = ['p.organization_id=$1', 'p.id=$2', 'o.organization_id=$1'];
+    appendPaymentScope(routingConditions, routingValues, principal, 'o');
+    const routing = await client.query<{ order_id: string }>('SELECT p.order_id FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + routingConditions.join(' AND '), routingValues);
+    const orderId = routing.rows[0]?.order_id;
+    if (orderId === undefined) return undefined;
+
+    const orderValues: unknown[] = [organizationId, orderId]; const orderConditions = ['o.organization_id=$1', 'o.id=$2'];
+    appendPaymentScope(orderConditions, orderValues, principal, 'o');
+    const lockedOrder = await client.query<{ id: string }>('SELECT o.id FROM orders.order_header o WHERE ' + orderConditions.join(' AND ') + ' FOR UPDATE', orderValues);
+    if (lockedOrder.rows[0] === undefined) return undefined;
+
+    const result = await client.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.amount::text,p.currency,p.method,p.status,p.metadata,p.submitted_by FROM receivables.payment p WHERE p.organization_id=$1 AND p.id=$2 FOR UPDATE', [organizationId, id]);
     return result.rows[0];
   }
 
