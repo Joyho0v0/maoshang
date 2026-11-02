@@ -11,8 +11,10 @@ import { PostgresIdempotencyRepository } from '../../api/src/modules/integration
 import { PostgresFilesStore } from '../../api/src/modules/files/infrastructure/postgres-files.store.js';
 import { ControlledFakeObjectStorageAdapter, ControlledFakeScanAdapter } from '../../api/src/modules/files/infrastructure/file-adapters.js';
 import { FileCommandProcessor } from './file-command-processor.js';
+import { InventoryLifecycleService } from '../../api/src/modules/inventory/application/inventory-lifecycle.service.js';
+import { PostgresInventoryStore } from '../../api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
 
-export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool } {
+export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService } {
   if (config.nodeEnv === 'production') throw new Error('Controlled file adapters are disabled in production.');
   const source = new CombinedOutboxSource(new PostgresOutboxSource(pool), new PostgresOutboxSource(pool, 'integration.identity_outbox_event'));
   const idempotency = new PostgresIdempotencyRepository(pool);
@@ -25,11 +27,11 @@ export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({
       process.stdout.write(JSON.stringify({ eventId: event.id, topic: event.topic }) + '\n');
     },
   };
-  return { worker: new OutboxWorker(source, publisher), pool };
+  return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool)) };
 }
 export async function runWorkerFromEnvironment(env: Record<string, string | undefined> = process.env): Promise<void> {
   const config = loadRuntimeConfig(env);
-  const { worker, pool } = buildWorker(config);
+  const { worker, pool, inventoryLifecycle } = buildWorker(config);
   const once = env.WORKER_ONCE === 'true';
   let stopping = false;
   const stop = () => { stopping = true; };
@@ -38,8 +40,13 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
   try {
     do {
       const processed = await worker.runOnce();
+      const expiryOrganizationId = env.INVENTORY_EXPIRY_ORGANIZATION_ID;
+      const expiryActorUserId = env.INVENTORY_EXPIRY_ACTOR_USER_ID;
+      const expired = expiryOrganizationId !== undefined && expiryActorUserId !== undefined
+        ? await inventoryLifecycle.expireReservations({ organizationId: expiryOrganizationId, actorUserId: expiryActorUserId, requestId: `inventory-expiry-worker:${new Date().toISOString()}` })
+        : undefined;
       if (once || stopping) break;
-      if (processed === 0) await sleep(1000);
+      if (processed === 0 && (expired?.released ?? 0) === 0) await sleep(1000);
     } while (!stopping);
   } finally {
     process.off('SIGTERM', stop);

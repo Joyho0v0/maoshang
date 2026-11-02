@@ -147,8 +147,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     },
     {
       provide: PostgresReceivablesStore,
-      useFactory: (database: DatabasePoolProvider) => new PostgresReceivablesStore(database.pool),
-      inject: [DatabasePoolProvider],
+      useFactory: (database: DatabasePoolProvider, inventory: InventoryService, orders: OrdersService, files: FilesService) => new PostgresReceivablesStore(database.pool, inventory, orders, files),
+      inject: [DatabasePoolProvider, InventoryService, OrdersService, FilesService],
     },
     {
       provide: ReceivablesService,

@@ -157,7 +157,7 @@ export class PostgresIdempotencyRepository {
         return result;
       } catch (error) {
         await client.query('ROLLBACK');
-        if (isDeadlockError(error) && attempt < MAX_DEADLOCK_RETRIES) continue;
+        if (isRetryableTransactionError(error) && attempt < MAX_DEADLOCK_RETRIES) continue;
         throw error;
       } finally {
         client.release();
@@ -315,6 +315,7 @@ export class PostgresIdempotencyRepository {
         }
       });
     } catch (error) {
+      if (isRetryableTransactionError(error)) return this.markRecoveryRequired(claim);
       if (!isPostgresTimeoutError(error)) throw error;
       return this.readCurrentOutcome<T>(input, replay);
     }
@@ -364,6 +365,14 @@ export class PostgresIdempotencyRepository {
     return status;
   }
 
+  private async markRecoveryRequired(claim: PostgresClaim): Promise<InternalCommandStatus> {
+    return this.withTransaction(async (client) => {
+      if (claim.ownerToken === undefined) throw new IdempotencyOwnershipLostError();
+      await this.releaseForRecovery(client, claim.commandId, claim.ownerToken, 'TRANSACTION_RETRY_EXHAUSTED');
+      return toStatus(await this.readSnapshotById(client, claim.commandId));
+    });
+  }
+
   private async replayStored<T>(row: StoredIdempotencyRow, replay?: (stored: CommandResult<unknown>) => Promise<CommandResult<T> | undefined>): Promise<CommandResult<T>> {
     const stored = replayStoredResult<unknown>(row);
     const reconstructed = await replay?.(stored);
@@ -408,11 +417,11 @@ function isPostgresTimeoutError(error: unknown): boolean {
   return typeof error === 'object'
     && error !== null
     && 'code' in error
-    && ((error as { code?: unknown }).code === '40P01' || (error as { code?: unknown }).code === '55P03' || (error as { code?: unknown }).code === '57014');
+    && ((error as { code?: unknown }).code === '40P01' || (error as { code?: unknown }).code === '40001' || (error as { code?: unknown }).code === '55P03' || (error as { code?: unknown }).code === '57014');
 }
 
-function isDeadlockError(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: unknown }).code === '40P01';
+function isRetryableTransactionError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && ((error as { code?: unknown }).code === '40P01' || (error as { code?: unknown }).code === '40001');
 }
 
 function positiveIntegerOption(value: number | undefined, fallback: number, name: string): number {

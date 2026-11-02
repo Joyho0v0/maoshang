@@ -1,21 +1,32 @@
 import { readFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 describe('Inventory / Receivables integrity migration', () => {
   it('appends the reservation reference constraints after migration 007 without rewriting prior migrations', async () => {
     const sql = await readFile(new URL('../../packages/database/migrations/008_inventory_receivables_integrity.sql', import.meta.url), 'utf8');
+    const followUp = await readFile(new URL('../../packages/database/migrations/009_inventory_receivables_hardening.sql', import.meta.url), 'utf8');
+    expect(createHash('sha256').update(sql).digest('hex')).toBe('059cefe9eb386f878c3f8a3af75a7d02e9f2487dcb5d7a6e12fed7bc284a0356');
     expect(sql).toMatch(/inventory_reservation_organization_order_fk/i);
     expect(sql).toMatch(/FOREIGN KEY \(organization_id, order_id\)\s+REFERENCES orders\.order_header \(organization_id, id\)/i);
     expect(sql).toMatch(/inventory_reservation_organization_payment_fk/i);
     expect(sql).toMatch(/FOREIGN KEY \(organization_id, payment_id\)\s+REFERENCES receivables\.payment \(organization_id, id\)/i);
-    expect(sql).toMatch(/inventory_operation_actor_idx/i);
-    expect(sql).toMatch(/inventory_reservation_line_location_idx/i);
-    expect(sql).toMatch(/inventory_movement_location_idx/i);
-    expect(sql).toMatch(/inventory_observation_location_idx/i);
-    expect(sql).toMatch(/receivables_payment_submitter_idx/i);
-    expect(sql).toMatch(/receivables_payment_proof_attached_by_idx/i);
-    expect(sql).toMatch(/receivables_review_status_check/i);
+    expect(sql).not.toMatch(/inventory_operation_actor_idx/i);
+    expect(sql).not.toMatch(/receivables_review_status_check/i);
+    expect(followUp).toMatch(/inventory_operation_actor_idx/i);
+    expect(followUp).toMatch(/inventory_reservation_line_location_idx/i);
+    expect(followUp).toMatch(/inventory_movement_location_idx/i);
+    expect(followUp).toMatch(/inventory_observation_location_idx/i);
+    expect(followUp).toMatch(/receivables_payment_submitter_idx/i);
+    expect(followUp).toMatch(/receivables_payment_proof_attached_by_idx/i);
+    expect(followUp).toMatch(/receivables_review_status_check/i);
+    expect(followUp).toMatch(/ADD COLUMN IF NOT EXISTS consumed_quantity/i);
+    expect(followUp).toMatch(/ADD COLUMN IF NOT EXISTS active_quantity/i);
+    expect(followUp).toMatch(/ADD COLUMN IF NOT EXISTS on_hand_delta/i);
+    expect(followUp).toMatch(/ADD COLUMN IF NOT EXISTS reserved_delta/i);
+    expect(followUp).toMatch(/ADD COLUMN IF NOT EXISTS reservation_line_id/i);
+    expect(followUp).toMatch(/ADD COLUMN IF NOT EXISTS reason_code/i);
+    expect(followUp).toMatch(/ADD COLUMN IF NOT EXISTS reversal_of_operation_id/i);
     expect(sql).not.toMatch(/CREATE TABLE|DROP TABLE|DROP SCHEMA/i);
   });
 
@@ -34,7 +45,7 @@ describe('Inventory / Receivables integrity migration', () => {
     await admin.end();
     const client = new pg.Client({ connectionString: databaseUrl.toString() });
     const organizationId = '00000000-0000-4000-8000-000000000801';
-    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql'];
+    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql'];
     try {
       await client.connect();
       for (const migrationName of migrationNames) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));

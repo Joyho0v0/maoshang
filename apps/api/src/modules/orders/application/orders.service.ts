@@ -7,6 +7,7 @@ import { assertOrderStageTransition, type OrderStage, statusForStage } from '../
 import { canSeeCustomer, type CustomerVisibility } from '../../crm/domain/crm.js';
 
 export interface OrderLineInput { skuId: string; quantity: string; unitPrice: string }
+export interface DepositOrderLine { skuId: string; quantity: string; unit: string; standardizationMode: 'STRICT' | 'SIMPLE' | 'NONE' | null }
 export interface OrderRecord { id: string; organizationId: string; version: number; createdAt: string; updatedAt: string; customerId: string; orderNo: string; ownerUserId?: string; businessGroupId?: string; currency: string; status: 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED'; stage: OrderStage; lines: readonly OrderLineInput[]; totalAmount: string; metadata?: Record<string, unknown>; capabilities?: readonly string[]; allowedTransitions?: readonly string[] }
 export interface OrderPage { data: readonly OrderRecord[]; page: { nextCursor: string | null; hasNext: boolean } }
 export interface OrdersStore {
@@ -17,6 +18,8 @@ export interface OrdersStore {
   insertOrder(client: PoolClient, input: { id: string; organizationId: string; customerId: string; orderNo: string; ownerUserId: string; businessGroupId?: string; currency: string; stage: OrderStage; totalAmount: string; metadata: Record<string, unknown>; lines: readonly OrderLineInput[]; actorUserId: string; requestId: string }): Promise<OrderRecord>;
   updateOrder(client: PoolClient, input: { organizationId: string; id: string; expectedVersion: number; status?: OrderRecord['status']; metadata?: Record<string, unknown>; actorUserId: string; requestId: string }): Promise<OrderRecord>;
   transitionOrder(client: PoolClient, input: { organizationId: string; id: string; expectedVersion: number; action: string; reason?: string; actorUserId: string; requestId: string }): Promise<OrderRecord>;
+  getDepositLines?(client: PoolClient, organizationId: string, orderId: string): Promise<readonly DepositOrderLine[]>;
+  confirmDeposit?(client: PoolClient, input: { organizationId: string; orderId: string; expectedVersion: number; actorUserId: string; requestId: string }): Promise<void>;
   recordAudit?(input: { organizationId: string; actorUserId: string; action: string; resourceType: string; resourceId?: string; outcome: 'DENIED' | 'FAILED'; requestId: string; reason: string }): Promise<void>;
 }
 
@@ -64,6 +67,22 @@ export class OrdersService {
       try { assertOrderStageTransition(order.stage, action as OrderStage); } catch { await this.recordDenied(principal, 'order.transition', id, requestId, 'non-adjacent-transition', 'FAILED'); throw new DomainProblemError('INVALID_TRANSITION', 409); }
     } else if (order.stage === 'CLOSED') { await this.recordDenied(principal, 'order.transition', id, requestId, 'closed-state', 'FAILED'); throw new DomainProblemError('INVALID_TRANSITION', 409); }
     return this.project(principal, await this.store.transitionOrder(client, { organizationId: principal.organizationId, id, expectedVersion, action, ...(input.reason === undefined ? {} : { reason: input.reason }), actorUserId: principal.userId, requestId }));
+  }
+
+  async getDepositLines(client: PoolClient, organizationId: string, orderId: string): Promise<readonly DepositOrderLine[]> {
+    if (this.store.getDepositLines === undefined) throw new Error('Orders deposit adapter is not configured.');
+    return this.store.getDepositLines(client, organizationId, orderId);
+  }
+
+  async getOrderForPayment(client: PoolClient, organizationId: string, orderId: string, principal?: AuthorizationPrincipal): Promise<OrderRecord | undefined> {
+    const order = await this.store.findOrder(organizationId, orderId, client);
+    if (order === undefined || (principal !== undefined && !this.visible(principal, order))) return undefined;
+    return order;
+  }
+
+  async confirmDeposit(client: PoolClient, input: { organizationId: string; orderId: string; expectedVersion: number; actorUserId: string; requestId: string }): Promise<void> {
+    if (this.store.confirmDeposit === undefined) throw new Error('Orders deposit adapter is not configured.');
+    return this.store.confirmDeposit(client, input);
   }
 
   private async requireOrder(principal: AuthorizationPrincipal, id: string, client: PoolClient | undefined, requestId: string, action: string): Promise<OrderRecord> { const order = await this.store.findOrder(principal.organizationId, id, client); if (order === undefined || !this.visible(principal, order)) { await this.recordDenied(principal, action, id, requestId, 'scope-denied'); throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); } return order; }

@@ -16,6 +16,10 @@ import type {
   InventoryOperationRecord,
   InventoryPage,
   InventoryReservationRecord,
+  InventoryReleaseCommandInput,
+  InventoryReleaseCommandResult,
+  InventoryDepositLine,
+  InventoryDepositReservationResult,
 } from '../infrastructure/postgres-inventory.store.js';
 
 export interface InventoryOperationInput {
@@ -56,7 +60,7 @@ export class InventoryService {
 
   async createOperation(principal: AuthorizationPrincipal, input: InventoryOperationInput, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {
     this.assertWrite(principal);
-    if (input.operationType === 'ISSUE') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_OPERATION', resourceId: requestId, currentState: 'V1_ISSUE_UNSUPPORTED' });
+    if (input.operationType === 'ISSUE') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORGANIZATION', resourceId: principal.organizationId, currentState: 'V1_ISSUE_UNSUPPORTED' });
     if (input.operationType === 'ADJUSTMENT' && (input.reason === undefined || input.reason.trim().length === 0)) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'reason', code: 'REQUIRED', message: 'Adjustment reason is required.' }] });
     try {
       if (input.lines.length < 1 || input.lines.length > 100) throw new InventoryInvariantError('DECIMAL_STRING');
@@ -88,6 +92,14 @@ export class InventoryService {
     void requestId;
     void client;
     throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_RESERVATION', resourceId: id, currentState: 'V1_RELEASE_UNSUPPORTED' });
+  }
+
+  async releaseReservationCommand(client: PoolClient, input: InventoryReleaseCommandInput): Promise<InventoryReleaseCommandResult> {
+    return this.store.releaseReservationCommand(client, input);
+  }
+
+  async reserveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; orderId: string; paymentId: string; lines: readonly InventoryDepositLine[] }): Promise<InventoryDepositReservationResult> {
+    return this.store.reserveDeposit(client, input);
   }
 
   async reverseOperation(principal: AuthorizationPrincipal, id: string, expectedVersion: number, input: InventoryReverseInput, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {

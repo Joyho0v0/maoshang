@@ -85,7 +85,7 @@ describe('Inventory / Receivables follow-up invariants', () => {
     await expect(service.createOperation(principal, {
       operationType: 'ISSUE',
       lines: [{ skuId: '00000000-0000-4000-8000-000000000907', quantity: '1', unit: 'PCS' }],
-    }, 'request-4', {} as never)).rejects.toMatchObject({ code: 'STATE_CONFLICT', status: 409 });
+    }, 'request-4', {} as never)).rejects.toMatchObject({ code: 'STATE_CONFLICT', status: 409, meta: { resourceType: 'ORGANIZATION', resourceId: principal.organizationId, currentState: 'V1_ISSUE_UNSUPPORTED' } });
     expect(createOperation).not.toHaveBeenCalled();
   });
 
@@ -129,13 +129,13 @@ describe('Inventory / Receivables follow-up invariants', () => {
         return { rows: [] };
       }),
     } as never;
-    const store = new PostgresReceivablesStore({ query: vi.fn() } as never);
+    const ordersOwner = { getOrderForPayment: vi.fn().mockResolvedValue({ id: orderId }) };
+    const store = new PostgresReceivablesStore({ query: vi.fn() } as never, undefined, ordersOwner as never);
 
     await (store as unknown as { lockPayment: (client: unknown, organizationId: string, id: string, principal: AuthorizationPrincipal) => Promise<unknown> })
       .lockPayment(client, principal.organizationId, paymentId, principal);
-    const orderLock = queries.findIndex((query) => query.includes('FROM orders.order_header') && query.includes('FOR UPDATE'));
     const paymentLock = queries.findIndex((query) => query.includes('FROM receivables.payment') && query.includes('FOR UPDATE'));
-    expect(orderLock).toBeGreaterThanOrEqual(0);
-    expect(paymentLock).toBeGreaterThan(orderLock);
+    expect(ordersOwner.getOrderForPayment).toHaveBeenCalledWith(client, principal.organizationId, orderId, principal);
+    expect(paymentLock).toBeGreaterThanOrEqual(0);
   });
 });

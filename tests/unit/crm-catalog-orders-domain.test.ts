@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApprovalTransitionError, assertApprovalTransition, customerCapabilities } from '../../apps/api/src/modules/crm/domain/crm.js';
 import { addDecimalStrings, multiplyDecimalStrings, parseDecimalString } from '../../apps/api/src/modules/catalog/domain/catalog.js';
-import { assertOrderStageTransition, ORDER_STAGES } from '../../apps/api/src/modules/orders/domain/orders.js';
+import { assertOrderStageTransition, canConfirmDeposit, ORDER_STAGES } from '../../apps/api/src/modules/orders/domain/orders.js';
 
 describe('CRM, Catalog and Orders domain invariants', () => {
   it('calculates DecimalString values without binary floating point', () => {
@@ -27,5 +27,9 @@ describe('CRM, Catalog and Orders domain invariants', () => {
     expect(() => assertOrderStageTransition('INITIAL_CONTACT', 'DEPOSIT_PENDING')).toThrow('INVALID_TRANSITION');
     expect(assertOrderStageTransition('QUOTING', 'QUOTE_FOLLOW_UP')).toBe(true);
     expect(() => assertOrderStageTransition('CLOSED', 'INITIAL_CONTACT')).toThrow('INVALID_TRANSITION');
+    expect(canConfirmDeposit('DEPOSIT_PENDING')).toBe(true);
+    expect(canConfirmDeposit('INITIAL_CONTACT')).toBe(true);
+    expect(canConfirmDeposit('DEPOSIT_CONFIRMED')).toBe(false);
+    expect(canConfirmDeposit('FULFILLMENT')).toBe(false);
   });
 });

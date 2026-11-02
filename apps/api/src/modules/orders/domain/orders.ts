@@ -27,3 +27,10 @@ export function statusForStage(stage: OrderStage): OrderStatus {
 export function canCancel(stage: OrderStage): boolean {
   return stage !== 'CLOSED';
 }
+
+export function canConfirmDeposit(stage: OrderStage): boolean {
+  // Legacy v1 orders may be approved directly from their initial state. The
+  // owning command still rejects every later/terminal stage; DEPOSIT_PENDING
+  // is the normal v2 source stage.
+  return stage === 'INITIAL_CONTACT' || stage === 'DEPOSIT_PENDING';
+}

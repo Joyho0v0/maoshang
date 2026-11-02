@@ -4,9 +4,9 @@ import { createCursor, parseCursor, parsePageSize, parseSort } from '../../../co
 import { DomainProblemError } from '../../../common/http/domain-error.js';
 import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { multiplyDecimalStrings } from '../../catalog/domain/catalog.js';
-import { assertOrderStageTransition, statusForStage, type OrderStage } from '../domain/orders.js';
+import { assertOrderStageTransition, canConfirmDeposit, statusForStage, type OrderStage } from '../domain/orders.js';
 import type { CustomerVisibility } from '../../crm/domain/crm.js';
-import type { OrderLineInput, OrderPage, OrderRecord, OrdersStore } from '../application/orders.service.js';
+import type { DepositOrderLine, OrderLineInput, OrderPage, OrderRecord, OrdersStore } from '../application/orders.service.js';
 
 interface OrderRow extends QueryResultRow { id: string; organization_id: string; version: number | string; created_at: Date; updated_at: Date; customer_id: string; order_no: string; owner_user_id: string; business_group_id: string | null; currency: string; status: OrderRecord['status']; stage: OrderStage; total_amount: string; metadata: Record<string, unknown>; }
 interface ItemRow extends QueryResultRow { order_id: string; sku_id: string; quantity: string; unit_price: string; }
@@ -35,6 +35,38 @@ export class PostgresOrdersStore implements OrdersStore {
     const row = result.rows[0]; if (row === undefined) return undefined;
     const items = await executor.query<ItemRow>(`SELECT order_id, sku_id, quantity::text, unit_price::text FROM orders.order_item WHERE organization_id = $1 AND order_id = $2 ORDER BY line_no, id`, [organizationId, id]);
     return mapOrder(row, items.rows.map((item) => ({ skuId: item.sku_id, quantity: item.quantity, unitPrice: item.unit_price })));
+  }
+
+  async getDepositLines(client: PoolClient, organizationId: string, orderId: string): Promise<readonly DepositOrderLine[]> {
+    const result = await client.query<{ sku_id: string; quantity: string; unit: string; standardization_mode: DepositOrderLine['standardizationMode'] }>(
+      `SELECT oi.sku_id,oi.quantity::text,s.unit,s.standardization_mode
+         FROM orders.order_item oi
+         JOIN catalog.sku s ON s.organization_id=oi.organization_id AND s.id=oi.sku_id
+        WHERE oi.organization_id=$1 AND oi.order_id=$2 AND oi.item_kind='STANDARD' AND oi.sku_id IS NOT NULL
+        ORDER BY oi.sku_id,oi.id`,
+      [organizationId, orderId],
+    );
+    return result.rows.map((row) => ({ skuId: row.sku_id, quantity: row.quantity, unit: row.unit, standardizationMode: row.standardization_mode }));
+  }
+
+  async confirmDeposit(client: PoolClient, input: { organizationId: string; orderId: string; expectedVersion: number; actorUserId: string; requestId: string }): Promise<void> {
+    const current = (await client.query<{ id: string; version: number; status: OrderRecord['status']; stage: OrderStage }>(
+      'SELECT id,version,status,stage FROM orders.order_header WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+      [input.organizationId, input.orderId],
+    )).rows[0];
+    if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    if (current.version !== input.expectedVersion) throw await this.versionConflict(client, input.organizationId, input.orderId);
+    if (current.status === 'CANCELLED' || current.status === 'FULFILLED' || current.stage === 'CLOSED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: input.orderId, currentState: current.status === 'CANCELLED' || current.status === 'FULFILLED' ? current.status : current.stage });
+    if (!canConfirmDeposit(current.stage)) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: input.orderId, currentState: current.stage });
+    const updated = await client.query(
+      `UPDATE orders.order_header SET stage='DEPOSIT_CONFIRMED',status='CONFIRMED',version=version+1,updated_at=clock_timestamp()
+        WHERE organization_id=$1 AND id=$2 AND version=$3 AND status NOT IN ('CANCELLED','FULFILLED') AND stage <> 'CLOSED'`,
+      [input.organizationId, input.orderId, input.expectedVersion],
+    );
+    if (updated.rowCount !== 1) throw await this.versionConflict(client, input.organizationId, input.orderId);
+    await client.query('INSERT INTO orders.stage_history (id,organization_id,order_id,from_stage,to_stage,actor_user_id,reason) VALUES ($1,$2,$3,$4,\'DEPOSIT_CONFIRMED\',$5,\'Deposit approved\')', [randomUUID(), input.organizationId, input.orderId, current.stage, input.actorUserId]);
+    await audit(client, input.organizationId, input.actorUserId, 'order.deposit.confirmed', input.orderId, input.requestId, 'SUCCEEDED', { fromStage: current.stage, toStage: 'DEPOSIT_CONFIRMED' });
+    await outbox(client, input.organizationId, input.orderId, 'order.deposit.confirmed', { orderId: input.orderId, requestId: input.requestId });
   }
 
   async listOrders(principal: AuthorizationPrincipal, filters: { after?: string; size?: number; sort?: string; statuses?: readonly string[] }): Promise<OrderPage> {

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
+import { authorize, type AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { CommandFailureError, type CommandResult } from '../../integration/idempotency/in-memory-idempotency-store.js';
 import type { PostgresClaim } from '../../integration/idempotency/postgres-idempotency-repository.js';
 import { buildProblem, type ProblemDocument } from '../../../common/http/problem.js';
@@ -249,6 +249,23 @@ export class FilesService {
       ...(input.resourceOwnerId === undefined ? {} : { resourceOwnerId: input.resourceOwnerId }),
       ...(input.resourceBusinessGroupId === undefined ? {} : { resourceBusinessGroupId: input.resourceBusinessGroupId }),
     });
+  }
+
+  /**
+   * Resolve a file for a module-owned mutation while keeping FILE visibility
+   * and organization checks in the Files owning service. Callers may inspect
+   * the returned state, but must not read files.file_object themselves.
+   */
+  async findAvailableFileForUse(input: { client: PoolClient; principal: AuthorizationPrincipal; fileId: string }): Promise<FileRecord | undefined> {
+    if (input.principal.status !== 'ACTIVE' || !input.principal.permissions.has('file.read')) return undefined;
+    const file = await this.store.findFileForUpdate(input.client, input.principal.organizationId, input.fileId);
+    if (file === undefined || !authorize(input.principal, 'file.read', {
+      organizationId: file.organizationId,
+      resourceType: 'FILE',
+      ownerUserId: file.createdBy,
+      ...(file.businessGroupId === undefined ? {} : { businessGroupId: file.businessGroupId }),
+    })) return undefined;
+    return file;
   }
 
   private assertActive(principal: AuthorizationPrincipal): void {

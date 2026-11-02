@@ -148,4 +148,22 @@ describe('Files service security and command boundaries', () => {
       resource: { type: 'FILE', id: fileId, version: 1, href: `/api/v1/files/${fileId}` },
     })).rejects.toSatisfy((error: unknown) => error instanceof FileCommandFailureError && error.problem.status === 403 && error.problem.code === 'PERMISSION_DENIED');
   });
+
+  it('exposes an owning-module proof lookup without allowing an out-of-scope file', async () => {
+    const available = { ...snapshot(), file: { ...snapshot().file, status: FileState.AVAILABLE } };
+    const findFileForUpdate = async () => available.file;
+    const service = new FilesService({ findFileForUpdate } as unknown as PostgresFilesStore, {} as ObjectStorageAdapter);
+
+    await expect(service.findAvailableFileForUse({
+      client: {} as never,
+      principal: downloadPrincipal('OWN'),
+      fileId,
+    })).resolves.toMatchObject({ id: fileId, status: FileState.AVAILABLE });
+
+    await expect(service.findAvailableFileForUse({
+      client: {} as never,
+      principal: { ...downloadPrincipal('OWN'), userId: '00000000-0000-4000-8000-000000000099' },
+      fileId,
+    })).resolves.toBeUndefined();
+  });
 });
