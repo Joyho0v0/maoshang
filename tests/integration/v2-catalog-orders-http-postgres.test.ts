@@ -10,6 +10,146 @@ import { IdempotencyOwnershipLostError, IDEMPOTENCY_REPOSITORY, type PostgresIde
 import { InventoryLifecycleService } from '../../apps/api/src/modules/inventory/application/inventory-lifecycle.service.js';
 import { PostgresInventoryStore } from '../../apps/api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
 
+type RealDeadlockCycleEvidence = {
+  cycleCount: number;
+  repositoryPid: number;
+  peerPid: number;
+  mutualWaitSnapshots: number;
+  peerVictimCode: string | null;
+};
+
+function quoteIdentifier(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`;
+}
+
+async function runRealDeadlockCycles(input: {
+  pool: pg.Pool;
+  organizationId: string;
+  cycleCount: number;
+  triggerName: string;
+  functionName: string;
+  repositoryApplicationName: string;
+  peerApplicationName: string;
+  lockA: string;
+  lockB: string;
+  executeCommand: () => Promise<unknown>;
+}): Promise<{ response: unknown; evidence: RealDeadlockCycleEvidence }> {
+  const triggerName = quoteIdentifier(input.triggerName);
+  const functionName = quoteIdentifier(input.functionName);
+  const peer = new pg.Client({ connectionString: process.env.DATABASE_URL, application_name: input.peerApplicationName });
+  const monitor = new pg.Client({ connectionString: process.env.DATABASE_URL, application_name: `${input.peerApplicationName}-monitor` });
+  let releasePeer!: () => void;
+  const peerRelease = new Promise<void>((resolve) => { releasePeer = resolve; });
+  let peerStop = false;
+  let peerVictimCode: string | null = null;
+  let cycleCount = 0;
+  let repositoryPid = 0;
+  let peerPid = 0;
+  const mutualWaitSnapshots: Array<{ repositoryPid: number; peerPid: number }> = [];
+  let peerLoop: Promise<void>;
+  let monitorLoop: Promise<void>;
+  let response: unknown;
+  try {
+    await peer.connect();
+    await monitor.connect();
+    await peer.query("SELECT set_config('deadlock_timeout', '30s', false)");
+    await peer.query(`SELECT pg_advisory_lock($1::bigint)`, [input.lockA]);
+    peerPid = (await peer.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+    await input.pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON inventory.observation`);
+    await input.pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`);
+    await input.pool.query(`CREATE FUNCTION ${functionName}() RETURNS trigger LANGUAGE plpgsql AS $gate4$
+      BEGIN
+        IF NEW.organization_id = '${input.organizationId}'::uuid THEN
+          PERFORM set_config('application_name', '${input.repositoryApplicationName}', true);
+          PERFORM set_config('deadlock_timeout', '50ms', true);
+          PERFORM pg_advisory_xact_lock(${input.lockB}::bigint);
+          PERFORM pg_advisory_xact_lock(${input.lockA}::bigint);
+        END IF;
+        RETURN NEW;
+      END;
+    $gate4$`);
+    await input.pool.query(`CREATE TRIGGER ${triggerName} BEFORE INSERT ON inventory.observation FOR EACH ROW EXECUTE FUNCTION ${functionName}()`);
+
+    peerLoop = (async () => {
+      for (let cycle = 0; cycle < input.cycleCount; cycle += 1) {
+        let sawRepositoryLock = false;
+        for (let poll = 0; poll < 2_000; poll += 1) {
+          const lock = await peer.query<{ acquired: boolean }>('SELECT pg_try_advisory_lock($1::bigint) AS acquired', [input.lockB]);
+          if (lock.rows[0]?.acquired === false) {
+            sawRepositoryLock = true;
+            break;
+          }
+          if (lock.rows[0]?.acquired === true) await peer.query('SELECT pg_advisory_unlock($1::bigint)', [input.lockB]);
+          await sleep(2);
+        }
+        if (!sawRepositoryLock) throw new Error(`Repository did not acquire advisory lock B before real deadlock cycle ${cycle + 1}.`);
+        try {
+          await peer.query('SELECT pg_advisory_lock($1::bigint)', [input.lockB]);
+        } catch (error) {
+          peerVictimCode = typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+            ? (error as { code: string }).code
+            : 'UNKNOWN';
+          throw error;
+        }
+        await peer.query('SELECT pg_advisory_unlock($1::bigint)', [input.lockB]);
+        cycleCount += 1;
+      }
+      await peerRelease;
+      await peer.query('SELECT pg_advisory_unlock($1::bigint)', [input.lockA]);
+    })();
+
+    monitorLoop = (async () => {
+      let lastSnapshotAt = 0;
+      while (!peerStop) {
+        const rows = await monitor.query<{
+          pid: number;
+          application_name: string;
+          wait_event_type: string | null;
+          wait_event: string | null;
+          blockers: number[];
+        }>(`SELECT pid,application_name,wait_event_type,wait_event,pg_blocking_pids(pid) AS blockers
+              FROM pg_stat_activity
+             WHERE datname=current_database() AND application_name = ANY($1::text[])`, [[input.repositoryApplicationName, input.peerApplicationName]]);
+        const repository = rows.rows.find((row) => row.application_name === input.repositoryApplicationName);
+        const peerRow = rows.rows.find((row) => row.application_name === input.peerApplicationName);
+        if (repository !== undefined && peerRow !== undefined
+          && repository.wait_event_type === 'Lock' && repository.wait_event === 'advisory'
+          && peerRow.wait_event_type === 'Lock' && peerRow.wait_event === 'advisory'
+          && repository.blockers.includes(peerRow.pid) && peerRow.blockers.includes(repository.pid)
+          && Date.now() - lastSnapshotAt > 20) {
+          repositoryPid = repository.pid;
+          mutualWaitSnapshots.push({ repositoryPid: repository.pid, peerPid: peerRow.pid });
+          lastSnapshotAt = Date.now();
+        }
+        await sleep(2);
+      }
+    })();
+
+    response = await input.executeCommand();
+    releasePeer();
+    await peerLoop;
+    return {
+      response,
+      evidence: {
+        cycleCount,
+        repositoryPid,
+        peerPid,
+        mutualWaitSnapshots: mutualWaitSnapshots.length,
+        peerVictimCode,
+      },
+    };
+  } finally {
+    peerStop = true;
+    releasePeer();
+    await Promise.allSettled([peerLoop!, monitorLoop!]);
+    await peer.query('SELECT pg_advisory_unlock($1::bigint)', [input.lockA]).catch(() => undefined);
+    await input.pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON inventory.observation`).catch(() => undefined);
+    await input.pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`).catch(() => undefined);
+    await peer.end().catch(() => undefined);
+    await monitor.end().catch(() => undefined);
+  }
+}
+
 describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
   const organizationId = '00000000-0000-4000-8000-000000000701';
   const actorId = '00000000-0000-4000-8000-000000000702';
@@ -793,48 +933,72 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     const recoveryAfter = (await pool.query<{ observations: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='inventory.observation.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='inventory.observation.created') AS outbox`, [organizationId])).rows[0]!;
     expect(recoveryAfter).toEqual({ observations: recoveryBefore.observations + 1, audits: recoveryBefore.audits + 1, outbox: recoveryBefore.outbox + 1 });
 
-    // Repeat the complete recovery chain with the database's actual deadlock
-    // SQLSTATE.  The repository must exhaust its bounded 40P01 retry policy,
-    // persist RECOVERY_REQUIRED, and let the same command be taken over and
-    // replayed after the trigger is removed.  This is intentionally separate
-    // from the 40001 probe above: a retry implementation that only handles
-    // serialization failures must not appear equivalent.
-    const deadlockFunction = 'gate4_v2_deadlock_retry_exhaustion';
-    const deadlockTrigger = 'gate4_v2_deadlock_retry_exhaustion_trigger';
-    const deadlockKey = 'v2-deadlock-retry-exhaustion-recovery-1';
+    // Repeat the complete recovery chain using a real two-connection
+    // advisory-lock cycle. The repository transaction acquires lock B and
+    // waits for peer-held lock A; the peer observes B and waits for B. The
+    // repository has a shorter deadlock detector timeout, so every bounded
+    // attempt must itself receive PostgreSQL SQLSTATE 40P01. No trigger
+    // raises a synthetic SQLSTATE and no callback injects an error.
+    const deadlockFunction = `gate4_v2_real_deadlock_${randomUUID().replaceAll('-', '')}`;
+    const deadlockTrigger = `${deadlockFunction}_trigger`;
+    const deadlockKey = 'v2-real-deadlock-retry-exhaustion-recovery-1';
     const deadlockRequest = {
       method: 'POST' as const,
       url: '/api/v2/inventory/observations',
       headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000783', 'idempotency-key': deadlockKey },
-      payload: { skuId: simpleSku.json().id as string, note: 'Deadlock retry exhaustion recovery probe', observedAt: new Date().toISOString(), availabilityStatus: 'AVAILABLE' },
+      payload: { skuId: simpleSku.json().id as string, note: 'Real deadlock retry exhaustion recovery probe', observedAt: new Date().toISOString(), availabilityStatus: 'AVAILABLE' },
     };
-    await pool.query(`DROP TRIGGER IF EXISTS ${deadlockTrigger} ON inventory.observation`);
-    await pool.query(`DROP FUNCTION IF EXISTS ${deadlockFunction}()`);
-    await pool.query(`CREATE FUNCTION ${deadlockFunction}() RETURNS trigger LANGUAGE plpgsql AS $gate4$
-      BEGIN
-        IF NEW.organization_id = '${organizationId}'::uuid THEN
-          RAISE EXCEPTION 'gate4 deterministic deadlock failure' USING ERRCODE = '40P01';
-        END IF;
-        RETURN NEW;
-      END;
-    $gate4$`);
-    await pool.query(`CREATE TRIGGER ${deadlockTrigger} BEFORE INSERT ON inventory.observation FOR EACH ROW EXECUTE FUNCTION ${deadlockFunction}()`);
-    const deadlockBefore = (await pool.query<{ observations: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='inventory.observation.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='inventory.observation.created') AS outbox`, [organizationId])).rows[0]!;
-    let deadlockFailure: Awaited<ReturnType<typeof http.inject>>;
-    try {
-      deadlockFailure = await http.inject(deadlockRequest);
-    } finally {
-      await pool.query(`DROP TRIGGER IF EXISTS ${deadlockTrigger} ON inventory.observation`);
-      await pool.query(`DROP FUNCTION IF EXISTS ${deadlockFunction}()`);
-    }
-    expect(deadlockFailure!.statusCode, JSON.stringify(deadlockFailure!.json())).toBe(503);
-    expect(deadlockFailure!.json()).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', retryable: true, meta: { kind: 'IDEMPOTENCY', operationId: 'createSimpleInventoryObservationV2', commandStatusHref: '/api/v2/commands/status' } });
-    expect(deadlockFailure!.headers['cache-control']).toBe('no-store');
-    expect(deadlockFailure!.headers['content-location']).toBe('/api/v2/commands/status');
-    expect(deadlockFailure!.headers['retry-after']).toBe('1');
+    const deadlockBefore = (await pool.query<{
+      observations: number;
+      operations: number;
+      movements: number;
+      balances: number;
+      reservations: number;
+      audits: number;
+      outbox: number;
+    }>(`SELECT
+        (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,
+        (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1) AS operations,
+        (SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1) AS movements,
+        (SELECT count(*)::int FROM inventory.balance WHERE organization_id=$1) AS balances,
+        (SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1) AS reservations,
+        (SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,
+        (SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox`, [organizationId])).rows[0]!;
+    const deadlockLockA = BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`).toString();
+    const deadlockLockB = BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`).toString();
+    const deadlockRepositoryApplicationName = `g4-real-deadlock-repo-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    const deadlockPeerApplicationName = `g4-real-deadlock-peer-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    const deadlockRun = await runRealDeadlockCycles({
+      pool,
+      organizationId,
+      cycleCount: 3,
+      triggerName: deadlockTrigger,
+      functionName: deadlockFunction,
+      repositoryApplicationName: deadlockRepositoryApplicationName,
+      peerApplicationName: deadlockPeerApplicationName,
+      lockA: deadlockLockA,
+      lockB: deadlockLockB,
+      executeCommand: () => http.inject(deadlockRequest),
+    });
+    const deadlockFailure = deadlockRun.response as Awaited<ReturnType<typeof http.inject>>;
+    expect(deadlockFailure.statusCode, JSON.stringify(deadlockFailure.json())).toBe(503);
+    expect(deadlockFailure.json()).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', retryable: true, meta: { kind: 'IDEMPOTENCY', operationId: 'createSimpleInventoryObservationV2', commandStatusHref: '/api/v2/commands/status' } });
+    expect(deadlockFailure.headers['x-request-id']).toBe(deadlockRequest.headers['x-request-id']);
+    expect(deadlockFailure.headers['idempotent-replay']).toBeUndefined();
+    expect(deadlockFailure.headers['cache-control']).toBe('no-store');
+    expect(deadlockFailure.headers['content-location']).toBe('/api/v2/commands/status');
+    expect(deadlockFailure.headers['retry-after']).toBe('1');
+    expect(deadlockRun.evidence.cycleCount).toBe(3);
+    expect(deadlockRun.evidence.mutualWaitSnapshots).toBeGreaterThanOrEqual(3);
+    expect(deadlockRun.evidence.peerVictimCode).toBeNull();
+    expect(deadlockRun.evidence.repositoryPid).toBeGreaterThan(0);
+    expect(deadlockRun.evidence.peerPid).toBeGreaterThan(0);
+    expect(deadlockRun.evidence.repositoryPid).not.toBe(deadlockRun.evidence.peerPid);
     const deadlockStatus = await http.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { cookie, 'idempotency-key': deadlockKey, 'x-command-operation': 'createSimpleInventoryObservationV2' } });
     expect(deadlockStatus.statusCode, JSON.stringify(deadlockStatus.json())).toBe(200);
     expect(deadlockStatus.json()).toMatchObject({ state: 'RECOVERY_REQUIRED', operationId: 'createSimpleInventoryObservationV2', resource: null, resultHref: null, problem: null });
+    const deadlockAttempt = (await pool.query<{ state: string; attempt_count: number; last_internal_error_code: string | null }>('SELECT state,attempt_count,last_internal_error_code FROM integration.idempotency_record WHERE organization_id=$1 AND actor_user_id=$2 AND operation_id=$3 AND key_hash=digest($4,\'sha256\')', [organizationId, actorId, 'createSimpleInventoryObservationV2', deadlockKey])).rows[0]!;
+    expect(deadlockAttempt).toMatchObject({ state: 'IN_PROGRESS', attempt_count: 1, last_internal_error_code: 'TRANSACTION_RETRY_EXHAUSTED' });
     await pool.query(`UPDATE integration.idempotency_record SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE organization_id=$1 AND actor_user_id=$2 AND operation_id='createSimpleInventoryObservationV2' AND key_hash=digest($3,'sha256')`, [organizationId, actorId, deadlockKey]);
     const deadlockRecovered = await http.inject(deadlockRequest);
     expect(deadlockRecovered.statusCode, JSON.stringify(deadlockRecovered.json())).toBe(201);
@@ -842,9 +1006,26 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     expect(deadlockReplay.statusCode).toBe(201);
     expect(deadlockReplay.headers['idempotent-replay']).toBe('true');
     expect(deadlockReplay.json()).toEqual(deadlockRecovered.json());
-    const deadlockAfter = (await pool.query<{ observations: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='inventory.observation.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='inventory.observation.created') AS outbox`, [organizationId])).rows[0]!;
-    expect(deadlockAfter).toEqual({ observations: deadlockBefore.observations + 1, audits: deadlockBefore.audits + 1, outbox: deadlockBefore.outbox + 1 });
-    console.info(`G4_P2_40P01_HTTP ${JSON.stringify({ failureStatus: deadlockFailure!.statusCode, statusState: deadlockStatus.json().state, recoveryStatus: deadlockRecovered.statusCode, replayStatus: deadlockReplay.statusCode, effects: deadlockAfter })}`);
+    const deadlockAfter = (await pool.query<typeof deadlockBefore>(`SELECT
+        (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,
+        (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1) AS operations,
+        (SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1) AS movements,
+        (SELECT count(*)::int FROM inventory.balance WHERE organization_id=$1) AS balances,
+        (SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1) AS reservations,
+        (SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,
+        (SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox`, [organizationId])).rows[0]!;
+    expect(deadlockAfter).toEqual({
+      observations: deadlockBefore.observations + 1,
+      operations: deadlockBefore.operations,
+      movements: deadlockBefore.movements,
+      balances: deadlockBefore.balances,
+      reservations: deadlockBefore.reservations,
+      audits: deadlockBefore.audits + 1,
+      outbox: deadlockBefore.outbox + 1,
+    });
+    const deadlockTerminal = (await pool.query<{ state: string; attempt_count: number }>('SELECT state,attempt_count FROM integration.idempotency_record WHERE organization_id=$1 AND actor_user_id=$2 AND operation_id=$3 AND key_hash=digest($4,\'sha256\')', [organizationId, actorId, 'createSimpleInventoryObservationV2', deadlockKey])).rows[0]!;
+    expect(deadlockTerminal).toEqual({ state: 'SUCCEEDED', attempt_count: 2 });
+    console.info(`G4_P2_REAL_40P01_HTTP ${JSON.stringify({ failureStatus: deadlockFailure.statusCode, statusState: deadlockStatus.json().state, recoveryStatus: deadlockRecovered.statusCode, replayStatus: deadlockReplay.statusCode, evidence: deadlockRun.evidence, effects: deadlockAfter })}`);
   });
 
   it.skipIf(process.env.DATABASE_URL === undefined)('enforces the v2 reservation scope intersection for list, get and commands', async () => {
