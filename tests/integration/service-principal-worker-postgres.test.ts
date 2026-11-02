@@ -2,9 +2,11 @@ import pg from 'pg';
 import { runInventoryLifecycleOnce, runWorkerFromEnvironment } from '../../apps/worker/src/main.js';
 import { InventoryLifecycleService } from '../../apps/api/src/modules/inventory/application/inventory-lifecycle.service.js';
 import { PostgresInventoryStore } from '../../apps/api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
+import { PostgresInventoryLifecycleObservabilityStore } from '../../apps/api/src/modules/inventory/infrastructure/postgres-inventory-lifecycle-observability.store.js';
 import { PostgresServicePrincipalStore, ServicePrincipalValidationError } from '../../apps/api/src/modules/identity/infrastructure/postgres-service-principal.store.js';
 import { PostgresIdentityStore } from '../../apps/api/src/modules/identity/infrastructure/postgres-identity.store.js';
 import { userCommandActor } from '../../apps/api/src/common/security/command-actor.js';
+import { LifecycleRunAlreadyRunningError, LifecycleRunOwnershipLostError } from '../../apps/api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
 
 describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () => {
   it.skipIf(process.env.DATABASE_URL === undefined)('runs a real discovered worker round without human actors and isolates bad tenants', async () => {
@@ -63,7 +65,8 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       await pool.query('UPDATE iam.service_principal SET status=\'DISABLED\' WHERE organization_id=$1 AND id=$2', [disabledOrg, disabledPrincipal]);
       await pool.query('DELETE FROM iam.service_principal WHERE organization_id=$1 AND id=$2', [missingOrg, missingPrincipal]);
 
-      const lifecycle = new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool));
+      const observability = new PostgresInventoryLifecycleObservabilityStore(pool);
+      const lifecycle = new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool), observability);
       const discovered = await lifecycle.listExpiryTenants();
       expect(discovered).toEqual(expect.arrayContaining([
         expect.objectContaining({ organizationId: readyOrg, actor: expect.objectContaining({ kind: 'SERVICE', servicePrincipalId: principalByOrg.get(readyOrg) }) }),
@@ -71,7 +74,7 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
         expect.objectContaining({ organizationId: missingOrg, failure: 'SERVICE_PRINCIPAL_MISSING' }),
       ]));
       const alerts: string[] = [];
-      await expect(runInventoryLifecycleOnce(lifecycle, discovered, (line) => alerts.push(line))).resolves.toEqual({ expiredCount: 1, failed: true });
+      await expect(runInventoryLifecycleOnce(lifecycle, discovered, (line) => alerts.push(line), observability)).resolves.toEqual({ expiredCount: 1, failed: true });
       expect(alerts.map((line) => JSON.parse(line))).toEqual(expect.arrayContaining([
         expect.objectContaining({ type: 'inventory.expiry_service_principal_disabled', organizationId: disabledOrg, serviceCode: 'INVENTORY_LIFECYCLE_WORKER' }),
         expect.objectContaining({ type: 'inventory.expiry_service_principal_missing', organizationId: missingOrg, serviceCode: 'INVENTORY_LIFECYCLE_WORKER' }),
@@ -79,6 +82,24 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       await expect(pool.query<{ status: string }>('SELECT status FROM inventory.reservation WHERE id=$1', [readyReservation])).resolves.toMatchObject({ rows: [{ status: 'EXPIRED' }] });
       await expect(pool.query<{ status: string }>('SELECT status FROM inventory.reservation WHERE id=$1', [disabledReservation])).resolves.toMatchObject({ rows: [{ status: 'ACTIVE' }] });
       await expect(pool.query<{ status: string }>('SELECT status FROM inventory.reservation WHERE id=$1', [missingReservation])).resolves.toMatchObject({ rows: [{ status: 'ACTIVE' }] });
+
+      const states = await pool.query<{ run_kind: string; last_success_at: Date | null }>('SELECT run_kind,last_success_at FROM inventory.lifecycle_run_state WHERE organization_id=$1 ORDER BY run_kind', [readyOrg]);
+      expect(states.rows).toEqual(expect.arrayContaining([
+        expect.objectContaining({ run_kind: 'EXPIRY', last_success_at: expect.anything() }),
+        expect.objectContaining({ run_kind: 'RECONCILIATION', last_success_at: expect.anything() }),
+      ]));
+      const batchKinds = await pool.query<{ run_kind: string; status: string }>('SELECT run_kind,status FROM inventory.lifecycle_run_batch WHERE organization_id=$1 ORDER BY run_kind,sequence', [readyOrg]);
+      expect(batchKinds.rows).toEqual(expect.arrayContaining([
+        { run_kind: 'EXPIRY', status: 'SUCCEEDED' },
+        { run_kind: 'RECONCILIATION', status: 'SUCCEEDED' },
+      ]));
+      const lease = await observability.beginRun({ organizationId: readyOrg, runKind: 'EXPIRY', workerRunId: '00000000-0000-4000-8000-000000000ae1', requestId: '00000000-0000-4000-8000-000000000ae2', servicePrincipalId: principalByOrg.get(readyOrg)! });
+      await expect(observability.beginRun({ organizationId: readyOrg, runKind: 'EXPIRY', workerRunId: '00000000-0000-4000-8000-000000000ae3', requestId: '00000000-0000-4000-8000-000000000ae4', servicePrincipalId: principalByOrg.get(readyOrg)! })).rejects.toBeInstanceOf(LifecycleRunAlreadyRunningError);
+      await expect(observability.heartbeat({ ...lease, ownerToken: Buffer.alloc(32, 9) })).rejects.toBeInstanceOf(LifecycleRunOwnershipLostError);
+      await observability.finishRun({ claim: lease, status: 'SUCCEEDED' });
+      const alertRows = await pool.query<{ event_type: string; payload: Record<string, unknown> }>(`SELECT event_type,payload FROM integration.outbox_event WHERE organization_id = ANY($1::uuid[]) AND event_type LIKE 'inventory.lifecycle.alert.%' ORDER BY created_at`, [[disabledOrg, missingOrg]]);
+      expect(alertRows.rows.length).toBeGreaterThanOrEqual(2);
+      expect(alertRows.rows.every((row) => row.payload.workerRunId !== undefined)).toBe(true);
 
       await expect(runWorkerFromEnvironment({
         NODE_ENV: 'test',
@@ -125,7 +146,7 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       }
       await pool.query('UPDATE iam.user_account SET status=\'DISABLED\' WHERE id=$1', [missingUser]);
       const repaired = await lifecycle.listExpiryTenants();
-      await expect(runInventoryLifecycleOnce(lifecycle, repaired, (line) => alerts.push(line))).resolves.toMatchObject({ expiredCount: 1, failed: true });
+      await expect(runInventoryLifecycleOnce(lifecycle, repaired, (line) => alerts.push(line), observability)).resolves.toMatchObject({ expiredCount: 1, failed: true });
       await expect(pool.query<{ status: string }>('SELECT status FROM inventory.reservation WHERE id=$1', [missingReservation])).resolves.toMatchObject({ rows: [{ status: 'EXPIRED' }] });
       await expect(pool.query<{ releases: number }>(`SELECT count(*)::int AS releases FROM inventory.movement WHERE reservation_id=$1 AND movement_type='EXPIRY_RELEASE'`, [missingReservation])).resolves.toMatchObject({ rows: [{ releases: 1 }] });
 

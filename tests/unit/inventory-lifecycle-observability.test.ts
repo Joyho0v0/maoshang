@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import {
+  InventoryLifecycleOpsQueryService,
+  type InventoryLifecycleObservabilityStore,
+} from '../../apps/api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
+import {
+  ControlledInventoryLifecycleAlertSink,
+  DisabledInventoryLifecycleAlertSink,
+} from '../../apps/worker/src/inventory-lifecycle-alert-processor.js';
+import { type AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
+
+const organizationId = '00000000-0000-4000-8000-000000000e01';
+
+function principal(overrides: Partial<AuthorizationPrincipal> = {}): AuthorizationPrincipal {
+  return {
+    userId: '00000000-0000-4000-8000-000000000e02',
+    organizationId,
+    status: 'ACTIVE',
+    permissions: new Set(['inventory.read', 'audit.read']),
+    scopes: new Map([
+      ['INVENTORY', { resourceType: 'INVENTORY', scopeType: 'ALL_ORG', groupIds: [] }],
+      ['AUDIT', { resourceType: 'AUDIT', scopeType: 'ALL_ORG', groupIds: [] }],
+    ]),
+    authzVersion: 1,
+    sessionEpoch: 1,
+    ...overrides,
+  };
+}
+
+describe('inventory lifecycle observability application boundary', () => {
+  it('requires user inventory and audit all-organization scope for ops reads', async () => {
+    const store = {
+      getState: async () => ({ organizationId, runKind: 'EXPIRY', version: 1 }),
+    } as unknown as InventoryLifecycleObservabilityStore;
+    const service = new InventoryLifecycleOpsQueryService(store);
+
+    await expect(service.getState(principal(), organizationId, 'EXPIRY')).resolves.toMatchObject({ organizationId, runKind: 'EXPIRY' });
+    expect(() => service.getState(principal({ permissions: new Set(['inventory.read']) }), organizationId, 'EXPIRY')).toThrow('ops-audit-permission');
+    expect(() => service.getState(principal({ scopes: new Map([['INVENTORY', { resourceType: 'INVENTORY', scopeType: 'OWN', groupIds: [] }], ['AUDIT', { resourceType: 'AUDIT', scopeType: 'ALL_ORG', groupIds: [] }]]) }), organizationId, 'EXPIRY')).toThrow('ops-scope');
+    expect(() => service.getState(principal(), '00000000-0000-4000-8000-000000000e03', 'EXPIRY')).toThrow('ops-organization');
+  });
+
+  it('delivers alert events through controlled sink and fails closed when disabled', async () => {
+    const event = { id: 'event-1', topic: 'inventory.lifecycle.alert.opened', payload: { incidentId: 'incident-1' } };
+    const controlled = new ControlledInventoryLifecycleAlertSink();
+    await expect(controlled.deliver(event)).resolves.toBeUndefined();
+    expect(controlled.delivered).toEqual([event]);
+    await expect(new DisabledInventoryLifecycleAlertSink().deliver(event)).rejects.toMatchObject({ code: 'ALERT_SINK_UNAVAILABLE' });
+  });
+});

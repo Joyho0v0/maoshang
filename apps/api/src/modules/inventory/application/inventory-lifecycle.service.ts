@@ -3,6 +3,7 @@ import { DomainProblemError } from '../../../common/http/domain-error.js';
 import { assertInventoryCommandActor, type ServiceCommandActor } from '../../../common/security/command-actor.js';
 import { PostgresServicePrincipalStore, type InventoryExpiryTenant, type ServicePrincipalStore } from '../../identity/infrastructure/postgres-service-principal.store.js';
 import type { PostgresInventoryStore } from '../infrastructure/postgres-inventory.store.js';
+import type { InventoryLifecycleObservabilityStore, LifecycleRunClaim } from './inventory-lifecycle-observability.service.js';
 
 export interface ReservationExpiryRun {
   examined: number;
@@ -39,13 +40,14 @@ export class InventoryLifecycleService {
     private readonly pool: Pool,
     private readonly inventory: PostgresInventoryStore,
     private readonly servicePrincipals: ServicePrincipalStore = new PostgresServicePrincipalStore(pool),
+    private readonly observability?: InventoryLifecycleObservabilityStore,
   ) {}
 
   async listExpiryTenants(): Promise<readonly InventoryExpiryTenant[]> {
     return this.servicePrincipals.discoverInventoryLifecycleTenants();
   }
 
-  async expireReservations(input: { organizationId: string; actor: ServiceCommandActor; requestId: string; limit?: number }): Promise<ReservationExpiryRun> {
+  async expireReservations(input: { organizationId: string; actor: ServiceCommandActor; requestId: string; limit?: number; run?: LifecycleRunClaim }): Promise<ReservationExpiryRun> {
     const limit = Math.max(1, Math.min(100, input.limit ?? 50));
     return this.withTransaction(async (client) => {
       assertInventoryCommandActor(input.actor, 'EXPIRY_RELEASE');
@@ -70,7 +72,11 @@ export class InventoryLifecycleService {
           LIMIT $2`,
         [input.organizationId, limit],
       )).rows;
-      if (candidates.length === 0) return { examined: 0, released: 0, skipped: 0 };
+      if (candidates.length === 0) {
+        const empty = { examined: 0, released: 0, skipped: 0 };
+        if (input.run !== undefined && this.observability !== undefined) await this.observability.recordExpiryBatch(client, input.run, empty);
+        return empty;
+      }
 
       // Lock the owning aggregates in stable order before Inventory balances or
       // reservations. Commands that race expiry either wait here or observe a
@@ -119,22 +125,14 @@ export class InventoryLifecycleService {
           throw error;
         }
       }
-      return { examined: candidates.length, released, skipped };
+      const result = { examined: candidates.length, released, skipped };
+      if (input.run !== undefined && this.observability !== undefined) await this.observability.recordExpiryBatch(client, input.run, result);
+      return result;
     }, input.requestId);
   }
 
-  async reconcile(organizationId: string): Promise<InventoryReconciliationResult> {
-    const rows = (await this.pool.query<{
-      balance_id: string;
-      sku_id: string;
-      location_id: string;
-      actual_on_hand: string;
-      actual_reserved: string;
-      expected_on_hand: string;
-      movement_reserved: string;
-      active_reserved: string;
-    }>(
-      `SELECT b.id AS balance_id,b.sku_id,b.location_id,b.on_hand::text AS actual_on_hand,b.reserved::text AS actual_reserved,
+  async reconcile(organizationId: string, run?: LifecycleRunClaim): Promise<InventoryReconciliationResult> {
+    const query = `SELECT b.id AS balance_id,b.sku_id,b.location_id,b.on_hand::text AS actual_on_hand,b.reserved::text AS actual_reserved,
               COALESCE(SUM(m.on_hand_delta),0)::numeric::text AS expected_on_hand,
               COALESCE(SUM(m.reserved_delta),0)::numeric::text AS movement_reserved,
               COALESCE((SELECT SUM(rl.active_quantity) FROM inventory.reservation_line rl
@@ -143,20 +141,43 @@ export class InventoryLifecycleService {
          LEFT JOIN inventory.movement m ON m.organization_id=b.organization_id AND m.sku_id=b.sku_id AND m.location_id=b.location_id
         WHERE b.organization_id=$1
         GROUP BY b.id,b.organization_id,b.sku_id,b.location_id,b.on_hand,b.reserved
-        ORDER BY b.location_id,b.sku_id,b.id`,
-      [organizationId],
-    )).rows;
-    const mismatches = rows.filter((row) => row.actual_on_hand !== row.expected_on_hand || row.actual_reserved !== row.movement_reserved || row.actual_reserved !== row.active_reserved).map((row) => ({
-      balanceId: row.balance_id,
-      skuId: row.sku_id,
-      locationId: row.location_id,
-      actualOnHand: row.actual_on_hand,
-      expectedOnHand: row.expected_on_hand,
-      actualReserved: row.actual_reserved,
-      movementReserved: row.movement_reserved,
-      activeReserved: row.active_reserved,
-    }));
-    return { healthy: mismatches.length === 0, checked: rows.length, mismatches };
+        ORDER BY b.location_id,b.sku_id,b.id`;
+    if (run === undefined || this.observability === undefined) {
+      const rows = (await this.pool.query<{
+        balance_id: string;
+        sku_id: string;
+        location_id: string;
+        actual_on_hand: string;
+        actual_reserved: string;
+        expected_on_hand: string;
+        movement_reserved: string;
+        active_reserved: string;
+      }>(query, [organizationId])).rows;
+      return buildReconciliationResult(rows);
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      const rows = (await client.query<{
+        balance_id: string;
+        sku_id: string;
+        location_id: string;
+        actual_on_hand: string;
+        actual_reserved: string;
+        expected_on_hand: string;
+        movement_reserved: string;
+        active_reserved: string;
+      }>(query, [organizationId])).rows;
+      const result = buildReconciliationResult(rows);
+      if (run !== undefined && this.observability !== undefined) await this.observability.recordReconciliationBatch(client, run, { checked: result.checked, mismatches: result.mismatches.map((mismatch) => ({ runId: run.runId, ...mismatch })) });
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async assertReconciled(organizationId: string): Promise<void> {
@@ -184,6 +205,31 @@ export class InventoryLifecycleService {
     }
     throw new Error(`Inventory expiry failed after bounded retry (${requestId}).`, { cause: lastError });
   }
+}
+
+interface ReconciliationRow {
+  balance_id: string;
+  sku_id: string;
+  location_id: string;
+  actual_on_hand: string;
+  actual_reserved: string;
+  expected_on_hand: string;
+  movement_reserved: string;
+  active_reserved: string;
+}
+
+function buildReconciliationResult(rows: readonly ReconciliationRow[]): InventoryReconciliationResult {
+  const mismatches = rows.filter((row) => row.actual_on_hand !== row.expected_on_hand || row.actual_reserved !== row.movement_reserved || row.actual_reserved !== row.active_reserved).map((row) => ({
+    balanceId: row.balance_id,
+    skuId: row.sku_id,
+    locationId: row.location_id,
+    actualOnHand: row.actual_on_hand,
+    expectedOnHand: row.expected_on_hand,
+    actualReserved: row.actual_reserved,
+    movementReserved: row.movement_reserved,
+    activeReserved: row.active_reserved,
+  }));
+  return { healthy: mismatches.length === 0, checked: rows.length, mismatches };
 }
 
 function isRetryableTransactionError(error: unknown): boolean {

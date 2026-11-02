@@ -14,23 +14,29 @@ import { ControlledFakeObjectStorageAdapter, ControlledFakeScanAdapter } from '.
 import { FileCommandProcessor } from './file-command-processor.js';
 import { InventoryLifecycleService, type InventoryExpiryTenant } from '../../api/src/modules/inventory/application/inventory-lifecycle.service.js';
 import { PostgresInventoryStore } from '../../api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
+import { PostgresInventoryLifecycleObservabilityStore } from '../../api/src/modules/inventory/infrastructure/postgres-inventory-lifecycle-observability.store.js';
+import type { InventoryLifecycleObservabilityStore, LifecycleRunClaim } from '../../api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
 import { INVENTORY_LIFECYCLE_SERVICE_CODE } from '../../api/src/common/security/command-actor.js';
 import { isServicePrincipalValidationError, PostgresServicePrincipalStore, type ServicePrincipalFailureCategory } from '../../api/src/modules/identity/infrastructure/postgres-service-principal.store.js';
+import { ControlledInventoryLifecycleAlertSink, InventoryLifecycleAlertProcessor } from './inventory-lifecycle-alert-processor.js';
 
-export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService } {
+export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService; observability: InventoryLifecycleObservabilityStore } {
   if (config.nodeEnv === 'production') throw new Error('Controlled file adapters are disabled in production.');
   const source = new CombinedOutboxSource(new PostgresOutboxSource(pool), new PostgresOutboxSource(pool, 'integration.identity_outbox_event'));
   const idempotency = new PostgresIdempotencyRepository(pool);
   const identityCommands = new IdentityCommandProcessor(new PostgresIdentityStore(pool), idempotency);
   const fileCommands = new FileCommandProcessor(new PostgresFilesStore(pool), idempotency, new ControlledFakeObjectStorageAdapter(), new ControlledFakeScanAdapter());
+  const observability = new PostgresInventoryLifecycleObservabilityStore(pool);
+  const alertProcessor = new InventoryLifecycleAlertProcessor(new ControlledInventoryLifecycleAlertSink());
   const publisher: EventPublisher = {
     async publish(event) {
+      await alertProcessor.process(event);
       await identityCommands.process(event);
       await fileCommands.process(event);
       process.stdout.write(JSON.stringify({ eventId: event.id, topic: event.topic }) + '\n');
     },
   };
-  return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool)) };
+  return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool), observability), observability };
 }
 
 export interface InventoryLifecycleRoundResult {
@@ -56,6 +62,7 @@ export async function runInventoryLifecycleOnce(
   inventoryLifecycle: Pick<InventoryLifecycleService, 'expireReservations' | 'reconcile'>,
   tenants: readonly InventoryExpiryTenant[],
   writeError: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
+  observability?: InventoryLifecycleObservabilityStore,
 ): Promise<InventoryLifecycleRoundResult> {
   let expiredCount = 0;
   let failed = false;
@@ -63,21 +70,66 @@ export async function runInventoryLifecycleOnce(
   for (const tenant of tenants) {
     if ('failure' in tenant) {
       failed = true;
+      if (observability !== undefined) {
+        const discoveryFailure = {
+          organizationId: tenant.organizationId,
+          runKind: 'EXPIRY',
+          workerRunId,
+          requestId: randomUUID(),
+          failureCode: tenant.failure,
+          ...(tenant.servicePrincipalId === undefined ? {} : { observedServicePrincipalId: tenant.servicePrincipalId }),
+        } as const;
+        await observability.recordDiscoveryFailure(discoveryFailure);
+      }
       writeError(JSON.stringify({ type: principalFailureEvent(tenant.failure), organizationId: tenant.organizationId, serviceCode: tenant.serviceCode, servicePrincipalId: tenant.servicePrincipalId, workerRunId, failureCategory: tenant.failure }));
       continue;
     }
+    let expiryClaim: LifecycleRunClaim | undefined;
+    let reconciliationClaim: LifecycleRunClaim | undefined;
     try {
-      const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actor: tenant.actor, requestId: randomUUID() });
+      const requestId = randomUUID();
+      if (observability !== undefined) {
+        expiryClaim = await observability.beginRun({ organizationId: tenant.organizationId, runKind: 'EXPIRY', workerRunId, requestId, servicePrincipalId: tenant.actor.servicePrincipalId });
+      }
+      const expiryInput = expiryClaim === undefined
+        ? { organizationId: tenant.organizationId, actor: tenant.actor, requestId }
+        : { organizationId: tenant.organizationId, actor: tenant.actor, requestId, run: expiryClaim };
+      const expired = await inventoryLifecycle.expireReservations(expiryInput);
       expiredCount += expired.released;
-      const reconciliation = await inventoryLifecycle.reconcile(tenant.organizationId);
+      if (expiryClaim !== undefined && observability !== undefined) {
+        await observability.finishRun({ claim: expiryClaim, status: 'SUCCEEDED', details: { examined: expired.examined, released: expired.released, skipped: expired.skipped } });
+        expiryClaim = undefined;
+      }
+      const reconciliationRequestId = randomUUID();
+      if (observability !== undefined) {
+        reconciliationClaim = await observability.beginRun({ organizationId: tenant.organizationId, runKind: 'RECONCILIATION', workerRunId, requestId: reconciliationRequestId, servicePrincipalId: tenant.actor.servicePrincipalId });
+      }
+      const reconciliation = reconciliationClaim === undefined
+        ? await inventoryLifecycle.reconcile(tenant.organizationId)
+        : await inventoryLifecycle.reconcile(tenant.organizationId, reconciliationClaim);
       if (!reconciliation.healthy) {
         failed = true;
+        if (reconciliationClaim !== undefined && observability !== undefined) {
+          await observability.finishRun({ claim: reconciliationClaim, status: 'UNHEALTHY', failureCode: 'RECONCILIATION_MISMATCH', details: { checked: reconciliation.checked, mismatches: reconciliation.mismatches.length } });
+          reconciliationClaim = undefined;
+        }
         writeError(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, serviceCode: INVENTORY_LIFECYCLE_SERVICE_CODE, checked: reconciliation.checked, mismatches: reconciliation.mismatches, workerRunId, servicePrincipalId: tenant.actor.servicePrincipalId }));
+      } else if (reconciliationClaim !== undefined && observability !== undefined) {
+        await observability.finishRun({ claim: reconciliationClaim, status: 'SUCCEEDED', details: { checked: reconciliation.checked } });
+        reconciliationClaim = undefined;
       }
     } catch (error) {
-      if (!isServicePrincipalValidationError(error)) throw error;
-      failed = true;
-      writeError(JSON.stringify({ type: principalFailureEvent(error.category), organizationId: tenant.organizationId, serviceCode: INVENTORY_LIFECYCLE_SERVICE_CODE, servicePrincipalId: error.servicePrincipalId, workerRunId, failureCategory: error.category }));
+      if (isServicePrincipalValidationError(error)) {
+        failed = true;
+        if (expiryClaim !== undefined && observability !== undefined) await observability.finishRun({ claim: expiryClaim, status: 'FAILED', failureCode: error.category, details: { servicePrincipalId: error.servicePrincipalId } });
+        else if (reconciliationClaim !== undefined && observability !== undefined) await observability.finishRun({ claim: reconciliationClaim, status: 'FAILED', failureCode: error.category, details: { servicePrincipalId: error.servicePrincipalId } });
+        else if (observability !== undefined) await observability.recordDiscoveryFailure({ organizationId: tenant.organizationId, runKind: 'EXPIRY', workerRunId, requestId: randomUUID(), failureCode: error.category, observedServicePrincipalId: error.servicePrincipalId });
+        writeError(JSON.stringify({ type: principalFailureEvent(error.category), organizationId: tenant.organizationId, serviceCode: INVENTORY_LIFECYCLE_SERVICE_CODE, servicePrincipalId: error.servicePrincipalId, workerRunId, failureCategory: error.category }));
+        continue;
+      }
+      if (expiryClaim !== undefined && observability !== undefined) await observability.finishRun({ claim: expiryClaim, status: 'FAILED', failureCode: 'EXPIRY_EXECUTION_FAILED' });
+      if (reconciliationClaim !== undefined && observability !== undefined) await observability.finishRun({ claim: reconciliationClaim, status: 'FAILED', failureCode: 'RECONCILIATION_EXECUTION_FAILED' });
+      throw error;
     }
   }
   return { expiredCount, failed };
@@ -86,7 +138,7 @@ export async function runInventoryLifecycleOnce(
 export async function runWorkerFromEnvironment(env: Record<string, string | undefined> = process.env): Promise<void> {
   const config = loadRuntimeConfig(env);
   validateInventoryExpiryEnvironment(config.nodeEnv, env);
-  const { worker, pool, inventoryLifecycle } = buildWorker(config);
+  const { worker, pool, inventoryLifecycle, observability } = buildWorker(config);
   const once = env.WORKER_ONCE === 'true';
   let stopping = false;
   const stop = () => { stopping = true; };
@@ -102,7 +154,8 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
         ? discovered.filter((tenant) => 'actor' in tenant && tenant.organizationId === configuredOrganizationId && tenant.actor.servicePrincipalId === configuredServicePrincipalId)
         : discovered;
       if (configuredOrganizationId !== undefined && configuredServicePrincipalId !== undefined && tenants.length === 0) throw new Error('Configured inventory expiry service principal is not an active tenant identity with due work.');
-      const round = await runInventoryLifecycleOnce(inventoryLifecycle, tenants);
+      const round = await runInventoryLifecycleOnce(inventoryLifecycle, tenants, undefined, observability);
+      await observability.retain({ mismatchDays: 90, terminalDays: 365, limit: 500 });
       if (once && round.failed) throw new Error('Inventory lifecycle round failed.');
       if (once || stopping) break;
       if (processed === 0 && round.expiredCount === 0) await sleep(1000);

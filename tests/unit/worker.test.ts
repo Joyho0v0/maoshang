@@ -103,6 +103,29 @@ describe('transactional outbox worker entry point', () => {
     }));
   });
 
+  it('records separately fenced expiry and reconciliation runs', async () => {
+    const tenant = { organizationId: '00000000-0000-4000-8000-000000000910', actor: serviceCommandActor('00000000-0000-4000-8000-000000000911') };
+    const lifecycle = {
+      expireReservations: vi.fn().mockResolvedValue({ examined: 2, released: 2, skipped: 0 }),
+      reconcile: vi.fn().mockResolvedValue({ healthy: true, checked: 3, mismatches: [] }),
+    };
+    const observability = {
+      beginRun: vi.fn(async (input: { runKind: 'EXPIRY' | 'RECONCILIATION'; workerRunId: string; requestId: string; organizationId: string; servicePrincipalId: string }) => ({ ...input, runId: `${input.runKind}-run`, ownerToken: Buffer.alloc(32, 1) })),
+      finishRun: vi.fn().mockResolvedValue(undefined),
+    };
+
+    await expect(runInventoryLifecycleOnce(lifecycle as never, [tenant], undefined, observability as never)).resolves.toEqual({ expiredCount: 2, failed: false });
+    expect(observability.beginRun).toHaveBeenCalledTimes(2);
+    expect(observability.beginRun.mock.calls.map(([input]) => input.runKind)).toEqual(['EXPIRY', 'RECONCILIATION']);
+    expect(observability.finishRun).toHaveBeenCalledTimes(2);
+    expect(observability.finishRun.mock.calls.map(([input]) => [input.claim.runKind, input.status])).toEqual([
+      ['EXPIRY', 'SUCCEEDED'],
+      ['RECONCILIATION', 'SUCCEEDED'],
+    ]);
+    expect(lifecycle.expireReservations).toHaveBeenCalledWith(expect.objectContaining({ run: expect.objectContaining({ runKind: 'EXPIRY' }) }));
+    expect(lifecycle.reconcile).toHaveBeenCalledWith(tenant.organizationId, expect.objectContaining({ runKind: 'RECONCILIATION' }));
+  });
+
   it('rejects legacy, partial, and production service-principal overrides', () => {
     expect(() => validateInventoryExpiryEnvironment('test', { INVENTORY_EXPIRY_ACTOR_USER_ID: 'user-1' })).toThrow(/ACTOR_USER_ID/);
     expect(() => validateInventoryExpiryEnvironment('test', { INVENTORY_EXPIRY_ORGANIZATION_ID: 'org-1' })).toThrow(/both organization and service principal/);
