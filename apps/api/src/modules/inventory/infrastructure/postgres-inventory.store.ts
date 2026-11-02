@@ -498,7 +498,7 @@ export class PostgresInventoryStore {
     const violatesInvariant = compareInventoryQuantities(newOnHand, '0') < 0 || compareInventoryQuantities(newReserved, '0') < 0 || compareInventoryQuantities(available, '0') < 0 || (issue && compareInventoryQuantities(available, '0') < 0);
     if (violatesInvariant) {
       if (reversal) throw new DomainProblemError('REVERSAL_WOULD_VIOLATE_INVARIANT', 409, { violations: [{ skuId: line.skuId, locationId: line.locationId, onHand: newOnHand, reserved: newReserved, delta, unit: line.unit }] });
-      if (nonReservation) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_BALANCE', resourceId: row.id, currentState: 'INSUFFICIENT_AVAILABLE' });
+      if (nonReservation) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'SKU', resourceId: line.skuId, currentState: 'INSUFFICIENT_AVAILABLE' });
       throw new DomainProblemError('INVENTORY_INSUFFICIENT', 409, { kind: 'INVENTORY_INSUFFICIENT', shortages: [{ kind: 'RESERVATION_COMMAND', skuId: line.skuId, locationId: line.locationId, reservationLineId: randomUUID(), requested: line.quantity, available: available.startsWith('-') ? '0.000000' : available, unit: line.unit }] });
     }
     const oldAvailable = addInventoryQuantities(row.on_hand, `-${row.reserved}`);

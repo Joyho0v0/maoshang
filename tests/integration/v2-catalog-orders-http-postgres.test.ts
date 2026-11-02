@@ -568,10 +568,10 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     await database.query('INSERT INTO org.membership (id, organization_id, user_id, business_group_id, is_primary) VALUES ($1,$2,$3,$4,true) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000715', organizationId, actorBId, groupId]);
     await database.query('INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000706', organizationId, actorId, '00000000-0000-4000-8000-000000001001']);
     await database.query('INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000716', organizationId, actorBId, '00000000-0000-4000-8000-000000001001']);
-    for (const [id, resourceType] of [['00000000-0000-4000-8000-000000000707', 'ORGANIZATION'], ['00000000-0000-4000-8000-000000000708', 'ORDER'], ['00000000-0000-4000-8000-000000000709', 'FILE']] as const) {
+    for (const [id, resourceType] of [['00000000-0000-4000-8000-000000000707', 'ORGANIZATION'], ['00000000-0000-4000-8000-000000000708', 'ORDER'], ['00000000-0000-4000-8000-000000000709', 'FILE'], ['00000000-0000-4000-8000-000000000720', 'INVENTORY']] as const) {
       await database.query('INSERT INTO iam.user_data_scope (id, organization_id, user_id, resource_type, scope_type) VALUES ($1,$2,$3,$4,\'ALL_ORG\') ON CONFLICT DO NOTHING', [id, organizationId, actorId, resourceType]);
     }
-    for (const [id, resourceType] of [['00000000-0000-4000-8000-000000000717', 'ORGANIZATION'], ['00000000-0000-4000-8000-000000000718', 'ORDER'], ['00000000-0000-4000-8000-000000000719', 'FILE']] as const) {
+    for (const [id, resourceType] of [['00000000-0000-4000-8000-000000000717', 'ORGANIZATION'], ['00000000-0000-4000-8000-000000000718', 'ORDER'], ['00000000-0000-4000-8000-000000000719', 'FILE'], ['00000000-0000-4000-8000-000000000722', 'INVENTORY']] as const) {
       await database.query('INSERT INTO iam.user_data_scope (id, organization_id, user_id, resource_type, scope_type) VALUES ($1,$2,$3,$4,\'ALL_ORG\') ON CONFLICT DO NOTHING', [id, organizationId, actorBId, resourceType]);
     }
     await database.query('INSERT INTO crm.customer (id, organization_id, name, owner_user_id, business_group_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [customerId, organizationId, 'V2 Customer', actorId, groupId]);
