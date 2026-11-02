@@ -186,6 +186,7 @@ export class PostgresInventoryStore {
       });
     }
     if (original.version !== input.expectedVersion) throw operationVersionConflict(original.id, original.version);
+    if (original.reservation_id !== undefined && original.reservation_id !== null) throw reservationLinkedReversalUnavailable(original.id, original.operation_type, original.status, input.v2 === true);
     // A reservation operation establishes the active projection.  Reversing
     // only its balance movement would leave reservation_line and reservation
     // permanently active while the balance is unreserved.  Until a complete
@@ -198,6 +199,7 @@ export class PostgresInventoryStore {
       [input.organizationId, input.operationId],
     );
     if (movements.rows.length === 0) throw reversalNotAllowed(original.id, original.operation_type, original.status, input.v2 === true);
+    if (movements.rows.some((movement) => movement.reservation_id !== null || movement.reservation_line_id !== null)) throw reservationLinkedReversalUnavailable(original.id, original.operation_type, original.status, input.v2 === true);
     await this.lockBalances(client, input.organizationId, movements.rows.map((movement) => ({ skuId: movement.sku_id, locationId: movement.location_id, quantity: absoluteInventoryQuantity(movement.quantity), unit: movement.unit })));
 
     const reservationLineIds = movements.rows.map((movement) => movement.reservation_line_id).filter((value): value is string => value !== null);
@@ -577,6 +579,7 @@ function mapObservation(row: ObservationRow): InventoryObservationRecord { retur
 function operationVersionConflict(operationId: string, version: number): DomainProblemError { return new DomainProblemError('VERSION_CONFLICT', 409, { currentVersion: version, currentEtag: `"v${version}"`, resourceHref: `/api/v1/inventory/operations/${operationId}` }); }
 function reservationVersionConflict(reservationId: string, version: number): DomainProblemError { return new DomainProblemError('VERSION_CONFLICT', 409, { currentVersion: version, currentEtag: `"v${version}"`, resourceHref: `/api/v1/inventory/reservations/${reservationId}` }); }
 function reversalNotAllowed(operationId: string, operationType: string, currentStatus: string, v2 = false): DomainProblemError { return new DomainProblemError('REVERSAL_NOT_ALLOWED', 409, { operationId, operationType, currentStatus, ...(v2 ? { kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: operationId, currentState: currentStatus } : {}) }); }
+function reservationLinkedReversalUnavailable(operationId: string, operationType: string, currentStatus: string, v2: boolean): DomainProblemError { return v2 ? new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: operationId, currentState: 'RESERVATION_LINKED_REVERSAL_UNAVAILABLE' }) : reversalNotAllowed(operationId, operationType, currentStatus); }
 async function audit(client: PoolClient, organizationId: string, actorInput: CommandActor | string, action: string, resourceId: string, requestId: string, after: Record<string, unknown>): Promise<void> {
   const actor = actorPersistence(typeof actorInput === 'string' ? userCommandActor(actorInput) : actorInput);
   await client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,actor_user_id,actor_service_principal_id,action,resource_type,resource_id,outcome,request_id,after_summary) VALUES ($1,$2,$3,$4,$5,$6,\'INVENTORY\',$7,\'SUCCEEDED\',$8,$9::jsonb)', [randomUUID(), organizationId, actor.actorKind, actor.actorUserId, actor.actorServicePrincipalId, action, resourceId, requestId, JSON.stringify(after)]);
