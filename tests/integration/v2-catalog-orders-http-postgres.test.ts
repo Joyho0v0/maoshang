@@ -21,6 +21,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
   const scopeOwnUserId = '00000000-0000-4000-8000-000000000720';
   const scopeEmptyUserId = '00000000-0000-4000-8000-000000000721';
   const scopeOrderOtherUserId = '00000000-0000-4000-8000-000000000722';
+  const permissionlessUserId = '00000000-0000-4000-8000-000000000760';
   const customerId = '00000000-0000-4000-8000-000000000704';
   const imageFileId = '00000000-0000-4000-8000-000000000711';
   const replacementImageFileId = '00000000-0000-4000-8000-000000000712';
@@ -31,6 +32,8 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
   let csrfToken = '';
   let actorBCookie = '';
   let actorBCsrfToken = '';
+  let permissionlessCookie = '';
+  let permissionlessCsrfToken = '';
   const scopedSessions = new Map<string, readonly [string, string]>();
 
   beforeAll(async () => {
@@ -48,6 +51,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
         { username: 'v2-scope-own@example.test', subject: 'v2-scope-own-subject', passwordHash: hashControlledPassword('scope-pw') },
         { username: 'v2-scope-empty@example.test', subject: 'v2-scope-empty-subject', passwordHash: hashControlledPassword('scope-pw') },
         { username: 'v2-scope-order-other@example.test', subject: 'v2-scope-order-other-subject', passwordHash: hashControlledPassword('scope-pw') },
+        { username: 'v2-permissionless@example.test', subject: 'v2-permissionless-subject', passwordHash: hashControlledPassword('permissionless-pw') },
       ]),
     });
     await app.init();
@@ -80,6 +84,9 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       return [`session_id=${session.sessionToken}`, session.document.csrfToken];
     };
     for (const username of ['v2-scope-group@example.test', 'v2-scope-other@example.test', 'v2-scope-own@example.test', 'v2-scope-empty@example.test', 'v2-scope-order-other@example.test']) scopedSessions.set(username, await loginScoped(username));
+    const permissionlessSession = await sessionService.createSession({ provider: 'LOCAL_PASSWORD', username: 'v2-permissionless@example.test', password: 'permissionless-pw' });
+    permissionlessCookie = `session_id=${permissionlessSession.sessionToken}`;
+    permissionlessCsrfToken = permissionlessSession.document.csrfToken;
   });
 
   afterAll(async () => {
@@ -918,8 +925,10 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     const ownOtherSession = scopedSessions.get('v2-scope-other@example.test')!;
     const ownEmptySession = scopedSessions.get('v2-scope-empty@example.test')!;
     const ownOrderId = randomUUID();
+    const ownNonOwnerOrderId = randomUUID();
     const ownCreatePaymentKey = `g4-p2-payment-own-create-${randomUUID()}`;
     await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,total_amount) VALUES ($1,$2,$3,$4,$5,$6,'USD',1.0000)`, [ownOrderId, organizationId, customerId, `G4-P2-OWN-PAYMENT-${randomUUID()}`, scopeOwnUserId, groupId]);
+    await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,total_amount) VALUES ($1,$2,$3,$4,$5,$6,'USD',1.0000)`, [ownNonOwnerOrderId, organizationId, customerId, `G4-P2-OWN-NONOWNER-${randomUUID()}`, actorId, groupId]);
     const ownFileId = randomUUID();
     await pool.query(`INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status,metadata) VALUES ($1,$2,$3,$4,$5,'scope-own-proof.png','image/png',12,'AVAILABLE','{}'::jsonb)`, [ownFileId, organizationId, scopeOwnUserId, groupId, `g4-p2-own-proof-${ownFileId}`]);
     const ownCreate = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { cookie: ownSession[0], 'x-csrf-token': ownSession[1], 'x-request-id': randomUUID(), 'idempotency-key': ownCreatePaymentKey }, payload: { orderId: ownOrderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'BANK_TRANSFER' } });
@@ -946,25 +955,101 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       { suffix: 'review', url: `/api/v2/payments/${ownReviewPaymentId}/review`, payload: { action: 'REJECT', reason: 'Hidden review' }, version: '"v1"' },
       { suffix: 'reverse', url: `/api/v2/payments/${ownReversePaymentId}/reverse`, payload: { action: 'REVERSE', reason: 'Hidden reverse' }, version: '"v1"' },
     ] as const;
-    for (const testCase of [
-      { name: 'group-out', session: ownOtherSession },
-      { name: 'empty-group', session: ownEmptySession },
-    ] as const) {
-      for (const command of hiddenPaymentCommands) {
-        const response = await http.inject({ method: 'POST', url: command.url, headers: { cookie: testCase.session[0], 'x-csrf-token': testCase.session[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-hidden-${testCase.name}-${command.suffix}-${randomUUID()}`, 'if-match': command.version }, payload: command.payload });
-        expect(response.statusCode, `${testCase.name} ${command.suffix}: ${JSON.stringify(response.json())}`).toBe(404);
+    const paymentCreateBody = (orderId: string) => ({ orderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'CASH' });
+    const database = pool;
+    const hiddenCreateFacts = async () => (await database.query<{ payments: number; proofs: number; reviews: number; orders: number; reservations: number; operations: number; movements: number; audits: number; outbox: number }>(`SELECT
+      (SELECT count(*)::int FROM receivables.payment WHERE organization_id=$1) AS payments,
+      (SELECT count(*)::int FROM receivables.payment_proof WHERE organization_id=$1) AS proofs,
+      (SELECT count(*)::int FROM receivables.review WHERE organization_id=$1) AS reviews,
+      (SELECT count(*)::int FROM orders.order_header WHERE organization_id=$1) AS orders,
+      (SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1) AS reservations,
+      (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1) AS operations,
+      (SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1) AS movements,
+      (SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,
+      (SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox`, [organizationId])).rows[0]!;
+    const hiddenCreateFactsBefore = await hiddenCreateFacts();
+    const hiddenCreateCases = [
+      { name: 'own-non-owner', session: ownSession, orderId: ownNonOwnerOrderId },
+      { name: 'group-out', session: ownOtherSession, orderId: ownOrderId },
+      { name: 'empty-group', session: ownEmptySession, orderId: ownOrderId },
+    ] as const;
+    for (const testCase of hiddenCreateCases) {
+      if (testCase.name !== 'own-non-owner') {
+        for (const command of hiddenPaymentCommands) {
+          const response = await http.inject({ method: 'POST', url: command.url, headers: { cookie: testCase.session[0], 'x-csrf-token': testCase.session[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-hidden-${testCase.name}-${command.suffix}-${randomUUID()}`, 'if-match': command.version }, payload: command.payload });
+          expect(response.statusCode, `${testCase.name} ${command.suffix}: ${JSON.stringify(response.json())}`).toBe(404);
+        }
       }
-      const createHidden = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { cookie: testCase.session[0], 'x-csrf-token': testCase.session[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-hidden-${testCase.name}-create-${randomUUID()}` }, payload: { orderId: ownOrderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'CASH' } });
-      // Frozen v2 createPayment has no 404 response; an invisible order is
-      // therefore represented by the declared permission-denied problem.
-      expect(createHidden.statusCode, `${testCase.name} create: ${JSON.stringify(createHidden.json())}`).toBe(403);
+      const key = `g4-p2-payment-hidden-${testCase.name}-create`;
+      const request = { method: 'POST' as const, url: '/api/v2/payments', headers: { cookie: testCase.session[0], 'x-csrf-token': testCase.session[1], 'x-request-id': randomUUID(), 'idempotency-key': key }, payload: paymentCreateBody(testCase.orderId) };
+      const first = await http.inject(request);
+      expect(first.statusCode, `${testCase.name} create: ${JSON.stringify(first.json())}`).toBe(404);
+      expect(first.json()).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND', retryable: false });
+      expect(first.json().meta).toBeUndefined();
+      expect(first.headers['idempotent-replay']).toBeUndefined();
+      expect(first.headers['cache-control']).toBe('no-store');
+      expect(first.headers['x-request-id']).toBe(request.headers['x-request-id']);
+      expect(first.headers.location).toBeUndefined();
+      expect(first.headers['content-location']).toBeUndefined();
+      expect(first.headers.etag).toBeUndefined();
+      expect(first.headers['retry-after']).toBeUndefined();
+      const replay = await http.inject(request);
+      expect(replay.statusCode).toBe(404);
+      expect(replay.json()).toEqual(first.json());
+      expect(replay.headers['idempotent-replay']).toBe('true');
+      expect(replay.headers.location).toBeUndefined();
+      expect(replay.headers['content-location']).toBeUndefined();
+      expect(replay.headers.etag).toBeUndefined();
+      expect(replay.headers['retry-after']).toBeUndefined();
+      const keyReuse = await http.inject({ ...request, payload: { ...paymentCreateBody(testCase.orderId), amount: '2.0000' } });
+      expect(keyReuse.statusCode, `${testCase.name} key reuse: ${JSON.stringify(keyReuse.json())}`).toBe(409);
+      expect(keyReuse.json()).toMatchObject({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', retryable: false, meta: { kind: 'IDEMPOTENCY', operationId: 'createPaymentV2', commandStatusHref: '/api/v2/commands/status' } });
     }
-    const crossCreate = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-cross-create-${randomUUID()}` }, payload: { orderId: crossOrderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'CASH' } });
-    expect(crossCreate.statusCode, JSON.stringify(crossCreate.json())).toBe(403);
+    const missingCreateRequest = { method: 'POST' as const, url: '/api/v2/payments', headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-missing-create-${randomUUID()}` }, payload: paymentCreateBody(randomUUID()) };
+    const missingCreate = await http.inject(missingCreateRequest);
+    expect(missingCreate.statusCode, JSON.stringify(missingCreate.json())).toBe(404);
+    expect(missingCreate.json()).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND', retryable: false });
+    expect(missingCreate.json().meta).toBeUndefined();
+    expect(missingCreate.headers['idempotent-replay']).toBeUndefined();
+    expect(missingCreate.headers['cache-control']).toBe('no-store');
+    expect(missingCreate.headers.location).toBeUndefined();
+    expect(missingCreate.headers['content-location']).toBeUndefined();
+    expect(missingCreate.headers.etag).toBeUndefined();
+    expect(missingCreate.headers['retry-after']).toBeUndefined();
+    const missingCreateReplay = await http.inject(missingCreateRequest);
+    expect(missingCreateReplay.statusCode).toBe(404);
+    expect(missingCreateReplay.json()).toEqual(missingCreate.json());
+    expect(missingCreateReplay.headers['idempotent-replay']).toBe('true');
+    const missingCreateKeyReuse = await http.inject({ ...missingCreateRequest, payload: paymentCreateBody(randomUUID()) });
+    expect(missingCreateKeyReuse.statusCode).toBe(409);
+    expect(missingCreateKeyReuse.json()).toMatchObject({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', retryable: false, meta: { kind: 'IDEMPOTENCY', operationId: 'createPaymentV2', commandStatusHref: '/api/v2/commands/status' } });
+    const crossCreateRequest = { method: 'POST' as const, url: '/api/v2/payments', headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-cross-create-${randomUUID()}` }, payload: paymentCreateBody(crossOrderId) };
+    const crossCreate = await http.inject(crossCreateRequest);
+    expect(crossCreate.statusCode, JSON.stringify(crossCreate.json())).toBe(404);
+    expect(crossCreate.json()).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND', retryable: false });
+    expect(crossCreate.json().meta).toBeUndefined();
+    expect(crossCreate.headers['idempotent-replay']).toBeUndefined();
+    expect(crossCreate.headers['cache-control']).toBe('no-store');
+    expect(crossCreate.headers.location).toBeUndefined();
+    expect(crossCreate.headers['content-location']).toBeUndefined();
+    expect(crossCreate.headers.etag).toBeUndefined();
+    expect(crossCreate.headers['retry-after']).toBeUndefined();
+    const crossCreateReplay = await http.inject(crossCreateRequest);
+    expect(crossCreateReplay.statusCode).toBe(404);
+    expect(crossCreateReplay.json()).toEqual(crossCreate.json());
+    expect(crossCreateReplay.headers['idempotent-replay']).toBe('true');
+    const crossCreateKeyReuse = await http.inject({ ...crossCreateRequest, payload: { ...paymentCreateBody(crossOrderId), amount: '2.0000' } });
+    expect(crossCreateKeyReuse.statusCode).toBe(409);
+    expect(crossCreateKeyReuse.json()).toMatchObject({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', retryable: false, meta: { kind: 'IDEMPOTENCY', operationId: 'createPaymentV2', commandStatusHref: '/api/v2/commands/status' } });
+    const permissionDenied = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { cookie: permissionlessCookie, 'x-csrf-token': permissionlessCsrfToken, 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-permission-${randomUUID()}` }, payload: paymentCreateBody(ownOrderId) });
+    expect(permissionDenied.statusCode, JSON.stringify(permissionDenied.json())).toBe(403);
+    expect(permissionDenied.json()).toMatchObject({ status: 403, code: 'PERMISSION_DENIED', retryable: false });
     for (const command of hiddenPaymentCommands) {
       const response = await http.inject({ method: 'POST', url: command.url.replace(ownPaymentId, crossPaymentId).replace(ownReviewPaymentId, crossPaymentId).replace(ownReversePaymentId, crossPaymentId), headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-cross-${command.suffix}-${randomUUID()}`, 'if-match': '"v1"' }, payload: command.payload });
       expect(response.statusCode, `cross ${command.suffix}: ${JSON.stringify(response.json())}`).toBe(404);
     }
+    const hiddenCreateFactsAfter = await hiddenCreateFacts();
+    expect(hiddenCreateFactsAfter).toEqual(hiddenCreateFactsBefore);
     console.info(`G4_P2_SCOPE_MATRIX ${JSON.stringify(cases.map(({ name, list, visible }) => ({ name, list, visible })))}`);
   });
 
@@ -1621,6 +1706,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       await database.query('INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,\'LOCAL_PASSWORD\',$3,$4,$5) ON CONFLICT DO NOTHING', [userId, organizationId, subject, username, username]);
       await database.query('INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,\'00000000-0000-4000-8000-000000001001\') ON CONFLICT DO NOTHING', [randomScopeId(userId, 'role'), organizationId, userId]);
     }
+    await database.query('INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,\'LOCAL_PASSWORD\',$3,$4,$5) ON CONFLICT DO NOTHING', [permissionlessUserId, organizationId, 'v2-permissionless-subject', 'v2-permissionless@example.test', 'Permissionless User']);
     const scopeDefinitions = [
       [scopeGroupUserId, 'group', 'GROUP_SET', groupId],
       [scopeOtherUserId, 'other', 'GROUP_SET', otherGroupId],

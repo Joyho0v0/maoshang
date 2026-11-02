@@ -23,7 +23,11 @@ export class ReceivablesService {
   }
 
   async createPayment(principal: AuthorizationPrincipal, input: PaymentCreateInput, requestId: string, client: PoolClient, options?: PaymentProblemProjectionOptions): Promise<PaymentRecord> {
-    this.assertCreate(principal);
+    // v2 create intentionally lets the owner adapter collapse a missing or
+    // empty payment/order scope into the declared hidden 404.  The controller
+    // has already enforced the permission itself; applying the legacy service
+    // scope gate here would turn that same resource predicate into a 403.
+    if (principal.status !== 'ACTIVE' || !principal.permissions.has('payment.create') || (options?.v2 !== true && !hasPaymentScope(principal))) throw new DomainProblemError('PERMISSION_DENIED', 403);
     // v1 has no paymentType field.  Guessing DEPOSIT here would make a
     // legacy request eligible for the deposit reservation side effect, so the
     // transition is deliberately closed until the caller uses v2.

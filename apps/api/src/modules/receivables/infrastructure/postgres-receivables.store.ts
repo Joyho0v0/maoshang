@@ -48,11 +48,13 @@ export class PostgresReceivablesStore {
     const amount = normalizePaymentAmount(input.value.amount);
     if (this.ordersOwner === undefined) throw new Error('Orders owner adapter is not configured.');
     const orderRow = await this.ordersOwner.getOrderForPayment(client, input.organizationId, input.value.orderId, input.principal);
-    // The frozen v2 create surface does not declare a 404 response.  Keep
-    // the order hidden and use its declared authorization problem instead of
-    // allowing the response filter to turn a scope miss into a 500.  v1
-    // retains its historical resource-not-found behavior.
-    if (orderRow === undefined) throw input.value.v2 === true ? new DomainProblemError('PERMISSION_DENIED', 403) : new DomainProblemError('RESOURCE_NOT_FOUND', 404); if (orderRow.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: orderRow.status });
+    // The v2 erratum explicitly declares hidden order creation as a terminal
+    // resource-not-found response.  The owner adapter has already applied the
+    // organization and Orders-owner visibility predicate, so missing and
+    // invisible orders intentionally collapse to the same identity-free 404.
+    // v1 retains its historical resource-not-found behavior as well.
+    if (orderRow === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    if (orderRow.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: orderRow.status });
     if (orderRow.currency !== input.value.currency) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: 'CURRENCY_MISMATCH' });
     const id = randomUUID();
     await client.query('INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,created_by,submitted_by,submitted_at,metadata) VALUES ($1,$2,$3,COALESCE($4,\'DEPOSIT\'),$5::numeric,$6,$7,$8,NULL,NULL,$9::jsonb)', [id, input.organizationId, input.value.orderId, input.value.paymentType ?? null, amount, input.value.currency, input.value.method, input.actorUserId, JSON.stringify(input.value.metadata ?? {})]);
