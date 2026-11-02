@@ -881,6 +881,11 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       const response = await http.inject({ method, url, headers: key === undefined ? { cookie } : { ...mutationHeaders, 'x-request-id': key === 'g4-p2-cross-release' ? '00000000-0000-4000-8000-000000000790' : '00000000-0000-4000-8000-000000000791', 'idempotency-key': key, 'if-match': '"v1"' }, ...(method === 'POST' ? { payload: action === 'ISSUE' ? { action, lines: [{ reservationLineId: crossLineId, quantity: '1.000000' }] } : { action, reasonCode: 'USER_RELEASE', note: 'Cross organization scope probe', lines: [{ reservationLineId: crossLineId, quantity: '1.000000' }] } } : {}) });
       expect(response.statusCode, `${method} ${url}: ${JSON.stringify(response.json())}`).toBe(404);
     }
+    const crossPaymentList = await http.inject({ method: 'GET', url: '/api/v2/payments?page%5Bsize%5D=100', headers: { cookie } });
+    expect(crossPaymentList.statusCode).toBe(200);
+    expect(crossPaymentList.json().data.some((value: { id: string }) => value.id === crossPaymentId)).toBe(false);
+    const crossPaymentGet = await http.inject({ method: 'GET', url: `/api/v2/payments/${crossPaymentId}`, headers: { cookie } });
+    expect(crossPaymentGet.statusCode).toBe(404);
     const cases = [
       { name: 'all-org', session: [cookie, csrfToken] as const, list: true, visible: true },
       { name: 'group-in', session: scopedSessions.get('v2-scope-group@example.test')!, list: true, visible: true },
@@ -902,6 +907,11 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       const issue = await http.inject({ method: 'POST', url: `/api/v2/inventory/reservations/${reservation!.id}/issue`, headers: { ...commandHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000781', 'idempotency-key': `g4-p2-scope-issue-${testCase.name}` }, payload: { action: 'ISSUE', lines: commandBody.lines } });
       expect(release.statusCode, `${testCase.name} release`).toBe(testCase.visible ? 409 : 404);
       expect(issue.statusCode, `${testCase.name} issue`).toBe(testCase.visible ? 409 : 404);
+      const payments = await http.inject({ method: 'GET', url: '/api/v2/payments?page%5Bsize%5D=100', headers: { cookie: sessionCookie } });
+      expect(payments.statusCode, `${testCase.name} payment list`).toBe(200);
+      expect(payments.json().data.some((row: { id: string }) => row.id === reservation!.payment_id)).toBe(testCase.name === 'empty-group' ? true : testCase.visible);
+      const payment = await http.inject({ method: 'GET', url: `/api/v2/payments/${reservation!.payment_id}`, headers: { cookie: sessionCookie } });
+      expect(payment.statusCode, `${testCase.name} payment get`).toBe(testCase.name === 'empty-group' ? 200 : testCase.visible ? 200 : 404);
     }
     console.info(`G4_P2_SCOPE_MATRIX ${JSON.stringify(cases.map(({ name, list, visible }) => ({ name, list, visible })))}`);
   });
@@ -1265,6 +1275,181 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     }
     console.info(`G4_P2_CONTROLLED_RESERVATION_RACES ${JSON.stringify(observed)}`);
   }, 30000);
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('forces expiry against release and issue in both lock orderings', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const mutationHeaders = { cookie, 'x-csrf-token': csrfToken };
+    const approved = (await pool.query<{ order_id: string; payment_id: string }>(`SELECT p.order_id,p.id AS payment_id FROM receivables.payment p WHERE p.organization_id=$1 AND p.status='APPROVED' ORDER BY p.updated_at DESC,p.id DESC LIMIT 1`, [organizationId])).rows[0];
+    expect(approved).toBeDefined();
+    const productId = randomUUID();
+    const skuId = randomUUID();
+    const locationId = randomUUID();
+    const nonce = randomUUID().slice(0, 8);
+    await pool.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata) VALUES ($1,$2,$3,$4,'PCS','ACTIVE','{}'::jsonb)`, [productId, organizationId, `G4-P2-EXPIRY-P-${nonce}`, `G4 P2 expiry product ${nonce}`]);
+    await pool.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,standardization_mode,low_stock_threshold,price,status,metadata) VALUES ($1,$2,$3,$4,$5,'PCS','PCS','NONE','STRICT',0,1,'ACTIVE','{}'::jsonb)`, [skuId, organizationId, productId, `G4-P2-EXPIRY-SKU-${nonce}`, `G4 P2 expiry SKU ${nonce}`]);
+    await pool.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,$3,$4)`, [locationId, organizationId, `G4-P2-EXPIRY-${nonce}`, `G4 P2 expiry location ${nonce}`]);
+    const balanceId = randomUUID();
+    await pool.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit) VALUES ($1,$2,$3,$4,1.000000,1.000000,'PCS')`, [balanceId, organizationId, skuId, locationId]);
+
+    const lifecycle = new InventoryLifecycleService(pool, new PostgresInventoryStore(pool));
+    const servicePrincipal = (await pool.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2 AND status=\'ACTIVE\'', [organizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
+    expect(servicePrincipal).toBeDefined();
+    const actor = { kind: 'SERVICE' as const, servicePrincipalId: servicePrincipal!.id, serviceCode: 'INVENTORY_LIFECYCLE_WORKER' as const };
+    const scenarios = [
+      { name: 'release-first', command: 'RELEASE' as const, first: 'COMMAND' as const },
+      { name: 'expiry-first-release', command: 'RELEASE' as const, first: 'EXPIRY' as const },
+      { name: 'issue-first', command: 'ISSUE' as const, first: 'COMMAND' as const },
+      { name: 'expiry-first-issue', command: 'ISSUE' as const, first: 'EXPIRY' as const },
+    ];
+    const observed: Record<string, unknown> = {};
+
+    for (const scenario of scenarios) {
+      const reservationId = randomUUID();
+      const lineId = randomUUID();
+      const operationId = randomUUID();
+      const movementId = randomUUID();
+      const commandKey = `g4-p2-expiry-race-${nonce}-${scenario.name}`;
+      await pool.query(`UPDATE inventory.balance SET on_hand=1.000000,reserved=1.000000,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2`, [organizationId, balanceId]);
+      await pool.query(`INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id,status,expires_at,version) VALUES ($1,$2,$3,$4,'ACTIVE',clock_timestamp()-interval '1 minute',1)`, [reservationId, organizationId, approved!.order_id, approved!.payment_id]);
+      await pool.query(`INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,1.000000,'PCS')`, [lineId, organizationId, reservationId, skuId, locationId]);
+      await pool.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id,reason_code,note,reservation_id) VALUES ($1,$2,'RESERVATION',$3,'DEPOSIT_APPROVAL',$4,$5)`, [operationId, organizationId, actorId, `G4 P2 expiry race seed ${scenario.name}`, reservationId]);
+      await pool.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,reservation_id,reservation_line_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVATION',1.000000,'PCS',0.000000,1.000000)`, [movementId, organizationId, skuId, locationId, operationId, reservationId, lineId]);
+      const commandRequest = {
+        method: 'POST' as const,
+        url: `/api/v2/inventory/reservations/${reservationId}/${scenario.command === 'ISSUE' ? 'issue' : 'release'}`,
+        headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': commandKey, 'if-match': '"v1"' },
+        payload: scenario.command === 'ISSUE' ? { action: 'ISSUE', lines: [{ reservationLineId: lineId, quantity: '1.000000' }] } : { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: `G4 P2 expiry race ${scenario.name}`, lines: [{ reservationLineId: lineId, quantity: '1.000000' }] },
+      };
+      const blocker = await pool.connect();
+      let command: Awaited<ReturnType<typeof http.inject>>;
+      let expiry: Awaited<ReturnType<typeof lifecycle.expireReservations>>;
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('SELECT id FROM orders.order_header WHERE organization_id=$1 AND id=$2 FOR UPDATE', [organizationId, approved!.order_id]);
+        let commandPromise: Promise<Awaited<ReturnType<typeof http.inject>>>;
+        let expiryPromise: Promise<Awaited<ReturnType<typeof lifecycle.expireReservations>>>;
+        if (scenario.first === 'COMMAND') {
+          commandPromise = http.inject(commandRequest);
+          await waitForPostgresLockWait(pool, 1, 'orders.order_header');
+          expiryPromise = lifecycle.expireReservations({ organizationId, actor, requestId: randomUUID() });
+        } else {
+          expiryPromise = lifecycle.expireReservations({ organizationId, actor, requestId: randomUUID() });
+          await waitForPostgresLockWait(pool, 1, 'orders.order_header');
+          commandPromise = http.inject(commandRequest);
+        }
+        await waitForPostgresLockWait(pool, 2, '');
+        const secondPromise = scenario.first === 'COMMAND' ? expiryPromise : commandPromise;
+        await blocker.query('COMMIT');
+        if (scenario.first === 'COMMAND') {
+          [command, expiry] = await Promise.all([commandPromise, secondPromise as Promise<Awaited<ReturnType<typeof lifecycle.expireReservations>>>]);
+        } else {
+          [expiry, command] = await Promise.all([expiryPromise, secondPromise as Promise<Awaited<ReturnType<typeof http.inject>>>]);
+        }
+      } finally {
+        await blocker.query('ROLLBACK').catch(() => undefined);
+        blocker.release();
+      }
+
+      expect(expiry).toBeDefined();
+      const expiryWon = scenario.first === 'EXPIRY';
+      expect(command!.statusCode, `${scenario.name}: ${JSON.stringify(command!.json())}`).toBe(expiryWon ? 409 : 200);
+      expect(expiry).toEqual(expiryWon ? { examined: 1, released: 1, skipped: 0 } : { examined: 1, released: 0, skipped: 1 });
+      expect(command!.headers['cache-control']).toBe('no-store');
+      if (expiryWon) {
+        expect(command!.json()).toMatchObject({ status: 409, code: 'VERSION_CONFLICT', retryable: false, meta: { kind: 'VERSION_CONFLICT', currentVersion: 2, currentEtag: '"v2"', resourceHref: `/api/v2/inventory/reservations/${reservationId}` } });
+      } else {
+        expect(command!.json()).toMatchObject({ reservation: { id: reservationId, version: 2 }, operation: { operationType: scenario.command } });
+      }
+      const effects = async (): Promise<{ operations: number; movements: number; audits: number; outbox: number }> => (await pool!.query<{ operations: number; movements: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND reservation_id=$2) AS operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id=$2) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='INVENTORY' AND resource_id=$2) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_id=$2) AS outbox`, [organizationId, reservationId])).rows[0]!;
+      const beforeReplay = await effects();
+      expect(beforeReplay).toEqual({ operations: 2, movements: 2, audits: 1, outbox: 1 });
+      const replay = await http.inject(commandRequest);
+      expect(replay.statusCode).toBe(command!.statusCode);
+      expect(replay.json()).toEqual(command!.json());
+      expect(replay.headers['idempotent-replay']).toBe('true');
+      await expect(effects()).resolves.toEqual(beforeReplay);
+      const projection = (await pool.query<{ status: string; version: number; active: string; consumed: string; released: string; reserved: string }>(`SELECT r.status,r.version,rl.active_quantity::text AS active,rl.consumed_quantity::text AS consumed,rl.released_quantity::text AS released,b.reserved::text AS reserved FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id JOIN inventory.balance b ON b.organization_id=rl.organization_id AND b.sku_id=rl.sku_id AND b.location_id=rl.location_id WHERE r.organization_id=$1 AND r.id=$2`, [organizationId, reservationId])).rows[0]!;
+      expect(projection).toEqual({ status: expiryWon ? 'EXPIRED' : scenario.command === 'ISSUE' ? 'CONSUMED' : 'RELEASED', version: 2, active: '0.000000', consumed: expiryWon ? '0.000000' : scenario.command === 'ISSUE' ? '1.000000' : '0.000000', released: scenario.command === 'RELEASE' || expiryWon ? '1.000000' : '0.000000', reserved: '0.000000' });
+      observed[scenario.name] = { commandStatus: command!.statusCode, expiry, replayStatus: replay.statusCode, replayHeader: replay.headers['idempotent-replay'], projection, effects: beforeReplay };
+    }
+    console.info(`G4_P2_EXPIRY_RACES ${JSON.stringify(observed)}`);
+  }, 60000);
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('serializes expiry against inventory receipt reversal in both lock orderings', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const mutationHeaders = { cookie, 'x-csrf-token': csrfToken };
+    const approved = (await pool.query<{ order_id: string; payment_id: string }>(`SELECT p.order_id,p.id AS payment_id FROM receivables.payment p WHERE p.organization_id=$1 AND p.status='APPROVED' ORDER BY p.updated_at DESC,p.id DESC LIMIT 1`, [organizationId])).rows[0];
+    expect(approved).toBeDefined();
+    const productId = randomUUID();
+    const skuId = randomUUID();
+    const locationId = randomUUID();
+    const nonce = randomUUID().slice(0, 8);
+    await pool.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata) VALUES ($1,$2,$3,$4,'PCS','ACTIVE','{}'::jsonb)`, [productId, organizationId, `G4-P2-REVERSE-P-${nonce}`, `G4 P2 reverse product ${nonce}`]);
+    await pool.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,standardization_mode,low_stock_threshold,price,status,metadata) VALUES ($1,$2,$3,$4,$5,'PCS','PCS','NONE','STRICT',0,1,'ACTIVE','{}'::jsonb)`, [skuId, organizationId, productId, `G4-P2-REVERSE-SKU-${nonce}`, `G4 P2 reverse SKU ${nonce}`]);
+    await pool.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,$3,$4)`, [locationId, organizationId, `G4-P2-REVERSE-${nonce}`, `G4 P2 reverse location ${nonce}`]);
+    const balanceId = randomUUID();
+    await pool.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit) VALUES ($1,$2,$3,$4,2.000000,1.000000,'PCS')`, [balanceId, organizationId, skuId, locationId]);
+    const lifecycle = new InventoryLifecycleService(pool, new PostgresInventoryStore(pool));
+    const servicePrincipal = (await pool.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2 AND status=\'ACTIVE\'', [organizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
+    expect(servicePrincipal).toBeDefined();
+    const actor = { kind: 'SERVICE' as const, servicePrincipalId: servicePrincipal!.id, serviceCode: 'INVENTORY_LIFECYCLE_WORKER' as const };
+    const observed: Record<string, unknown> = {};
+    for (const first of ['REVERSE', 'EXPIRY'] as const) {
+      const reservationId = randomUUID();
+      const lineId = randomUUID();
+      const receiptOperationId = randomUUID();
+      const receiptMovementId = randomUUID();
+      const key = `g4-p2-expiry-reverse-${nonce}-${first.toLowerCase()}`;
+      await pool.query(`UPDATE inventory.balance SET on_hand=2.000000,reserved=1.000000,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2`, [organizationId, balanceId]);
+      await pool.query(`INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id,status,expires_at,version) VALUES ($1,$2,$3,$4,'ACTIVE',clock_timestamp()-interval '1 minute',1)`, [reservationId, organizationId, approved!.order_id, approved!.payment_id]);
+      await pool.query(`INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,1.000000,'PCS')`, [lineId, organizationId, reservationId, skuId, locationId]);
+      await pool.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id,reason_code,note) VALUES ($1,$2,'RECEIPT',$3,'INITIAL_RECEIPT',$4)`, [receiptOperationId, organizationId, actorId, `G4 P2 reverse seed ${first}`]);
+      await pool.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) VALUES ($1,$2,$3,$4,$5,'RECEIPT',1.000000,'PCS',1.000000,0.000000)`, [receiptMovementId, organizationId, skuId, locationId, receiptOperationId]);
+      const reverseRequest = { method: 'POST' as const, url: `/api/v2/inventory/operations/${receiptOperationId}/reverse`, headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': key, 'if-match': '"v1"' }, payload: { action: 'REVERSE', reasonCode: 'WRONG_QUANTITY', note: `G4 P2 expiry reverse ${first}` } };
+      const blocker = await pool.connect();
+      let reverse: Awaited<ReturnType<typeof http.inject>>;
+      let expiry: Awaited<ReturnType<typeof lifecycle.expireReservations>>;
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('SELECT id FROM inventory.balance WHERE organization_id=$1 AND id=$2 FOR UPDATE', [organizationId, balanceId]);
+        let reversePromise: Promise<Awaited<ReturnType<typeof http.inject>>>;
+        let expiryPromise: Promise<Awaited<ReturnType<typeof lifecycle.expireReservations>>>;
+        if (first === 'REVERSE') {
+          reversePromise = http.inject(reverseRequest);
+          await waitForPostgresLockWait(pool, 1, 'inventory.balance');
+          expiryPromise = lifecycle.expireReservations({ organizationId, actor, requestId: randomUUID() });
+        } else {
+          expiryPromise = lifecycle.expireReservations({ organizationId, actor, requestId: randomUUID() });
+          await waitForPostgresLockWait(pool, 1, 'inventory.balance');
+          reversePromise = http.inject(reverseRequest);
+        }
+        await waitForPostgresLockWait(pool, 2, '');
+        await blocker.query('COMMIT');
+        if (first === 'REVERSE') [reverse, expiry] = await Promise.all([reversePromise, expiryPromise]);
+        else [expiry, reverse] = await Promise.all([expiryPromise, reversePromise]);
+      } finally {
+        await blocker.query('ROLLBACK').catch(() => undefined);
+        blocker.release();
+      }
+      expect(reverse!.statusCode, `${first}: ${JSON.stringify(reverse!.json())}`).toBe(201);
+      expect(expiry).toEqual({ examined: 1, released: 1, skipped: 0 });
+      expect(reverse!.json()).toMatchObject({ operationType: 'REVERSAL', version: 1 });
+      const reversalOperation = (await pool.query<{ id: string }>('SELECT reversal_operation_id AS id FROM inventory.operation_reversal WHERE organization_id=$1 AND operation_id=$2', [organizationId, receiptOperationId])).rows[0];
+      expect(reversalOperation).toBeDefined();
+      const effects = (await pool.query<{ receipt_operations: number; reversal_operations: number; expiry_operations: number; receipt_movements: number; reversal_movements: number; expiry_movements: number; reversal_audits: number; reversal_outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND id=$3) AS receipt_operations,(SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND reversal_of_operation_id=$3) AS reversal_operations,(SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND reservation_id=$2 AND operation_type='EXPIRY_RELEASE') AS expiry_operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND operation_id=$3) AS receipt_movements,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND operation_id=(SELECT reversal_operation_id FROM inventory.operation_reversal WHERE organization_id=$1 AND operation_id=$3)) AS reversal_movements,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id=$2) AS expiry_movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='inventory.operation.reversed' AND resource_id=$3) AS reversal_audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='inventory.operation.reversed' AND payload->>'operationId'=$3::text) AS reversal_outbox`, [organizationId, reservationId, receiptOperationId])).rows[0]!;
+      expect(effects).toEqual({ receipt_operations: 1, reversal_operations: 1, expiry_operations: 1, receipt_movements: 1, reversal_movements: 1, expiry_movements: 1, reversal_audits: 1, reversal_outbox: 1 });
+      const replay = await http.inject(reverseRequest);
+      expect(replay.statusCode).toBe(201);
+      expect(replay.json()).toEqual(reverse!.json());
+      expect(replay.headers['idempotent-replay']).toBe('true');
+      const projection = (await pool.query<{ reservation_status: string; receipt_status: string; on_hand: string; reserved: string }>(`SELECT r.status AS reservation_status,o.status AS receipt_status,b.on_hand::text,b.reserved::text FROM inventory.reservation r JOIN inventory.operation o ON o.organization_id=r.organization_id AND o.id=$3 JOIN inventory.balance b ON b.organization_id=r.organization_id AND b.id=$4 WHERE r.organization_id=$1 AND r.id=$2`, [organizationId, reservationId, receiptOperationId, balanceId])).rows[0]!;
+      expect(projection).toEqual({ reservation_status: 'EXPIRED', receipt_status: 'REVERSED', on_hand: '1.000000', reserved: '0.000000' });
+      observed[first] = { reverseStatus: reverse!.statusCode, expiry, replayHeader: replay.headers['idempotent-replay'], effects, projection };
+    }
+    console.info(`G4_P2_EXPIRY_REVERSE_RACES ${JSON.stringify(observed)}`);
+  }, 60000);
 
   async function seed(database: pg.Pool): Promise<void> {
     await database.query('INSERT INTO org.organization (id, code, name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [organizationId, 'v2-formal', 'V2 Formal']);

@@ -239,7 +239,7 @@ export class PostgresInventoryStore {
       }
     }
     const reversalOperationId = randomUUID();
-    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,actor_user_id) VALUES ($1,$2,\'REVERSAL\',$3,$4,$5)', [reversalOperationId, input.organizationId, input.reasonCode ?? null, input.note ?? null, input.actorUserId]);
+    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,actor_user_id,reversal_of_operation_id) VALUES ($1,$2,\'REVERSAL\',$3,$4,$5,$6)', [reversalOperationId, input.organizationId, input.reasonCode ?? null, input.note ?? null, input.actorUserId, input.operationId]);
     for (const movement of orderedMovements) {
       const line: InventoryLine = { skuId: movement.sku_id, locationId: movement.location_id, quantity: absoluteInventoryQuantity(movement.quantity), unit: movement.unit };
       const reservationMovement = movement.movement_type === 'RESERVATION' || movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE';
