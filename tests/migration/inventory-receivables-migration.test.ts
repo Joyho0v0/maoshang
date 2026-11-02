@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { userCommandActor } from '../../apps/api/src/common/security/command-actor.js';
+import { PostgresServicePrincipalStore } from '../../apps/api/src/modules/identity/infrastructure/postgres-service-principal.store.js';
+import { PostgresIdentityStore } from '../../apps/api/src/modules/identity/infrastructure/postgres-identity.store.js';
 
 describe('Inventory / Receivables integrity migration', () => {
   it('appends the reservation reference constraints after migration 007 without rewriting prior migrations', async () => {
@@ -81,6 +84,29 @@ describe('Inventory / Receivables integrity migration', () => {
       expect((await client.query<{ actor_kind: string; actor_user_id: string | null; actor_service_principal_id: string | null }>('SELECT actor_kind,actor_user_id,actor_service_principal_id FROM audit.audit_event WHERE id=$1', [auditId])).rows).toEqual([{ actor_kind: 'LEGACY_UNATTRIBUTED', actor_user_id: null, actor_service_principal_id: null }]);
       await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind,actor_user_id,actor_service_principal_id) VALUES ($1,$2,\'RELEASE\',\'SERVICE\',$3,$4)', [randomUUID(), organizationId, userId, principal!.id])).rejects.toThrow();
       await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind,actor_service_principal_id) VALUES ($1,$2,\'RELEASE\',\'SERVICE\',$3)', [randomUUID(), organizationId, '00000000-0000-4000-8000-000000000999'])).rejects.toThrow();
+      await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind) VALUES ($1,$2,\'RELEASE\',\'USER\')', [randomUUID(), organizationId])).rejects.toThrow();
+      await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind,actor_user_id,actor_service_principal_id) VALUES ($1,$2,\'RELEASE\',\'USER\',$3,$4)', [randomUUID(), organizationId, userId, principal!.id])).rejects.toThrow();
+      await expect(client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'USER\',\'invalid.no-actor\',\'INVENTORY\',$3,\'FAILED\',$4)', [randomUUID(), organizationId, auditId, requestId])).rejects.toThrow();
+      await expect(client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,actor_user_id,actor_service_principal_id,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'USER\',$3,$4,\'invalid.dual-actor\',\'INVENTORY\',$5,\'FAILED\',$6)', [randomUUID(), organizationId, userId, principal!.id, auditId, requestId])).rejects.toThrow();
+      const otherOrganizationId = '00000000-0000-4000-8000-000000000916';
+      await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [otherOrganizationId, 'ACTOR-OTHER', 'Actor other']);
+      const otherPrincipal = (await client.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [otherOrganizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
+      await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind,actor_service_principal_id) VALUES ($1,$2,\'EXPIRY_RELEASE\',\'SERVICE\',$3)', [randomUUID(), organizationId, otherPrincipal!.id])).rejects.toThrow();
+      const principalStore = new PostgresServicePrincipalStore({} as never);
+      await expect(principalStore.provisionInventoryLifecyclePrincipal(client as never, organizationId, userCommandActor(userId), '00000000-0000-4000-8000-000000000917')).resolves.toMatchObject({ kind: 'SERVICE', servicePrincipalId: principal!.id });
+      expect((await client.query<{ action: string; actor_kind: string; actor_user_id: string }>('SELECT action,actor_kind,actor_user_id FROM audit.audit_event WHERE action=\'identity.service_principal.provisioned\' AND resource_id=$1', [principal!.id])).rows).toEqual([{ action: 'identity.service_principal.provisioned', actor_kind: 'USER', actor_user_id: userId }]);
+      const serviceAuditId = '00000000-0000-4000-8000-000000000918';
+      await client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,actor_service_principal_id,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'SERVICE\',$3,\'inventory.expiry.released\',\'INVENTORY\',$4,\'SUCCEEDED\',$5)', [serviceAuditId, organizationId, principal!.id, auditId, requestId]);
+      const auditPool = new pg.Pool({ connectionString: databaseUrl.toString() });
+      try {
+        const internalAudit = await new PostgresIdentityStore(auditPool).listInternalAuditEvents({ organizationId });
+        expect(internalAudit).toEqual(expect.arrayContaining([
+          expect.objectContaining({ id: serviceAuditId, actor: { kind: 'SERVICE', servicePrincipalId: principal!.id, serviceCode: 'INVENTORY_LIFECYCLE_WORKER', displayName: 'Inventory lifecycle worker' } }),
+          expect.objectContaining({ id: auditId, actor: { kind: 'LEGACY_UNATTRIBUTED' } }),
+        ]));
+      } finally {
+        await auditPool.end();
+      }
       await client.query(await readFile(new URL('../../packages/database/migrations/011_inventory_service_principal_actor.sql', import.meta.url), 'utf8'));
       const stable = await client.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER']);
       expect(stable.rows).toEqual([{ id: principal!.id }]);

@@ -14,7 +14,8 @@ import { ControlledFakeObjectStorageAdapter, ControlledFakeScanAdapter } from '.
 import { FileCommandProcessor } from './file-command-processor.js';
 import { InventoryLifecycleService, type InventoryExpiryTenant } from '../../api/src/modules/inventory/application/inventory-lifecycle.service.js';
 import { PostgresInventoryStore } from '../../api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
-import { PostgresServicePrincipalStore } from '../../api/src/modules/identity/infrastructure/postgres-service-principal.store.js';
+import { INVENTORY_LIFECYCLE_SERVICE_CODE } from '../../api/src/common/security/command-actor.js';
+import { isServicePrincipalValidationError, PostgresServicePrincipalStore, type ServicePrincipalFailureCategory } from '../../api/src/modules/identity/infrastructure/postgres-service-principal.store.js';
 
 export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService } {
   if (config.nodeEnv === 'production') throw new Error('Controlled file adapters are disabled in production.');
@@ -32,33 +33,59 @@ export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({
   return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool)) };
 }
 
+export interface InventoryLifecycleRoundResult {
+  expiredCount: number;
+  failed: boolean;
+}
+
+export function validateInventoryExpiryEnvironment(nodeEnv: string, env: Record<string, string | undefined>): void {
+  if (env.INVENTORY_EXPIRY_ACTOR_USER_ID !== undefined) throw new Error('INVENTORY_EXPIRY_ACTOR_USER_ID is not supported; configure a service principal.');
+  const organizationId = env.INVENTORY_EXPIRY_ORGANIZATION_ID;
+  const servicePrincipalId = env.INVENTORY_EXPIRY_SERVICE_PRINCIPAL_ID;
+  if ((organizationId === undefined) !== (servicePrincipalId === undefined)) throw new Error('Inventory expiry override requires both organization and service principal IDs.');
+  if (nodeEnv === 'production' && (organizationId !== undefined || servicePrincipalId !== undefined)) throw new Error('Inventory expiry overrides are disabled in production.');
+}
+
+function principalFailureEvent(category: ServicePrincipalFailureCategory): string {
+  if (category === 'SERVICE_PRINCIPAL_MISSING') return 'inventory.expiry_service_principal_missing';
+  if (category === 'SERVICE_PRINCIPAL_DISABLED') return 'inventory.expiry_service_principal_disabled';
+  return 'inventory.expiry_service_principal_invalid';
+}
+
 export async function runInventoryLifecycleOnce(
   inventoryLifecycle: Pick<InventoryLifecycleService, 'expireReservations' | 'reconcile'>,
   tenants: readonly InventoryExpiryTenant[],
   writeError: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
-): Promise<number> {
+): Promise<InventoryLifecycleRoundResult> {
   let expiredCount = 0;
+  let failed = false;
   const workerRunId = randomUUID();
   for (const tenant of tenants) {
     if ('failure' in tenant) {
-      const event = tenant.failure === 'SERVICE_PRINCIPAL_MISSING'
-        ? 'inventory.expiry_service_principal_missing'
-        : tenant.failure === 'SERVICE_PRINCIPAL_DISABLED'
-          ? 'inventory.expiry_service_principal_disabled'
-          : 'inventory.expiry_service_principal_invalid';
-      writeError(JSON.stringify({ type: event, organizationId: tenant.organizationId, servicePrincipalId: tenant.servicePrincipalId, workerRunId, failureCategory: tenant.failure }));
+      failed = true;
+      writeError(JSON.stringify({ type: principalFailureEvent(tenant.failure), organizationId: tenant.organizationId, serviceCode: tenant.serviceCode, servicePrincipalId: tenant.servicePrincipalId, workerRunId, failureCategory: tenant.failure }));
       continue;
     }
-    const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actor: tenant.actor, requestId: randomUUID() });
-    expiredCount += expired.released;
-    const reconciliation = await inventoryLifecycle.reconcile(tenant.organizationId);
-    if (!reconciliation.healthy) writeError(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: reconciliation.checked, mismatches: reconciliation.mismatches, workerRunId, servicePrincipalId: tenant.actor.servicePrincipalId }));
+    try {
+      const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actor: tenant.actor, requestId: randomUUID() });
+      expiredCount += expired.released;
+      const reconciliation = await inventoryLifecycle.reconcile(tenant.organizationId);
+      if (!reconciliation.healthy) {
+        failed = true;
+        writeError(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, serviceCode: INVENTORY_LIFECYCLE_SERVICE_CODE, checked: reconciliation.checked, mismatches: reconciliation.mismatches, workerRunId, servicePrincipalId: tenant.actor.servicePrincipalId }));
+      }
+    } catch (error) {
+      if (!isServicePrincipalValidationError(error)) throw error;
+      failed = true;
+      writeError(JSON.stringify({ type: principalFailureEvent(error.category), organizationId: tenant.organizationId, serviceCode: INVENTORY_LIFECYCLE_SERVICE_CODE, servicePrincipalId: error.servicePrincipalId, workerRunId, failureCategory: error.category }));
+    }
   }
-  return expiredCount;
+  return { expiredCount, failed };
 }
 
 export async function runWorkerFromEnvironment(env: Record<string, string | undefined> = process.env): Promise<void> {
   const config = loadRuntimeConfig(env);
+  validateInventoryExpiryEnvironment(config.nodeEnv, env);
   const { worker, pool, inventoryLifecycle } = buildWorker(config);
   const once = env.WORKER_ONCE === 'true';
   let stopping = false;
@@ -69,20 +96,16 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
     do {
       const processed = await worker.runOnce();
       const configuredOrganizationId = env.INVENTORY_EXPIRY_ORGANIZATION_ID;
-      if (env.INVENTORY_EXPIRY_ACTOR_USER_ID !== undefined) throw new Error('INVENTORY_EXPIRY_ACTOR_USER_ID is not supported; configure a service principal.');
       const configuredServicePrincipalId = env.INVENTORY_EXPIRY_SERVICE_PRINCIPAL_ID;
-      if ((configuredOrganizationId === undefined) !== (configuredServicePrincipalId === undefined)) throw new Error('Inventory expiry override requires both organization and service principal IDs.');
-      if (config.nodeEnv === 'production' && (configuredOrganizationId !== undefined || configuredServicePrincipalId !== undefined)) throw new Error('Inventory expiry overrides are disabled in production.');
       const discovered = await inventoryLifecycle.listExpiryTenants();
       const tenants = configuredOrganizationId !== undefined && configuredServicePrincipalId !== undefined
         ? discovered.filter((tenant) => 'actor' in tenant && tenant.organizationId === configuredOrganizationId && tenant.actor.servicePrincipalId === configuredServicePrincipalId)
         : discovered;
       if (configuredOrganizationId !== undefined && configuredServicePrincipalId !== undefined && tenants.length === 0) throw new Error('Configured inventory expiry service principal is not an active tenant identity with due work.');
-      let lifecycleFailed = false;
-      const expiredCount = await runInventoryLifecycleOnce(inventoryLifecycle, tenants, (line) => { lifecycleFailed = true; process.stderr.write(`${line}\n`); });
-      if (once && lifecycleFailed) throw new Error('Inventory lifecycle round failed.');
+      const round = await runInventoryLifecycleOnce(inventoryLifecycle, tenants);
+      if (once && round.failed) throw new Error('Inventory lifecycle round failed.');
       if (once || stopping) break;
-      if (processed === 0 && expiredCount === 0) await sleep(1000);
+      if (processed === 0 && round.expiredCount === 0) await sleep(1000);
     } while (!stopping);
   } finally {
     process.off('SIGTERM', stop);

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import type { ServiceCommandActor, UserCommandActor } from '../../../common/security/command-actor.js';
 import {
   assertCanGrant,
   authorize,
@@ -89,6 +90,23 @@ export interface AuditEventPage {
   page: { nextCursor: string | null; hasNext: boolean };
 }
 
+export type InternalAuditActor =
+  | { kind: 'USER'; userId: string }
+  | { kind: 'SERVICE'; servicePrincipalId: string; serviceCode: string; displayName: string }
+  | { kind: 'LEGACY_UNATTRIBUTED' };
+
+export interface InternalAuditEventView {
+  id: string;
+  organizationId: string;
+  actor: InternalAuditActor;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  outcome: string;
+  reason: string | null;
+  createdAt: string;
+}
+
 export interface IdentityMutationStore {
   findUserById(id: string): Promise<IdentityUser | undefined>;
   findRolePermissions(role: string): Promise<readonly string[]>;
@@ -111,6 +129,34 @@ export interface DisableCommandClaim {
 
 export interface IdentityAuditQueryStore {
   listAuditEvents(input: { principal: AuthorizationPrincipal; filters: AuditQueryFilters }): Promise<AuditEventPage>;
+}
+
+export interface IdentityInternalAuditReadStore {
+  listInternalAuditEvents(input: { organizationId: string; limit?: number }): Promise<readonly InternalAuditEventView[]>;
+}
+
+export interface ServicePrincipalProvisioningStore {
+  provisionInventoryLifecyclePrincipal(client: PoolClient, organizationId: string, actor: UserCommandActor, requestId: string): Promise<ServiceCommandActor>;
+}
+
+/**
+ * IAM-owned, non-HTTP repair boundary. The worker never receives this service;
+ * an explicit operator/application command must supply a real USER actor,
+ * request id, and the caller's transaction client.
+ */
+export class IdentityServicePrincipalCommandService {
+  constructor(private readonly store: ServicePrincipalProvisioningStore) {}
+
+  async provisionInventoryLifecyclePrincipal(
+    client: PoolClient,
+    organizationId: string,
+    actor: UserCommandActor,
+    requestId: string,
+  ): Promise<ServiceCommandActor> {
+    if (actor.kind !== 'USER') throw new Error('Service principal repair requires a USER actor.');
+    if (requestId.trim().length === 0) throw new Error('Service principal repair requires a request id.');
+    return this.store.provisionInventoryLifecyclePrincipal(client, organizationId, actor, requestId);
+  }
 }
 
 export class IdentityUserNotFoundError extends Error {

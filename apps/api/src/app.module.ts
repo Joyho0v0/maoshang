@@ -14,7 +14,8 @@ import { AuthenticationGuard } from './modules/identity/transport/authentication
 import { DisabledAuthenticationProvider, LoginAttemptLimiter, SECURITY_AUDIT_FAILURE_REPORTER, SessionService, type AuthenticationProvider, type IdentityStore, type SecurityAuditFailure, type SecurityAuditFailureReporter } from './modules/identity/application/session.service.js';
 import { PostgresIdentityStore } from './modules/identity/infrastructure/postgres-identity.store.js';
 import { PostgresLoginAttemptStore } from './modules/identity/infrastructure/postgres-login-attempt.store.js';
-import { IdentityCommandService, type IdentityAuditQueryStore, type IdentityMutationStore } from './modules/identity/application/identity-command.service.js';
+import { IdentityCommandService, IdentityServicePrincipalCommandService, type IdentityAuditQueryStore, type IdentityMutationStore } from './modules/identity/application/identity-command.service.js';
+import { PostgresServicePrincipalStore } from './modules/identity/infrastructure/postgres-service-principal.store.js';
 import { IdentityController } from './modules/identity/transport/identity.controller.js';
 import { FilesController } from './modules/files/transport/files.controller.js';
 import { FilesService } from './modules/files/application/files.service.js';
@@ -70,6 +71,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     { provide: 'DATABASE_POOL', useFactory: (database: DatabasePoolProvider) => database.pool, inject: [DatabasePoolProvider] },
     { provide: 'IDENTITY_STORE', useFactory: (database: DatabasePoolProvider): IdentityStore & IdentityMutationStore & IdentityAuditQueryStore => new PostgresIdentityStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: IdentityCommandService, useFactory: (store: IdentityMutationStore & IdentityAuditQueryStore) => new IdentityCommandService(store), inject: ['IDENTITY_STORE'] },
+    { provide: PostgresServicePrincipalStore, useFactory: (database: DatabasePoolProvider) => new PostgresServicePrincipalStore(database.pool), inject: [DatabasePoolProvider] },
+    { provide: IdentityServicePrincipalCommandService, useFactory: (store: PostgresServicePrincipalStore) => new IdentityServicePrincipalCommandService(store), inject: [PostgresServicePrincipalStore] },
     { provide: 'AUTHENTICATION_PROVIDER', useClass: DisabledAuthenticationProvider },
     {
       provide: SessionService,

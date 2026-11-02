@@ -12,6 +12,8 @@ import {
   type DisableUserMutation,
   type DisableCommandClaim,
   type IdentityMutationStore,
+  type IdentityInternalAuditReadStore,
+  type InternalAuditEventView,
   type RoleBindingMutation,
 } from '../application/identity-command.service.js';
 import { SessionIssuanceRejectedError, type AuthenticationAuditInput, type IdentityStore } from '../application/session.service.js';
@@ -71,7 +73,23 @@ interface AuditRow extends QueryResultRow {
   created_at: Date;
 }
 
-export class PostgresIdentityStore implements IdentityStore, IdentityMutationStore {
+interface InternalAuditRow extends QueryResultRow {
+  id: string;
+  organization_id: string;
+  actor_kind: 'USER' | 'SERVICE' | 'LEGACY_UNATTRIBUTED' | null;
+  actor_user_id: string | null;
+  actor_service_principal_id: string | null;
+  service_code: string | null;
+  service_display_name: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  outcome: string;
+  reason: string | null;
+  created_at: Date;
+}
+
+export class PostgresIdentityStore implements IdentityStore, IdentityMutationStore, IdentityInternalAuditReadStore {
   constructor(private readonly pool: Pool) {}
 
   async findUserForProvider(provider: SessionProvider, identity: ProviderIdentity): Promise<IdentityUser | undefined> {
@@ -506,6 +524,44 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
           nextCursor: hasNext && last !== undefined ? encodeCursor({ createdAt: last.created_at.toISOString(), id: last.id }) : null,
         },
       };
+    });
+  }
+
+  async listInternalAuditEvents(input: { organizationId: string; limit?: number }): Promise<readonly InternalAuditEventView[]> {
+    return this.withClient(async (client) => {
+      const limit = Math.min(1000, Math.max(1, input.limit ?? 100));
+      const result = await client.query<InternalAuditRow>(
+        `SELECT a.id, a.organization_id, a.actor_kind, a.actor_user_id, a.actor_service_principal_id,
+                sp.service_code, sp.display_name AS service_display_name,
+                a.action, a.resource_type, a.resource_id, a.outcome, a.reason, a.created_at
+           FROM audit.audit_event AS a
+           LEFT JOIN iam.service_principal AS sp
+             ON sp.organization_id = a.organization_id AND sp.id = a.actor_service_principal_id
+          WHERE a.organization_id = $1
+          ORDER BY a.created_at DESC, a.id DESC
+          LIMIT $2`,
+        [input.organizationId, limit],
+      );
+      return result.rows.map((row): InternalAuditEventView => {
+        const actor = row.actor_kind === 'SERVICE'
+          ? row.actor_service_principal_id !== null && row.service_code !== null && row.service_display_name !== null
+            ? { kind: 'SERVICE' as const, servicePrincipalId: row.actor_service_principal_id, serviceCode: row.service_code, displayName: row.service_display_name }
+            : (() => { throw new Error('Audit service actor is missing its IAM principal.'); })()
+          : row.actor_kind === 'USER' && row.actor_user_id !== null
+            ? { kind: 'USER' as const, userId: row.actor_user_id }
+            : { kind: 'LEGACY_UNATTRIBUTED' as const };
+        return {
+          id: row.id,
+          organizationId: row.organization_id,
+          actor,
+          action: row.action,
+          resourceType: row.resource_type,
+          resourceId: row.resource_id,
+          outcome: row.outcome,
+          reason: row.reason,
+          createdAt: row.created_at.toISOString(),
+        };
+      });
     });
   }
 
