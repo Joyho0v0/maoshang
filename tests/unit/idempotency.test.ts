@@ -1,4 +1,5 @@
 import {
+  CommandFailureError,
   IdempotencyConflictError,
   InMemoryIdempotencyStore,
 } from '../../apps/api/src/modules/integration/idempotency/in-memory-idempotency-store.js';
@@ -82,6 +83,32 @@ describe('idempotency claim and replay foundation', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(store.statusByKey({ actorId: 'actor-1', organizationId: 'org-1', operationId: 'createCustomer', idempotencyKey: 'transient-key' })).toMatchObject({ state: 'RECOVERY_REQUIRED' });
+  });
+
+  it('marks a persisted terminal failure as replayed without re-running the callback', async () => {
+    const store = new InMemoryIdempotencyStore();
+    const problem = {
+      type: 'urn:autoflow:problem:state-conflict',
+      title: 'Order is no longer reviewable',
+      status: 409,
+      code: 'STATE_CONFLICT',
+      requestId: '00000000-0000-4000-8000-000000000701',
+      retryable: false,
+      meta: { resourceType: 'ORDER', resourceId: '11111111-1111-4111-8111-111111111111', currentState: 'CANCELLED' },
+    } as const;
+    let executions = 0;
+    const execute = () => store.execute({
+      actorId: 'actor-1', organizationId: 'org-1', operationId: 'reviewPayment',
+      idempotencyKey: 'terminal-failure-key', requestHash: 'request-a',
+      run: async () => {
+        executions += 1;
+        throw new CommandFailureError(problem);
+      },
+    });
+
+    await expect(execute()).rejects.toMatchObject({ problem, replayed: false });
+    await expect(execute()).rejects.toMatchObject({ problem, replayed: true });
+    expect(executions).toBe(1);
   });
 
   it('stores only a SHA-256 key digest and exposes a complete four-state status', () => {

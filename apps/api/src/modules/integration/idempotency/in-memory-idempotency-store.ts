@@ -107,7 +107,7 @@ export class InMemoryIdempotencyStore {
     if (existing !== undefined) {
       this.assertHash(existing, command.requestHash);
       if (existing.state === 'SUCCEEDED' && existing.result !== undefined) return { ...existing.result, replayed: true } as CommandResult<T>;
-      if (existing.state === 'FAILED') throw new CommandFailureError(existing.problem ?? this.internalFailure());
+      if (existing.state === 'FAILED') throw new CommandFailureError(existing.problem ?? this.internalFailure(), true);
       if (existing.promise !== undefined) return existing.promise as Promise<CommandResult<T>>;
       if (existing.leaseExpiresAt > Date.now()) throw new Error('Idempotency command is already in progress without an observable owner.');
       this.recover(existing);
