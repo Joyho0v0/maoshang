@@ -22,7 +22,7 @@ export class ReceivablesService {
     return value;
   }
 
-  async createPayment(principal: AuthorizationPrincipal, input: PaymentCreateInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
+  async createPayment(principal: AuthorizationPrincipal, input: PaymentCreateInput, requestId: string, client: PoolClient, options?: PaymentProblemProjectionOptions): Promise<PaymentRecord> {
     this.assertCreate(principal);
     // v1 has no paymentType field.  Guessing DEPOSIT here would make a
     // legacy request eligible for the deposit reservation side effect, so the
@@ -34,7 +34,7 @@ export class ReceivablesService {
         currentState: 'V1_PAYMENT_TYPE_REQUIRED',
       });
     }
-    return this.store.createPayment(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, value: input });
+    return this.store.createPayment(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, value: { ...input, ...(options?.v2 === true ? { v2: true } : {}) } });
   }
 
   async attachProof(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {

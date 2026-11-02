@@ -909,11 +909,113 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       expect(issue.statusCode, `${testCase.name} issue`).toBe(testCase.visible ? 409 : 404);
       const payments = await http.inject({ method: 'GET', url: '/api/v2/payments?page%5Bsize%5D=100', headers: { cookie: sessionCookie } });
       expect(payments.statusCode, `${testCase.name} payment list`).toBe(200);
-      expect(payments.json().data.some((row: { id: string }) => row.id === reservation!.payment_id)).toBe(testCase.name === 'empty-group' ? true : testCase.visible);
+      expect(payments.json().data.some((row: { id: string }) => row.id === reservation!.payment_id)).toBe(testCase.visible);
       const payment = await http.inject({ method: 'GET', url: `/api/v2/payments/${reservation!.payment_id}`, headers: { cookie: sessionCookie } });
-      expect(payment.statusCode, `${testCase.name} payment get`).toBe(testCase.name === 'empty-group' ? 200 : testCase.visible ? 200 : 404);
+      expect(payment.statusCode, `${testCase.name} payment get`).toBe(testCase.visible ? 200 : 404);
+    }
+
+    const ownSession = scopedSessions.get('v2-scope-own@example.test')!;
+    const ownOtherSession = scopedSessions.get('v2-scope-other@example.test')!;
+    const ownEmptySession = scopedSessions.get('v2-scope-empty@example.test')!;
+    const ownOrderId = randomUUID();
+    const ownCreatePaymentKey = `g4-p2-payment-own-create-${randomUUID()}`;
+    await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,total_amount) VALUES ($1,$2,$3,$4,$5,$6,'USD',1.0000)`, [ownOrderId, organizationId, customerId, `G4-P2-OWN-PAYMENT-${randomUUID()}`, scopeOwnUserId, groupId]);
+    const ownFileId = randomUUID();
+    await pool.query(`INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status,metadata) VALUES ($1,$2,$3,$4,$5,'scope-own-proof.png','image/png',12,'AVAILABLE','{}'::jsonb)`, [ownFileId, organizationId, scopeOwnUserId, groupId, `g4-p2-own-proof-${ownFileId}`]);
+    const ownCreate = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { cookie: ownSession[0], 'x-csrf-token': ownSession[1], 'x-request-id': randomUUID(), 'idempotency-key': ownCreatePaymentKey }, payload: { orderId: ownOrderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'BANK_TRANSFER' } });
+    expect(ownCreate.statusCode, JSON.stringify(ownCreate.json())).toBe(201);
+    const ownPaymentId = ownCreate.json().id as string;
+    const ownProof = await http.inject({ method: 'POST', url: `/api/v2/payments/${ownPaymentId}/proofs`, headers: { cookie: ownSession[0], 'x-csrf-token': ownSession[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-own-proof-${randomUUID()}`, 'if-match': '"v1"' }, payload: { action: 'ATTACH_PROOF', fileId: ownFileId } });
+    expect(ownProof.statusCode, JSON.stringify(ownProof.json())).toBe(200);
+    const ownSubmit = await http.inject({ method: 'POST', url: `/api/v2/payments/${ownPaymentId}/submit-review`, headers: { cookie: ownSession[0], 'x-csrf-token': ownSession[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-own-submit-${randomUUID()}`, 'if-match': '"v2"' }, payload: { action: 'SUBMIT_REVIEW' } });
+    expect(ownSubmit.statusCode, JSON.stringify(ownSubmit.json())).toBe(200);
+
+    const ownReviewPaymentId = randomUUID();
+    await pool.query(`INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,status,version,created_by,submitted_by,submitted_at) VALUES ($1,$2,$3,'DEPOSIT',1.0000,'USD','CASH','PENDING_REVIEW',1,$4,$5,clock_timestamp())`, [ownReviewPaymentId, organizationId, ownOrderId, actorBId, actorBId]);
+    const ownReview = await http.inject({ method: 'POST', url: `/api/v2/payments/${ownReviewPaymentId}/review`, headers: { cookie: ownSession[0], 'x-csrf-token': ownSession[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-own-review-${randomUUID()}`, 'if-match': '"v1"' }, payload: { action: 'REJECT', reason: 'Scope matrix review rejection' } });
+    expect(ownReview.statusCode, JSON.stringify(ownReview.json())).toBe(200);
+
+    const ownReversePaymentId = randomUUID();
+    await pool.query(`INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,status,version,created_by,submitted_by,submitted_at) VALUES ($1,$2,$3,'DEPOSIT',1.0000,'USD','CASH','APPROVED',1,$4,$5,clock_timestamp())`, [ownReversePaymentId, organizationId, ownOrderId, actorBId, actorBId]);
+    const ownReverse = await http.inject({ method: 'POST', url: `/api/v2/payments/${ownReversePaymentId}/reverse`, headers: { cookie: ownSession[0], 'x-csrf-token': ownSession[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-own-reverse-${randomUUID()}`, 'if-match': '"v1"' }, payload: { action: 'REVERSE', reason: 'Scope matrix payment reversal' } });
+    expect(ownReverse.statusCode, JSON.stringify(ownReverse.json())).toBe(200);
+
+    const hiddenPaymentCommands = [
+      { suffix: 'proof', url: `/api/v2/payments/${ownPaymentId}/proofs`, payload: { action: 'ATTACH_PROOF', fileId: ownFileId }, version: '"v3"' },
+      { suffix: 'submit', url: `/api/v2/payments/${ownPaymentId}/submit-review`, payload: { action: 'SUBMIT_REVIEW' }, version: '"v3"' },
+      { suffix: 'review', url: `/api/v2/payments/${ownReviewPaymentId}/review`, payload: { action: 'REJECT', reason: 'Hidden review' }, version: '"v1"' },
+      { suffix: 'reverse', url: `/api/v2/payments/${ownReversePaymentId}/reverse`, payload: { action: 'REVERSE', reason: 'Hidden reverse' }, version: '"v1"' },
+    ] as const;
+    for (const testCase of [
+      { name: 'group-out', session: ownOtherSession },
+      { name: 'empty-group', session: ownEmptySession },
+    ] as const) {
+      for (const command of hiddenPaymentCommands) {
+        const response = await http.inject({ method: 'POST', url: command.url, headers: { cookie: testCase.session[0], 'x-csrf-token': testCase.session[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-hidden-${testCase.name}-${command.suffix}-${randomUUID()}`, 'if-match': command.version }, payload: command.payload });
+        expect(response.statusCode, `${testCase.name} ${command.suffix}: ${JSON.stringify(response.json())}`).toBe(404);
+      }
+      const createHidden = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { cookie: testCase.session[0], 'x-csrf-token': testCase.session[1], 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-hidden-${testCase.name}-create-${randomUUID()}` }, payload: { orderId: ownOrderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'CASH' } });
+      // Frozen v2 createPayment has no 404 response; an invisible order is
+      // therefore represented by the declared permission-denied problem.
+      expect(createHidden.statusCode, `${testCase.name} create: ${JSON.stringify(createHidden.json())}`).toBe(403);
+    }
+    const crossCreate = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-cross-create-${randomUUID()}` }, payload: { orderId: crossOrderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'CASH' } });
+    expect(crossCreate.statusCode, JSON.stringify(crossCreate.json())).toBe(403);
+    for (const command of hiddenPaymentCommands) {
+      const response = await http.inject({ method: 'POST', url: command.url.replace(ownPaymentId, crossPaymentId).replace(ownReviewPaymentId, crossPaymentId).replace(ownReversePaymentId, crossPaymentId), headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `g4-p2-payment-cross-${command.suffix}-${randomUUID()}`, 'if-match': '"v1"' }, payload: command.payload });
+      expect(response.statusCode, `cross ${command.suffix}: ${JSON.stringify(response.json())}`).toBe(404);
     }
     console.info(`G4_P2_SCOPE_MATRIX ${JSON.stringify(cases.map(({ name, list, visible }) => ({ name, list, visible })))}`);
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('fails closed for non-ALL_ORG access to ownerless inventory aggregates', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const balance = (await pool.query<{ id: string }>('SELECT id FROM inventory.balance WHERE organization_id=$1 ORDER BY updated_at DESC,id DESC LIMIT 1', [organizationId])).rows[0];
+    const movement = (await pool.query<{ id: string }>('SELECT id FROM inventory.movement WHERE organization_id=$1 ORDER BY occurred_at DESC,id DESC LIMIT 1', [organizationId])).rows[0];
+    const observation = (await pool.query<{ id: string }>('SELECT id FROM inventory.observation WHERE organization_id=$1 AND note IS NOT NULL ORDER BY observed_at DESC,id DESC LIMIT 1', [organizationId])).rows[0];
+    const operation = (await pool.query<{ id: string }>(`SELECT op.id
+      FROM inventory.operation op
+      JOIN inventory.movement m ON m.organization_id=op.organization_id AND m.operation_id=op.id
+      WHERE op.organization_id=$1
+        AND op.operation_type IN ('RECEIPT','INITIAL_RECEIPT','ADJUSTMENT','ISSUE','RELEASE','EXPIRY_RELEASE')
+      ORDER BY op.created_at DESC,op.id DESC LIMIT 1`, [organizationId])).rows[0];
+    expect(balance).toBeDefined();
+    expect(movement).toBeDefined();
+    expect(observation).toBeDefined();
+    expect(operation).toBeDefined();
+    const allBalances = await http.inject({ method: 'GET', url: '/api/v2/inventory/balances?page%5Bsize%5D=100', headers: { cookie } });
+    const allMovements = await http.inject({ method: 'GET', url: '/api/v2/inventory/movements?page%5Bsize%5D=100', headers: { cookie } });
+    const allObservations = await http.inject({ method: 'GET', url: '/api/v2/inventory/observations?page%5Bsize%5D=100', headers: { cookie } });
+    const allOperation = await http.inject({ method: 'GET', url: `/api/v2/inventory/operations/${operation!.id}`, headers: { cookie } });
+    const allObservation = await http.inject({ method: 'GET', url: `/api/v2/inventory/observations/${observation!.id}`, headers: { cookie } });
+    expect(allBalances.statusCode).toBe(200);
+    expect(allMovements.statusCode).toBe(200);
+    expect(allObservations.statusCode).toBe(200);
+    expect(allBalances.json().data.some((row: { id: string }) => row.id === balance!.id)).toBe(true);
+    expect(allMovements.json().data.some((row: { id: string }) => row.id === movement!.id)).toBe(true);
+    expect(allObservations.json().data.some((row: { id: string }) => row.id === observation!.id)).toBe(true);
+    expect(allOperation.statusCode, JSON.stringify(allOperation.json())).toBe(200);
+    expect(allObservation.statusCode).toBe(200);
+    for (const [name, session] of [
+      ['group-in', scopedSessions.get('v2-scope-group@example.test')!],
+      ['own', scopedSessions.get('v2-scope-own@example.test')!],
+      ['empty-group', scopedSessions.get('v2-scope-empty@example.test')!],
+    ] as const) {
+      const listHeaders = { cookie: session[0] };
+      const balances = await http.inject({ method: 'GET', url: '/api/v2/inventory/balances?page%5Bsize%5D=100', headers: listHeaders });
+      const movements = await http.inject({ method: 'GET', url: '/api/v2/inventory/movements?page%5Bsize%5D=100', headers: listHeaders });
+      const observations = await http.inject({ method: 'GET', url: '/api/v2/inventory/observations?page%5Bsize%5D=100', headers: listHeaders });
+      expect(balances.statusCode, `${name} balances`).toBe(200);
+      expect(movements.statusCode, `${name} movements`).toBe(200);
+      expect(observations.statusCode, `${name} observations`).toBe(200);
+      expect(balances.json().data, `${name} balance rows`).toEqual([]);
+      expect(movements.json().data, `${name} movement rows`).toEqual([]);
+      expect(observations.json().data, `${name} observation rows`).toEqual([]);
+      expect((await http.inject({ method: 'GET', url: `/api/v2/inventory/operations/${operation!.id}`, headers: listHeaders })).statusCode, `${name} operation`).toBe(404);
+      expect((await http.inject({ method: 'GET', url: `/api/v2/inventory/observations/${observation!.id}`, headers: listHeaders })).statusCode, `${name} observation`).toBe(404);
+    }
+    console.info(`G4_P2_OWNERLESS_AGGREGATES ${JSON.stringify({ allOrg: { balance: balance!.id, movement: movement!.id, observation: observation!.id, operation: operation!.id }, nonAllOrg: ['group-in', 'own', 'empty-group'] })}`);
   });
 
   it.skipIf(process.env.DATABASE_URL === undefined)('runs multi-tenant expiry/reconciliation twice and records representative EXPLAIN plans', async () => {
@@ -1487,12 +1589,13 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     ] as const;
     for (const [userId, key, scopeType, group] of scopeDefinitions) {
       for (const resourceType of ['INVENTORY', 'ORDER'] as const) {
-        const effectiveScopeType = key === 'empty' && resourceType !== 'INVENTORY' ? 'ALL_ORG' : key === 'order-other' && resourceType === 'INVENTORY' ? 'ALL_ORG' : scopeType;
+        const effectiveScopeType = key === 'order-other' && resourceType === 'INVENTORY' ? 'ALL_ORG' : scopeType;
         const scopeId = randomScopeId(userId, resourceType);
         await database.query('INSERT INTO iam.user_data_scope (id, organization_id, user_id, resource_type, scope_type) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [scopeId, organizationId, userId, resourceType, effectiveScopeType]);
         if (effectiveScopeType === 'GROUP_SET' && group !== null) await database.query('INSERT INTO iam.data_scope_group (scope_id, organization_id, group_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [scopeId, organizationId, group]);
       }
     }
+    await database.query('INSERT INTO iam.user_data_scope (id, organization_id, user_id, resource_type, scope_type) VALUES ($1,$2,$3,\'FILE\',\'OWN\') ON CONFLICT DO NOTHING', [randomScopeId(scopeOwnUserId, 'FILE'), organizationId, scopeOwnUserId]);
     await database.query('INSERT INTO crm.customer (id, organization_id, name, owner_user_id, business_group_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [customerId, organizationId, 'V2 Customer', actorId, groupId]);
     await database.query(`INSERT INTO files.file_object (id, organization_id, created_by, business_group_id, object_key, original_name, declared_content_type, declared_size_bytes, status, metadata) VALUES ($1,$2,$3,$4,$5,'v2-image.png','image/png',12,'AVAILABLE','{}'::jsonb) ON CONFLICT DO NOTHING`, [imageFileId, organizationId, actorId, groupId, `v2-formal-image-object-key-${imageFileId}`]);
     await database.query(`INSERT INTO files.file_object (id, organization_id, created_by, business_group_id, object_key, original_name, declared_content_type, declared_size_bytes, status, metadata) VALUES ($1,$2,$3,$4,$5,'v2-replacement-image.png','image/png',12,'AVAILABLE','{}'::jsonb) ON CONFLICT DO NOTHING`, [replacementImageFileId, organizationId, actorId, groupId, `v2-formal-replacement-image-object-key-${replacementImageFileId}`]);

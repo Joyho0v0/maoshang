@@ -168,8 +168,8 @@ export class PostgresInventoryStore {
   }
 
   async reverseOperation(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; operationId: string; expectedVersion: number; reasonCode?: string; note?: string; v2?: boolean }): Promise<InventoryOperationRecord> {
-    const originalResult = await client.query<{ id: string; version: number; operation_type: string; status: 'POSTED' | 'REVERSED' }>(
-      'SELECT id,version,operation_type,status FROM inventory.operation WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+    const originalResult = await client.query<{ id: string; version: number; operation_type: string; status: 'POSTED' | 'REVERSED'; reservation_id: string | null }>(
+      'SELECT id,version,operation_type,status,reservation_id FROM inventory.operation WHERE organization_id=$1 AND id=$2 FOR UPDATE',
       [input.organizationId, input.operationId],
     );
     const original = originalResult.rows[0];
@@ -207,6 +207,24 @@ export class PostgresInventoryStore {
         [input.organizationId, [...new Set(reservationLineIds)].sort()],
       );
       if (lineRows.rows.length !== new Set(reservationLineIds).size) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+      const reservationIds = [...new Set(movements.rows.map((movement) => movement.reservation_id).filter((value): value is string => value !== null))].sort();
+      if (reservationIds.length > 0) {
+        const reservationRows = await client.query<{ id: string; status: InventoryReservationRecord['status'] }>(
+          'SELECT id,status FROM inventory.reservation WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',
+          [input.organizationId, reservationIds],
+        );
+        if (reservationRows.rows.length !== reservationIds.length) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+        for (const reservation of reservationRows.rows) {
+          if (reservation.status !== 'ACTIVE' && reservation.status !== 'PARTIALLY_CONSUMED') {
+            throw new DomainProblemError('STATE_CONFLICT', 409, {
+              ...(input.v2 === true ? { kind: 'STATE_CONFLICT' } : {}),
+              resourceType: 'INVENTORY_RESERVATION',
+              resourceId: reservation.id,
+              currentState: reservation.status,
+            });
+          }
+        }
+      }
       for (const movement of movements.rows) {
         if (movement.reservation_line_id === null) continue;
         const line = lineRows.rows.find((candidate) => candidate.id === movement.reservation_line_id);
@@ -239,7 +257,7 @@ export class PostgresInventoryStore {
       }
     }
     const reversalOperationId = randomUUID();
-    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,actor_user_id,reversal_of_operation_id) VALUES ($1,$2,\'REVERSAL\',$3,$4,$5,$6)', [reversalOperationId, input.organizationId, input.reasonCode ?? null, input.note ?? null, input.actorUserId, input.operationId]);
+    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,actor_user_id,reservation_id,reversal_of_operation_id) VALUES ($1,$2,\'REVERSAL\',$3,$4,$5,$6,$7)', [reversalOperationId, input.organizationId, input.reasonCode ?? null, input.note ?? null, input.actorUserId, original.reservation_id, input.operationId]);
     for (const movement of orderedMovements) {
       const line: InventoryLine = { skuId: movement.sku_id, locationId: movement.location_id, quantity: absoluteInventoryQuantity(movement.quantity), unit: movement.unit };
       const reservationMovement = movement.movement_type === 'RESERVATION' || movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE';

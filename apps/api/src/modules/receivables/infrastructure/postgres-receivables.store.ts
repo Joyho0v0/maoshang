@@ -12,7 +12,7 @@ import type { FilesService } from '../../files/application/files.service.js';
 export interface PaymentRecord { id: string; organizationId: string; version: number; createdAt: string; updatedAt: string; orderId: string; amount: string; currency: string; method: 'BANK_TRANSFER' | 'CASH' | 'CARD' | 'OTHER'; status: 'PENDING' | 'PAID' | 'FAILED' | 'REVERSED'; metadata: Record<string, unknown> }
 export interface PaymentPage { data: readonly PaymentRecord[]; page: { nextCursor: string | null; hasNext: boolean } }
 export interface PaymentFilters { organizationId?: string; principal?: AuthorizationPrincipal; after?: string; size?: number; sort?: string; statuses?: readonly string[]; orderIds?: readonly string[] }
-export interface PaymentCreateInput { orderId: string; amount: string; currency: string; method: PaymentRecord['method']; paymentType?: 'DEPOSIT' | 'BALANCE' | 'REFUND'; metadata?: Record<string, unknown> }
+export interface PaymentCreateInput { orderId: string; amount: string; currency: string; method: PaymentRecord['method']; paymentType?: 'DEPOSIT' | 'BALANCE' | 'REFUND'; metadata?: Record<string, unknown>; v2?: boolean }
 
 interface PaymentRow extends QueryResultRow { id: string; organization_id: string; version: number; created_at: Date; updated_at: Date; order_id: string; payment_type: 'DEPOSIT' | 'BALANCE' | 'REFUND'; amount: string; currency: string; method: PaymentRecord['method']; status: PaymentStatus; metadata: Record<string, unknown>; submitted_by: string | null; created_by: string }
 
@@ -48,7 +48,11 @@ export class PostgresReceivablesStore {
     const amount = normalizePaymentAmount(input.value.amount);
     if (this.ordersOwner === undefined) throw new Error('Orders owner adapter is not configured.');
     const orderRow = await this.ordersOwner.getOrderForPayment(client, input.organizationId, input.value.orderId, input.principal);
-    if (orderRow === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); if (orderRow.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: orderRow.status });
+    // The frozen v2 create surface does not declare a 404 response.  Keep
+    // the order hidden and use its declared authorization problem instead of
+    // allowing the response filter to turn a scope miss into a 500.  v1
+    // retains its historical resource-not-found behavior.
+    if (orderRow === undefined) throw input.value.v2 === true ? new DomainProblemError('PERMISSION_DENIED', 403) : new DomainProblemError('RESOURCE_NOT_FOUND', 404); if (orderRow.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: orderRow.status });
     if (orderRow.currency !== input.value.currency) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: 'CURRENCY_MISMATCH' });
     const id = randomUUID();
     await client.query('INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,created_by,submitted_by,submitted_at,metadata) VALUES ($1,$2,$3,COALESCE($4,\'DEPOSIT\'),$5::numeric,$6,$7,$8,NULL,NULL,$9::jsonb)', [id, input.organizationId, input.value.orderId, input.value.paymentType ?? null, amount, input.value.currency, input.value.method, input.actorUserId, JSON.stringify(input.value.metadata ?? {})]);
