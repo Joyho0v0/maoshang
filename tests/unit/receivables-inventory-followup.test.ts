@@ -163,11 +163,31 @@ describe('Inventory / Receivables follow-up invariants', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['ISSUE', 'RELEASE', 'EXPIRY_RELEASE'] as const)('fails closed before reading movements for v2 %s without a reservation identity', async (operationType) => {
+    const operationId = '00000000-0000-4000-8000-000000000922';
+    const query = vi.fn().mockResolvedValue({ rows: [{ id: operationId, version: 1, operation_type: operationType, status: 'POSTED', reservation_id: null }] });
+    const store = new PostgresInventoryStore({ query: vi.fn() } as never);
+
+    await expect(store.reverseOperation({ query } as never, {
+      organizationId: principal.organizationId,
+      actorUserId: principal.userId,
+      requestId: `request-v2-empty-${operationType}`,
+      operationId,
+      expectedVersion: 1,
+      v2: true,
+    })).rejects.toMatchObject({
+      code: 'STATE_CONFLICT',
+      status: 409,
+      meta: { kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: operationId, currentState: 'RESERVATION_LINKED_REVERSAL_UNAVAILABLE' },
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('fails closed before projection locks for a legacy movement reservation association', async () => {
     const operationId = '00000000-0000-4000-8000-000000000917';
     const query = vi.fn(async (sql: string) => {
-      if (sql.includes('SELECT id,version,operation_type,status')) return { rows: [{ id: operationId, version: 1, operation_type: 'ISSUE', status: 'POSTED', reservation_id: null }] };
-      if (sql.includes('FROM inventory.movement')) return { rows: [{ id: '00000000-0000-4000-8000-000000000918', sku_id: '00000000-0000-4000-8000-000000000919', location_id: '00000000-0000-4000-8000-000000000920', quantity: '1.000000', on_hand_delta: '-1.000000', reserved_delta: '-1.000000', unit: 'PCS', movement_type: 'ISSUE', reservation_id: null, reservation_line_id: '00000000-0000-4000-8000-000000000921' }] };
+      if (sql.includes('SELECT id,version,operation_type,status')) return { rows: [{ id: operationId, version: 1, operation_type: 'RECEIPT', status: 'POSTED', reservation_id: null }] };
+      if (sql.includes('FROM inventory.movement')) return { rows: [{ id: '00000000-0000-4000-8000-000000000918', sku_id: '00000000-0000-4000-8000-000000000919', location_id: '00000000-0000-4000-8000-000000000920', quantity: '1.000000', on_hand_delta: '1.000000', reserved_delta: '0.000000', unit: 'PCS', movement_type: 'RECEIPT', reservation_id: null, reservation_line_id: '00000000-0000-4000-8000-000000000921' }] };
       throw new Error(`Unexpected SQL: ${sql}`);
     });
     const store = new PostgresInventoryStore({ query: vi.fn() } as never);

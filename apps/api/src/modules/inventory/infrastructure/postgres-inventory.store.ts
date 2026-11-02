@@ -186,13 +186,9 @@ export class PostgresInventoryStore {
       });
     }
     if (original.version !== input.expectedVersion) throw operationVersionConflict(original.id, original.version);
+    if (['RESERVATION', 'ISSUE', 'RELEASE', 'EXPIRY_RELEASE'].includes(original.operation_type)) throw reservationLinkedReversalUnavailable(original.id, original.operation_type, original.status, input.v2 === true);
+    if (!['INITIAL_RECEIPT', 'RECEIPT', 'ADJUSTMENT'].includes(original.operation_type)) throw reversalNotAllowed(original.id, original.operation_type, original.status, input.v2 === true);
     if (original.reservation_id !== undefined && original.reservation_id !== null) throw reservationLinkedReversalUnavailable(original.id, original.operation_type, original.status, input.v2 === true);
-    // A reservation operation establishes the active projection.  Reversing
-    // only its balance movement would leave reservation_line and reservation
-    // permanently active while the balance is unreserved.  Until a complete
-    // owner command exists for that lifecycle, reject it before reading or
-    // writing any dependent projection.
-    if (original.operation_type === 'RESERVATION' || !['INITIAL_RECEIPT', 'RECEIPT', 'ADJUSTMENT', 'ISSUE', 'RELEASE', 'EXPIRY_RELEASE'].includes(original.operation_type)) throw reversalNotAllowed(original.id, original.operation_type, original.status, input.v2 === true);
 
     const movements = await client.query<{ id: string; sku_id: string; location_id: string; quantity: string; on_hand_delta: string; reserved_delta: string; unit: string; movement_type: InventoryMovementRecord['movementType']; reservation_id: string | null; reservation_line_id: string | null }>(
       'SELECT id,sku_id,location_id,quantity::text,on_hand_delta::text,reserved_delta::text,unit,movement_type,reservation_id,reservation_line_id FROM inventory.movement WHERE organization_id=$1 AND operation_id=$2 ORDER BY location_id,sku_id,id',
