@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { assertInventoryCommandActor, type ServiceCommandActor } from '../../../common/security/command-actor.js';
+import { PostgresServicePrincipalStore, type InventoryExpiryTenant, type ServicePrincipalStore } from '../../identity/infrastructure/postgres-service-principal.store.js';
 import type { PostgresInventoryStore } from '../infrastructure/postgres-inventory.store.js';
 
 export interface ReservationExpiryRun {
@@ -25,10 +27,7 @@ export interface InventoryReconciliationResult {
   mismatches: readonly InventoryReconciliationMismatch[];
 }
 
-export interface InventoryExpiryTenant {
-  organizationId: string;
-  actorUserId: string;
-}
+export type { InventoryExpiryTenant } from '../../identity/infrastructure/postgres-service-principal.store.js';
 
 /**
  * Inventory-owned background commands. The worker calls this service; it never
@@ -36,27 +35,25 @@ export interface InventoryExpiryTenant {
  * and ledger/audit/outbox transaction as HTTP mutations.
  */
 export class InventoryLifecycleService {
-  constructor(private readonly pool: Pool, private readonly inventory: PostgresInventoryStore) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly inventory: PostgresInventoryStore,
+    private readonly servicePrincipals: ServicePrincipalStore = new PostgresServicePrincipalStore(pool),
+  ) {}
 
   async listExpiryTenants(): Promise<readonly InventoryExpiryTenant[]> {
-    const result = await this.pool.query<{ organization_id: string; actor_user_id: string }>(
-      `SELECT o.id AS organization_id,u.id AS actor_user_id
-         FROM org.organization o
-         JOIN LATERAL (
-           SELECT id
-             FROM iam.user_account
-            WHERE organization_id=o.id AND status='ACTIVE'
-            ORDER BY id
-            LIMIT 1
-         ) AS u ON true
-        ORDER BY o.id`,
-    );
-    return result.rows.map((row) => ({ organizationId: row.organization_id, actorUserId: row.actor_user_id }));
+    return this.servicePrincipals.discoverInventoryLifecycleTenants();
   }
 
-  async expireReservations(input: { organizationId: string; actorUserId: string; requestId: string; limit?: number }): Promise<ReservationExpiryRun> {
+  async expireReservations(input: { organizationId: string; actor: ServiceCommandActor; requestId: string; limit?: number }): Promise<ReservationExpiryRun> {
     const limit = Math.max(1, Math.min(100, input.limit ?? 50));
     return this.withTransaction(async (client) => {
+      assertInventoryCommandActor(input.actor, 'EXPIRY_RELEASE');
+      // The service identity is locked before any business aggregate. This
+      // makes disabling a principal an explicit, observable failure and keeps
+      // the expiry transaction in the global service → order → payment →
+      // balance → reservation order.
+      const actor = await this.servicePrincipals.requireActiveInventoryLifecyclePrincipal(client, input.organizationId, input.actor.servicePrincipalId);
       const candidates = (await client.query<{
         id: string;
         order_id: string | null;
@@ -105,7 +102,7 @@ export class InventoryLifecycleService {
           }
           await this.inventory.releaseReservationCommand(client, {
             organizationId: input.organizationId,
-            actorUserId: input.actorUserId,
+            actor,
             requestId: input.requestId,
             reservationId: candidate.id,
             expectedVersion: Number(candidate.version),

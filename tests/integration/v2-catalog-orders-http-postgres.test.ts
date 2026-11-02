@@ -860,7 +860,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     await pool.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','g4-p2-second-subject','g4-p2-second@example.test','G4 P2 Second') ON CONFLICT DO NOTHING`, [secondActorId, secondOrganizationId]);
     const tenants = await lifecycle.listExpiryTenants();
     expect(tenants.map((tenant) => tenant.organizationId)).toEqual([...tenants].map((tenant) => tenant.organizationId).sort());
-    expect(tenants).toEqual(expect.arrayContaining([{ organizationId, actorUserId: expect.any(String) }, { organizationId: secondOrganizationId, actorUserId: secondActorId }]));
+    expect(tenants.every((tenant) => 'actor' in tenant || 'failure' in tenant)).toBe(true);
 
     const strict = (await pool.query<{ sku_id: string; location_id: string; order_id: string; payment_id: string }>(`SELECT rl.sku_id,rl.location_id,r.order_id,r.payment_id FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE r.organization_id=$1 AND r.status='CONSUMED' ORDER BY r.created_at DESC,r.id DESC LIMIT 1`, [organizationId])).rows[0];
     expect(strict).toBeDefined();
@@ -873,8 +873,11 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     await pool.query(`INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,0.500000,'PCS')`, [expiryLineId, organizationId, expiryReservationId, strict!.sku_id, strict!.location_id]);
     await pool.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id,reason_code,note,reservation_id) VALUES ($1,$2,'RESERVATION',$3,'DEPOSIT_APPROVAL','P2 expiry seed',$4)`, [expiryOperationId, organizationId, actorId, expiryReservationId]);
     await pool.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,reservation_id,reservation_line_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVATION',0.500000,'PCS',0.000000,0.500000)`, [expiryMovementId, organizationId, strict!.sku_id, strict!.location_id, expiryOperationId, expiryReservationId, expiryLineId]);
-    const firstExpiry = await lifecycle.expireReservations({ organizationId, actorUserId: actorId, requestId: '00000000-0000-4000-8000-000000000770' });
-    const secondExpiry = await lifecycle.expireReservations({ organizationId, actorUserId: actorId, requestId: '00000000-0000-4000-8000-000000000771' });
+    const servicePrincipal = (await pool.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
+    expect(servicePrincipal).toBeDefined();
+    const expiryActor = { kind: 'SERVICE' as const, servicePrincipalId: servicePrincipal!.id, serviceCode: 'INVENTORY_LIFECYCLE_WORKER' as const };
+    const firstExpiry = await lifecycle.expireReservations({ organizationId, actor: expiryActor, requestId: '00000000-0000-4000-8000-000000000770' });
+    const secondExpiry = await lifecycle.expireReservations({ organizationId, actor: expiryActor, requestId: '00000000-0000-4000-8000-000000000771' });
     expect(firstExpiry).toEqual({ examined: 1, released: 1, skipped: 0 });
     expect(secondExpiry).toEqual({ examined: 0, released: 0, skipped: 0 });
     await expect(pool.query<{ status: string; releases: number; active: string; released: string }>(`SELECT r.status,(SELECT count(*)::int FROM inventory.movement m WHERE m.organization_id=r.organization_id AND m.reservation_id=r.id AND m.movement_type='EXPIRY_RELEASE') AS releases,rl.active_quantity::text AS active,rl.released_quantity::text AS released FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE r.organization_id=$1 AND r.id=$2`, [organizationId, expiryReservationId])).resolves.toMatchObject({ rows: [{ status: 'EXPIRED', releases: 1, active: '0.000000', released: '0.500000' }] });

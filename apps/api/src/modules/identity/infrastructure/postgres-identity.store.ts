@@ -434,7 +434,16 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
   async listAuditEvents(input: { principal: AuthorizationPrincipal; filters: AuditQueryFilters }): Promise<AuditEventPage> {
     return this.withClient(async (client) => {
       const values: unknown[] = [input.principal.organizationId];
-      const predicates = ['a.organization_id = $1'];
+      // The frozen v1 DTO can only represent human actors.  Service and
+      // historical unattributed facts remain available to the IAM-owned
+      // internal read model, but must never be projected as a fake user.
+      const actorKindColumn = await client.query<{ present: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+            WHERE table_schema='audit' AND table_name='audit_event' AND column_name='actor_kind'
+         ) AS present`,
+      );
+      const predicates = ['a.organization_id = $1', ...(actorKindColumn.rows[0]?.present === true ? ["a.actor_kind = 'USER'"] : [])];
       const grant = input.principal.scopes.get('AUDIT');
       if (grant?.scopeType === 'OWN') {
         values.push(input.principal.userId);

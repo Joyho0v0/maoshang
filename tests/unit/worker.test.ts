@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runInventoryLifecycleOnce } from '../../apps/worker/src/main.js';
 import { OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
+import { serviceCommandActor } from '../../apps/api/src/common/security/command-actor.js';
 
 describe('transactional outbox worker entry point', () => {
   it('publishes and acknowledges each claimed event exactly once per run', async () => {
@@ -38,7 +39,7 @@ describe('transactional outbox worker entry point', () => {
       }),
     };
     const alerts: string[] = [];
-    const tenant = { organizationId: '00000000-0000-4000-8000-000000000901', actorUserId: '00000000-0000-4000-8000-000000000902' };
+    const tenant = { organizationId: '00000000-0000-4000-8000-000000000901', actor: serviceCommandActor('00000000-0000-4000-8000-000000000902') };
 
     await expect(runInventoryLifecycleOnce(lifecycle as never, [tenant], (line) => alerts.push(line))).resolves.toBe(0);
     await expect(runInventoryLifecycleOnce(lifecycle as never, [tenant], (line) => alerts.push(line))).resolves.toBe(0);
@@ -47,8 +48,28 @@ describe('transactional outbox worker entry point', () => {
     expect(lifecycle.reconcile).toHaveBeenCalledTimes(2);
     expect(alerts).toHaveLength(2);
     expect(alerts.map((line) => JSON.parse(line))).toEqual([
-      { type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: 1, mismatches: expect.any(Array) },
-      { type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: 1, mismatches: expect.any(Array) },
+      expect.objectContaining({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: 1, mismatches: expect.any(Array), servicePrincipalId: tenant.actor.servicePrincipalId, workerRunId: expect.any(String) }),
+      expect.objectContaining({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: 1, mismatches: expect.any(Array), servicePrincipalId: tenant.actor.servicePrincipalId, workerRunId: expect.any(String) }),
     ]);
+  });
+
+  it('does not execute a tenant whose service principal discovery failed', async () => {
+    const lifecycle = {
+      expireReservations: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    const alerts: string[] = [];
+    await expect(runInventoryLifecycleOnce(lifecycle as never, [
+      { organizationId: '00000000-0000-4000-8000-000000000906', failure: 'SERVICE_PRINCIPAL_MISSING' },
+    ], (line) => alerts.push(line))).resolves.toBe(0);
+
+    expect(lifecycle.expireReservations).not.toHaveBeenCalled();
+    expect(lifecycle.reconcile).not.toHaveBeenCalled();
+    expect(JSON.parse(alerts[0]!)).toEqual(expect.objectContaining({
+      type: 'inventory.expiry_service_principal_missing',
+      organizationId: '00000000-0000-4000-8000-000000000906',
+      failureCategory: 'SERVICE_PRINCIPAL_MISSING',
+      workerRunId: expect.any(String),
+    }));
   });
 });

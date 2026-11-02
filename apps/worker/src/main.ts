@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { loadRuntimeConfig, type RuntimeConfig } from '../../api/src/config/runtime-config.js';
@@ -13,6 +14,7 @@ import { ControlledFakeObjectStorageAdapter, ControlledFakeScanAdapter } from '.
 import { FileCommandProcessor } from './file-command-processor.js';
 import { InventoryLifecycleService, type InventoryExpiryTenant } from '../../api/src/modules/inventory/application/inventory-lifecycle.service.js';
 import { PostgresInventoryStore } from '../../api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
+import { PostgresServicePrincipalStore } from '../../api/src/modules/identity/infrastructure/postgres-service-principal.store.js';
 
 export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService } {
   if (config.nodeEnv === 'production') throw new Error('Controlled file adapters are disabled in production.');
@@ -27,7 +29,7 @@ export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({
       process.stdout.write(JSON.stringify({ eventId: event.id, topic: event.topic }) + '\n');
     },
   };
-  return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool)) };
+  return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool)) };
 }
 
 export async function runInventoryLifecycleOnce(
@@ -36,11 +38,21 @@ export async function runInventoryLifecycleOnce(
   writeError: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
 ): Promise<number> {
   let expiredCount = 0;
+  const workerRunId = randomUUID();
   for (const tenant of tenants) {
-    const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actorUserId: tenant.actorUserId, requestId: `inventory-expiry-worker:${tenant.organizationId}:${new Date().toISOString()}` });
+    if ('failure' in tenant) {
+      const event = tenant.failure === 'SERVICE_PRINCIPAL_MISSING'
+        ? 'inventory.expiry_service_principal_missing'
+        : tenant.failure === 'SERVICE_PRINCIPAL_DISABLED'
+          ? 'inventory.expiry_service_principal_disabled'
+          : 'inventory.expiry_service_principal_invalid';
+      writeError(JSON.stringify({ type: event, organizationId: tenant.organizationId, servicePrincipalId: tenant.servicePrincipalId, workerRunId, failureCategory: tenant.failure }));
+      continue;
+    }
+    const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actor: tenant.actor, requestId: randomUUID() });
     expiredCount += expired.released;
     const reconciliation = await inventoryLifecycle.reconcile(tenant.organizationId);
-    if (!reconciliation.healthy) writeError(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: reconciliation.checked, mismatches: reconciliation.mismatches }));
+    if (!reconciliation.healthy) writeError(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: reconciliation.checked, mismatches: reconciliation.mismatches, workerRunId, servicePrincipalId: tenant.actor.servicePrincipalId }));
   }
   return expiredCount;
 }
@@ -57,11 +69,18 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
     do {
       const processed = await worker.runOnce();
       const configuredOrganizationId = env.INVENTORY_EXPIRY_ORGANIZATION_ID;
-      const configuredActorUserId = env.INVENTORY_EXPIRY_ACTOR_USER_ID;
-      const tenants = configuredOrganizationId !== undefined && configuredActorUserId !== undefined
-        ? [{ organizationId: configuredOrganizationId, actorUserId: configuredActorUserId }]
-        : await inventoryLifecycle.listExpiryTenants();
-      const expiredCount = await runInventoryLifecycleOnce(inventoryLifecycle, tenants);
+      if (env.INVENTORY_EXPIRY_ACTOR_USER_ID !== undefined) throw new Error('INVENTORY_EXPIRY_ACTOR_USER_ID is not supported; configure a service principal.');
+      const configuredServicePrincipalId = env.INVENTORY_EXPIRY_SERVICE_PRINCIPAL_ID;
+      if ((configuredOrganizationId === undefined) !== (configuredServicePrincipalId === undefined)) throw new Error('Inventory expiry override requires both organization and service principal IDs.');
+      if (config.nodeEnv === 'production' && (configuredOrganizationId !== undefined || configuredServicePrincipalId !== undefined)) throw new Error('Inventory expiry overrides are disabled in production.');
+      const discovered = await inventoryLifecycle.listExpiryTenants();
+      const tenants = configuredOrganizationId !== undefined && configuredServicePrincipalId !== undefined
+        ? discovered.filter((tenant) => 'actor' in tenant && tenant.organizationId === configuredOrganizationId && tenant.actor.servicePrincipalId === configuredServicePrincipalId)
+        : discovered;
+      if (configuredOrganizationId !== undefined && configuredServicePrincipalId !== undefined && tenants.length === 0) throw new Error('Configured inventory expiry service principal is not an active tenant identity with due work.');
+      let lifecycleFailed = false;
+      const expiredCount = await runInventoryLifecycleOnce(inventoryLifecycle, tenants, (line) => { lifecycleFailed = true; process.stderr.write(`${line}\n`); });
+      if (once && lifecycleFailed) throw new Error('Inventory lifecycle round failed.');
       if (once || stopping) break;
       if (processed === 0 && expiredCount === 0) await sleep(1000);
     } while (!stopping);

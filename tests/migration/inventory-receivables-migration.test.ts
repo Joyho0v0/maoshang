@@ -30,6 +30,69 @@ describe('Inventory / Receivables integrity migration', () => {
     expect(sql).not.toMatch(/CREATE TABLE|DROP TABLE|DROP SCHEMA/i);
   });
 
+  it('defines the additive 011 service-principal actor migration without changing earlier migration identity', async () => {
+    const servicePrincipal = await readFile(new URL('../../packages/database/migrations/011_inventory_service_principal_actor.sql', import.meta.url), 'utf8');
+    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql'];
+    expect(servicePrincipal).toMatch(/CREATE TABLE IF NOT EXISTS iam\.service_principal/i);
+    expect(servicePrincipal).toMatch(/INVENTORY_LIFECYCLE_WORKER/i);
+    expect(servicePrincipal).toMatch(/inventory_service_principal_uuid/i);
+    expect(servicePrincipal).toMatch(/AFTER INSERT/i);
+    expect(servicePrincipal).toMatch(/NOT VALID/i);
+    expect(servicePrincipal).toMatch(/VALIDATE CONSTRAINT/i);
+    expect(servicePrincipal).toMatch(/lock_timeout/i);
+    expect(servicePrincipal).toMatch(/statement_timeout/i);
+    expect(servicePrincipal).not.toMatch(/iam\.user_account.*provider/i);
+    for (const migrationName of migrationNames) await expect(readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8')).resolves.toBeTypeOf('string');
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('provisions stable service actors and classifies legacy audit rows transactionally', async () => {
+    const baseUrl = process.env.DATABASE_URL;
+    if (baseUrl === undefined) return;
+    const parsed = new URL(baseUrl);
+    if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname)) throw new Error('Service principal migration test requires a local PostgreSQL host.');
+    const databaseName = `be_imp_05_actor_${process.pid}_${randomUUID().slice(0, 8)}`.slice(0, 63);
+    const adminUrl = new URL(baseUrl); adminUrl.pathname = '/postgres';
+    const databaseUrl = new URL(baseUrl); databaseUrl.pathname = `/${databaseName}`;
+    const admin = new pg.Client({ connectionString: adminUrl.toString() });
+    const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+    const organizationId = '00000000-0000-4000-8000-000000000911';
+    const userId = '00000000-0000-4000-8000-000000000912';
+    const auditId = '00000000-0000-4000-8000-000000000913';
+    const requestId = '00000000-0000-4000-8000-000000000914';
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+    await admin.end();
+    const client = new pg.Client({ connectionString: databaseUrl.toString() });
+    try {
+      await client.connect();
+      const baseMigrations = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql'];
+      for (const migrationName of baseMigrations) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [organizationId, 'ACTOR-BACKFILL', 'Actor backfill']);
+      await client.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','actor-backfill-subject','actor-backfill@example.test','Actor backfill')`, [userId, organizationId]);
+      await client.query(`INSERT INTO audit.audit_event (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,NULL,'legacy.test','INVENTORY',$3,'SUCCEEDED',$4)`, [auditId, organizationId, userId, requestId]);
+      await client.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,'RECEIPT',$3)`, [randomUUID(), organizationId, userId]);
+      await client.query(await readFile(new URL('../../packages/database/migrations/011_inventory_service_principal_actor.sql', import.meta.url), 'utf8'));
+      const principal = (await client.query<{ id: string; status: string }>('SELECT id,status FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
+      expect(principal).toMatchObject({ status: 'ACTIVE', id: expect.any(String) });
+      const triggerOrganizationId = '00000000-0000-4000-8000-000000000915';
+      await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [triggerOrganizationId, 'ACTOR-TRIGGER', 'Actor trigger']);
+      const triggerPrincipal = (await client.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [triggerOrganizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
+      expect(triggerPrincipal).toEqual({ id: expect.any(String) });
+      expect((await client.query<{ actor_kind: string; actor_user_id: string | null; actor_service_principal_id: string | null }>('SELECT actor_kind,actor_user_id,actor_service_principal_id FROM audit.audit_event WHERE id=$1', [auditId])).rows).toEqual([{ actor_kind: 'LEGACY_UNATTRIBUTED', actor_user_id: null, actor_service_principal_id: null }]);
+      await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind,actor_user_id,actor_service_principal_id) VALUES ($1,$2,\'RELEASE\',\'SERVICE\',$3,$4)', [randomUUID(), organizationId, userId, principal!.id])).rejects.toThrow();
+      await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind,actor_service_principal_id) VALUES ($1,$2,\'RELEASE\',\'SERVICE\',$3)', [randomUUID(), organizationId, '00000000-0000-4000-8000-000000000999'])).rejects.toThrow();
+      await client.query(await readFile(new URL('../../packages/database/migrations/011_inventory_service_principal_actor.sql', import.meta.url), 'utf8'));
+      const stable = await client.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER']);
+      expect(stable.rows).toEqual([{ id: principal!.id }]);
+    } finally {
+      await client.end().catch(() => undefined);
+      const cleanup = new pg.Client({ connectionString: adminUrl.toString() });
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+      await cleanup.end();
+    }
+  });
+
   it.skipIf(process.env.DATABASE_URL === undefined)('rejects orphan reservation order and payment references at the PostgreSQL boundary', async () => {
     const baseUrl = process.env.DATABASE_URL;
     if (baseUrl === undefined) return;
@@ -45,7 +108,7 @@ describe('Inventory / Receivables integrity migration', () => {
     await admin.end();
     const client = new pg.Client({ connectionString: databaseUrl.toString() });
     const organizationId = '00000000-0000-4000-8000-000000000801';
-    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql'];
+    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql'];
     try {
       await client.connect();
       for (const migrationName of migrationNames) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
@@ -119,7 +182,7 @@ describe('Inventory / Receivables integrity migration', () => {
       await client.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,'UPGRADE','Upgrade location')`, [locationId, organizationId]);
       await client.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,'ISSUE',$3),($4,$2,'RELEASE',$3)`, [issueOperationId, organizationId, actorId, releaseOperationId]);
       await client.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,movement_type,quantity,unit) VALUES ($1,$2,$3,$4,$5,'ISSUE',-2.000000,'PCS'),($6,$2,$3,$4,$7,'RELEASE',-1.000000,'PCS')`, [issueMovementId, organizationId, skuId, locationId, issueOperationId, releaseMovementId, releaseOperationId]);
-      for (const migrationName of ['009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      for (const migrationName of ['009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
       const rows = await client.query<{ movement_type: string; quantity: string; on_hand_delta: string; reserved_delta: string }>('SELECT movement_type,quantity::text,on_hand_delta::text,reserved_delta::text FROM inventory.movement WHERE organization_id=$1 ORDER BY movement_type', [organizationId]);
       expect(rows.rows).toEqual([
         { movement_type: 'ISSUE', quantity: '-2.000000', on_hand_delta: '-2.000000', reserved_delta: '0.000000' },

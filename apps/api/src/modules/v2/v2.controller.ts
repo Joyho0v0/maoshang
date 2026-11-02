@@ -9,6 +9,7 @@ import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError
 import { problemForBackend } from '../../common/http/backend-controller.js';
 import { parseEtag, formatEtag } from '../../common/http/etag.js';
 import { canonicalRequestHash } from '../../common/security/canonical-request.js';
+import { userCommandActor } from '../../common/security/command-actor.js';
 import { FilesService, problemForFileError } from '../files/application/files.service.js';
 import { ReceivablesService } from '../receivables/application/receivables.service.js';
 import { InventoryService } from '../inventory/application/inventory.service.js';
@@ -387,8 +388,8 @@ export class V2Controller {
     if (deliveryId !== undefined) throw stateProblem(request, reservationId, 'DELIVERY_OWNER_UNAVAILABLE', 'INVENTORY_RESERVATION');
     const requested = arrayRequired(body, 'lines').map((raw) => { const item = object(raw); return { reservationLineId: stringRequired(item, 'reservationLineId'), quantity: stringRequired(item, 'quantity') }; });
     const command = action === 'ISSUE'
-      ? await this.inventory.issueReservationCommand(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId: requestId(request), reservationId, expectedVersion: expected, lines: requested })
-      : await this.inventory.releaseReservationCommand(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId: requestId(request), reservationId, expectedVersion: expected, reasonCode: stringRequired(body, 'reasonCode'), note: stringRequired(body, 'note').trim(), lines: requested });
+      ? await this.inventory.issueReservationCommand(client, { organizationId: principal.organizationId, actor: userCommandActor(principal.userId), requestId: requestId(request), reservationId, expectedVersion: expected, lines: requested })
+      : await this.inventory.releaseReservationCommand(client, { organizationId: principal.organizationId, actor: userCommandActor(principal.userId), requestId: requestId(request), reservationId, expectedVersion: expected, reasonCode: stringRequired(body, 'reasonCode'), note: stringRequired(body, 'note').trim(), lines: requested });
     const operationId = command.operationId;
     const reservation = await this.reservationApi(client, principal.organizationId, reservationId);
     const operation = await this.operationApi(client, principal.organizationId, operationId, request);

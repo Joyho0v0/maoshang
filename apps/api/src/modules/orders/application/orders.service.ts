@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { userCommandActor, type CommandActor } from '../../../common/security/command-actor.js';
 import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { addDecimalStrings, multiplyDecimalStrings, parseDecimalString, isDecimalStringError } from '../../catalog/domain/catalog.js';
 import { assertOrderStageTransition, type OrderStage, statusForStage } from '../domain/orders.js';
@@ -26,7 +27,7 @@ export interface OrdersStore {
 export interface InventoryReservationReleasePort {
   releaseReservationCommand(client: PoolClient, input: {
     organizationId: string;
-    actorUserId: string;
+    actor: CommandActor;
     requestId: string;
     reservationId: string;
     expectedVersion: number;
@@ -114,7 +115,7 @@ export class OrdersService {
     );
     for (const reservation of reservations) await this.inventoryOwner.releaseReservationCommand(client, {
       organizationId: input.organizationId,
-      actorUserId: input.actorUserId,
+      actor: userCommandActor(input.actorUserId),
       requestId: input.requestId,
       reservationId: reservation.id,
       expectedVersion: Number(reservation.version),

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { actorPersistence, assertInventoryCommandActor, userCommandActor, type CommandActor } from '../../../common/security/command-actor.js';
 import { createCursor, parseCursor, parsePageSize, parseSort } from '../../../common/http/cursor.js';
 import {
   addInventoryQuantities,
@@ -22,7 +23,7 @@ export interface InventoryPage<T> { data: readonly T[]; page: { nextCursor: stri
 export interface InventoryFilters { organizationId?: string; after?: string; size?: number; sort?: string; statuses?: readonly string[]; skuIds?: readonly string[]; locationIds?: readonly string[] }
 export interface InventoryReleaseCommandInput {
   organizationId: string;
-  actorUserId: string;
+  actor: CommandActor;
   requestId: string;
   reservationId: string;
   expectedVersion?: number;
@@ -138,11 +139,11 @@ export class PostgresInventoryStore {
     for (const line of normalized) {
       const delta = input.operationType === 'ISSUE' ? `-${line.quantity}` : line.quantity;
       const movementType = input.operationType === 'INITIAL_RECEIPT' ? 'RECEIPT' : input.operationType === 'ISSUE' ? 'ISSUE' : 'ADJUSTMENT';
-      await this.applyBalance(client, input.organizationId, line, delta, input.operationType === 'ISSUE');
+      await this.applyBalance(client, input.organizationId, line, delta, input.operationType === 'ISSUE', false, false, false, undefined, false, userCommandActor(input.actorUserId));
       await this.insertMovement(client, { organizationId: input.organizationId, operationId, line, quantity: delta, movementType });
     }
     await audit(client, input.organizationId, input.actorUserId, 'inventory.operation.created', operationId, input.requestId, { operationType: input.operationType, lineCount: normalized.length, ...(input.reason === undefined ? {} : { reason: input.reason }) });
-    await outbox(client, input.organizationId, operationId, 'inventory.operation.created', { operationId, operationType: input.operationType, requestId: input.requestId, ...(input.reason === undefined ? {} : { reason: input.reason }) });
+    await outbox(client, input.organizationId, operationId, 'inventory.operation.created', { operationId, operationType: input.operationType, requestId: input.requestId, ...(input.reason === undefined ? {} : { reason: input.reason }) }, userCommandActor(input.actorUserId));
     const result = await this.findOperationWithClient(client, input.organizationId, operationId);
     if (result === undefined) throw new Error('Inventory operation insert returned no row.');
     return result;
@@ -156,11 +157,11 @@ export class PostgresInventoryStore {
     for (const line of [...normalized].sort((left, right) => `${left.locationId}:${left.skuId}`.localeCompare(`${right.locationId}:${right.skuId}`))) {
       const delta = line.quantity;
       const movementType: InventoryMovementRecord['movementType'] = input.operationType === 'INITIAL_RECEIPT' || input.operationType === 'RECEIPT' ? 'RECEIPT' : 'ADJUSTMENT';
-      await this.applyBalance(client, input.organizationId, line, delta, false, false, false, true);
+      await this.applyBalance(client, input.organizationId, line, delta, false, false, false, true, undefined, false, userCommandActor(input.actorUserId));
       await this.insertMovement(client, { organizationId: input.organizationId, operationId, line, quantity: absoluteInventoryQuantity(delta), movementType, onHandDelta: delta, reservedDelta: '0.000000' });
     }
     await audit(client, input.organizationId, input.actorUserId, 'inventory.operation.created', operationId, input.requestId, { operationType: input.operationType, lineCount: normalized.length, ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode }), ...(input.note === undefined ? {} : { note: input.note }) });
-    await outbox(client, input.organizationId, operationId, 'inventory.operation.created', { operationId, operationType: input.operationType, requestId: input.requestId });
+    await outbox(client, input.organizationId, operationId, 'inventory.operation.created', { operationId, operationType: input.operationType, requestId: input.requestId }, userCommandActor(input.actorUserId));
     const result = await this.findOperationWithClient(client, input.organizationId, operationId);
     if (result === undefined) throw new Error('V2 inventory operation insert returned no row.');
     return result;
@@ -243,7 +244,7 @@ export class PostgresInventoryStore {
       const line: InventoryLine = { skuId: movement.sku_id, locationId: movement.location_id, quantity: absoluteInventoryQuantity(movement.quantity), unit: movement.unit };
       const reservationMovement = movement.movement_type === 'RESERVATION' || movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE';
       const delta = reservationMovement ? negateInventoryQuantity(movement.reserved_delta) : negateInventoryQuantity(movement.on_hand_delta);
-      await this.applyBalance(client, input.organizationId, line, delta, false, reservationMovement, true, false, input.operationId, input.v2 === true);
+      await this.applyBalance(client, input.organizationId, line, delta, false, reservationMovement, true, false, input.operationId, input.v2 === true, userCommandActor(input.actorUserId));
       if (movement.reservation_line_id !== null && movement.movement_type === 'ISSUE') await client.query('UPDATE inventory.reservation_line SET consumed_quantity=consumed_quantity-$3::numeric WHERE organization_id=$1 AND id=$2', [input.organizationId, movement.reservation_line_id, absoluteInventoryQuantity(movement.quantity)]);
       if (movement.reservation_line_id !== null && (movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE')) await client.query('UPDATE inventory.reservation_line SET released_quantity=released_quantity-$3::numeric WHERE organization_id=$1 AND id=$2', [input.organizationId, movement.reservation_line_id, absoluteInventoryQuantity(movement.quantity)]);
       await this.insertMovement(client, { organizationId: input.organizationId, operationId: reversalOperationId, ...(movement.reservation_id === null ? {} : { reservationId: movement.reservation_id }), ...(movement.reservation_line_id === null ? {} : { reservationLineId: movement.reservation_line_id }), line, quantity: delta, movementType: 'REVERSAL', onHandDelta: reservationMovement ? '0.000000' : delta, reservedDelta: reservationMovement ? delta : '0.000000' });
@@ -262,7 +263,7 @@ export class PostgresInventoryStore {
     await client.query('UPDATE inventory.operation SET status=\'REVERSED\',version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$3', [input.organizationId, input.operationId, input.expectedVersion]);
     await client.query('INSERT INTO inventory.operation_reversal (organization_id,operation_id,reversal_operation_id) VALUES ($1,$2,$3)', [input.organizationId, input.operationId, reversalOperationId]);
     await audit(client, input.organizationId, input.actorUserId, 'inventory.operation.reversed', input.operationId, input.requestId, { operationId: input.operationId, reversalOperationId });
-    await outbox(client, input.organizationId, reversalOperationId, 'inventory.operation.reversed', { operationId: input.operationId, reversalOperationId, requestId: input.requestId });
+    await outbox(client, input.organizationId, reversalOperationId, 'inventory.operation.reversed', { operationId: input.operationId, reversalOperationId, requestId: input.requestId }, userCommandActor(input.actorUserId));
     const result = await this.findOperationWithClient(client, input.organizationId, reversalOperationId);
     if (result === undefined) throw new Error('Inventory reversal operation insert returned no row.');
     return result;
@@ -276,11 +277,11 @@ export class PostgresInventoryStore {
     await client.query('INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id,expires_at) VALUES ($1,$2,$3,$4,$5)', [reservationId, input.organizationId, input.orderId ?? null, input.paymentId ?? null, input.expiresAt ?? null]);
     const operationId = randomUUID();
     await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,\'RESERVATION\',$3)', [operationId, input.organizationId, input.actorUserId]);
-    await this.applyBalance(client, input.organizationId, line, quantity, false, true);
+    await this.applyBalance(client, input.organizationId, line, quantity, false, true, false, false, undefined, false, userCommandActor(input.actorUserId));
     await client.query('INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7)', [randomUUID(), input.organizationId, reservationId, input.skuId, input.locationId, quantity, input.unit]);
     await this.insertMovement(client, { organizationId: input.organizationId, operationId, reservationId, line, quantity, movementType: 'RESERVATION' });
     await audit(client, input.organizationId, input.actorUserId, 'inventory.reservation.created', reservationId, input.requestId, { quantity, skuId: input.skuId });
-    await outbox(client, input.organizationId, reservationId, 'inventory.reservation.created', { reservationId, operationId, requestId: input.requestId });
+    await outbox(client, input.organizationId, reservationId, 'inventory.reservation.created', { reservationId, operationId, requestId: input.requestId }, userCommandActor(input.actorUserId));
     const result = await this.findReservationWithClient(client, input.organizationId, reservationId);
     if (result === undefined) throw new Error('Inventory reservation insert returned no row.');
     return result;
@@ -326,27 +327,30 @@ export class PostgresInventoryStore {
     await client.query('INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id) VALUES ($1,$2,$3,$4)', [reservationId, input.organizationId, input.orderId, input.paymentId]);
     await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,reservation_id,actor_user_id) VALUES ($1,$2,\'RESERVATION\',$3,$4)', [operationId, input.organizationId, reservationId, input.actorUserId]);
     for (const line of inventoryLines) {
-      await this.applyBalance(client, input.organizationId, line, line.quantity, false, true);
+      await this.applyBalance(client, input.organizationId, line, line.quantity, false, true, false, false, undefined, false, userCommandActor(input.actorUserId));
       const reservationLineId = randomUUID();
       await client.query('INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7)', [reservationLineId, input.organizationId, reservationId, line.skuId, line.locationId, line.quantity, line.unit]);
       await this.insertMovement(client, { organizationId: input.organizationId, operationId, reservationId, reservationLineId, line, quantity: line.quantity, movementType: 'RESERVATION', onHandDelta: '0.000000', reservedDelta: line.quantity });
     }
     await audit(client, input.organizationId, input.actorUserId, 'inventory.reservation.created', reservationId, input.requestId, { orderId: input.orderId, paymentId: input.paymentId, operationId, lineCount: inventoryLines.length });
-    await outbox(client, input.organizationId, reservationId, 'inventory.reservation.created', { reservationId, operationId, orderId: input.orderId, paymentId: input.paymentId, requestId: input.requestId });
+    await outbox(client, input.organizationId, reservationId, 'inventory.reservation.created', { reservationId, operationId, orderId: input.orderId, paymentId: input.paymentId, requestId: input.requestId }, userCommandActor(input.actorUserId));
     return { reservationId, operationId };
   }
 
   /** Cross-aggregate reservation command owned by Inventory. Callers hold order/payment first. */
   async releaseReservationCommand(client: PoolClient, input: InventoryReleaseCommandInput): Promise<InventoryReleaseCommandResult> {
     const operationType = input.operationType ?? 'RELEASE';
+    assertInventoryCommandActor(input.actor, operationType);
     return this.applyReservationCommand(client, input, operationType);
   }
 
   async issueReservationCommand(client: PoolClient, input: Omit<InventoryReleaseCommandInput, 'operationType' | 'reasonCode'>): Promise<InventoryReleaseCommandResult> {
+    assertInventoryCommandActor(input.actor, 'ISSUE');
     return this.applyReservationCommand(client, input, 'ISSUE');
   }
 
   private async applyReservationCommand(client: PoolClient, input: InventoryReleaseCommandInput, operationType: 'RELEASE' | 'EXPIRY_RELEASE' | 'ISSUE'): Promise<InventoryReleaseCommandResult> {
+    const actor = actorPersistence(input.actor);
     const candidate = await client.query<{ id: string; version: number; status: InventoryReservationRecord['status'] }>(
       'SELECT id,version,status FROM inventory.reservation WHERE organization_id=$1 AND id=$2',
       [input.organizationId, input.reservationId],
@@ -400,8 +404,8 @@ export class PostgresInventoryStore {
 
     const operationId = randomUUID();
     await client.query(
-      'INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,reservation_id,actor_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [operationId, input.organizationId, operationType, input.reasonCode ?? null, input.note ?? null, input.reservationId, input.actorUserId],
+      'INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,reservation_id,actor_kind,actor_user_id,actor_service_principal_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [operationId, input.organizationId, operationType, input.reasonCode ?? null, input.note ?? null, input.reservationId, actor.actorKind, actor.actorUserId, actor.actorServicePrincipalId],
     );
     for (const { line, balance } of preflight.sort((left, right) => `${left.line.location_id}:${left.line.sku_id}`.localeCompare(`${right.line.location_id}:${right.line.sku_id}`))) {
       const onHandDelta = operationType === 'ISSUE' ? `-${line.requested}` : '0.000000';
@@ -429,8 +433,8 @@ export class PostgresInventoryStore {
     const status = compareInventoryQuantities(aggregate.active, '0.000000') > 0 ? compareInventoryQuantities(aggregate.consumed, '0.000000') > 0 ? 'PARTIALLY_CONSUMED' : 'ACTIVE' : operationType === 'EXPIRY_RELEASE' ? 'EXPIRED' : operationType === 'ISSUE' ? 'CONSUMED' : 'RELEASED';
     await client.query('UPDATE inventory.reservation SET status=$3,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$4', [input.organizationId, input.reservationId, status, reservation.version]);
     const action = operationType === 'ISSUE' ? 'issued' : operationType === 'EXPIRY_RELEASE' ? 'expired' : 'released';
-    await audit(client, input.organizationId, input.actorUserId, `inventory.reservation.${action}`, input.reservationId, input.requestId, { operationId, reasonCode: input.reasonCode ?? null });
-    await outbox(client, input.organizationId, input.reservationId, `inventory.reservation.${action}`, { reservationId: input.reservationId, operationId, requestId: input.requestId });
+    await audit(client, input.organizationId, input.actor, `inventory.reservation.${action}`, input.reservationId, input.requestId, { operationId, reasonCode: input.reasonCode ?? null });
+    await outbox(client, input.organizationId, input.reservationId, `inventory.reservation.${action}`, { reservationId: input.reservationId, operationId, requestId: input.requestId }, input.actor);
     return { operationId, reservationId: input.reservationId, reservationVersion: reservation.version + 1, status, lineIds: selected.map((line) => line.id) };
   }
 
@@ -445,13 +449,13 @@ export class PostgresInventoryStore {
     for (const line of lines.rows) {
       const remaining = addInventoryQuantities(addInventoryQuantities(line.quantity, `-${line.released_quantity}`), `-${line.consumed_quantity}`);
       if (compareInventoryQuantities(remaining, '0') <= 0) continue;
-      await this.applyBalance(client, input.organizationId, { skuId: line.sku_id, locationId: line.location_id, quantity: remaining, unit: line.unit }, `-${remaining}`, false, true);
+      await this.applyBalance(client, input.organizationId, { skuId: line.sku_id, locationId: line.location_id, quantity: remaining, unit: line.unit }, `-${remaining}`, false, true, false, false, undefined, false, userCommandActor(input.actorUserId));
       await this.insertMovement(client, { organizationId: input.organizationId, operationId, reservationId: input.reservationId, line: { skuId: line.sku_id, locationId: line.location_id, quantity: remaining, unit: line.unit }, quantity: `-${remaining}`, movementType: 'RELEASE' });
     }
     await client.query('UPDATE inventory.reservation_line SET released_quantity=quantity-consumed_quantity WHERE organization_id=$1 AND reservation_id=$2', [input.organizationId, input.reservationId]);
     await client.query('UPDATE inventory.reservation SET status=\'RELEASED\',version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$3', [input.organizationId, input.reservationId, current.version]);
     await audit(client, input.organizationId, input.actorUserId, 'inventory.reservation.released', input.reservationId, input.requestId, {});
-    await outbox(client, input.organizationId, input.reservationId, 'inventory.reservation.released', { reservationId: input.reservationId, operationId, requestId: input.requestId });
+    await outbox(client, input.organizationId, input.reservationId, 'inventory.reservation.released', { reservationId: input.reservationId, operationId, requestId: input.requestId }, userCommandActor(input.actorUserId));
     const result = await this.findOperationWithClient(client, input.organizationId, operationId); if (result === undefined) throw new Error('Release operation missing.'); return result;
   }
 
@@ -466,7 +470,7 @@ export class PostgresInventoryStore {
     if (compareInventoryQuantities(observedQuantity, reserved) < 0) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
     await client.query('INSERT INTO inventory.observation (id,organization_id,sku_id,location_id,on_hand,reserved,unit,source) VALUES ($1,$2,$3,$4,$5::numeric,$6::numeric,$7,\'COUNT\')', [id, input.organizationId, input.skuId, input.locationId, observedQuantity, reserved, input.unit]);
     await audit(client, input.organizationId, input.actorUserId, 'inventory.observation.created', id, input.requestId, {});
-    await outbox(client, input.organizationId, id, 'inventory.observation.created', { observationId: id, requestId: input.requestId });
+    await outbox(client, input.organizationId, id, 'inventory.observation.created', { observationId: id, requestId: input.requestId }, userCommandActor(input.actorUserId));
     const result = await client.query<ObservationRow>('SELECT id,organization_id,created_at,sku_id,location_id,observed_at,on_hand::text,reserved::text,unit,source,note FROM inventory.observation WHERE id=$1', [id]);
     const row = result.rows[0]; if (row === undefined) throw new Error('Inventory observation insert returned no row.'); return mapObservation(row);
   }
@@ -481,7 +485,7 @@ export class PostgresInventoryStore {
     const id = randomUUID();
     await client.query('INSERT INTO inventory.observation (id,organization_id,sku_id,location_id,on_hand,reserved,unit,source,note,observed_at,actor_user_id,metadata) VALUES ($1,$2,$3,$4,0,0,$5,\'INTEGRATION\',$6,$7::timestamptz,$8,$9::jsonb)', [id, input.organizationId, input.skuId, location.id, sku.unit, input.note.trim(), input.observedAt, input.actorUserId, JSON.stringify({ availabilityStatus: input.availabilityStatus })]);
     await audit(client, input.organizationId, input.actorUserId, 'inventory.observation.created', id, input.requestId, { availabilityStatus: input.availabilityStatus });
-    await outbox(client, input.organizationId, id, 'inventory.observation.created', { observationId: id, requestId: input.requestId });
+    await outbox(client, input.organizationId, id, 'inventory.observation.created', { observationId: id, requestId: input.requestId }, userCommandActor(input.actorUserId));
     const result = await client.query<ObservationRow>('SELECT id,organization_id,created_at,sku_id,location_id,observed_at,on_hand::text,reserved::text,unit,source,note FROM inventory.observation WHERE organization_id=$1 AND id=$2', [input.organizationId, id]);
     const row = result.rows[0]; if (row === undefined) throw new Error('Simple inventory observation insert returned no row.'); return mapObservation(row);
   }
@@ -499,7 +503,7 @@ export class PostgresInventoryStore {
     for (const line of sorted) await client.query('SELECT id FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 FOR UPDATE', [organizationId, line.skuId, line.locationId]);
   }
 
-  private async applyBalance(client: PoolClient, organizationId: string, line: InventoryLine, delta: string, issue: boolean, reserve = false, reversal = false, nonReservation = false, reversalResourceId?: string, v2 = false): Promise<void> {
+  private async applyBalance(client: PoolClient, organizationId: string, line: InventoryLine, delta: string, issue: boolean, reserve = false, reversal = false, nonReservation = false, reversalResourceId?: string, v2 = false, actor?: CommandActor): Promise<void> {
     const current = await client.query<{ id: string; on_hand: string; reserved: string; below_threshold: boolean; low_stock_threshold: string }>('SELECT b.id,b.on_hand::text,b.reserved::text,b.below_threshold,s.low_stock_threshold::text FROM inventory.balance b JOIN catalog.sku s ON s.organization_id=b.organization_id AND s.id=b.sku_id WHERE b.organization_id=$1 AND b.sku_id=$2 AND b.location_id=$3 FOR UPDATE', [organizationId, line.skuId, line.locationId]);
     const row = current.rows[0]; if (row === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     const newOnHand = reserve ? row.on_hand : addInventoryQuantities(row.on_hand, delta);
@@ -515,7 +519,7 @@ export class PostgresInventoryStore {
     const oldBelowThreshold = row.below_threshold || compareInventoryQuantities(oldAvailable, row.low_stock_threshold) < 0;
     const newBelowThreshold = compareInventoryQuantities(available, row.low_stock_threshold) < 0;
     await client.query('UPDATE inventory.balance SET on_hand=$4::numeric,reserved=$5::numeric,below_threshold=$6,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3', [organizationId, line.skuId, line.locationId, newOnHand, newReserved, newBelowThreshold]);
-    if (oldBelowThreshold !== newBelowThreshold) await outbox(client, organizationId, row.id, newBelowThreshold ? 'InventoryLowStockCrossed' : 'InventoryLowStockRecovered', { balanceId: row.id, skuId: line.skuId, locationId: line.locationId, available, threshold: row.low_stock_threshold, state: newBelowThreshold ? 'BELOW_THRESHOLD' : 'ABOVE_OR_EQUAL_THRESHOLD' });
+    if (oldBelowThreshold !== newBelowThreshold) await outbox(client, organizationId, row.id, newBelowThreshold ? 'InventoryLowStockCrossed' : 'InventoryLowStockRecovered', { balanceId: row.id, skuId: line.skuId, locationId: line.locationId, available, threshold: row.low_stock_threshold, state: newBelowThreshold ? 'BELOW_THRESHOLD' : 'ABOVE_OR_EQUAL_THRESHOLD' }, actor);
   }
 
   private async insertMovement(client: PoolClient, input: { organizationId: string; operationId: string; reservationId?: string; reservationLineId?: string; line: InventoryLine; quantity: string; movementType: InventoryMovementRecord['movementType']; onHandDelta?: string; reservedDelta?: string }): Promise<void> {
@@ -555,5 +559,12 @@ function mapObservation(row: ObservationRow): InventoryObservationRecord { retur
 function operationVersionConflict(operationId: string, version: number): DomainProblemError { return new DomainProblemError('VERSION_CONFLICT', 409, { currentVersion: version, currentEtag: `"v${version}"`, resourceHref: `/api/v1/inventory/operations/${operationId}` }); }
 function reservationVersionConflict(reservationId: string, version: number): DomainProblemError { return new DomainProblemError('VERSION_CONFLICT', 409, { currentVersion: version, currentEtag: `"v${version}"`, resourceHref: `/api/v1/inventory/reservations/${reservationId}` }); }
 function reversalNotAllowed(operationId: string, operationType: string, currentStatus: string, v2 = false): DomainProblemError { return new DomainProblemError('REVERSAL_NOT_ALLOWED', 409, { operationId, operationType, currentStatus, ...(v2 ? { kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: operationId, currentState: currentStatus } : {}) }); }
-async function audit(client: PoolClient, organizationId: string, actorUserId: string, action: string, resourceId: string, requestId: string, after: Record<string, unknown>): Promise<void> { await client.query('INSERT INTO audit.audit_event (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,after_summary) VALUES ($1,$2,$3,$4,\'INVENTORY\',$5,\'SUCCEEDED\',$6,$7::jsonb)', [randomUUID(), organizationId, actorUserId, action, resourceId, requestId, JSON.stringify(after)]); }
-async function outbox(client: PoolClient, organizationId: string, aggregateId: string, eventType: string, payload: Record<string, unknown>): Promise<void> { await client.query('INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload) VALUES ($1,$2,\'INVENTORY\',$3,$4,$5::jsonb)', [randomUUID(), organizationId, aggregateId, eventType, JSON.stringify(payload)]); }
+async function audit(client: PoolClient, organizationId: string, actorInput: CommandActor | string, action: string, resourceId: string, requestId: string, after: Record<string, unknown>): Promise<void> {
+  const actor = actorPersistence(typeof actorInput === 'string' ? userCommandActor(actorInput) : actorInput);
+  await client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,actor_user_id,actor_service_principal_id,action,resource_type,resource_id,outcome,request_id,after_summary) VALUES ($1,$2,$3,$4,$5,$6,\'INVENTORY\',$7,\'SUCCEEDED\',$8,$9::jsonb)', [randomUUID(), organizationId, actor.actorKind, actor.actorUserId, actor.actorServicePrincipalId, action, resourceId, requestId, JSON.stringify(after)]);
+}
+async function outbox(client: PoolClient, organizationId: string, aggregateId: string, eventType: string, payload: Record<string, unknown>, actorInput?: CommandActor | string): Promise<void> {
+  const actor = actorInput === undefined ? undefined : actorPersistence(typeof actorInput === 'string' ? userCommandActor(actorInput) : actorInput);
+  const enrichedPayload = actor === undefined || payload.actor !== undefined ? payload : { ...payload, actor: actor.outboxActor };
+  await client.query('INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload) VALUES ($1,$2,\'INVENTORY\',$3,$4,$5::jsonb)', [randomUUID(), organizationId, aggregateId, eventType, JSON.stringify(enrichedPayload)]);
+}

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { userCommandActor } from '../../../common/security/command-actor.js';
 import { createCursor, parseCursor, parsePageSize, parseSort } from '../../../common/http/cursor.js';
 import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { assertPaymentDutiesSeparated, assertPaymentReviewTransition, type PaymentStatus } from '../domain/receivables.js';
@@ -130,7 +131,7 @@ export class PostgresReceivablesStore {
     const reservations = await client.query<{ id: string; version: number }>('SELECT id,version FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$2 AND status IN (\'ACTIVE\',\'PARTIALLY_CONSUMED\') ORDER BY id', [input.organizationId, payment.id]);
     for (const reservation of reservations.rows) await this.inventoryOwner.releaseReservationCommand(client, {
       organizationId: input.organizationId,
-      actorUserId: input.actorUserId,
+      actor: userCommandActor(input.actorUserId),
       requestId: input.requestId,
       reservationId: reservation.id,
       expectedVersion: reservation.version,
