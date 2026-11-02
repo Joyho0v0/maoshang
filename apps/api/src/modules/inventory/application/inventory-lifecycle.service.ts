@@ -169,7 +169,7 @@ export class InventoryLifecycleService {
         active_reserved: string;
       }>(query, [organizationId])).rows;
       const result = buildReconciliationResult(rows);
-      if (run !== undefined && this.observability !== undefined) await this.observability.recordReconciliationBatch(client, run, { checked: result.checked, mismatches: result.mismatches.map((mismatch) => ({ runId: run.runId, ...mismatch })) });
+      if (run !== undefined && this.observability !== undefined) await this.observability.recordReconciliationBatch(client, run, { checked: result.checked, fullMismatchCount: result.mismatches.length, mismatches: result.mismatches.map((mismatch) => ({ runId: run.runId, ...mismatch })) });
       await client.query('COMMIT');
       return result;
     } catch (error) {

@@ -6,6 +6,7 @@ import {
 import {
   ControlledInventoryLifecycleAlertSink,
   DisabledInventoryLifecycleAlertSink,
+  InventoryLifecycleAlertProcessor,
 } from '../../apps/worker/src/inventory-lifecycle-alert-processor.js';
 import { type AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
 
@@ -46,5 +47,23 @@ describe('inventory lifecycle observability application boundary', () => {
     await expect(controlled.deliver(event)).resolves.toBeUndefined();
     expect(controlled.delivered).toEqual([event]);
     await expect(new DisabledInventoryLifecycleAlertSink().deliver(event)).rejects.toMatchObject({ code: 'ALERT_SINK_UNAVAILABLE' });
+  });
+
+  it('fences durable alert delivery and records failed attempts before retry', async () => {
+    const delivered: string[] = [];
+    const delivery = {
+      beginAlertDelivery: async () => true,
+      markAlertDeliveryPublished: async (id: string) => { delivered.push(`published:${id}`); },
+      markAlertDeliveryFailed: async (id: string) => { delivered.push(`failed:${id}`); },
+    };
+    const event = { id: 'event-2', topic: 'inventory.lifecycle.alert.opened', payload: { alertEventId: 'alert-2' } };
+    const processor = new InventoryLifecycleAlertProcessor(new ControlledInventoryLifecycleAlertSink(), delivery);
+    await processor.process(event);
+    expect(delivered).toEqual(['published:alert-2']);
+
+    const failedProcessor = new InventoryLifecycleAlertProcessor({ deliver: async () => { throw new Error('sink down'); } }, delivery);
+    await expect(failedProcessor.process(event)).rejects.toThrow('sink down');
+    expect(delivered).toEqual(['published:alert-2', 'failed:alert-2']);
+    await expect(processor.process({ ...event, payload: {} })).rejects.toMatchObject({ code: 'ALERT_SINK_UNAVAILABLE' });
   });
 });

@@ -3,6 +3,7 @@ import { AuthorizationDeniedError, type AuthorizationPrincipal } from '../../ide
 
 export type LifecycleRunKind = 'EXPIRY' | 'RECONCILIATION';
 export type LifecycleRunStatus = 'RUNNING' | 'SUCCEEDED' | 'UNHEALTHY' | 'FAILED';
+export type LifecycleAlertDeliveryStatus = 'PENDING' | 'CLAIMED' | 'PUBLISHED' | 'FAILED';
 export type LifecycleFailureCode =
   | 'SERVICE_PRINCIPAL_MISSING'
   | 'SERVICE_PRINCIPAL_DISABLED'
@@ -22,6 +23,21 @@ export interface LifecycleRunClaim {
   servicePrincipalId: string;
   ownerToken: Buffer;
 }
+
+export interface LifecycleRunReplay {
+  replayed: true;
+  runId: string;
+  organizationId: string;
+  runKind: LifecycleRunKind;
+  workerRunId: string;
+  requestId: string;
+  servicePrincipalId: string | null;
+  status: Exclude<LifecycleRunStatus, 'RUNNING'>;
+  failureCode: LifecycleFailureCode | null;
+  details: Record<string, unknown>;
+}
+
+export type LifecycleRunBeginResult = LifecycleRunClaim | LifecycleRunReplay;
 
 export interface LifecycleRunStateView {
   organizationId: string;
@@ -63,6 +79,7 @@ export interface LifecycleRunBatchView {
   skipped: number | null;
   checked: number | null;
   mismatchCount: number | null;
+  fullMismatchCount: number | null;
   detailsTruncated: boolean;
   failureCode: LifecycleFailureCode | null;
   startedAt: string;
@@ -95,12 +112,17 @@ export interface LifecycleIncidentView {
   lastSeenAt: string;
   resolvedAt: string | null;
   nextNotificationAt: string | null;
+  lastDeliveryStatus: LifecycleAlertDeliveryStatus | null;
+  lastDeliveryAttempts: number | null;
+  lastDeliveryError: string | null;
+  lastPublishedAt: string | null;
 }
 
 export interface LifecycleRunDetails extends LifecycleRunView {
   batches: readonly LifecycleRunBatchView[];
   mismatches: readonly LifecycleMismatchView[];
   incidents: readonly LifecycleIncidentView[];
+  mismatchNextCursor: { observedAt: string; balanceId: string } | null;
 }
 
 export interface ExpiryBatchInput {
@@ -111,6 +133,7 @@ export interface ExpiryBatchInput {
 
 export interface LifecycleReconciliationBatchInput {
   checked: number;
+  fullMismatchCount: number;
   mismatches: readonly Omit<LifecycleMismatchView, 'observedAt'>[];
   detailsTruncated?: boolean;
 }
@@ -141,17 +164,20 @@ export interface LifecycleFinishInput {
 }
 
 export interface InventoryLifecycleObservabilityStore {
-  beginRun(input: LifecycleBeginInput): Promise<LifecycleRunClaim>;
+  beginRun(input: LifecycleBeginInput): Promise<LifecycleRunBeginResult>;
   recordDiscoveryFailure(input: LifecycleDiscoveryFailureInput): Promise<void>;
   recordExpiryBatch(client: PoolClient, claim: LifecycleRunClaim, input: ExpiryBatchInput): Promise<void>;
   recordReconciliationBatch(client: PoolClient, claim: LifecycleRunClaim, input: LifecycleReconciliationBatchInput): Promise<void>;
   heartbeat(claim: LifecycleRunClaim): Promise<void>;
   finishRun(input: LifecycleFinishInput): Promise<void>;
+  beginAlertDelivery(eventId: string): Promise<boolean>;
+  markAlertDeliveryPublished(eventId: string): Promise<void>;
+  markAlertDeliveryFailed(eventId: string, error: unknown): Promise<void>;
   retain(input: { organizationId?: string; mismatchDays: number; terminalDays: number; limit: number }): Promise<{ mismatches: number; runs: number }>;
   getState(organizationId: string, runKind: LifecycleRunKind): Promise<LifecycleRunStateView | undefined>;
   listRuns(input: { organizationId: string; runKind?: LifecycleRunKind; limit: number; after?: { startedAt: string; id: string } }): Promise<readonly LifecycleRunView[]>;
-  getRun(input: { organizationId: string; runId: string; mismatchLimit: number }): Promise<LifecycleRunDetails | undefined>;
-  listIncidents(input: { organizationId: string; status?: 'OPEN' | 'RESOLVED'; limit: number }): Promise<readonly LifecycleIncidentView[]>;
+  getRun(input: { organizationId: string; runId: string; mismatchLimit: number; mismatchAfter?: { observedAt: string; balanceId: string } }): Promise<LifecycleRunDetails | undefined>;
+  listIncidents(input: { organizationId: string; status?: 'OPEN' | 'RESOLVED'; limit: number; after?: { lastSeenAt: string; id: string } }): Promise<readonly LifecycleIncidentView[]>;
 }
 
 export class LifecycleRunAlreadyRunningError extends Error {
@@ -172,6 +198,24 @@ export class LifecycleRunOwnershipLostError extends Error {
   }
 }
 
+export class LifecycleRunReplayConflictError extends Error {
+  readonly code = 'LIFECYCLE_RUN_REPLAY_CONFLICT' as const;
+
+  constructor() {
+    super('The worker run was already used with a different request.');
+    this.name = 'LifecycleRunReplayConflictError';
+  }
+}
+
+export class LifecycleRunFinalizationConflictError extends Error {
+  readonly code = 'LIFECYCLE_RUN_FINALIZATION_CONFLICT' as const;
+
+  constructor() {
+    super('The lifecycle run already has a different terminal result.');
+    this.name = 'LifecycleRunFinalizationConflictError';
+  }
+}
+
 export class InventoryLifecycleOpsQueryService {
   constructor(private readonly store: InventoryLifecycleObservabilityStore) {}
 
@@ -185,12 +229,15 @@ export class InventoryLifecycleOpsQueryService {
     return this.store.listRuns({ ...input, limit: Math.max(1, Math.min(100, input.limit ?? 50)) });
   }
 
-  getRun(principal: AuthorizationPrincipal, organizationId: string, runId: string, mismatchLimit = 100): Promise<LifecycleRunDetails | undefined> {
+  getRun(principal: AuthorizationPrincipal, organizationId: string, runId: string, mismatchLimit = 100, mismatchAfter?: { observedAt: string; balanceId: string }): Promise<LifecycleRunDetails | undefined> {
     this.assertRead(principal, organizationId);
-    return this.store.getRun({ organizationId, runId, mismatchLimit: Math.max(1, Math.min(1000, mismatchLimit)) });
+    const input = { organizationId, runId, mismatchLimit: Math.max(1, Math.min(1000, mismatchLimit)) };
+    return mismatchAfter === undefined
+      ? this.store.getRun(input)
+      : this.store.getRun({ ...input, mismatchAfter });
   }
 
-  listIncidents(principal: AuthorizationPrincipal, input: { organizationId: string; status?: 'OPEN' | 'RESOLVED'; limit?: number }): Promise<readonly LifecycleIncidentView[]> {
+  listIncidents(principal: AuthorizationPrincipal, input: { organizationId: string; status?: 'OPEN' | 'RESOLVED'; limit?: number; after?: { lastSeenAt: string; id: string } }): Promise<readonly LifecycleIncidentView[]> {
     this.assertRead(principal, input.organizationId);
     return this.store.listIncidents({ ...input, limit: Math.max(1, Math.min(100, input.limit ?? 50)) });
   }

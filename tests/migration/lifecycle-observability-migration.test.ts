@@ -17,6 +17,7 @@ const MIGRATIONS = [
   '011_inventory_service_principal_actor.sql',
   '012_inventory_service_principal_actor_hardening.sql',
   '013_inventory_lifecycle_observability.sql',
+  '014_inventory_lifecycle_observability_hardening.sql',
 ] as const;
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -55,6 +56,7 @@ describe('013 inventory lifecycle observability migration', () => {
     const organizationId = '00000000-0000-4000-8000-000000000d01';
     const userId = '00000000-0000-4000-8000-000000000d02';
     const runId = '00000000-0000-4000-8000-000000000d03';
+    const reconciliationRunId = '00000000-0000-4000-8000-000000000d13';
     const runRequestId = '00000000-0000-4000-8000-000000000d04';
     const workerRunId = '00000000-0000-4000-8000-000000000d05';
     const batchId = '00000000-0000-4000-8000-000000000d06';
@@ -64,6 +66,7 @@ describe('013 inventory lifecycle observability migration', () => {
     const incidentId = '00000000-0000-4000-8000-000000000d0a';
     const alertEventId = '00000000-0000-4000-8000-000000000d0b';
     const outboxId = '00000000-0000-4000-8000-000000000d0c';
+    const secondOrganizationId = '00000000-0000-4000-8000-000000000d14';
     try {
       await client.connect();
       await applyMigrations(client);
@@ -77,18 +80,32 @@ describe('013 inventory lifecycle observability migration', () => {
       await client.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,unit) VALUES ($1,$2,$3,$4,'PCS')`, [balanceId, organizationId, skuId, locationId]);
       await client.query(`INSERT INTO inventory.lifecycle_run_state (organization_id,run_kind) VALUES ($1,'EXPIRY')`, [organizationId]);
       await client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,status,started_at,completed_at) VALUES ($1,$2,'EXPIRY',$3,$4,$5,'SUCCEEDED',clock_timestamp(),clock_timestamp())`, [runId, organizationId, workerRunId, runRequestId, principal.id]);
+      await client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,status,started_at,completed_at) VALUES ($1,$2,'RECONCILIATION',$3,$4,$5,'SUCCEEDED',clock_timestamp(),clock_timestamp())`, [reconciliationRunId, organizationId, randomUUID(), randomUUID(), principal.id]);
       await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,examined,released,skipped) VALUES ($1,$2,$3,'EXPIRY',1,'SUCCEEDED',2,1,1)`, [batchId, organizationId, runId]);
-      await client.query(`INSERT INTO inventory.lifecycle_reconciliation_mismatch (organization_id,run_id,balance_id,sku_id,location_id,actual_on_hand,expected_on_hand,actual_reserved,movement_reserved,active_reserved) VALUES ($1,$2,$3,$4,$5,2,1,1,0,1)`, [organizationId, runId, balanceId, skuId, locationId]);
+      await client.query(`INSERT INTO inventory.lifecycle_reconciliation_mismatch (organization_id,run_id,balance_id,sku_id,location_id,actual_on_hand,expected_on_hand,actual_reserved,movement_reserved,active_reserved) VALUES ($1,$2,$3,$4,$5,2,1,1,0,1)`, [organizationId, reconciliationRunId, balanceId, skuId, locationId]);
       await client.query(`INSERT INTO inventory.lifecycle_alert_incident (id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,first_seen_at,last_seen_at,next_notification_at) VALUES ($1,$2,'RECONCILIATION_MISMATCH','org:obs','OPEN','ERROR',1,1,clock_timestamp(),clock_timestamp(),clock_timestamp())`, [incidentId, organizationId]);
       await client.query(`INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload) VALUES ($1,$2,'INVENTORY_LIFECYCLE',$3,'inventory.lifecycle.alert.opened','{}'::jsonb)`, [outboxId, organizationId, incidentId]);
-      await client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,run_id,outbox_event_id,sequence,transition,payload) VALUES ($1,$2,$3,$4,$5,1,'OPENED','{}'::jsonb)`, [alertEventId, organizationId, incidentId, runId, outboxId]);
+      await client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,run_id,run_kind,outbox_event_id,sequence,transition,payload) VALUES ($1,$2,$3,$4,'EXPIRY',$5,1,'OPENED','{}'::jsonb)`, [alertEventId, organizationId, incidentId, runId, outboxId]);
       const tables = await client.query<{ table_name: string }>(`SELECT table_name FROM information_schema.tables WHERE table_schema='inventory' AND table_name = ANY($1::text[]) ORDER BY table_name`, [['lifecycle_alert_event', 'lifecycle_alert_incident', 'lifecycle_reconciliation_mismatch', 'lifecycle_run', 'lifecycle_run_batch', 'lifecycle_run_state']]);
       expect(tables.rows.map((row) => row.table_name)).toEqual(['lifecycle_alert_event', 'lifecycle_alert_incident', 'lifecycle_reconciliation_mismatch', 'lifecycle_run', 'lifecycle_run_batch', 'lifecycle_run_state']);
-      const indexes = await client.query<{ indexname: string }>(`SELECT indexname FROM pg_indexes WHERE schemaname='inventory' AND indexname = ANY($1::text[]) ORDER BY indexname`, [['inventory_lifecycle_run_keyset_idx', 'inventory_lifecycle_run_state_claim_idx', 'inventory_lifecycle_mismatch_balance_idx', 'inventory_lifecycle_alert_open_idx', 'inventory_lifecycle_alert_event_idx']]);
-      expect(indexes.rows.map((row) => row.indexname)).toEqual(['inventory_lifecycle_alert_event_idx', 'inventory_lifecycle_alert_open_idx', 'inventory_lifecycle_mismatch_balance_idx', 'inventory_lifecycle_run_keyset_idx', 'inventory_lifecycle_run_state_claim_idx']);
+      const indexes = await client.query<{ indexname: string }>(`SELECT indexname FROM pg_indexes WHERE schemaname='inventory' AND indexname = ANY($1::text[]) ORDER BY indexname`, [['inventory_lifecycle_run_keyset_idx', 'inventory_lifecycle_run_state_claim_idx', 'inventory_lifecycle_mismatch_balance_idx', 'inventory_lifecycle_alert_open_idx', 'inventory_lifecycle_alert_event_idx', 'inventory_lifecycle_run_service_principal_idx', 'inventory_lifecycle_mismatch_run_keyset_idx', 'inventory_lifecycle_alert_event_outbox_idx']]);
+      expect(indexes.rows.map((row) => row.indexname)).toEqual(['inventory_lifecycle_alert_event_idx', 'inventory_lifecycle_alert_event_outbox_idx', 'inventory_lifecycle_alert_open_idx', 'inventory_lifecycle_mismatch_balance_idx', 'inventory_lifecycle_mismatch_run_keyset_idx', 'inventory_lifecycle_run_keyset_idx', 'inventory_lifecycle_run_service_principal_idx', 'inventory_lifecycle_run_state_claim_idx']);
+      const childIndex = await client.query<{ indexname: string; predicate: string | null }>(`SELECT c.relname AS indexname, pg_get_expr(i.indpred, i.indrelid) AS predicate FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname = ANY($1::text[]) ORDER BY c.relname`, [['inventory_lifecycle_alert_event_incident_idx', 'inventory_lifecycle_alert_event_outbox_idx', 'inventory_lifecycle_alert_event_run_idx', 'inventory_lifecycle_mismatch_location_idx', 'inventory_lifecycle_mismatch_sku_idx', 'inventory_lifecycle_run_service_principal_idx', 'inventory_lifecycle_run_state_active_idx']]);
+      expect(childIndex.rows).toHaveLength(7);
+      expect(childIndex.rows.every((row) => row.predicate === null)).toBe(true);
       await expect(client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,status,started_at) VALUES ($1,$2,'EXPIRY',$3,$4,'RUNNING',clock_timestamp())`, [randomUUID(), organizationId, randomUUID(), randomUUID()])).rejects.toMatchObject({ code: '23514' });
       await expect(client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,status,started_at) VALUES ($1,$2,'EXPIRY',$3,$4,$5,'RUNNING',clock_timestamp())`, [randomUUID(), organizationId, randomUUID(), randomUUID(), randomUUID()])).rejects.toMatchObject({ code: '23503' });
+      await expect(client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,status,failure_code,started_at,completed_at) VALUES ($1,$2,'EXPIRY',$3,$4,$5,'SUCCEEDED','EXPIRY_EXECUTION_FAILED',clock_timestamp(),clock_timestamp())`, [randomUUID(), organizationId, randomUUID(), randomUUID(), principal.id])).rejects.toMatchObject({ code: '23514' });
+      await expect(client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,status,started_at,completed_at) VALUES ($1,$2,'EXPIRY',$3,$4,$5,'FAILED',clock_timestamp(),clock_timestamp())`, [randomUUID(), organizationId, randomUUID(), randomUUID(), principal.id])).rejects.toMatchObject({ code: '23514' });
+      await expect(client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,status,failure_code,started_at,completed_at) VALUES ($1,$2,'EXPIRY',$3,$4,$5,'FAILED','RECONCILIATION_MISMATCH',clock_timestamp(),clock_timestamp())`, [randomUUID(), organizationId, randomUUID(), randomUUID(), principal.id])).rejects.toMatchObject({ code: '23514' });
+      await expect(client.query(`UPDATE inventory.lifecycle_run_state SET active_run_id=$3,claim_owner_token=$4,claim_expires_at=clock_timestamp()+interval '1 minute' WHERE organization_id=$1 AND run_kind=$2`, [organizationId, 'EXPIRY', randomUUID(), Buffer.alloc(32, 1)])).rejects.toMatchObject({ code: '23503' });
+      await expect(client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,examined,released,skipped) VALUES ($1,$2,$3,'EXPIRY',9,'SUCCEEDED',0,0,0)`, [randomUUID(), organizationId, reconciliationRunId])).rejects.toMatchObject({ code: '23503' });
+      await client.query(`INSERT INTO org.organization (id,code,name) VALUES ($1,'OBS-ORG-2','Observability 2')`, [secondOrganizationId]);
+      const secondIncidentId = randomUUID();
+      await client.query(`INSERT INTO inventory.lifecycle_alert_incident (id,organization_id,alert_type,subject_key,status,severity) VALUES ($1,$2,'STALE_LEASE','org:obs-2','OPEN','WARNING')`, [secondIncidentId, secondOrganizationId]);
+      await expect(client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,run_id,run_kind,outbox_event_id,sequence,transition,payload) VALUES ($1,$2,$3,$4,'EXPIRY',$5,1,'OPENED','{}'::jsonb)`, [randomUUID(), organizationId, secondIncidentId, runId, outboxId])).rejects.toMatchObject({ code: '23503' });
       await client.query(await readFile(new URL('../../packages/database/migrations/013_inventory_lifecycle_observability.sql', import.meta.url), 'utf8'));
+      await client.query(await readFile(new URL('../../packages/database/migrations/014_inventory_lifecycle_observability_hardening.sql', import.meta.url), 'utf8'));
       const afterUpUp = await client.query<{ count: string }>(`SELECT count(*)::text AS count FROM pg_tables WHERE schemaname='inventory' AND tablename='lifecycle_run'`);
       expect(afterUpUp.rows).toEqual([{ count: '1' }]);
     } finally {
@@ -112,7 +129,7 @@ describe('013 inventory lifecycle observability migration', () => {
     const blocker = new pg.Client({ connectionString: database });
     try {
       await client.connect();
-      await applyMigrations(client, MIGRATIONS.slice(0, -1));
+      await applyMigrations(client, MIGRATIONS.slice(0, -2));
       await blocker.connect();
       await blocker.query('BEGIN');
       await blocker.query('LOCK TABLE org.organization IN ACCESS EXCLUSIVE MODE');
@@ -120,6 +137,39 @@ describe('013 inventory lifecycle observability migration', () => {
       await client.query('ROLLBACK');
       const tables = await client.query<{ table_name: string }>(`SELECT table_name FROM information_schema.tables WHERE table_schema='inventory' AND table_name LIKE 'lifecycle_%'`);
       expect(tables.rows).toEqual([]);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      await blocker.end().catch(() => undefined);
+      await client.end().catch(() => undefined);
+      const cleanup = new pg.Client({ connectionString: adminUrlFor(databaseUrl) });
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+      await cleanup.end();
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('rolls back successor 014 entirely when its lock preflight times out', async () => {
+    if (databaseUrl === undefined) return;
+    const databaseName = `be_imp_05_obs_014_lock_${process.pid}_${randomUUID().slice(0, 8)}`.slice(0, 63);
+    const admin = new pg.Client({ connectionString: adminUrlFor(databaseUrl) });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+    await admin.end();
+    const database = databaseUrlFor(databaseUrl, databaseName);
+    const client = new pg.Client({ connectionString: database });
+    const blocker = new pg.Client({ connectionString: database });
+    try {
+      await client.connect();
+      await applyMigrations(client, MIGRATIONS.slice(0, -1));
+      await blocker.connect();
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE org.organization IN ACCESS EXCLUSIVE MODE');
+      await expect(client.query(await readFile(new URL('../../packages/database/migrations/014_inventory_lifecycle_observability_hardening.sql', import.meta.url), 'utf8'))).rejects.toMatchObject({ code: '55P03' });
+      await client.query('ROLLBACK');
+      const columns = await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_schema='inventory' AND table_name='lifecycle_run_batch' AND column_name='full_mismatch_count'`);
+      expect(columns.rows).toEqual([]);
+      const constraints = await client.query<{ constraint_name: string }>(`SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema='inventory' AND constraint_name='lifecycle_run_terminal_shape_check'`);
+      expect(constraints.rows).toEqual([]);
     } finally {
       await blocker.query('ROLLBACK').catch(() => undefined);
       await blocker.end().catch(() => undefined);

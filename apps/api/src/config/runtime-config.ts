@@ -4,6 +4,7 @@ export interface RuntimeConfig {
   nodeEnv: RuntimeEnvironment;
   databaseUrl: string;
   sessionSecret: string;
+  inventoryLifecycleAlertSink?: 'CONTROLLED';
 }
 
 export function loadRuntimeConfig(env: Record<string, string | undefined> = process.env): RuntimeConfig {
@@ -13,7 +14,9 @@ export function loadRuntimeConfig(env: Record<string, string | undefined> = proc
   if (databaseUrl === undefined || databaseUrl.length === 0) throw new Error('DATABASE_URL is required.');
   const sessionSecret = env.SESSION_SECRET;
   if (sessionSecret === undefined || sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters.');
-  return { nodeEnv, databaseUrl, sessionSecret };
+  const inventoryLifecycleAlertSink = env.INVENTORY_LIFECYCLE_ALERT_SINK;
+  if (inventoryLifecycleAlertSink !== undefined && inventoryLifecycleAlertSink !== 'CONTROLLED') throw new Error('INVENTORY_LIFECYCLE_ALERT_SINK must be CONTROLLED when configured.');
+  return { nodeEnv, databaseUrl, sessionSecret, ...(inventoryLifecycleAlertSink === undefined ? {} : { inventoryLifecycleAlertSink }) };
 }
 
 function isRuntimeEnvironment(value: string | undefined): value is RuntimeEnvironment {

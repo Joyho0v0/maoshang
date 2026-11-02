@@ -94,6 +94,7 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
         { run_kind: 'RECONCILIATION', status: 'SUCCEEDED' },
       ]));
       const lease = await observability.beginRun({ organizationId: readyOrg, runKind: 'EXPIRY', workerRunId: '00000000-0000-4000-8000-000000000ae1', requestId: '00000000-0000-4000-8000-000000000ae2', servicePrincipalId: principalByOrg.get(readyOrg)! });
+      if ('replayed' in lease) throw new Error('expected a fresh lifecycle claim');
       await expect(observability.beginRun({ organizationId: readyOrg, runKind: 'EXPIRY', workerRunId: '00000000-0000-4000-8000-000000000ae3', requestId: '00000000-0000-4000-8000-000000000ae4', servicePrincipalId: principalByOrg.get(readyOrg)! })).rejects.toBeInstanceOf(LifecycleRunAlreadyRunningError);
       await expect(observability.heartbeat({ ...lease, ownerToken: Buffer.alloc(32, 9) })).rejects.toBeInstanceOf(LifecycleRunOwnershipLostError);
       await observability.finishRun({ claim: lease, status: 'SUCCEEDED' });
@@ -154,6 +155,101 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       await expect(identity.findUserForProvider('LOCAL_PASSWORD', { subject: readyPrincipal })).resolves.toBeUndefined();
       const internalAudit = await identity.listInternalAuditEvents({ organizationId: readyOrg });
       expect(internalAudit.some((event) => event.actor.kind === 'SERVICE' && event.actor.servicePrincipalId === readyPrincipal)).toBe(true);
+
+      const replayInput = { organizationId: readyOrg, runKind: 'EXPIRY' as const, workerRunId: '00000000-0000-4000-8000-000000000b01', requestId: '00000000-0000-4000-8000-000000000b02', servicePrincipalId: readyPrincipal };
+      const replayClaim = await observability.beginRun(replayInput);
+      if ('replayed' in replayClaim) throw new Error('expected a new replay test claim');
+      await observability.finishRun({ claim: replayClaim, status: 'SUCCEEDED' });
+      const replay = await observability.beginRun(replayInput);
+      expect(replay).toEqual(expect.objectContaining({ replayed: true, status: 'SUCCEEDED', failureCode: null, runId: replayClaim.runId }));
+      await expect(pool.query<{ failure_code: string | null }>('SELECT failure_code FROM inventory.lifecycle_run WHERE id=$1', [replayClaim.runId])).resolves.toMatchObject({ rows: [{ failure_code: null }] });
+
+      const staleInput = { organizationId: readyOrg, runKind: 'EXPIRY' as const, workerRunId: '00000000-0000-4000-8000-000000000b03', requestId: '00000000-0000-4000-8000-000000000b04', servicePrincipalId: readyPrincipal };
+      const staleClaim = await observability.beginRun(staleInput);
+      if ('replayed' in staleClaim) throw new Error('expected a new stale-lease claim');
+      await pool.query('UPDATE inventory.lifecycle_run_state SET claim_expires_at=clock_timestamp()-interval \'1 second\' WHERE organization_id=$1 AND run_kind=\'EXPIRY\' AND active_run_id=$2', [readyOrg, staleClaim.runId]);
+      const replacement = await observability.beginRun({ ...staleInput, workerRunId: '00000000-0000-4000-8000-000000000b05', requestId: '00000000-0000-4000-8000-000000000b06' });
+      if ('replayed' in replacement) throw new Error('expected a replacement claim after lease expiry');
+      await expect(pool.query<{ count: string }>(`SELECT count(*)::text AS count FROM inventory.lifecycle_alert_event WHERE organization_id=$1 AND transition='OPENED' AND payload->>'alertType'='STALE_LEASE'`, [readyOrg])).resolves.toMatchObject({ rows: [{ count: '1' }] });
+      await observability.finishRun({ claim: replacement, status: 'SUCCEEDED' });
+
+      const deliveryEvents = await pool.query<{ id: string }>(`SELECT id FROM inventory.lifecycle_alert_event WHERE organization_id=$1 AND payload->>'alertType'='STALE_LEASE' ORDER BY sequence`, [readyOrg]);
+      for (const event of deliveryEvents.rows) {
+        await expect(observability.beginAlertDelivery(event.id)).resolves.toBe(true);
+        await observability.markAlertDeliveryFailed(event.id, new Error('controlled sink down'));
+        await pool.query('UPDATE inventory.lifecycle_alert_event SET next_attempt_at=clock_timestamp()-interval \'1 second\' WHERE id=$1', [event.id]);
+        await expect(observability.beginAlertDelivery(event.id)).resolves.toBe(true);
+        await observability.markAlertDeliveryPublished(event.id);
+      }
+      await expect(pool.query<{ delivery_status: string; delivery_attempts: number }>(`SELECT delivery_status,delivery_attempts FROM inventory.lifecycle_alert_event WHERE organization_id=$1 AND payload->>'alertType'='STALE_LEASE' ORDER BY sequence`, [readyOrg])).resolves.toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ delivery_status: 'PUBLISHED', delivery_attempts: 2 })]) });
+
+      const staleIds = [staleClaim.runId, replacement.runId];
+      await pool.query('UPDATE inventory.lifecycle_alert_incident SET status=\'RESOLVED\',resolved_at=clock_timestamp()-interval \'400 days\',last_seen_at=clock_timestamp()-interval \'400 days\' WHERE organization_id=$1 AND alert_type=\'STALE_LEASE\'', [readyOrg]);
+      await pool.query('UPDATE inventory.lifecycle_alert_event SET created_at=clock_timestamp()-interval \'400 days\',delivery_status=\'PUBLISHED\',published_at=clock_timestamp()-interval \'400 days\' WHERE organization_id=$1 AND payload->>\'alertType\'=\'STALE_LEASE\'', [readyOrg]);
+      await pool.query('UPDATE integration.outbox_event SET created_at=clock_timestamp()-interval \'400 days\',status=\'PUBLISHED\',published_at=clock_timestamp()-interval \'400 days\' WHERE organization_id=$1 AND event_type LIKE \'inventory.lifecycle.alert.%\' AND payload->>\'alertType\'=\'STALE_LEASE\'', [readyOrg]);
+      await pool.query('UPDATE inventory.lifecycle_run SET started_at=clock_timestamp()-interval \'400 days\',completed_at=clock_timestamp()-interval \'400 days\' WHERE id=ANY($1::uuid[])', [staleIds]);
+      await observability.retain({ organizationId: readyOrg, mismatchDays: 90, terminalDays: 365, limit: 500 });
+      await expect(pool.query<{ count: string }>('SELECT count(*)::text AS count FROM inventory.lifecycle_run WHERE id=ANY($1::uuid[])', [staleIds])).resolves.toMatchObject({ rows: [{ count: '0' }] });
+      await expect(pool.query<{ count: string }>(`SELECT count(*)::text AS count FROM inventory.lifecycle_alert_incident WHERE organization_id=$1 AND alert_type='STALE_LEASE'`, [readyOrg])).resolves.toMatchObject({ rows: [{ count: '0' }] });
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('persists the full reconciliation count and stable mismatch keyset pages', async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (databaseUrl === undefined) return;
+    const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
+    const organizationId = '00000000-0000-4000-8000-000000000c01';
+    const productId = '00000000-0000-4000-8000-000000000c02';
+    const workerRunId = '00000000-0000-4000-8000-000000000c04';
+    const requestId = '00000000-0000-4000-8000-000000000c05';
+    try {
+      await pool.query('INSERT INTO org.organization (id,code,name) VALUES ($1,\'OBS-MANY\',\'Observability many\')', [organizationId]);
+      await pool.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata) VALUES ($1,$2,'OBS-MANY-PRODUCT','Observation many product','PCS','ACTIVE','{}'::jsonb)`, [productId, organizationId]);
+      await pool.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,low_stock_threshold,price,status,metadata,standardization_mode)
+        SELECT gen_random_uuid(),$1,$2,'OBS-MANY-SKU-'||n,'Observation many SKU','PCS','PCS','NONE',0,1,'ACTIVE','{}'::jsonb,'STRICT'
+          FROM generate_series(1,1001) AS series(n)`, [organizationId, productId]);
+      await pool.query(`INSERT INTO inventory.location (id,organization_id,code,name)
+        SELECT gen_random_uuid(),$1,'OBS-MANY-'||n,'Observation many location'
+          FROM generate_series(1,1001) AS series(n)`, [organizationId]);
+      await pool.query(`WITH skus AS (SELECT id,row_number() OVER (ORDER BY id) AS n FROM catalog.sku WHERE organization_id=$1 AND product_id=$2), locations AS (SELECT id,row_number() OVER (ORDER BY id) AS n FROM inventory.location WHERE organization_id=$1)
+        INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit)
+        SELECT gen_random_uuid(),$1,skus.id,locations.id,1.000000,0.000000,'PCS' FROM skus JOIN locations USING (n)`, [organizationId, productId]);
+      const balances = (await pool.query<{ id: string; sku_id: string; location_id: string }>('SELECT id,sku_id,location_id FROM inventory.balance WHERE organization_id=$1 ORDER BY id LIMIT 1001', [organizationId])).rows;
+      expect(balances).toHaveLength(1001);
+      const servicePrincipals = new PostgresServicePrincipalStore(pool);
+      const principal = await pool.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER']);
+      expect(principal.rows).toHaveLength(1);
+      const principalId = principal.rows[0]!.id;
+      const observability = new PostgresInventoryLifecycleObservabilityStore(pool, servicePrincipals);
+      const begun = await observability.beginRun({ organizationId, runKind: 'RECONCILIATION', workerRunId, requestId, servicePrincipalId: principalId });
+      if ('replayed' in begun) throw new Error('expected a new reconciliation claim');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await observability.recordReconciliationBatch(client, begun, {
+          checked: 1001,
+          fullMismatchCount: 1001,
+          mismatches: balances.map((balance) => ({ runId: begun.runId, balanceId: balance.id, skuId: balance.sku_id, locationId: balance.location_id, actualOnHand: '1.000000', expectedOnHand: '0.000000', actualReserved: '0.000000', movementReserved: '0.000000', activeReserved: '0.000000' })),
+        });
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+      await observability.finishRun({ claim: begun, status: 'UNHEALTHY', failureCode: 'RECONCILIATION_MISMATCH' });
+      const first = await observability.getRun({ organizationId, runId: begun.runId, mismatchLimit: 100 });
+      expect(first?.batches).toEqual(expect.arrayContaining([expect.objectContaining({ fullMismatchCount: 1001, mismatchCount: 1000, detailsTruncated: true })]));
+      expect(first?.mismatches).toHaveLength(100);
+      expect(first?.mismatchNextCursor).not.toBeNull();
+      const second = await observability.getRun({ organizationId, runId: begun.runId, mismatchLimit: 100, mismatchAfter: first!.mismatchNextCursor! });
+      const repeatedSecond = await observability.getRun({ organizationId, runId: begun.runId, mismatchLimit: 100, mismatchAfter: first!.mismatchNextCursor! });
+      expect(second?.mismatches).toHaveLength(100);
+      expect(second?.mismatches).toEqual(repeatedSecond?.mismatches);
+      expect(second?.mismatches[0]?.balanceId).not.toBe(first?.mismatches[0]?.balanceId);
     } finally {
       await pool.end();
     }

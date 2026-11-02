@@ -2,6 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import {
   LifecycleRunAlreadyRunningError,
+  LifecycleRunFinalizationConflictError,
+  LifecycleRunReplayConflictError,
   LifecycleRunOwnershipLostError,
   type ExpiryBatchInput,
   type InventoryLifecycleObservabilityStore,
@@ -14,11 +16,15 @@ import {
   type LifecycleReconciliationBatchInput,
   type LifecycleRunBatchView,
   type LifecycleRunClaim,
+  type LifecycleRunBeginResult,
+  type LifecycleRunReplay,
+  type LifecycleRunStatus,
   type LifecycleRunDetails,
   type LifecycleRunKind,
   type LifecycleRunStateView,
   type LifecycleRunView,
 } from '../application/inventory-lifecycle-observability.service.js';
+import { PostgresServicePrincipalStore, type ServicePrincipalStore } from '../../identity/infrastructure/postgres-service-principal.store.js';
 
 type DateLike = Date | string;
 
@@ -62,6 +68,7 @@ interface BatchRow {
   skipped: number | null;
   checked: number | null;
   mismatch_count: number | null;
+  full_mismatch_count: number | null;
   details_truncated: boolean;
   failure_code: LifecycleFailureCode | null;
   started_at: DateLike;
@@ -94,21 +101,39 @@ interface IncidentRow {
   last_seen_at: DateLike;
   resolved_at: DateLike | null;
   next_notification_at: DateLike | null;
+  last_delivery_status: 'PENDING' | 'CLAIMED' | 'PUBLISHED' | 'FAILED' | null;
+  last_delivery_attempts: number | null;
+  last_delivery_error: string | null;
+  last_published_at: DateLike | null;
 }
 
 export class PostgresInventoryLifecycleObservabilityStore implements InventoryLifecycleObservabilityStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly servicePrincipals: ServicePrincipalStore = new PostgresServicePrincipalStore(pool)) {}
 
-  async beginRun(input: LifecycleBeginInput): Promise<LifecycleRunClaim> {
+  async beginRun(input: LifecycleBeginInput): Promise<LifecycleRunBeginResult> {
     const ownerToken = randomBytes(32);
     const runId = randomUUID();
     return this.transaction(async (client) => {
+      const prior = (await client.query<RunRow>(`SELECT id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,observed_service_principal_id,status,failure_code,details,started_at,completed_at FROM inventory.lifecycle_run WHERE organization_id=$1 AND run_kind=$2 AND worker_run_id=$3 FOR UPDATE`, [input.organizationId, input.runKind, input.workerRunId])).rows[0];
+      if (prior !== undefined) {
+        if (prior.request_id !== input.requestId) throw new LifecycleRunReplayConflictError();
+        if (prior.status !== 'RUNNING') return replayOf(prior);
+      }
+      await this.servicePrincipals.requireActiveInventoryLifecyclePrincipal(client, input.organizationId, input.servicePrincipalId);
       await this.ensureState(client, input.organizationId, input.runKind);
-      const state = (await client.query<StateRow>(`SELECT organization_id,run_kind,version,active_run_id,claim_expires_at,consecutive_failure_count,total_failure_count,last_started_at,last_success_at,last_failure_at,last_failure_code FROM inventory.lifecycle_run_state WHERE organization_id=$1 AND run_kind=$2 FOR UPDATE`, [input.organizationId, input.runKind])).rows[0]!;
+      const state = (await client.query<StateRow & { claim_owner_token: Buffer | null }>(`SELECT organization_id,run_kind,version,active_run_id,claim_owner_token,claim_expires_at,consecutive_failure_count,total_failure_count,last_started_at,last_success_at,last_failure_at,last_failure_code FROM inventory.lifecycle_run_state WHERE organization_id=$1 AND run_kind=$2 FOR UPDATE`, [input.organizationId, input.runKind])).rows[0]!;
+      if (prior?.status === 'RUNNING' && state.active_run_id === prior.id && state.claim_owner_token !== null && state.claim_expires_at !== null && new Date(state.claim_expires_at).getTime() > Date.now()) {
+        return { ...input, runId: prior.id, ownerToken: state.claim_owner_token };
+      }
       if (state.active_run_id !== null && state.claim_expires_at !== null && new Date(state.claim_expires_at).getTime() > Date.now()) throw new LifecycleRunAlreadyRunningError();
       if (state.active_run_id !== null) {
+        const stale = (await client.query<RunRow>(`SELECT id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,observed_service_principal_id,status,failure_code,details,started_at,completed_at FROM inventory.lifecycle_run WHERE organization_id=$1 AND id=$2 FOR UPDATE`, [input.organizationId, state.active_run_id])).rows[0];
         await client.query(`UPDATE inventory.lifecycle_run SET status='FAILED',failure_code='LEASE_EXPIRED',details=details || $3::jsonb,completed_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND status='RUNNING'`, [input.organizationId, state.active_run_id, JSON.stringify({ reason: 'expired-lease' })]);
         await this.updateFailureState(client, input.organizationId, input.runKind, 'LEASE_EXPIRED');
+        if (stale !== undefined) await this.openIncident(client, { organizationId: input.organizationId, runId: stale.id, runKind: stale.run_kind, requestId: stale.request_id, workerRunId: stale.worker_run_id, failureCode: 'LEASE_EXPIRED' });
+        if (prior !== undefined && prior.id === state.active_run_id) {
+          return { replayed: true, runId: prior.id, organizationId: prior.organization_id, runKind: prior.run_kind, workerRunId: prior.worker_run_id, requestId: prior.request_id, servicePrincipalId: prior.actor_service_principal_id, status: 'FAILED', failureCode: 'LEASE_EXPIRED', details: { ...prior.details, reason: 'expired-lease' } };
+        }
       }
       await client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,status,started_at) VALUES ($1,$2,$3,$4,$5,$6,'RUNNING',clock_timestamp())`, [runId, input.organizationId, input.runKind, input.workerRunId, input.requestId, input.servicePrincipalId]);
       await client.query(`UPDATE inventory.lifecycle_run_state SET version=version+1,active_run_id=$3,claim_owner_token=$4,claim_expires_at=clock_timestamp()+interval '30 seconds',last_started_at=clock_timestamp(),updated_at=clock_timestamp() WHERE organization_id=$1 AND run_kind=$2`, [input.organizationId, input.runKind, runId, ownerToken]);
@@ -135,9 +160,12 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
   async recordReconciliationBatch(client: PoolClient, claim: LifecycleRunClaim, input: LifecycleReconciliationBatchInput): Promise<void> {
     await this.assertClaim(client, claim);
     const sequence = await this.nextBatchSequence(client, claim);
-    await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,checked,mismatch_count,details_truncated,started_at,completed_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp(),clock_timestamp())`, [randomUUID(), claim.organizationId, claim.runId, claim.runKind, sequence, input.mismatches.length === 0 ? 'SUCCEEDED' : 'UNHEALTHY', input.checked, input.mismatches.length, input.detailsTruncated ?? false]);
-    for (const mismatch of input.mismatches.slice(0, 1000)) {
-      await client.query(`INSERT INTO inventory.lifecycle_reconciliation_mismatch (organization_id,run_id,balance_id,sku_id,location_id,actual_on_hand,expected_on_hand,actual_reserved,movement_reserved,active_reserved,observed_at) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8::numeric,$9::numeric,$10::numeric,clock_timestamp()) ON CONFLICT (organization_id,run_id,balance_id) DO NOTHING`, [claim.organizationId, claim.runId, mismatch.balanceId, mismatch.skuId, mismatch.locationId, mismatch.actualOnHand, mismatch.expectedOnHand, mismatch.actualReserved, mismatch.movementReserved, mismatch.activeReserved]);
+    const detailLimit = 1000;
+    const detailCount = Math.min(input.mismatches.length, detailLimit);
+    const detailsTruncated = input.detailsTruncated ?? input.fullMismatchCount > detailCount;
+    await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,checked,mismatch_count,full_mismatch_count,details_truncated,started_at,completed_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp(),clock_timestamp())`, [randomUUID(), claim.organizationId, claim.runId, claim.runKind, sequence, input.fullMismatchCount === 0 ? 'SUCCEEDED' : 'UNHEALTHY', input.checked, detailCount, input.fullMismatchCount, detailsTruncated]);
+    for (const mismatch of input.mismatches.slice(0, detailLimit)) {
+      await client.query(`INSERT INTO inventory.lifecycle_reconciliation_mismatch (organization_id,run_id,run_kind,balance_id,sku_id,location_id,actual_on_hand,expected_on_hand,actual_reserved,movement_reserved,active_reserved,observed_at) VALUES ($1,$2,'RECONCILIATION',$3,$4,$5,$6::numeric,$7::numeric,$8::numeric,$9::numeric,$10::numeric,clock_timestamp()) ON CONFLICT (organization_id,run_id,balance_id) DO NOTHING`, [claim.organizationId, claim.runId, mismatch.balanceId, mismatch.skuId, mismatch.locationId, mismatch.actualOnHand, mismatch.expectedOnHand, mismatch.actualReserved, mismatch.movementReserved, mismatch.activeReserved]);
     }
   }
 
@@ -148,32 +176,84 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
 
   async finishRun(input: LifecycleFinishInput): Promise<void> {
     await this.transaction(async (client) => {
+      const run = (await client.query<RunRow>(`SELECT id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,observed_service_principal_id,status,failure_code,details,started_at,completed_at FROM inventory.lifecycle_run WHERE organization_id=$1 AND id=$2 FOR UPDATE`, [input.claim.organizationId, input.claim.runId])).rows[0];
+      if (run === undefined) throw new LifecycleRunOwnershipLostError();
+      if (run.status !== 'RUNNING') {
+        const expectedFailure = input.status === 'SUCCEEDED' ? null : (input.failureCode ?? defaultFailureCode(input.claim.runKind, input.status));
+        if (run.status === input.status && run.failure_code === expectedFailure) return;
+        throw new LifecycleRunFinalizationConflictError();
+      }
       const state = (await client.query<{ active_run_id: string | null; claim_owner_token: Buffer | null; claim_expires_at: DateLike | null }>(`SELECT active_run_id,claim_owner_token,claim_expires_at FROM inventory.lifecycle_run_state WHERE organization_id=$1 AND run_kind=$2 FOR UPDATE`, [input.claim.organizationId, input.claim.runKind])).rows[0];
       if (state?.active_run_id !== input.claim.runId || !buffersEqual(state.claim_owner_token, input.claim.ownerToken) || state.claim_expires_at === null || new Date(state.claim_expires_at).getTime() <= Date.now()) throw new LifecycleRunOwnershipLostError();
-      const failureCode = input.failureCode
-        ?? (input.status === 'UNHEALTHY'
-          ? 'RECONCILIATION_MISMATCH'
-          : input.claim.runKind === 'EXPIRY' ? 'EXPIRY_EXECUTION_FAILED' : 'RECONCILIATION_EXECUTION_FAILED');
-      await client.query(`UPDATE inventory.lifecycle_run SET status=$3,failure_code=$4,details=details || $5::jsonb,completed_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND status='RUNNING'`, [input.claim.organizationId, input.claim.runId, input.status, failureCode, JSON.stringify(input.details ?? {})]);
-      if (input.status === 'SUCCEEDED') {
+      if (input.status === 'SUCCEEDED' && input.failureCode !== undefined) throw new LifecycleRunFinalizationConflictError();
+      const batchSummary = (await client.query<{ failed_count: string; unhealthy_count: string }>(`SELECT count(*) FILTER (WHERE status='FAILED')::text AS failed_count,count(*) FILTER (WHERE status='UNHEALTHY')::text AS unhealthy_count FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2`, [input.claim.organizationId, input.claim.runId])).rows[0]!;
+      const failedCount = Number(batchSummary.failed_count);
+      const unhealthyCount = Number(batchSummary.unhealthy_count);
+      const status = input.status === 'SUCCEEDED' && failedCount > 0 ? 'FAILED' : input.status === 'SUCCEEDED' && unhealthyCount > 0 ? 'UNHEALTHY' : input.status;
+      const failureCode = status === 'SUCCEEDED' ? null : (input.failureCode ?? defaultFailureCode(input.claim.runKind, status));
+      await client.query(`UPDATE inventory.lifecycle_run SET status=$3,failure_code=$4,details=details || $5::jsonb,completed_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND status='RUNNING'`, [input.claim.organizationId, input.claim.runId, status, failureCode, JSON.stringify(input.details ?? {})]);
+      if (status === 'SUCCEEDED') {
         await client.query(`UPDATE inventory.lifecycle_run_state SET active_run_id=NULL,claim_owner_token=NULL,claim_expires_at=NULL,consecutive_failure_count=0,last_success_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND run_kind=$2`, [input.claim.organizationId, input.claim.runKind]);
         await this.resolveIncident(client, input.claim.organizationId, input.claim.runKind, input.claim.requestId, input.claim.workerRunId);
       } else {
-        await this.updateFailureState(client, input.claim.organizationId, input.claim.runKind, failureCode!);
-        await this.openIncident(client, { organizationId: input.claim.organizationId, runId: input.claim.runId, runKind: input.claim.runKind, requestId: input.claim.requestId, workerRunId: input.claim.workerRunId, failureCode: failureCode! });
+        const terminalFailureCode = failureCode;
+        if (terminalFailureCode === null) throw new LifecycleRunFinalizationConflictError();
+        await this.updateFailureState(client, input.claim.organizationId, input.claim.runKind, terminalFailureCode);
+        await this.openIncident(client, { organizationId: input.claim.organizationId, runId: input.claim.runId, runKind: input.claim.runKind, requestId: input.claim.requestId, workerRunId: input.claim.workerRunId, failureCode: terminalFailureCode });
       }
     });
   }
 
+  async beginAlertDelivery(eventId: string): Promise<boolean> {
+    const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='CLAIMED',delivery_attempts=delivery_attempts+1,delivery_claimed_at=clock_timestamp(),delivery_claim_owner_token=$2,delivery_claim_expires_at=clock_timestamp()+interval '30 seconds',last_delivery_error=NULL WHERE id=$1 AND (delivery_status IN ('PENDING','FAILED') AND (next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp()) OR delivery_status='CLAIMED' AND delivery_claim_expires_at <= clock_timestamp())`, [eventId, randomBytes(32)]);
+    return result.rowCount === 1;
+  }
+
+  async markAlertDeliveryPublished(eventId: string): Promise<void> {
+    await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='PUBLISHED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=clock_timestamp(),next_attempt_at=NULL WHERE id=$1 AND delivery_status='CLAIMED'`, [eventId]);
+  }
+
+  async markAlertDeliveryFailed(eventId: string, error: unknown): Promise<void> {
+    const message = error instanceof Error ? error.message.slice(0, 512) : 'alert delivery failed';
+    await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,last_delivery_error=$2,next_attempt_at=clock_timestamp()+interval '60 seconds' WHERE id=$1 AND delivery_status='CLAIMED'`, [eventId, message]);
+  }
+
   async retain(input: { organizationId?: string; mismatchDays: number; terminalDays: number; limit: number }): Promise<{ mismatches: number; runs: number }> {
     return this.transaction(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '2s'");
+      await client.query("SET LOCAL statement_timeout = '30s'");
       const orgClause = input.organizationId === undefined ? '' : ' AND organization_id=$3';
       const mismatchParams: unknown[] = [input.mismatchDays, input.limit];
       if (input.organizationId !== undefined) mismatchParams.push(input.organizationId);
       const mismatch = await client.query(`WITH doomed AS (SELECT organization_id,run_id,balance_id FROM inventory.lifecycle_reconciliation_mismatch WHERE observed_at < clock_timestamp() - ($1::int * interval '1 day')${orgClause} ORDER BY observed_at,balance_id LIMIT $2) DELETE FROM inventory.lifecycle_reconciliation_mismatch m USING doomed d WHERE m.organization_id=d.organization_id AND m.run_id=d.run_id AND m.balance_id=d.balance_id`, mismatchParams);
+      const alertParams: unknown[] = [input.terminalDays, input.limit];
+      if (input.organizationId !== undefined) alertParams.push(input.organizationId);
+      const incidents = await client.query<{ id: string }>(
+        `WITH candidates AS (
+           SELECT i.id
+             FROM inventory.lifecycle_alert_incident i
+            WHERE i.status='RESOLVED'
+              AND i.resolved_at < clock_timestamp() - ($1::int * interval '1 day')
+              AND NOT EXISTS (
+                SELECT 1 FROM inventory.lifecycle_alert_event e
+                 WHERE e.organization_id=i.organization_id AND e.incident_id=i.id
+                   AND (e.delivery_status <> 'PUBLISHED' OR e.created_at >= clock_timestamp() - ($1::int * interval '1 day'))
+              )${orgClause.replaceAll('organization_id', 'i.organization_id')}
+            ORDER BY i.resolved_at,i.id
+            FOR UPDATE SKIP LOCKED
+            LIMIT $2
+         )
+         SELECT id FROM candidates`, alertParams);
+      for (const incident of incidents.rows) {
+        const events = await client.query<{ id: string; outbox_event_id: string | null }>('SELECT id,outbox_event_id FROM inventory.lifecycle_alert_event WHERE incident_id=$1 FOR UPDATE', [incident.id]);
+        const outboxIds = events.rows.flatMap((event) => event.outbox_event_id === null ? [] : [event.outbox_event_id]);
+        await client.query('DELETE FROM inventory.lifecycle_alert_event WHERE incident_id=$1', [incident.id]);
+        if (outboxIds.length > 0) await client.query('DELETE FROM integration.outbox_event WHERE id=ANY($1::uuid[])', [outboxIds]);
+        await client.query('DELETE FROM inventory.lifecycle_alert_incident WHERE id=$1 AND status=\'RESOLVED\'', [incident.id]);
+      }
       const terminalParams: unknown[] = [input.terminalDays, input.limit];
       if (input.organizationId !== undefined) terminalParams.push(input.organizationId);
-      const runs = await client.query(`WITH doomed AS (SELECT organization_id,id FROM inventory.lifecycle_run WHERE status <> 'RUNNING' AND completed_at < clock_timestamp() - ($1::int * interval '1 day') AND NOT EXISTS (SELECT 1 FROM inventory.lifecycle_alert_event e WHERE e.organization_id=inventory.lifecycle_run.organization_id AND e.run_id=inventory.lifecycle_run.id)${orgClause} ORDER BY completed_at,id LIMIT $2), deleted_batches AS (DELETE FROM inventory.lifecycle_run_batch b USING doomed d WHERE b.organization_id=d.organization_id AND b.run_id=d.id RETURNING b.id) DELETE FROM inventory.lifecycle_run r USING doomed d WHERE r.organization_id=d.organization_id AND r.id=d.id`, terminalParams);
+      const runs = await client.query(`WITH doomed AS (SELECT organization_id,id FROM inventory.lifecycle_run WHERE status <> 'RUNNING' AND completed_at < clock_timestamp() - ($1::int * interval '1 day') AND NOT EXISTS (SELECT 1 FROM inventory.lifecycle_alert_event e WHERE e.organization_id=inventory.lifecycle_run.organization_id AND e.run_id=inventory.lifecycle_run.id)${orgClause} ORDER BY completed_at,id FOR UPDATE SKIP LOCKED LIMIT $2), deleted_batches AS (DELETE FROM inventory.lifecycle_run_batch b USING doomed d WHERE b.organization_id=d.organization_id AND b.run_id=d.id RETURNING b.id) DELETE FROM inventory.lifecycle_run r USING doomed d WHERE r.organization_id=d.organization_id AND r.id=d.id`, terminalParams);
       return { mismatches: mismatch.rowCount ?? 0, runs: runs.rowCount ?? 0 };
     });
   }
@@ -193,23 +273,32 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
     return result.rows.map(mapRun);
   }
 
-  async getRun(input: { organizationId: string; runId: string; mismatchLimit: number }): Promise<LifecycleRunDetails | undefined> {
+  async getRun(input: { organizationId: string; runId: string; mismatchLimit: number; mismatchAfter?: { observedAt: string; balanceId: string } }): Promise<LifecycleRunDetails | undefined> {
     const run = (await this.pool.query<RunRow>(`SELECT id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,observed_service_principal_id,status,failure_code,details,started_at,completed_at FROM inventory.lifecycle_run WHERE organization_id=$1 AND id=$2`, [input.organizationId, input.runId])).rows[0];
     if (run === undefined) return undefined;
+    const mismatchValues: unknown[] = [input.organizationId, input.runId];
+    const mismatchAfter = input.mismatchAfter === undefined ? '' : ` AND (observed_at,balance_id) > ($3::timestamptz,$4::uuid)`;
+    if (input.mismatchAfter !== undefined) mismatchValues.push(input.mismatchAfter.observedAt, input.mismatchAfter.balanceId);
+    mismatchValues.push(input.mismatchLimit + 1);
+    const mismatchLimitPosition = mismatchValues.length;
     const [batches, mismatches, incidents] = await Promise.all([
-      this.pool.query<BatchRow>(`SELECT id,run_id,run_kind,sequence,status,examined,released,skipped,checked,mismatch_count,details_truncated,failure_code,started_at,completed_at FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2 ORDER BY sequence`, [input.organizationId, input.runId]),
-      this.pool.query<MismatchRow>(`SELECT run_id,balance_id,sku_id,location_id,actual_on_hand::text,expected_on_hand::text,actual_reserved::text,movement_reserved::text,active_reserved::text,observed_at FROM inventory.lifecycle_reconciliation_mismatch WHERE organization_id=$1 AND run_id=$2 ORDER BY observed_at,balance_id LIMIT $3`, [input.organizationId, input.runId, input.mismatchLimit]),
-      this.pool.query<IncidentRow>(`SELECT i.id,i.organization_id,i.alert_type,i.subject_key,i.status,i.severity,i.episode,i.occurrence_count,i.first_seen_at,i.last_seen_at,i.resolved_at,i.next_notification_at FROM inventory.lifecycle_alert_incident i JOIN inventory.lifecycle_alert_event e ON e.organization_id=i.organization_id AND e.incident_id=i.id WHERE e.organization_id=$1 AND e.run_id=$2 GROUP BY i.id ORDER BY i.last_seen_at DESC`, [input.organizationId, input.runId]),
+      this.pool.query<BatchRow>(`SELECT id,run_id,run_kind,sequence,status,examined,released,skipped,checked,mismatch_count,full_mismatch_count,details_truncated,failure_code,started_at,completed_at FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2 ORDER BY sequence`, [input.organizationId, input.runId]),
+      this.pool.query<MismatchRow>(`SELECT run_id,balance_id,sku_id,location_id,actual_on_hand::text,expected_on_hand::text,actual_reserved::text,movement_reserved::text,active_reserved::text,observed_at FROM inventory.lifecycle_reconciliation_mismatch WHERE organization_id=$1 AND run_id=$2${mismatchAfter} ORDER BY observed_at,balance_id LIMIT $${mismatchLimitPosition}`, mismatchValues),
+      this.pool.query<IncidentRow>(`SELECT i.id,i.organization_id,i.alert_type,i.subject_key,i.status,i.severity,i.episode,i.occurrence_count,i.first_seen_at,i.last_seen_at,i.resolved_at,i.next_notification_at,d.delivery_status AS last_delivery_status,d.delivery_attempts AS last_delivery_attempts,d.last_delivery_error AS last_delivery_error,d.published_at AS last_published_at FROM inventory.lifecycle_alert_incident i JOIN inventory.lifecycle_alert_event e ON e.organization_id=i.organization_id AND e.incident_id=i.id LEFT JOIN LATERAL (SELECT delivery_status,delivery_attempts,last_delivery_error,published_at FROM inventory.lifecycle_alert_event de WHERE de.organization_id=i.organization_id AND de.incident_id=i.id ORDER BY de.sequence DESC LIMIT 1) d ON true WHERE e.organization_id=$1 AND e.run_id=$2 GROUP BY i.id,d.delivery_status,d.delivery_attempts,d.last_delivery_error,d.published_at ORDER BY i.last_seen_at DESC`, [input.organizationId, input.runId]),
     ]);
-    return { ...mapRun(run), batches: batches.rows.map(mapBatch), mismatches: mismatches.rows.map(mapMismatch), incidents: incidents.rows.map(mapIncident) };
+    const hasMore = mismatches.rows.length > input.mismatchLimit;
+    const visibleMismatches = hasMore ? mismatches.rows.slice(0, input.mismatchLimit) : mismatches.rows;
+    const lastMismatch = visibleMismatches.at(-1);
+    return { ...mapRun(run), batches: batches.rows.map(mapBatch), mismatches: visibleMismatches.map(mapMismatch), incidents: incidents.rows.map(mapIncident), mismatchNextCursor: hasMore && lastMismatch !== undefined ? { observedAt: iso(lastMismatch.observed_at)!, balanceId: lastMismatch.balance_id } : null };
   }
 
-  async listIncidents(input: { organizationId: string; status?: 'OPEN' | 'RESOLVED'; limit: number }): Promise<readonly LifecycleIncidentView[]> {
+  async listIncidents(input: { organizationId: string; status?: 'OPEN' | 'RESOLVED'; limit: number; after?: { lastSeenAt: string; id: string } }): Promise<readonly LifecycleIncidentView[]> {
     const values: unknown[] = [input.organizationId];
-    const conditions = ['organization_id=$1'];
-    if (input.status !== undefined) { values.push(input.status); conditions.push(`status=$${values.length}`); }
+    const conditions = ['i.organization_id=$1'];
+    if (input.status !== undefined) { values.push(input.status); conditions.push(`i.status=$${values.length}`); }
+    if (input.after !== undefined) { values.push(input.after.lastSeenAt, input.after.id); conditions.push(`(i.last_seen_at,i.id) < ($${values.length - 1}::timestamptz,$${values.length}::uuid)`); }
     values.push(input.limit);
-    const result = await this.pool.query<IncidentRow>(`SELECT id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,first_seen_at,last_seen_at,resolved_at,next_notification_at FROM inventory.lifecycle_alert_incident WHERE ${conditions.join(' AND ')} ORDER BY last_seen_at DESC,id DESC LIMIT $${values.length}`, values);
+    const result = await this.pool.query<IncidentRow>(`SELECT i.id,i.organization_id,i.alert_type,i.subject_key,i.status,i.severity,i.episode,i.occurrence_count,i.first_seen_at,i.last_seen_at,i.resolved_at,i.next_notification_at,d.delivery_status AS last_delivery_status,d.delivery_attempts AS last_delivery_attempts,d.last_delivery_error AS last_delivery_error,d.published_at AS last_published_at FROM inventory.lifecycle_alert_incident i LEFT JOIN LATERAL (SELECT delivery_status,delivery_attempts,last_delivery_error,published_at FROM inventory.lifecycle_alert_event e WHERE e.organization_id=i.organization_id AND e.incident_id=i.id ORDER BY e.sequence DESC LIMIT 1) d ON true WHERE ${conditions.join(' AND ')} ORDER BY i.last_seen_at DESC,i.id DESC LIMIT $${values.length}`, values);
     return result.rows.map(mapIncident);
   }
 
@@ -235,39 +324,40 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
   private async openIncident(client: PoolClient, input: { organizationId: string; runId: string; runKind: LifecycleRunKind; requestId: string; workerRunId: string; failureCode: LifecycleFailureCode }): Promise<void> {
     const alertType = alertTypeFor(input.failureCode);
     const subjectKey = `${input.runKind.toLowerCase()}:${alertType}`;
-    const existing = (await client.query<IncidentRow>(`SELECT id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,first_seen_at,last_seen_at,resolved_at,next_notification_at FROM inventory.lifecycle_alert_incident WHERE organization_id=$1 AND alert_type=$2 AND subject_key=$3 FOR UPDATE`, [input.organizationId, alertType, subjectKey])).rows[0];
+    const candidateIncidentId = randomUUID();
+    const inserted = (await client.query<{ id: string }>(`INSERT INTO inventory.lifecycle_alert_incident (id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,first_seen_at,last_seen_at,next_notification_at) VALUES ($1,$2,$3,$4,'OPEN',$5,1,1,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '900 seconds') ON CONFLICT (organization_id,alert_type,subject_key) DO NOTHING RETURNING id`, [candidateIncidentId, input.organizationId, alertType, subjectKey, severityFor(input.failureCode)])).rows[0];
     let incidentId: string;
     let transition: 'OPENED' | 'REMINDER';
-    let shouldEmit = true;
-    if (existing === undefined) {
-      incidentId = randomUUID();
+    let shouldEmit = inserted !== undefined;
+    if (inserted !== undefined) {
+      incidentId = inserted.id;
       transition = 'OPENED';
-      await client.query(`INSERT INTO inventory.lifecycle_alert_incident (id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,first_seen_at,last_seen_at,next_notification_at) VALUES ($1,$2,$3,$4,'OPEN',$5,1,1,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '900 seconds')`, [incidentId, input.organizationId, alertType, subjectKey, severityFor(input.failureCode)]);
     } else {
+      const existing = (await client.query<IncidentRow>(`SELECT id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,first_seen_at,last_seen_at,resolved_at,next_notification_at,NULL::text AS last_delivery_status,NULL::int AS last_delivery_attempts,NULL::text AS last_delivery_error,NULL::timestamptz AS last_published_at FROM inventory.lifecycle_alert_incident WHERE organization_id=$1 AND alert_type=$2 AND subject_key=$3 FOR UPDATE`, [input.organizationId, alertType, subjectKey])).rows[0]!;
       incidentId = existing.id;
       const nextAt = existing.next_notification_at === null ? 0 : new Date(existing.next_notification_at).getTime();
       shouldEmit = existing.status === 'RESOLVED' || nextAt <= Date.now();
       transition = existing.status === 'RESOLVED' ? 'OPENED' : 'REMINDER';
-      await client.query(`UPDATE inventory.lifecycle_alert_incident SET status='OPEN',severity=$4,episode=CASE WHEN status='RESOLVED' THEN episode+1 ELSE episode END,occurrence_count=CASE WHEN status='RESOLVED' THEN 1 ELSE occurrence_count+1 END,last_seen_at=clock_timestamp(),resolved_at=NULL,next_notification_at=clock_timestamp()+interval '900 seconds',version=version+1 WHERE id=$1 AND organization_id=$2 AND alert_type=$3`, [incidentId, input.organizationId, alertType, severityFor(input.failureCode)]);
+      await client.query(`UPDATE inventory.lifecycle_alert_incident SET status='OPEN',severity=$4,episode=CASE WHEN status='RESOLVED' THEN episode+1 ELSE episode END,occurrence_count=CASE WHEN status='RESOLVED' THEN 1 ELSE occurrence_count+1 END,last_seen_at=clock_timestamp(),resolved_at=NULL,next_notification_at=CASE WHEN $5::boolean THEN clock_timestamp()+interval '900 seconds' ELSE next_notification_at END,version=version+1 WHERE id=$1 AND organization_id=$2 AND alert_type=$3`, [incidentId, input.organizationId, alertType, severityFor(input.failureCode), shouldEmit]);
     }
-    if (shouldEmit) await this.emitAlert(client, { organizationId: input.organizationId, incidentId, runId: input.runId, requestId: input.requestId, workerRunId: input.workerRunId, transition, alertType });
+    if (shouldEmit) await this.emitAlert(client, { organizationId: input.organizationId, incidentId, runId: input.runId, runKind: input.runKind, requestId: input.requestId, workerRunId: input.workerRunId, transition, alertType, severity: severityFor(input.failureCode) });
   }
 
   private async resolveIncident(client: PoolClient, organizationId: string, runKind: LifecycleRunKind, requestId: string, workerRunId: string): Promise<void> {
     const open = (await client.query<IncidentRow>(`SELECT id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,first_seen_at,last_seen_at,resolved_at,next_notification_at FROM inventory.lifecycle_alert_incident WHERE organization_id=$1 AND status='OPEN' AND subject_key LIKE $2 FOR UPDATE`, [organizationId, `${runKind.toLowerCase()}:%`])).rows;
     for (const incident of open) {
       await client.query(`UPDATE inventory.lifecycle_alert_incident SET status='RESOLVED',resolved_at=clock_timestamp(),last_seen_at=clock_timestamp(),version=version+1 WHERE id=$1`, [incident.id]);
-      await this.emitAlert(client, { organizationId, incidentId: incident.id, runId: null, requestId, workerRunId, transition: 'RESOLVED', alertType: incident.alert_type });
+      await this.emitAlert(client, { organizationId, incidentId: incident.id, runId: null, runKind, requestId, workerRunId, transition: 'RESOLVED', alertType: incident.alert_type, severity: incident.severity });
     }
   }
 
-  private async emitAlert(client: PoolClient, input: { organizationId: string; incidentId: string; runId: string | null; requestId: string; workerRunId: string; transition: 'OPENED' | 'REMINDER' | 'RESOLVED'; alertType: string }): Promise<void> {
+  private async emitAlert(client: PoolClient, input: { organizationId: string; incidentId: string; runId: string | null; runKind: LifecycleRunKind; requestId: string; workerRunId: string; transition: 'OPENED' | 'REMINDER' | 'RESOLVED'; alertType: string; severity: 'WARNING' | 'ERROR' | 'CRITICAL' }): Promise<void> {
     const eventId = randomUUID();
     const sequence = Number((await client.query<{ next_sequence: number }>(`SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM inventory.lifecycle_alert_event WHERE organization_id=$1 AND incident_id=$2`, [input.organizationId, input.incidentId])).rows[0]!.next_sequence);
-    const payload = { alertEventId: eventId, incidentId: input.incidentId, runId: input.runId, organizationId: input.organizationId, alertType: input.alertType, transition: input.transition, workerRunId: input.workerRunId, requestId: input.requestId, occurredAt: new Date().toISOString() };
+    const payload = { alertEventId: eventId, incidentId: input.incidentId, runId: input.runId, organizationId: input.organizationId, alertType: input.alertType, severity: input.severity, transition: input.transition, workerRunId: input.workerRunId, requestId: input.requestId, occurredAt: new Date().toISOString() };
     const outboxId = randomUUID();
     await client.query(`INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload) VALUES ($1,$2,'INVENTORY_LIFECYCLE_ALERT',$3,$4,$5::jsonb)`, [outboxId, input.organizationId, input.incidentId, `inventory.lifecycle.alert.${input.transition.toLowerCase()}`, JSON.stringify(payload)]);
-    await client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,run_id,outbox_event_id,sequence,transition,payload) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`, [eventId, input.organizationId, input.incidentId, input.runId, outboxId, sequence, input.transition, JSON.stringify(payload)]);
+    await client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,run_id,run_kind,outbox_event_id,sequence,transition,payload,next_attempt_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,clock_timestamp())`, [eventId, input.organizationId, input.incidentId, input.runId, input.runId === null ? null : input.runKind, outboxId, sequence, input.transition, JSON.stringify(payload)]);
   }
 
   private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -303,7 +393,7 @@ function mapRun(row: RunRow): LifecycleRunView {
 }
 
 function mapBatch(row: BatchRow): LifecycleRunBatchView {
-  return { id: row.id, runId: row.run_id, runKind: row.run_kind, sequence: Number(row.sequence), status: row.status, examined: row.examined === null ? null : Number(row.examined), released: row.released === null ? null : Number(row.released), skipped: row.skipped === null ? null : Number(row.skipped), checked: row.checked === null ? null : Number(row.checked), mismatchCount: row.mismatch_count === null ? null : Number(row.mismatch_count), detailsTruncated: row.details_truncated, failureCode: row.failure_code, startedAt: iso(row.started_at)!, completedAt: iso(row.completed_at)! };
+  return { id: row.id, runId: row.run_id, runKind: row.run_kind, sequence: Number(row.sequence), status: row.status, examined: row.examined === null ? null : Number(row.examined), released: row.released === null ? null : Number(row.released), skipped: row.skipped === null ? null : Number(row.skipped), checked: row.checked === null ? null : Number(row.checked), mismatchCount: row.mismatch_count === null ? null : Number(row.mismatch_count), fullMismatchCount: row.full_mismatch_count === null ? null : Number(row.full_mismatch_count), detailsTruncated: row.details_truncated, failureCode: row.failure_code, startedAt: iso(row.started_at)!, completedAt: iso(row.completed_at)! };
 }
 
 function mapMismatch(row: MismatchRow): LifecycleMismatchView {
@@ -311,7 +401,16 @@ function mapMismatch(row: MismatchRow): LifecycleMismatchView {
 }
 
 function mapIncident(row: IncidentRow): LifecycleIncidentView {
-  return { id: row.id, organizationId: row.organization_id, alertType: row.alert_type, subjectKey: row.subject_key, status: row.status, severity: row.severity, episode: Number(row.episode), occurrenceCount: Number(row.occurrence_count), firstSeenAt: iso(row.first_seen_at)!, lastSeenAt: iso(row.last_seen_at)!, resolvedAt: iso(row.resolved_at), nextNotificationAt: iso(row.next_notification_at) };
+  return { id: row.id, organizationId: row.organization_id, alertType: row.alert_type, subjectKey: row.subject_key, status: row.status, severity: row.severity, episode: Number(row.episode), occurrenceCount: Number(row.occurrence_count), firstSeenAt: iso(row.first_seen_at)!, lastSeenAt: iso(row.last_seen_at)!, resolvedAt: iso(row.resolved_at), nextNotificationAt: iso(row.next_notification_at), lastDeliveryStatus: row.last_delivery_status, lastDeliveryAttempts: row.last_delivery_attempts === null ? null : Number(row.last_delivery_attempts), lastDeliveryError: row.last_delivery_error, lastPublishedAt: iso(row.last_published_at) };
+}
+
+function replayOf(row: RunRow): LifecycleRunReplay {
+  return { replayed: true, runId: row.id, organizationId: row.organization_id, runKind: row.run_kind, workerRunId: row.worker_run_id, requestId: row.request_id, servicePrincipalId: row.actor_service_principal_id, status: row.status as Exclude<LifecycleRunStatus, 'RUNNING'>, failureCode: row.failure_code, details: row.details ?? {} };
+}
+
+function defaultFailureCode(runKind: LifecycleRunKind, status: 'UNHEALTHY' | 'FAILED'): LifecycleFailureCode {
+  if (status === 'UNHEALTHY') return 'RECONCILIATION_MISMATCH';
+  return runKind === 'EXPIRY' ? 'EXPIRY_EXECUTION_FAILED' : 'RECONCILIATION_EXECUTION_FAILED';
 }
 
 function alertTypeFor(code: LifecycleFailureCode): string {
