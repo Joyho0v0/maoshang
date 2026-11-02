@@ -1,3 +1,5 @@
+import { describe, expect, it, vi } from 'vitest';
+import { runInventoryLifecycleOnce } from '../../apps/worker/src/main.js';
 import { OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
 
 describe('transactional outbox worker entry point', () => {
@@ -24,5 +26,29 @@ describe('transactional outbox worker entry point', () => {
 
     await expect(worker.runOnce()).rejects.toThrow('broker unavailable');
     expect(failed).toEqual(['event-1']);
+  });
+
+  it('emits a structured reconciliation alert and remains repeatable for the same mismatch', async () => {
+    const lifecycle = {
+      expireReservations: vi.fn().mockResolvedValue({ examined: 1, released: 0, skipped: 1 }),
+      reconcile: vi.fn().mockResolvedValue({
+        healthy: false,
+        checked: 1,
+        mismatches: [{ balanceId: 'balance-1', skuId: 'sku-1', locationId: 'location-1', actualOnHand: '3.000000', expectedOnHand: '2.000000', actualReserved: '1.000000', movementReserved: '1.000000', activeReserved: '1.000000' }],
+      }),
+    };
+    const alerts: string[] = [];
+    const tenant = { organizationId: '00000000-0000-4000-8000-000000000901', actorUserId: '00000000-0000-4000-8000-000000000902' };
+
+    await expect(runInventoryLifecycleOnce(lifecycle as never, [tenant], (line) => alerts.push(line))).resolves.toBe(0);
+    await expect(runInventoryLifecycleOnce(lifecycle as never, [tenant], (line) => alerts.push(line))).resolves.toBe(0);
+
+    expect(lifecycle.expireReservations).toHaveBeenCalledTimes(2);
+    expect(lifecycle.reconcile).toHaveBeenCalledTimes(2);
+    expect(alerts).toHaveLength(2);
+    expect(alerts.map((line) => JSON.parse(line))).toEqual([
+      { type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: 1, mismatches: expect.any(Array) },
+      { type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: 1, mismatches: expect.any(Array) },
+    ]);
   });
 });

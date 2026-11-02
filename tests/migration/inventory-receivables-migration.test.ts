@@ -133,4 +133,55 @@ describe('Inventory / Receivables integrity migration', () => {
       await cleanup.end();
     }
   });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('aborts a locked 008 to 009 upgrade without partial schema or data changes', async () => {
+    const baseUrl = process.env.DATABASE_URL;
+    if (baseUrl === undefined) return;
+    const parsed = new URL(baseUrl);
+    if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname)) throw new Error('Migration timeout test requires a local PostgreSQL host.');
+    const databaseName = `be_imp_05_lock_${process.pid}_${randomUUID().slice(0, 8)}`.slice(0, 63);
+    const adminUrl = new URL(baseUrl); adminUrl.pathname = '/postgres';
+    const databaseUrl = new URL(baseUrl); databaseUrl.pathname = `/${databaseName}`;
+    const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+    const organizationId = '00000000-0000-4000-8000-000000000831';
+    const actorId = '00000000-0000-4000-8000-000000000832';
+    const operationId = '00000000-0000-4000-8000-000000000833';
+    const admin = new pg.Client({ connectionString: adminUrl.toString() });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+    await admin.end();
+    const client = new pg.Client({ connectionString: databaseUrl.toString() });
+    const blocker = new pg.Client({ connectionString: databaseUrl.toString() });
+    try {
+      await client.connect();
+      for (const migrationName of ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [organizationId, 'BE-IMP-05-LOCK', 'BE IMP 05 lock test']);
+      await client.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','lock-test-subject','lock-test@example.test','Lock Test')`, [actorId, organizationId]);
+      await client.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,'RECEIPT',$3)`, [operationId, organizationId, actorId]);
+
+      await blocker.connect();
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE inventory.operation IN ACCESS EXCLUSIVE MODE');
+      const started = Date.now();
+      const hardening = await readFile(new URL('../../packages/database/migrations/009_inventory_receivables_hardening.sql', import.meta.url), 'utf8');
+      await expect(client.query(hardening)).rejects.toMatchObject({ code: '55P03' });
+      expect(Date.now() - started).toBeLessThan(5000);
+      await client.query('ROLLBACK');
+      await blocker.query('ROLLBACK');
+      const schemaState = await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_schema='inventory' AND table_name='movement' AND column_name IN ('on_hand_delta','reserved_delta')`);
+      const indexState = await client.query<{ indexname: string }>(`SELECT indexname FROM pg_indexes WHERE schemaname='inventory' AND indexname='inventory_operation_actor_idx'`);
+      const dataState = await client.query<{ count: string }>('SELECT count(*)::text AS count FROM inventory.operation WHERE organization_id=$1 AND id=$2', [organizationId, operationId]);
+      expect(schemaState.rows).toEqual([]);
+      expect(indexState.rows).toEqual([]);
+      expect(dataState.rows).toEqual([{ count: '1' }]);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      await blocker.end().catch(() => undefined);
+      await client.end().catch(() => undefined);
+      const cleanup = new pg.Client({ connectionString: adminUrl.toString() });
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+      await cleanup.end();
+    }
+  });
 });

@@ -11,7 +11,7 @@ import { PostgresIdempotencyRepository } from '../../api/src/modules/integration
 import { PostgresFilesStore } from '../../api/src/modules/files/infrastructure/postgres-files.store.js';
 import { ControlledFakeObjectStorageAdapter, ControlledFakeScanAdapter } from '../../api/src/modules/files/infrastructure/file-adapters.js';
 import { FileCommandProcessor } from './file-command-processor.js';
-import { InventoryLifecycleService } from '../../api/src/modules/inventory/application/inventory-lifecycle.service.js';
+import { InventoryLifecycleService, type InventoryExpiryTenant } from '../../api/src/modules/inventory/application/inventory-lifecycle.service.js';
 import { PostgresInventoryStore } from '../../api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
 
 export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService } {
@@ -29,6 +29,22 @@ export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({
   };
   return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool)) };
 }
+
+export async function runInventoryLifecycleOnce(
+  inventoryLifecycle: Pick<InventoryLifecycleService, 'expireReservations' | 'reconcile'>,
+  tenants: readonly InventoryExpiryTenant[],
+  writeError: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
+): Promise<number> {
+  let expiredCount = 0;
+  for (const tenant of tenants) {
+    const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actorUserId: tenant.actorUserId, requestId: `inventory-expiry-worker:${tenant.organizationId}:${new Date().toISOString()}` });
+    expiredCount += expired.released;
+    const reconciliation = await inventoryLifecycle.reconcile(tenant.organizationId);
+    if (!reconciliation.healthy) writeError(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: reconciliation.checked, mismatches: reconciliation.mismatches }));
+  }
+  return expiredCount;
+}
+
 export async function runWorkerFromEnvironment(env: Record<string, string | undefined> = process.env): Promise<void> {
   const config = loadRuntimeConfig(env);
   const { worker, pool, inventoryLifecycle } = buildWorker(config);
@@ -45,13 +61,7 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
       const tenants = configuredOrganizationId !== undefined && configuredActorUserId !== undefined
         ? [{ organizationId: configuredOrganizationId, actorUserId: configuredActorUserId }]
         : await inventoryLifecycle.listExpiryTenants();
-      let expiredCount = 0;
-      for (const tenant of tenants) {
-        const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actorUserId: tenant.actorUserId, requestId: `inventory-expiry-worker:${tenant.organizationId}:${new Date().toISOString()}` });
-        expiredCount += expired.released;
-        const reconciliation = await inventoryLifecycle.reconcile(tenant.organizationId);
-        if (!reconciliation.healthy) process.stderr.write(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: reconciliation.checked, mismatches: reconciliation.mismatches }) + '\n');
-      }
+      const expiredCount = await runInventoryLifecycleOnce(inventoryLifecycle, tenants);
       if (once || stopping) break;
       if (processed === 0 && expiredCount === 0) await sleep(1000);
     } while (!stopping);

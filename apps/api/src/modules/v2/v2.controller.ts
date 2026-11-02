@@ -412,7 +412,7 @@ export class V2Controller {
     const requestIfMatch = header(request, 'if-match');
     const input = { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey, requestHash: canonicalRequestHash({ method: request.method, path: request.url.split('?')[0] ?? request.url, query: canonicalQuery(request), body: request.body, ...(requestIfMatch === undefined ? {} : { ifMatch: requestIfMatch }) }) };
     try {
-      const outcome = await this.idempotency.execute(input, async (client, claim) => { try { const result = await work(client, claim); return { status, body: result.body, resource: result.resource, resultHref: result.resultHref ?? result.resource.href, ...(result.headers === undefined ? {} : { responseHeaders: result.headers }) }; } catch (error) { const fileProblem = problemForFileError(error, requestId(request)); if (fileProblem !== undefined) throw projectV2Problem(new ProblemError(fileProblem), request); throw projectV2Problem(error, request); } });
+      const outcome = await this.idempotency.execute(input, async (client, claim) => { try { const result = await work(client, claim); return { status, body: result.body, resource: result.resource, resultHref: result.resultHref ?? result.resource.href, ...(result.headers === undefined ? {} : { responseHeaders: result.headers }) }; } catch (error) { if (isRetryableTransactionError(error)) throw error; const fileProblem = problemForFileError(error, requestId(request)); if (fileProblem !== undefined) throw projectV2Problem(new ProblemError(fileProblem), request); throw projectV2Problem(error, request); } });
       if (isCommandStatus(outcome)) {
         if (outcome.state === 'RECOVERY_REQUIRED') {
           throw this.recoveryProblem(request, reply, operationId);
@@ -689,3 +689,4 @@ function rateHalfUp(raw: string, risk: number): string { return formatScaled((pa
 function parseScaled(value: string, scale: number): bigint { const parts = value.split('.'); const whole = parts[0] ?? '0'; const fraction = parts[1] ?? ''; return BigInt(whole) * 10n ** BigInt(scale) + BigInt((fraction + '0'.repeat(scale)).slice(0, scale)); }
 function formatScaled(value: bigint, scale: number): string { const sign = value < 0n ? '-' : ''; const abs = value < 0n ? -value : value; const divisor = 10n ** BigInt(scale); return `${sign}${abs / divisor}.${(abs % divisor).toString().padStart(scale, '0')}`; }
 function isPgCode(value: unknown, code: string): boolean { return typeof value === 'object' && value !== null && 'code' in value && (value as { code?: unknown }).code === code; }
+function isRetryableTransactionError(value: unknown): boolean { return isPgCode(value, '40P01') || isPgCode(value, '40001'); }

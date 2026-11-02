@@ -152,6 +152,10 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
     try {
       await pool.query(`CREATE TABLE ${tableName} (id integer PRIMARY KEY, value integer NOT NULL)`);
       await pool.query(`INSERT INTO ${tableName} (id,value) VALUES (1,0),(2,0)`);
+      // Make the repository connection the deadlock victim.  The peer keeps a
+      // deliberately long detector timeout, while the repository callback
+      // opts into a short one for this deterministic probe.
+      await right.query("SET deadlock_timeout = '5s'");
       await right.query('BEGIN');
       await right.query(`SELECT id FROM ${tableName} WHERE id=2 FOR UPDATE`);
       const rightPid = (await right.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
@@ -175,6 +179,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
           await client.query(`SELECT id FROM ${tableName} WHERE id=2 FOR UPDATE`);
           return 'retried-and-committed';
         }
+        await client.query("SET LOCAL deadlock_timeout = '50ms'");
         await client.query(`SELECT id FROM ${tableName} WHERE id=1 FOR UPDATE`);
         rightRelease();
         await rightAttemptStarted;
@@ -196,9 +201,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
           throw error;
         }
         await rightWait;
-        observedDeadlock = rightOutcome;
-        if (observedDeadlock !== '40P01') throw new Error(`Expected a real deadlock, got ${observedDeadlock ?? 'no error'}`);
-        throw Object.assign(new Error('Retry after peer transaction deadlock'), { code: '40P01' });
+        throw new Error(`Expected the repository connection to become the deadlock victim; peer outcome was ${rightOutcome ?? 'unknown'}`);
       });
       await rightWait;
       expect(result).toBe('retried-and-committed');
@@ -207,6 +210,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
       console.info(`G4_P2_REAL_DEADLOCK ${JSON.stringify({ attempts, observedDeadlock, rightOutcome })}`);
     } finally {
       await right.query('ROLLBACK').catch(() => undefined);
+      await right.query('RESET deadlock_timeout').catch(() => undefined);
       right.release();
       await pool.query(`DROP TABLE IF EXISTS ${tableName}`).catch(() => undefined);
     }
