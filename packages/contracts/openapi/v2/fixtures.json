@@ -59,7 +59,7 @@
       "code": "IDEMPOTENCY_KEY_REUSED",
       "requestId": "77777777-7777-4777-8777-777777777777",
       "retryable": false,
-      "meta": { "kind": "IDEMPOTENCY", "key": "payment-create-erratum" }
+      "meta": { "kind": "IDEMPOTENCY", "operationId": "createPaymentV2", "commandStatusHref": "/api/v2/commands/status" }
     },
     "skuUnclassifiedStateConflict": {
       "type": "urn:autoflow:problem:state-conflict",

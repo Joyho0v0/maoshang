@@ -111,6 +111,10 @@ describe('v2 Inventory / Receivables 2.1.1 Payment 404 erratum candidate', () =>
     expect(diff.responseErrata).toEqual([{ operationId: 'createPaymentV2', path: '/payments', status: '404', response: 'Problem404Mutation' }]);
     expect(response(source, 'createPaymentV2', '404')).toEqual({ $ref: '#/components/responses/Problem404Mutation' });
     expect(Object.keys(operationById(source, 'createPaymentV2').responses).sort()).toEqual(['201', '202', '400', '401', '403', '404', '409', '429', '500', '502', '503'].sort());
+    const nonTargetCandidate = JSON.parse(JSON.stringify(source));
+    for (const key of ['title', 'version', 'description', 'x-contract-status']) delete nonTargetCandidate.info[key];
+    delete nonTargetCandidate.paths['/payments'].post.responses['404'];
+    expect(sha256(JSON.stringify(nonTargetCandidate))).toBe('fc9168f8d9d28d1fde96d869e674946b6b012a4f2cbafba6f702b9e12840840e');
     expect(diff.compatibilityAssertions).toEqual({ existingOperationDeleted: false, existingOperationRenamed: false, existingRequiredParameterTightened: false, existingResponseSemanticsChanged: false, v1Modified: false, oldV2BaselineModified: false });
 
     await expect(SwaggerParser.dereference(source as never)).resolves.toBeTruthy();
@@ -455,6 +459,7 @@ describe('v2 Inventory / Receivables 2.1.1 Payment 404 erratum candidate', () =>
     expect(validator.validate('Problem404', fixtures.valid.paymentCreateNotFound)).toBe(true);
     expect(validator.validate('Problem404', { ...fixtures.valid.paymentCreateNotFound, meta: { resourceId: '55555555-5555-4555-8555-555555555555' } })).toBe(false);
     expect(validator.validate('Problem403', fixtures.valid.paymentCreatePermissionDenied)).toBe(true);
+    expect(validator.validate('Problem409', fixtures.valid.paymentCreateKeyReuse)).toBe(true);
     expect(validator.validate('InventoryInsufficientProblemV2', fixtures.inventoryReceivables.inventoryInsufficientProblem)).toBe(true);
     expect(validator.validate('InventoryInsufficientProblemV2', fixtures.inventoryReceivables.inventoryInsufficientProblemInvalid)).toBe(false);
     expect(validator.validateSchema((JSON.parse(await text('document.json')) as any).components.schemas.PositiveDecimalQuantityV2, '1.000000')).toBe(true);
@@ -499,6 +504,22 @@ describe('v2 Inventory / Receivables 2.1.1 Payment 404 erratum candidate', () =>
     await expect(client(202, wrongOperation, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store', 'Content-Location': '/api/v2/commands/status', 'Retry-After': '1' }).call('releaseInventoryReservationV2', { pathParams: { reservationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, headers: commandHeaders, body: releaseBody })).rejects.toThrow(/operationId must match/);
     await expect(client(502, fixtures.valid.problemDependencyFailure, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store' }).call('issueInventoryReservationV2', { pathParams: { reservationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, headers: commandHeaders, body: issueBody })).rejects.toMatchObject({ status: 502 });
     await expect(client(200, fixtures.inventoryReceivables.paymentDetail, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store', ETag: '"v2"', 'Content-Location': '/api/v2/payments/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }).call('reviewPaymentV2', { pathParams: { paymentId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }, headers: commandHeaders, body: { action: 'APPROVE' } })).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('executes the payment-create 403/409 response union and rejects false replay headers', async () => {
+    const document = JSON.parse(await text('document.json')) as Record<string, unknown>;
+    const fixtures = await json('fixtures.json');
+    const validator = createV2RuntimeValidator(document);
+    const id = '77777777-7777-4777-8777-777777777777';
+    const input = {
+      headers: { 'X-CSRF-Token': 'csrf-token-value-with-at-least-16', 'Idempotency-Key': 'payment-create-erratum', 'X-Request-ID': id },
+      body: { orderId: '55555555-5555-4555-8555-555555555555', paymentType: 'DEPOSIT' as const, amount: '1.0000', currency: 'USD', method: 'BANK_TRANSFER' as const },
+    };
+    const call = (status: number, payload: unknown, headers: Record<string, string>) => new GeneratedV2Client({ validator, fetch: async () => new Response(JSON.stringify(payload), { status, headers }) }).call('createPaymentV2', input);
+    const mutationHeaders = { 'X-Request-ID': id, 'Cache-Control': 'no-store' };
+    await expect(call(403, fixtures.valid.paymentCreatePermissionDenied, mutationHeaders)).rejects.toMatchObject({ status: 403, problem: { code: 'PERMISSION_DENIED' } });
+    await expect(call(409, fixtures.valid.paymentCreateKeyReuse, mutationHeaders)).rejects.toMatchObject({ status: 409, problem: { code: 'IDEMPOTENCY_KEY_REUSED', meta: { operationId: 'createPaymentV2', commandStatusHref: '/api/v2/commands/status' } } });
+    await expect(call(404, fixtures.valid.paymentCreateNotFound, { ...mutationHeaders, 'Idempotent-Replay': 'false' })).rejects.toThrow(/Invalid response header Idempotent-Replay/);
   });
 
   it('correlates every new mutation 202/503 body with the invoked operation', async () => {
