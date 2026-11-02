@@ -20,6 +20,7 @@ const MIGRATION_FILES = [
   ['013', '013_inventory_lifecycle_observability.sql'],
   ['014', '014_inventory_lifecycle_observability_hardening.sql'],
   ['015', '015_inventory_lifecycle_observability_delivery_fencing.sql'],
+  ['016', '016_inventory_lifecycle_observability_delivery_attempts.sql'],
 ] as const;
 
 const FIXED_BOOTSTRAP_FILES = new Set([
@@ -37,7 +38,7 @@ export function bootstrapForIntegrationFile(fileName: string): string[] {
   if (!FIXED_BOOTSTRAP_FILES.has(fileName)) return [];
   return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts' || fileName === 'api.test.ts' || fileName === 'service-principal-worker-postgres.test.ts'
     ? MIGRATION_FILES.map(([number]) => number)
-    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010' && number !== '011' && number !== '012' && number !== '013' && number !== '014' && number !== '015').map(([number]) => number);
+    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010' && number !== '011' && number !== '012' && number !== '013' && number !== '014' && number !== '015' && number !== '016').map(([number]) => number);
 }
 
 export function databaseNameForIntegrationFile(fileName: string, index: number, pid: number, suffix: string): string {

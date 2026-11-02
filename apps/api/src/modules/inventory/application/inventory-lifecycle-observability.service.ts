@@ -8,6 +8,10 @@ export interface LifecycleAlertDeliveryClaim {
   eventId: string;
   ownerToken: Buffer;
 }
+export type LifecycleAlertDeliveryBeginResult =
+  | { status: 'CLAIMED'; claim: LifecycleAlertDeliveryClaim }
+  | { status: 'RETRY_AT'; retryAt: string }
+  | { status: 'ALREADY_PUBLISHED' };
 export type LifecycleFailureCode =
   | 'SERVICE_PRINCIPAL_MISSING'
   | 'SERVICE_PRINCIPAL_DISABLED'
@@ -174,7 +178,7 @@ export interface InventoryLifecycleObservabilityStore {
   recordReconciliationBatch(client: PoolClient, claim: LifecycleRunClaim, input: LifecycleReconciliationBatchInput): Promise<void>;
   heartbeat(claim: LifecycleRunClaim): Promise<void>;
   finishRun(input: LifecycleFinishInput): Promise<void>;
-  beginAlertDelivery(eventId: string): Promise<LifecycleAlertDeliveryClaim | undefined>;
+  beginAlertDelivery(eventId: string): Promise<LifecycleAlertDeliveryBeginResult>;
   markAlertDeliveryPublished(eventId: string, ownerToken: Buffer): Promise<void>;
   markAlertDeliveryFailed(eventId: string, error: unknown, ownerToken: Buffer): Promise<void>;
   retain(input: { organizationId?: string; mismatchDays: number; terminalDays: number; limit: number }): Promise<{ mismatches: number; runs: number }>;

@@ -55,4 +55,16 @@ export class PostgresOutboxSource implements OutboxSource {
     );
     if (result.rowCount !== 1) throw new Error('Outbox failure update lost ownership.');
   }
+
+  async defer(id: string, retryAt: Date, claimToken?: Buffer): Promise<void> {
+    if (claimToken === undefined) throw new Error('Outbox claim token is required.');
+    const result = await this.pool.query(
+      `UPDATE ${this.table}
+          SET status='PENDING', available_at=$2, attempts=GREATEST(attempts-1,0),
+              last_error_code=NULL, claimed_at=NULL, claim_expires_at=NULL, claim_owner_token=NULL
+        WHERE id=$1 AND status='CLAIMED' AND claim_owner_token=$3`,
+      [id, retryAt, claimToken],
+    );
+    if (result.rowCount !== 1) throw new Error('Outbox deferral lost ownership.');
+  }
 }

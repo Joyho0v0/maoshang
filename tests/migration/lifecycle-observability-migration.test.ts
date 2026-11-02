@@ -19,6 +19,7 @@ const MIGRATIONS = [
   '013_inventory_lifecycle_observability.sql',
   '014_inventory_lifecycle_observability_hardening.sql',
   '015_inventory_lifecycle_observability_delivery_fencing.sql',
+  '016_inventory_lifecycle_observability_delivery_attempts.sql',
 ] as const;
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -108,9 +109,11 @@ describe('013 inventory lifecycle observability migration', () => {
       await expect(client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,sequence,transition,payload,delivery_status,next_attempt_at) VALUES ($1,$2,$3,90,'OPENED','{}'::jsonb,'BOGUS',clock_timestamp())`, [randomUUID(), organizationId, incidentId])).rejects.toMatchObject({ code: '23514' });
       await expect(client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,sequence,transition,payload,delivery_status,last_delivery_error,next_attempt_at) VALUES ($1,$2,$3,91,'OPENED','{}'::jsonb,'PUBLISHED','unexpected error',clock_timestamp())`, [randomUUID(), organizationId, incidentId])).rejects.toMatchObject({ code: '23514' });
       await expect(client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,sequence,transition,payload,delivery_status,published_at) VALUES ($1,$2,$3,92,'OPENED','{}'::jsonb,'FAILED',clock_timestamp())`, [randomUUID(), organizationId, incidentId])).rejects.toMatchObject({ code: '23514' });
+      await expect(client.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,sequence,transition,payload,delivery_status,delivery_attempts,last_delivery_error,delivery_claimed_at,delivery_claim_owner_token,delivery_claim_expires_at) VALUES ($1,$2,$3,93,'OPENED','{}'::jsonb,'CLAIMED',0,'stale error',clock_timestamp(),$4,clock_timestamp()+interval '1 minute')`, [randomUUID(), organizationId, incidentId, Buffer.alloc(32, 7)])).rejects.toMatchObject({ code: '23514' });
       await client.query(await readFile(new URL('../../packages/database/migrations/013_inventory_lifecycle_observability.sql', import.meta.url), 'utf8'));
       await client.query(await readFile(new URL('../../packages/database/migrations/014_inventory_lifecycle_observability_hardening.sql', import.meta.url), 'utf8'));
       await client.query(await readFile(new URL('../../packages/database/migrations/015_inventory_lifecycle_observability_delivery_fencing.sql', import.meta.url), 'utf8'));
+      await client.query(await readFile(new URL('../../packages/database/migrations/016_inventory_lifecycle_observability_delivery_attempts.sql', import.meta.url), 'utf8'));
       const afterUpUp = await client.query<{ count: string }>(`SELECT count(*)::text AS count FROM pg_tables WHERE schemaname='inventory' AND tablename='lifecycle_run'`);
       expect(afterUpUp.rows).toEqual([{ count: '1' }]);
     } finally {
@@ -134,7 +137,7 @@ describe('013 inventory lifecycle observability migration', () => {
     const blocker = new pg.Client({ connectionString: database });
     try {
       await client.connect();
-      await applyMigrations(client, MIGRATIONS.slice(0, -3));
+      await applyMigrations(client, MIGRATIONS.slice(0, -4));
       await blocker.connect();
       await blocker.query('BEGIN');
       await blocker.query('LOCK TABLE org.organization IN ACCESS EXCLUSIVE MODE');
@@ -165,7 +168,7 @@ describe('013 inventory lifecycle observability migration', () => {
     const blocker = new pg.Client({ connectionString: database });
     try {
       await client.connect();
-      await applyMigrations(client, MIGRATIONS.slice(0, -2));
+      await applyMigrations(client, MIGRATIONS.slice(0, -3));
       await blocker.connect();
       await blocker.query('BEGIN');
       await blocker.query('LOCK TABLE org.organization IN ACCESS EXCLUSIVE MODE');
@@ -198,7 +201,7 @@ describe('013 inventory lifecycle observability migration', () => {
     const blocker = new pg.Client({ connectionString: database });
     try {
       await client.connect();
-      await applyMigrations(client, MIGRATIONS.slice(0, -1));
+      await applyMigrations(client, MIGRATIONS.slice(0, -2));
       await blocker.connect();
       await blocker.query('BEGIN');
       await blocker.query('LOCK TABLE inventory.lifecycle_alert_event IN ACCESS EXCLUSIVE MODE');
@@ -206,6 +209,37 @@ describe('013 inventory lifecycle observability migration', () => {
       await client.query('ROLLBACK');
       const constraints = await client.query<{ constraint_name: string }>(`SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema='inventory' AND table_name='lifecycle_alert_event' AND constraint_name IN ('lifecycle_alert_event_delivery_status_check','lifecycle_alert_event_delivery_shape_check') ORDER BY constraint_name`);
       expect(constraints.rows.map((row) => row.constraint_name)).toEqual(['lifecycle_alert_event_delivery_shape_check']);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      await blocker.end().catch(() => undefined);
+      await client.end().catch(() => undefined);
+      const cleanup = new pg.Client({ connectionString: adminUrlFor(databaseUrl) });
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+      await cleanup.end();
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('rolls back successor 016 entirely when its delivery lock preflight times out', async () => {
+    if (databaseUrl === undefined) return;
+    const databaseName = `be_imp_05_obs_016_lock_${process.pid}_${randomUUID().slice(0, 8)}`.slice(0, 63);
+    const admin = new pg.Client({ connectionString: adminUrlFor(databaseUrl) });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+    await admin.end();
+    const database = databaseUrlFor(databaseUrl, databaseName);
+    const client = new pg.Client({ connectionString: database });
+    const blocker = new pg.Client({ connectionString: database });
+    try {
+      await client.connect();
+      await applyMigrations(client, MIGRATIONS.slice(0, -1));
+      await blocker.connect();
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE inventory.lifecycle_alert_event IN ACCESS EXCLUSIVE MODE');
+      await expect(client.query(await readFile(new URL('../../packages/database/migrations/016_inventory_lifecycle_observability_delivery_attempts.sql', import.meta.url), 'utf8'))).rejects.toMatchObject({ code: '55P03' });
+      await client.query('ROLLBACK');
+      const constraints = await client.query<{ constraint_name: string }>(`SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema='inventory' AND table_name='lifecycle_alert_event' AND constraint_name='lifecycle_alert_event_delivery_shape_check'`);
+      expect(constraints.rows).toHaveLength(1);
     } finally {
       await blocker.query('ROLLBACK').catch(() => undefined);
       await blocker.end().catch(() => undefined);

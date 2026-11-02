@@ -221,6 +221,9 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       await pool.query('UPDATE inventory.lifecycle_run_state SET claim_expires_at=clock_timestamp()-interval \'1 second\' WHERE organization_id=$1 AND run_kind=\'EXPIRY\' AND active_run_id=$2', [readyOrg, staleClaim.runId]);
       const replacement = await observability.beginRun({ ...staleInput, workerRunId: '00000000-0000-4000-8000-000000000b05', requestId: '00000000-0000-4000-8000-000000000b06' });
       if ('replayed' in replacement) throw new Error('expected a replacement claim after lease expiry');
+      await expect(pool.query<{ status: string; failure_code: string | null; batch_count: string }>(`SELECT r.status,r.failure_code,count(b.id)::text AS batch_count FROM inventory.lifecycle_run r LEFT JOIN inventory.lifecycle_run_batch b ON b.organization_id=r.organization_id AND b.run_id=r.id WHERE r.id=$1 GROUP BY r.id,r.status,r.failure_code`, [staleClaim.runId])).resolves.toMatchObject({ rows: [{ status: 'FAILED', failure_code: 'LEASE_EXPIRED', batch_count: '1' }] });
+      const staleReplay = await observability.beginRun(staleInput);
+      expect(staleReplay).toEqual(expect.objectContaining({ replayed: true, status: 'FAILED', failureCode: 'LEASE_EXPIRED', runId: staleClaim.runId }));
       await expect(pool.query<{ count: string }>(`SELECT count(*)::text AS count FROM inventory.lifecycle_alert_event WHERE organization_id=$1 AND transition='OPENED' AND payload->>'alertType'='STALE_LEASE'`, [readyOrg])).resolves.toMatchObject({ rows: [{ count: '1' }] });
       await recordEmptyExpiryBatch(replacement);
       await observability.finishRun({ claim: replacement, status: 'SUCCEEDED' });
@@ -229,36 +232,53 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       expect(deliveryEvents.rows.length).toBeGreaterThanOrEqual(2);
       const staleEvent = deliveryEvents.rows[0]!;
       const firstOwner = await observability.beginAlertDelivery(staleEvent.id);
-      if (firstOwner === undefined) throw new Error('expected a first alert delivery claim');
+      if (firstOwner.status !== 'CLAIMED') throw new Error('expected a first alert delivery claim');
       await pool.query('UPDATE inventory.lifecycle_alert_event SET delivery_claim_expires_at=clock_timestamp()-interval \'1 second\' WHERE id=$1', [staleEvent.id]);
       const secondOwner = await observability.beginAlertDelivery(staleEvent.id);
-      if (secondOwner === undefined) throw new Error('expected a takeover alert delivery claim');
-      await expect(observability.markAlertDeliveryFailed(staleEvent.id, new Error('late old owner'), firstOwner.ownerToken)).rejects.toMatchObject({ code: 'LIFECYCLE_ALERT_DELIVERY_OWNERSHIP_LOST' });
-      await observability.markAlertDeliveryPublished(staleEvent.id, secondOwner.ownerToken);
+      if (secondOwner.status !== 'CLAIMED') throw new Error('expected a takeover alert delivery claim');
+      await expect(observability.markAlertDeliveryFailed(staleEvent.id, new Error('late old owner'), firstOwner.claim.ownerToken)).rejects.toMatchObject({ code: 'LIFECYCLE_ALERT_DELIVERY_OWNERSHIP_LOST' });
+      await observability.markAlertDeliveryPublished(staleEvent.id, secondOwner.claim.ownerToken);
+      const staleOutboxId = (await pool.query<{ outbox_event_id: string }>('SELECT outbox_event_id FROM inventory.lifecycle_alert_event WHERE id=$1', [staleEvent.id])).rows[0]!.outbox_event_id;
+      await pool.query(`UPDATE integration.outbox_event SET available_at=clock_timestamp()+interval '1 day' WHERE organization_id = ANY($1::uuid[]) AND id <> $2`, [[readyOrg, disabledOrg, missingOrg], staleOutboxId]);
+      await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp(),attempts=0,claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE id=$1`, [staleOutboxId]);
+      const alreadyPublishedWorker = new OutboxWorker(new PostgresOutboxSource(pool), { publish: (event) => new InventoryLifecycleAlertProcessor(new DisabledInventoryLifecycleAlertSink(), observability).process(event) });
+      await expect(alreadyPublishedWorker.runOnce(1)).resolves.toBe(1);
+      await expect(pool.query<{ status: string }>('SELECT status FROM integration.outbox_event WHERE id=$1', [staleOutboxId])).resolves.toMatchObject({ rows: [{ status: 'PUBLISHED' }] });
 
       const retryEvent = deliveryEvents.rows[1]!;
       const failedOwner = await observability.beginAlertDelivery(retryEvent.id);
-      if (failedOwner === undefined) throw new Error('expected a retry alert delivery claim');
-      await observability.markAlertDeliveryFailed(retryEvent.id, new Error('controlled sink down'), failedOwner.ownerToken);
+      if (failedOwner.status !== 'CLAIMED') throw new Error('expected a retry alert delivery claim');
+      await observability.markAlertDeliveryFailed(retryEvent.id, new Error('controlled sink down'), failedOwner.claim.ownerToken);
       await pool.query('UPDATE inventory.lifecycle_alert_event SET next_attempt_at=clock_timestamp()-interval \'1 second\' WHERE id=$1', [retryEvent.id]);
       const retryOwner = await observability.beginAlertDelivery(retryEvent.id);
-      if (retryOwner === undefined) throw new Error('expected a second retry alert delivery claim');
-      await observability.markAlertDeliveryPublished(retryEvent.id, retryOwner.ownerToken);
+      if (retryOwner.status !== 'CLAIMED') throw new Error('expected a second retry alert delivery claim');
+      await observability.markAlertDeliveryPublished(retryEvent.id, retryOwner.claim.ownerToken);
       await expect(pool.query<{ delivery_status: string; delivery_attempts: number }>(`SELECT delivery_status,delivery_attempts FROM inventory.lifecycle_alert_event WHERE id = ANY($1::uuid[]) ORDER BY id`, [[staleEvent.id, retryEvent.id]])).resolves.toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ delivery_status: 'PUBLISHED', delivery_attempts: 2 })]) });
 
       const deferredEvent = deliveryEvents.rows[2] ?? retryEvent;
-      await pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',last_delivery_error='backoff',next_attempt_at=clock_timestamp()+interval '1 hour',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=NULL WHERE id=$1`, [deferredEvent.id]);
+      await pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',delivery_attempts=GREATEST(delivery_attempts,1),last_delivery_error='backoff',next_attempt_at=clock_timestamp()+interval '1 hour',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=NULL WHERE id=$1`, [deferredEvent.id]);
       await pool.query(`UPDATE integration.outbox_event SET status='PUBLISHED',published_at=clock_timestamp(),available_at=clock_timestamp()+interval '1 day',claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE organization_id = ANY($1::uuid[]) AND id <> $2`, [[readyOrg, disabledOrg, missingOrg], (await pool.query<{ outbox_event_id: string }>('SELECT outbox_event_id FROM inventory.lifecycle_alert_event WHERE id=$1', [deferredEvent.id])).rows[0]!.outbox_event_id]);
       const deferredOutboxId = (await pool.query<{ outbox_event_id: string }>('SELECT outbox_event_id FROM inventory.lifecycle_alert_event WHERE id=$1', [deferredEvent.id])).rows[0]!.outbox_event_id!;
       await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp(),last_error_code=NULL WHERE id=$1`, [deferredOutboxId]);
       const deferredWorker = new OutboxWorker(new PostgresOutboxSource(pool), { publish: (event) => new InventoryLifecycleAlertProcessor(new DisabledInventoryLifecycleAlertSink(), observability).process(event) });
-      await expect(deferredWorker.runOnce(1)).rejects.toMatchObject({ code: 'ALERT_DELIVERY_NOT_READY' });
-      await expect(pool.query<{ status: string }>('SELECT status FROM integration.outbox_event WHERE id=$1', [deferredOutboxId])).resolves.toMatchObject({ rows: [{ status: 'PENDING' }] });
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp(),attempts=0,claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE id=$1`, [deferredOutboxId]);
+        await expect(deferredWorker.runOnce(1)).resolves.toBe(1);
+      }
+      await expect(pool.query<{ status: string; attempts: number }>('SELECT status,attempts FROM integration.outbox_event WHERE id=$1', [deferredOutboxId])).resolves.toMatchObject({ rows: [{ status: 'PENDING', attempts: 0 }] });
       await expect(pool.query<{ delivery_status: string }>('SELECT delivery_status FROM inventory.lifecycle_alert_event WHERE id=$1', [deferredEvent.id])).resolves.toMatchObject({ rows: [{ delivery_status: 'FAILED' }] });
+      await pool.query(`UPDATE inventory.lifecycle_alert_event SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE id=$1`, [deferredEvent.id]);
+      await pool.query(`UPDATE integration.outbox_event SET available_at=clock_timestamp(),status='PENDING',attempts=0 WHERE id=$1`, [deferredOutboxId]);
+      const recoveredSink = new (await import('../../apps/worker/src/inventory-lifecycle-alert-processor.js')).ControlledInventoryLifecycleAlertSink();
+      const recoveredWorker = new OutboxWorker(new PostgresOutboxSource(pool), { publish: (event) => new InventoryLifecycleAlertProcessor(recoveredSink, observability).process(event) });
+      await expect(recoveredWorker.runOnce(1)).resolves.toBe(1);
+      expect(recoveredSink.delivered).toHaveLength(1);
+      await expect(pool.query<{ delivery_status: string }>('SELECT delivery_status FROM inventory.lifecycle_alert_event WHERE id=$1', [deferredEvent.id])).resolves.toMatchObject({ rows: [{ delivery_status: 'PUBLISHED' }] });
+      await expect(pool.query<{ status: string }>('SELECT status FROM integration.outbox_event WHERE id=$1', [deferredOutboxId])).resolves.toMatchObject({ rows: [{ status: 'PUBLISHED' }] });
 
       const staleIds = [staleClaim.runId, replacement.runId];
       await pool.query('UPDATE inventory.lifecycle_alert_incident SET status=\'RESOLVED\',resolved_at=clock_timestamp()-interval \'400 days\',last_seen_at=clock_timestamp()-interval \'400 days\' WHERE organization_id=$1 AND alert_type=\'STALE_LEASE\'', [readyOrg]);
-      await pool.query('UPDATE inventory.lifecycle_alert_event SET created_at=clock_timestamp()-interval \'400 days\',delivery_status=\'PUBLISHED\',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=clock_timestamp()-interval \'400 days\',last_delivery_error=NULL,next_attempt_at=NULL WHERE organization_id=$1 AND payload->>\'alertType\'=\'STALE_LEASE\'', [readyOrg]);
+      await pool.query('UPDATE inventory.lifecycle_alert_event SET created_at=clock_timestamp()-interval \'400 days\',delivery_status=\'PUBLISHED\',delivery_attempts=GREATEST(delivery_attempts,1),delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=clock_timestamp()-interval \'400 days\',last_delivery_error=NULL,next_attempt_at=NULL WHERE organization_id=$1 AND payload->>\'alertType\'=\'STALE_LEASE\'', [readyOrg]);
       await pool.query('UPDATE integration.outbox_event SET created_at=clock_timestamp()-interval \'400 days\',status=\'PUBLISHED\',published_at=clock_timestamp()-interval \'400 days\' WHERE organization_id=$1 AND event_type LIKE \'inventory.lifecycle.alert.%\' AND payload->>\'alertType\'=\'STALE_LEASE\'', [readyOrg]);
       await pool.query('UPDATE inventory.lifecycle_run SET started_at=clock_timestamp()-interval \'400 days\',completed_at=clock_timestamp()-interval \'400 days\' WHERE id=ANY($1::uuid[])', [staleIds]);
       await observability.retain({ organizationId: readyOrg, mismatchDays: 90, terminalDays: 365, limit: 500 });

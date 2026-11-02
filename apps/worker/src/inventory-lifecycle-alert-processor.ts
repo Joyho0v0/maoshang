@@ -1,5 +1,6 @@
 import type { OutboxEvent } from './worker.js';
-import type { InventoryLifecycleObservabilityStore, LifecycleAlertDeliveryClaim } from '../../api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
+import { OutboxRetryAtError } from './worker.js';
+import type { InventoryLifecycleObservabilityStore } from '../../api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
 
 export interface InventoryLifecycleAlertSink {
   deliver(event: OutboxEvent): Promise<void>;
@@ -46,8 +47,10 @@ export class InventoryLifecycleAlertProcessor {
     const eventId = event.payload.alertEventId;
     if (typeof eventId !== 'string') throw new AlertSinkUnavailableError();
     if (this.delivery !== undefined) {
-      const claim: LifecycleAlertDeliveryClaim | undefined = await this.delivery.beginAlertDelivery(eventId);
-      if (claim === undefined) throw new AlertDeliveryNotReadyError();
+      const result = await this.delivery.beginAlertDelivery(eventId);
+      if (result.status === 'ALREADY_PUBLISHED') return;
+      if (result.status === 'RETRY_AT') throw new OutboxRetryAtError(new Date(result.retryAt));
+      const claim = result.claim;
       try {
         await this.sink.deliver(event);
         await this.delivery.markAlertDeliveryPublished(eventId, claim.ownerToken);

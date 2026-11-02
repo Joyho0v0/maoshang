@@ -8,6 +8,7 @@ import {
   DisabledInventoryLifecycleAlertSink,
   InventoryLifecycleAlertProcessor,
 } from '../../apps/worker/src/inventory-lifecycle-alert-processor.js';
+import { OutboxRetryAtError } from '../../apps/worker/src/worker.js';
 import { type AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
 
 const organizationId = '00000000-0000-4000-8000-000000000e01';
@@ -52,7 +53,7 @@ describe('inventory lifecycle observability application boundary', () => {
   it('fences durable alert delivery and records failed attempts before retry', async () => {
     const delivered: string[] = [];
     const delivery = {
-      beginAlertDelivery: async () => ({ eventId: 'alert-2', ownerToken: Buffer.alloc(32, 7) }),
+      beginAlertDelivery: async () => ({ status: 'CLAIMED' as const, claim: { eventId: 'alert-2', ownerToken: Buffer.alloc(32, 7) } }),
       markAlertDeliveryPublished: async (id: string, token: Buffer) => { expect(token).toEqual(Buffer.alloc(32, 7)); delivered.push(`published:${id}`); },
       markAlertDeliveryFailed: async (id: string, _error: unknown, token: Buffer) => { expect(token).toEqual(Buffer.alloc(32, 7)); delivered.push(`failed:${id}`); },
     };
@@ -69,11 +70,32 @@ describe('inventory lifecycle observability application boundary', () => {
 
   it('does not acknowledge an alert while durable delivery is in backoff', async () => {
     const delivery = {
-      beginAlertDelivery: async () => undefined,
+      beginAlertDelivery: async () => ({ status: 'RETRY_AT' as const, retryAt: new Date(Date.now() + 60_000).toISOString() }),
       markAlertDeliveryPublished: async () => undefined,
       markAlertDeliveryFailed: async () => undefined,
     };
     const processor = new InventoryLifecycleAlertProcessor(new ControlledInventoryLifecycleAlertSink(), delivery);
-    await expect(processor.process({ id: 'event-3', topic: 'inventory.lifecycle.alert.reminder', payload: { alertEventId: 'alert-3' } })).rejects.toMatchObject({ code: 'ALERT_DELIVERY_NOT_READY' });
+    await expect(processor.process({ id: 'event-3', topic: 'inventory.lifecycle.alert.reminder', payload: { alertEventId: 'alert-3' } })).rejects.toBeInstanceOf(OutboxRetryAtError);
+  });
+
+  it('does not call the sink when durable alert delivery is already published', async () => {
+    const sink = { deliver: async () => { throw new Error('sink must not run'); } };
+    const processor = new InventoryLifecycleAlertProcessor(sink, {
+      beginAlertDelivery: async () => ({ status: 'ALREADY_PUBLISHED' as const }),
+      markAlertDeliveryPublished: async () => undefined,
+      markAlertDeliveryFailed: async () => undefined,
+    });
+    await expect(processor.process({ id: 'event-4', topic: 'inventory.lifecycle.alert.opened', payload: { alertEventId: 'alert-4' } })).resolves.toBeUndefined();
+  });
+
+  it('records sink success separately when durable event acknowledgement fails', async () => {
+    let failed = false;
+    const processor = new InventoryLifecycleAlertProcessor(new ControlledInventoryLifecycleAlertSink(), {
+      beginAlertDelivery: async () => ({ status: 'CLAIMED' as const, claim: { eventId: 'alert-5', ownerToken: Buffer.alloc(32, 8) } }),
+      markAlertDeliveryPublished: async () => { throw new Error('ack database unavailable'); },
+      markAlertDeliveryFailed: async () => { failed = true; },
+    });
+    await expect(processor.process({ id: 'event-5', topic: 'inventory.lifecycle.alert.opened', payload: { alertEventId: 'alert-5' } })).rejects.toThrow('ack database unavailable');
+    expect(failed).toBe(true);
   });
 });

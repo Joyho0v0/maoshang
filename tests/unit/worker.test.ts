@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runInventoryLifecycleOnce, validateInventoryExpiryEnvironment } from '../../apps/worker/src/main.js';
-import { OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
+import { OutboxRetryAtError, OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
 import { INVENTORY_LIFECYCLE_SERVICE_CODE, serviceCommandActor } from '../../apps/api/src/common/security/command-actor.js';
 
 describe('transactional outbox worker entry point', () => {
@@ -27,6 +27,19 @@ describe('transactional outbox worker entry point', () => {
 
     await expect(worker.runOnce()).rejects.toThrow('broker unavailable');
     expect(failed).toEqual(['event-1']);
+  });
+
+  it('defers alert backoff without consuming the ordinary outbox failure budget', async () => {
+    const deferred: Array<{ id: string; retryAt: Date }> = [];
+    const failed: string[] = [];
+    const worker = new OutboxWorker(
+      { claimBatch: async () => [{ id: 'event-backoff', topic: 'inventory.lifecycle.alert.opened', payload: {}, claimToken: Buffer.alloc(32, 1) }], markPublished: async () => undefined, markFailed: async (id) => { failed.push(id); }, defer: async (id, retryAt) => { deferred.push({ id, retryAt }); } },
+      { publish: async () => { throw new OutboxRetryAtError(new Date('2026-11-02T00:01:00.000Z')); } },
+    );
+
+    await expect(worker.runOnce()).resolves.toBe(1);
+    expect(deferred).toEqual([{ id: 'event-backoff', retryAt: new Date('2026-11-02T00:01:00.000Z') }]);
+    expect(failed).toEqual([]);
   });
 
   it('emits a structured reconciliation alert and remains repeatable for the same mismatch', async () => {

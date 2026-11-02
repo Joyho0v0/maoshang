@@ -7,7 +7,7 @@ import {
   LifecycleRunReplayConflictError,
   LifecycleRunOwnershipLostError,
   type ExpiryBatchInput,
-  type LifecycleAlertDeliveryClaim,
+  type LifecycleAlertDeliveryBeginResult,
   type InventoryLifecycleObservabilityStore,
   type LifecycleBeginInput,
   type LifecycleDiscoveryFailureInput,
@@ -130,9 +130,12 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
       if (state.active_run_id !== null && state.claim_expires_at !== null && new Date(state.claim_expires_at).getTime() > Date.now()) throw new LifecycleRunAlreadyRunningError();
       if (state.active_run_id !== null) {
         const stale = (await client.query<RunRow>(`SELECT id,organization_id,run_kind,worker_run_id,request_id,actor_service_principal_id,observed_service_principal_id,status,failure_code,details,started_at,completed_at FROM inventory.lifecycle_run WHERE organization_id=$1 AND id=$2 FOR UPDATE`, [input.organizationId, state.active_run_id])).rows[0];
-        await client.query(`UPDATE inventory.lifecycle_run SET status='FAILED',failure_code='LEASE_EXPIRED',details=details || $3::jsonb,completed_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND status='RUNNING'`, [input.organizationId, state.active_run_id, JSON.stringify({ reason: 'expired-lease' })]);
-        await this.updateFailureState(client, input.organizationId, input.runKind, 'LEASE_EXPIRED');
-        if (stale !== undefined) await this.openIncident(client, { organizationId: input.organizationId, runId: stale.id, runKind: stale.run_kind, requestId: stale.request_id, workerRunId: stale.worker_run_id, failureCode: 'LEASE_EXPIRED' });
+        const expired = await client.query(`UPDATE inventory.lifecycle_run SET status='FAILED',failure_code='LEASE_EXPIRED',details=details || $3::jsonb,completed_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND status='RUNNING'`, [input.organizationId, state.active_run_id, JSON.stringify({ reason: 'expired-lease' })]);
+        if (expired.rowCount === 1) {
+          await this.insertFailureBatch(client, { organizationId: input.organizationId, runId: state.active_run_id, runKind: input.runKind }, 'LEASE_EXPIRED');
+          await this.updateFailureState(client, input.organizationId, input.runKind, 'LEASE_EXPIRED');
+          if (stale !== undefined) await this.openIncident(client, { organizationId: input.organizationId, runId: stale.id, runKind: stale.run_kind, requestId: stale.request_id, workerRunId: stale.worker_run_id, failureCode: 'LEASE_EXPIRED' });
+        }
         if (prior !== undefined && prior.id === state.active_run_id) {
           return { replayed: true, runId: prior.id, organizationId: prior.organization_id, runKind: prior.run_kind, workerRunId: prior.worker_run_id, requestId: prior.request_id, servicePrincipalId: prior.actor_service_principal_id, status: 'FAILED', failureCode: 'LEASE_EXPIRED', details: { ...prior.details, reason: 'expired-lease' } };
         }
@@ -214,10 +217,14 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
     });
   }
 
-  async beginAlertDelivery(eventId: string): Promise<LifecycleAlertDeliveryClaim | undefined> {
+  async beginAlertDelivery(eventId: string): Promise<LifecycleAlertDeliveryBeginResult> {
     const ownerToken = randomBytes(32);
     const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='CLAIMED',delivery_attempts=delivery_attempts+1,delivery_claimed_at=clock_timestamp(),delivery_claim_owner_token=$2,delivery_claim_expires_at=clock_timestamp()+interval '30 seconds',last_delivery_error=NULL,next_attempt_at=NULL WHERE id=$1 AND ((delivery_status IN ('PENDING','FAILED') AND (next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp())) OR (delivery_status='CLAIMED' AND delivery_claim_expires_at <= clock_timestamp()))`, [eventId, ownerToken]);
-    return result.rowCount === 1 ? { eventId, ownerToken } : undefined;
+    if (result.rowCount === 1) return { status: 'CLAIMED', claim: { eventId, ownerToken } };
+    const current = (await this.pool.query<{ delivery_status: 'PENDING' | 'CLAIMED' | 'PUBLISHED' | 'FAILED'; next_attempt_at: DateLike | null; delivery_claim_expires_at: DateLike | null }>('SELECT delivery_status,next_attempt_at,delivery_claim_expires_at FROM inventory.lifecycle_alert_event WHERE id=$1', [eventId])).rows[0];
+    if (current?.delivery_status === 'PUBLISHED') return { status: 'ALREADY_PUBLISHED' };
+    const retryAt = current?.delivery_status === 'CLAIMED' ? current.delivery_claim_expires_at : current?.next_attempt_at;
+    return { status: 'RETRY_AT', retryAt: iso(retryAt ?? null) ?? new Date(Date.now() + 5_000).toISOString() };
   }
 
   async markAlertDeliveryPublished(eventId: string, ownerToken: Buffer): Promise<void> {
