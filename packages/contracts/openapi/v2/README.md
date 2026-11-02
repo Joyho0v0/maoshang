@@ -1,26 +1,26 @@
-# Catalog + Orders + Inventory + Receivables v2 Payment 404 erratum candidate
+# Catalog + Orders + Inventory + Receivables v2 Payment 404 erratum
 
-Status: `PENDING_REVIEW` (`2.1.1-review`). This directory contains the narrow
-Payment create 404 erratum candidate derived from frozen `2.1.0-review`.
-The candidate is not frozen and not promoted; runtime route activation remains
-gated by Gate 4. The v1 artifact and old v2 baseline remain byte-identical
-inputs for compatibility verification.
+Status: `FROZEN` (`2.1.1-review`). This directory contains the formally
+promoted narrow Payment create 404 erratum derived from frozen `2.1.0-review`.
+Runtime route activation and deployment remain separately gated by Gate 4. The
+v1 artifact and old v2 baseline remain byte-identical inputs for compatibility
+verification.
 
-The only public contract change in this candidate is a declared
+The only public contract change in this frozen contract is a declared
 `Problem404Mutation` response for `createPaymentV2` (`POST /api/v2/payments`).
 It uses the existing closed `RESOURCE_NOT_FOUND` body and mutation header
 rules: `X-Request-ID` and `Cache-Control: no-store` are required,
 `Idempotent-Replay: true` is allowed only on terminal replay, and resource
 locators are forbidden. No runtime route, FE-IMP-04 work, deployment, or Gate 4
-activation is approved by this candidate.
+activation is approved by this artifact.
 
 The package is intentionally self-contained:
 
-- `openapi.yaml` is the complete parseable v2 candidate with 39 operations:
+- `openapi.yaml` is the complete parseable frozen v2 contract with 39 operations:
   the existing 18 Catalog/Orders/Files operations plus 21 Inventory/Payments
   operations. Existing operation semantics are preserved and the complete
-  surface is inherited from the frozen 2.1.0 promotion input; only the Payment
-  create 404 erratum is pending review here.
+  surface is inherited from the frozen 2.1.0 promotion input; the Payment
+  create 404 erratum is frozen here.
 - `validate.mjs` remains the standalone contract gate. It performs parser,
   dereference, independent contract checks, AJV fixture validation, real
   temporary types/client/runtime-validator generation, request-gate tests,
@@ -69,7 +69,7 @@ No optional unpinned `npm exec` command is part of this gate.
 
 ## Clean initialization boundary
 
-This review candidate assumes a new, uniquely named, disposable local
+This frozen review artifact assumes a new, uniquely named, disposable local
 PostgreSQL 16 database. It does not perform an in-place reset. Before any seed
 statement, `clean-init/preflight-report.schema.json` requires the project
 marker, `disposable=true`, live database identity, owner/recovery/read-only
@@ -217,8 +217,8 @@ multiple `lineId: null` rows with distinct deterministic UUIDs.
   their explicit defaults.
 - STANDARD/NON_STANDARD, price/FX snapshots, Files live-parent authorization,
   Problem/recovery semantics, Order edit/cancel, response-header matrix, and
-  sort/filter allowlists are exact review inputs and are only promoted after
-  both architecture reviews.
+  sort/filter allowlists are exact review inputs; both architecture reviews
+  were completed before this formal promotion.
 - H-05 contains no historical conversion input for this clean-init scope. Synthetic seed
   values are test fixtures only and must never be treated as business or
   production data.

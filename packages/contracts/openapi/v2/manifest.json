@@ -1,13 +1,13 @@
 {
-  "status": "PENDING_REVIEW",
+  "status": "FROZEN",
   "candidateVersion": "2.1.1-review",
-  "contractStatus": "PENDING_REVIEW",
+  "contractStatus": "FROZEN",
   "basePath": "/api/v2",
   "artifactNamespace": "catalog-orders-inventory-receivables-v2-review",
   "generatedTypesNamespace": "@autoflow/contracts-v2/types",
   "generatedClientNamespace": "@autoflow/contracts-v2/client",
-  "openapiSha256": "8012571454789f15335cf889d2cf9db102a3c5dc99158f0165079d689d36ca71",
-  "documentSha256": "9dc06cd59486fd4e5039ef12159c334a4af9eabe14eb777e431e8a5ad782d3e3",
+  "openapiSha256": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
+  "documentSha256": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
   "generatedTypesSha256": "33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a",
   "generatedClientSha256": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0",
   "operationCount": 39,
@@ -58,8 +58,8 @@
     "generatedClient": "b4a017cef65a11018f70321f624e3456708d55fdea638b9683a57fb610b5712c"
   },
   "candidateDigests": {
-    "openapi": "8012571454789f15335cf889d2cf9db102a3c5dc99158f0165079d689d36ca71",
-    "document": "9dc06cd59486fd4e5039ef12159c334a4af9eabe14eb777e431e8a5ad782d3e3",
+    "openapi": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
+    "document": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
     "generatedTypes": "33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a",
     "generatedClient": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0"
   },
@@ -79,9 +79,9 @@
   },
   "newV2": {
     "version": "2.1.1-review",
-    "status": "PENDING_REVIEW",
-    "openapiSha256": "8012571454789f15335cf889d2cf9db102a3c5dc99158f0165079d689d36ca71",
-    "documentSha256": "9dc06cd59486fd4e5039ef12159c334a4af9eabe14eb777e431e8a5ad782d3e3",
+    "status": "FROZEN",
+    "openapiSha256": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
+    "documentSha256": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
     "generatedTypesSha256": "33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a",
     "generatedClientSha256": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0"
   },
@@ -100,7 +100,8 @@
   },
   "promotionRules": [
     "Do not overwrite v1 artifact or generated files.",
-    "Do not promote until backend and frontend architecture narrow review closes the 2.1.1 erratum.",
+    "Backend and frontend architecture narrow reviews are required before promotion.",
+    "Runtime route activation and Gate 4 remain separately gated.",
     "Do not overwrite the v1 artifact or generated files."
   ]
 }

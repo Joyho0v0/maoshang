@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Autoflow Catalog and Orders API v2 (2.1.1 erratum candidate)
+  title: Autoflow Catalog and Orders API v2 (2.1.1 erratum)
   version: 2.1.1-review
-  description: Narrow Payment create 404 erratum candidate. Runtime route activation remains gated by Gate 4; this candidate is pending joint review and is not frozen or promoted.
-  x-contract-status: PENDING_REVIEW
+  description: Formally promoted Payment create 404 erratum. Runtime route activation remains gated by Gate 4; this frozen contract does not approve runtime deployment.
+  x-contract-status: FROZEN
   x-v1-artifact-unchanged: true
 servers:
   - url: /api/v2

@@ -11,10 +11,10 @@ const formal = resolve(root, 'packages/contracts/openapi/v2');
 const review = resolve(root, 'docs/review-only/be-imp-04-v2');
 
 const oldV2OpenApiSha = '48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6';
-const candidateOpenApiSha = '8012571454789f15335cf889d2cf9db102a3c5dc99158f0165079d689d36ca71';
-const candidateDocumentSha = '9dc06cd59486fd4e5039ef12159c334a4af9eabe14eb777e431e8a5ad782d3e3';
-const candidateTypesSha = '33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a';
-const candidateClientSha = '81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0';
+const frozenOpenApiSha = '98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db';
+const frozenDocumentSha = '32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923';
+const frozenTypesSha = '33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a';
+const frozenClientSha = '81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0';
 
 function sha256(value: Buffer): string {
   return createHash('sha256').update(value).digest('hex');
@@ -24,10 +24,10 @@ async function mustRead(path: string): Promise<Buffer> {
   return readFile(path);
 }
 
-describe('formal Catalog + Orders v2 erratum candidate', () => {
-  it('keeps the old v2 baseline byte-identical while recording the additive review candidate', async () => {
+describe('formal Catalog + Orders v2 erratum promotion', () => {
+  it('keeps the old v2 baseline byte-identical while recording the frozen additive erratum', async () => {
     const v2 = await mustRead(resolve(formal, 'openapi.yaml'));
-    expect(sha256(v2)).toBe(candidateOpenApiSha);
+    expect(sha256(v2)).toBe(frozenOpenApiSha);
     expect(v2.equals(await mustRead(resolve(formal, 'openapi.baseline.yaml')))).toBe(false);
     expect(sha256(await mustRead(resolve(formal, 'openapi.baseline.yaml')))).toBe(oldV2OpenApiSha);
     const oldReview = await mustRead(resolve(review, 'openapi.yaml'));
@@ -35,7 +35,7 @@ describe('formal Catalog + Orders v2 erratum candidate', () => {
     expect(sha256(oldReview)).toBe(oldV2OpenApiSha);
 
     const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; contractStatus?: string; basePath: string; documentSha256?: string; newV2: { version?: string; openapiSha256: string; documentSha256?: string; generatedTypesSha256: string; generatedClientSha256: string } };
-    expect(manifest).toMatchObject({ status: 'PENDING_REVIEW', contractStatus: 'PENDING_REVIEW', basePath: '/api/v2', documentSha256: candidateDocumentSha, newV2: { version: '2.1.1-review', status: 'PENDING_REVIEW', openapiSha256: candidateOpenApiSha, documentSha256: candidateDocumentSha, generatedTypesSha256: candidateTypesSha, generatedClientSha256: candidateClientSha } });
+    expect(manifest).toMatchObject({ status: 'FROZEN', contractStatus: 'FROZEN', basePath: '/api/v2', documentSha256: frozenDocumentSha, newV2: { version: '2.1.1-review', status: 'FROZEN', openapiSha256: frozenOpenApiSha, documentSha256: frozenDocumentSha, generatedTypesSha256: frozenTypesSha, generatedClientSha256: frozenClientSha } });
 
     const v1OpenApi = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/openapi.yaml')));
     const v1Types = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/generated.ts')));
@@ -55,17 +55,19 @@ describe('formal Catalog + Orders v2 erratum candidate', () => {
     expect(generated[2]!.toString('utf8')).toContain('createV2RuntimeValidator');
   });
 
-  it('keeps the erratum pending and explicitly not frozen or promoted', async () => {
+  it('keeps the erratum formally frozen while runtime activation remains gated', async () => {
     const source = parse((await mustRead(resolve(formal, 'openapi.yaml'))).toString('utf8')) as { info: { description: string; 'x-contract-status': string } };
     const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; contractStatus: string };
     const approvedDiff = JSON.parse(await (await mustRead(resolve(formal, 'approved-diff.json'))).toString('utf8')) as { to: { status: string } };
     const readme = (await mustRead(resolve(formal, 'README.md'))).toString('utf8');
-    expect(source.info['x-contract-status']).toBe('PENDING_REVIEW');
-    expect(manifest.status).toBe('PENDING_REVIEW');
-    expect(manifest.contractStatus).toBe('PENDING_REVIEW');
-    expect(approvedDiff.to.status).toBe('PENDING_REVIEW');
-    expect(readme).toMatch(/not frozen/i);
-    expect(readme).toMatch(/not promoted/i);
+    expect(source.info['x-contract-status']).toBe('FROZEN');
+    expect(manifest.status).toBe('FROZEN');
+    expect(manifest.contractStatus).toBe('FROZEN');
+    expect(approvedDiff.to.status).toBe('FROZEN');
+    expect(source.info.description).toMatch(/formally promoted/i);
+    expect(readme).toMatch(/Status: `FROZEN`/);
+    expect(readme).not.toMatch(/not frozen|not promoted/i);
+    expect(readme).toMatch(/runtime route activation[\s\S]*Gate 4/i);
   });
 
   it('ships additive 005/006 migrations and no legacy backfill engine', async () => {
