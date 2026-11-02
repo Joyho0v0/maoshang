@@ -289,6 +289,67 @@ describe('Inventory / Receivables integrity migration', () => {
     }
   });
 
+  it.skipIf(process.env.DATABASE_URL === undefined)('rejects a durable 009 orphan preflight without partial schema or data changes', async () => {
+    const baseUrl = process.env.DATABASE_URL;
+    if (baseUrl === undefined) return;
+    const parsed = new URL(baseUrl);
+    if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname)) throw new Error('Migration preflight test requires a local PostgreSQL host.');
+    const databaseName = `be_imp_05_orphan_${process.pid}_${randomUUID().slice(0, 8)}`.slice(0, 63);
+    const adminUrl = new URL(baseUrl); adminUrl.pathname = '/postgres';
+    const databaseUrl = new URL(baseUrl); databaseUrl.pathname = `/${databaseName}`;
+    const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+    const organizationId = '00000000-0000-4000-8000-000000000834';
+    const actorId = '00000000-0000-4000-8000-000000000835';
+    const operationId = '00000000-0000-4000-8000-000000000836';
+    const movementId = '00000000-0000-4000-8000-000000000837';
+    const admin = new pg.Client({ connectionString: adminUrl.toString() });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+    await admin.end();
+    let client = new pg.Client({ connectionString: databaseUrl.toString() });
+    try {
+      await client.connect();
+      for (const migrationName of ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [organizationId, 'BE-IMP-05-ORPHAN', 'BE IMP 05 orphan']);
+      await client.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','orphan-subject','orphan@example.test','Orphan')`, [actorId, organizationId]);
+      await client.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata) VALUES ($1,$2,'ORPHAN-PRODUCT','Orphan product','PCS','ACTIVE','{}'::jsonb)`, [randomUUID(), organizationId]);
+      const productId = (await client.query<{ id: string }>(`SELECT id FROM catalog.product WHERE organization_id=$1 AND product_code='ORPHAN-PRODUCT'`, [organizationId])).rows[0]!.id;
+      await client.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,low_stock_threshold,price,status,metadata,standardization_mode) VALUES ($1,$2,$3,'ORPHAN-SKU','Orphan SKU','PCS','PCS','NONE',0,1,'ACTIVE','{}'::jsonb,'STRICT')`, [randomUUID(), organizationId, productId]);
+      const skuId = (await client.query<{ id: string }>(`SELECT id FROM catalog.sku WHERE organization_id=$1 AND sku_code='ORPHAN-SKU'`, [organizationId])).rows[0]!.id;
+      const locationId = randomUUID();
+      await client.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,'ORPHAN','Orphan location')`, [locationId, organizationId]);
+      await client.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,'RECEIPT',$3)`, [operationId, organizationId, actorId]);
+      await client.query('BEGIN');
+      await client.query(`ALTER TABLE inventory.movement ADD COLUMN reservation_line_id uuid`);
+      await client.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,movement_type,quantity,unit,reservation_line_id) VALUES ($1,$2,$3,$4,$5,'RECEIPT',1.000000,'PCS',$6)`, [movementId, organizationId, skuId, locationId, operationId, randomUUID()]);
+      await client.query('COMMIT');
+      // Run the migration on a fresh connection.  The durable orphan fixture
+      // must be committed independently of the migration's own transaction;
+      // otherwise an aborted simple-query transaction can obscure whether
+      // the preflight failure preserved the input data.
+      await client.end();
+      client = new pg.Client({ connectionString: databaseUrl.toString() });
+      await client.connect();
+      await expect(client.query(await readFile(new URL('../../packages/database/migrations/009_inventory_receivables_hardening.sql', import.meta.url), 'utf8'))).rejects.toThrow(/orphan reservation_line_id/i);
+      // The migration owns one transaction.  Clear the aborted transaction
+      // before inspecting the durable preflight fixture and its rollback
+      // boundary.
+      await client.query('ROLLBACK');
+      const schema = await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_schema='inventory' AND table_name='movement' AND column_name IN ('on_hand_delta','reserved_delta')`);
+      const index = await client.query<{ indexname: string }>(`SELECT indexname FROM pg_indexes WHERE schemaname='inventory' AND indexname='inventory_movement_reservation_line_idx'`);
+      const durable = await client.query<{ reservation_line_id: string | null }>('SELECT reservation_line_id::text FROM inventory.movement WHERE id=$1', [movementId]);
+      expect(schema.rows).toEqual([]);
+      expect(index.rows).toEqual([]);
+      expect(durable.rows).toEqual([{ reservation_line_id: expect.any(String) }]);
+    } finally {
+      await client.end().catch(() => undefined);
+      const cleanup = new pg.Client({ connectionString: adminUrl.toString() });
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+      await cleanup.end();
+    }
+  });
+
   it.skipIf(process.env.DATABASE_URL === undefined)('rolls back successor 012 when its audit trigger lock cannot be acquired', async () => {
     const baseUrl = process.env.DATABASE_URL;
     if (baseUrl === undefined) return;

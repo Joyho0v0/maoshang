@@ -873,6 +873,9 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     await pool.query(`INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,0.500000,'PCS')`, [expiryLineId, organizationId, expiryReservationId, strict!.sku_id, strict!.location_id]);
     await pool.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id,reason_code,note,reservation_id) VALUES ($1,$2,'RESERVATION',$3,'DEPOSIT_APPROVAL','P2 expiry seed',$4)`, [expiryOperationId, organizationId, actorId, expiryReservationId]);
     await pool.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,reservation_id,reservation_line_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVATION',0.500000,'PCS',0.000000,0.500000)`, [expiryMovementId, organizationId, strict!.sku_id, strict!.location_id, expiryOperationId, expiryReservationId, expiryLineId]);
+    // Keep the expiry access path representative as well.  These rows are
+    // rolled back with the EXPLAIN transaction below, so they cannot affect
+    // the lifecycle assertions or leave test data behind.
     const servicePrincipal = (await pool.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
     expect(servicePrincipal).toBeDefined();
     const expiryActor = { kind: 'SERVICE' as const, servicePrincipalId: servicePrincipal!.id, serviceCode: 'INVENTORY_LIFECYCLE_WORKER' as const };
@@ -896,12 +899,12 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       await explain.query(`INSERT INTO inventory.location (id,organization_id,code,name) SELECT gen_random_uuid(),$1,'EXPLAIN-' || g,'Explain location ' || g FROM generate_series(1,2000) AS g`, [organizationId]);
       await explain.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit) SELECT gen_random_uuid(),$1,$2,id,0.000000,0.000000,'PCS' FROM inventory.location WHERE organization_id=$1 AND code LIKE 'EXPLAIN-%'`, [organizationId, strict!.sku_id]);
       await explain.query(`INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,status,submitted_by,created_by) SELECT gen_random_uuid(),$1,$2,'DEPOSIT',1.0000,'USD','CASH','PENDING_REVIEW',$3,$3 FROM generate_series(1,2000)`, [organizationId, strict!.order_id, actorId]);
+      await explain.query(`INSERT INTO inventory.reservation (id,organization_id,status,expires_at) SELECT gen_random_uuid(),$1,'ACTIVE',clock_timestamp()-interval '1 minute' FROM generate_series(1,2000)`, [organizationId]);
       await explain.query('ANALYZE inventory.balance');
       await explain.query('ANALYZE inventory.movement');
       await explain.query('ANALYZE receivables.payment');
       await explain.query('ANALYZE inventory.reservation');
       const plans: Record<string, unknown> = {};
-      await explain.query('SET LOCAL enable_seqscan=off');
       for (const [name, query, values] of [
         ['balance', 'SELECT id FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 ORDER BY updated_at DESC,id LIMIT 50', [organizationId, strict!.sku_id, strict!.location_id]],
         ['movement', 'SELECT id FROM inventory.movement WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 ORDER BY occurred_at DESC,id LIMIT 50', [organizationId, strict!.sku_id, strict!.location_id]],
@@ -920,12 +923,19 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
         };
         visit(plans[name]);
         expect(nodes.length, `${name} plan nodes`).toBeGreaterThan(0);
-        expect(nodes.every((node) => typeof node['Actual Total Time'] === 'number' && typeof node['Shared Hit Blocks'] === 'number' && typeof node['Shared Read Blocks'] === 'number'), `${name} plan timing/buffers`).toBe(true);
+        expect(nodes.every((node) => typeof node['Actual Total Time'] === 'number' && typeof node['Actual Rows'] === 'number' && typeof node['Actual Loops'] === 'number' && typeof node['Shared Hit Blocks'] === 'number' && typeof node['Shared Read Blocks'] === 'number'), `${name} plan timing/rows/buffers`).toBe(true);
+        expect(Number((plans[name] as Record<string, unknown>)['Actual Rows']), `${name} bounded result`).toBeLessThanOrEqual(50);
         expect(Number((plans[name] as Record<string, unknown>)['Actual Total Time']), `${name} execution upper bound`).toBeLessThan(1000);
         const expectedIndexes: Record<string, string> = { balance: 'inventory_balance_location_idx', movement: 'inventory_movement_location_idx', payment: 'receivables_payment_keyset_idx', expiringReservation: 'inventory_reservation_expiry_idx' };
         expect(nodes.some((node) => node['Index Name'] === expectedIndexes[name]), `${name} index`).toBe(true);
       }
-      console.info(`G4_P2_EXPLAIN ${JSON.stringify({ representativeRows: 2000, queries: ['balance', 'movement', 'pendingReviewPayment', 'expiringReservation'], plans })}`);
+      const representativeCounts = (await explain.query<{ balances: string; movements: string; pending_review_payments: string; expiring_reservations: string }>(`SELECT
+        (SELECT count(*)::text FROM inventory.balance WHERE organization_id=$1) AS balances,
+        (SELECT count(*)::text FROM inventory.movement WHERE organization_id=$1) AS movements,
+        (SELECT count(*)::text FROM receivables.payment WHERE organization_id=$1 AND status='PENDING_REVIEW') AS pending_review_payments,
+        (SELECT count(*)::text FROM inventory.reservation WHERE organization_id=$1 AND status='ACTIVE' AND expires_at <= clock_timestamp()) AS expiring_reservations`, [organizationId])).rows[0]!;
+      for (const [name, count] of Object.entries(representativeCounts)) expect(Number(count), `${name} representative fixture`).toBeGreaterThanOrEqual(2000);
+      console.info(`G4_P2_EXPLAIN ${JSON.stringify({ representativeCounts, queries: ['balance', 'movement', 'pendingReviewPayment', 'expiringReservation'], plans })}`);
       await explain.query('ROLLBACK');
     } finally {
       explain.release();
@@ -993,6 +1003,60 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     const secondState = (await pool.query<{ payment_status: string; payment_version: number; order_stage: string; order_version: number; reserved: string; reservations: number; operations: number; movements: number; audits: number; outbox: number }>(`SELECT p.status AS payment_status,p.version AS payment_version,o.stage AS order_stage,o.version AS order_version,b.reserved::text AS reserved,(SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1 AND order_id=$2) AS reservations,(SELECT count(*)::int FROM inventory.operation op JOIN inventory.reservation r ON r.organization_id=op.organization_id AND r.id=op.reservation_id WHERE op.organization_id=$1 AND r.order_id=$2) AS operations,(SELECT count(*)::int FROM inventory.movement m JOIN inventory.reservation r ON r.organization_id=m.organization_id AND r.id=m.reservation_id WHERE m.organization_id=$1 AND r.order_id=$2) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='PAYMENT' AND resource_id=$3 AND action='payment.approved') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_id=$3 AND event_type='payment.approved') AS outbox FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id JOIN inventory.balance b ON b.organization_id=p.organization_id AND b.sku_id=$4 AND b.location_id=$5 WHERE p.organization_id=$1 AND p.id=$3`, [organizationId, secondOrderId, secondPaymentId, legacySkuId, defaultLocationId])).rows[0]!;
     expect(secondState).toEqual({ payment_status: 'PENDING_REVIEW', payment_version: 2, order_stage: 'DEPOSIT_PENDING', order_version: 4, reserved: '3.000000', reservations: 0, operations: 0, movements: 0, audits: 0, outbox: 0 });
     expect(beforeSecond).toEqual({ reserved: '3.000000', reservations: 0, operations: 0, movements: 0, audits: 0, outbox: 0 });
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('serializes reservation commands and order cancellation against payment review', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const mutationHeaders = { cookie, 'x-csrf-token': csrfToken };
+    const approved = (await pool.query<{ order_id: string; payment_id: string }>(`SELECT p.order_id,p.id AS payment_id FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE p.organization_id=$1 AND p.payment_type='DEPOSIT' AND p.status='APPROVED' ORDER BY p.updated_at DESC,p.id DESC LIMIT 1`, [organizationId])).rows[0];
+    expect(approved).toBeDefined();
+    const raceProductId = '00000000-0000-4000-8000-0000000007a1';
+    const raceSkuId = '00000000-0000-4000-8000-0000000007a2';
+    const raceLocationId = '00000000-0000-4000-8000-0000000007a3';
+    const raceReservationId = '00000000-0000-4000-8000-0000000007a4';
+    const raceLineId = '00000000-0000-4000-8000-0000000007a5';
+    const raceOperationId = '00000000-0000-4000-8000-0000000007a6';
+    const raceMovementId = '00000000-0000-4000-8000-0000000007a7';
+    await pool.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata) VALUES ($1,$2,'G4-P2-RACE-PRODUCT','G4 P2 race product','PCS','ACTIVE','{}'::jsonb) ON CONFLICT DO NOTHING`, [raceProductId, organizationId]);
+    await pool.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,standardization_mode,low_stock_threshold,price,status,metadata) VALUES ($1,$2,$3,'G4-P2-RACE-SKU','G4 P2 race SKU','PCS','PCS','NONE','STRICT',0,1,'ACTIVE','{}'::jsonb) ON CONFLICT DO NOTHING`, [raceSkuId, organizationId, raceProductId]);
+    await pool.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,'G4-P2-RACE','G4 P2 race location') ON CONFLICT DO NOTHING`, [raceLocationId, organizationId]);
+    await pool.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit) VALUES ('00000000-0000-4000-8000-0000000007a8',$1,$2,$3,1.000000,1.000000,'PCS') ON CONFLICT (organization_id,sku_id,location_id) DO UPDATE SET on_hand=1.000000,reserved=1.000000,version=inventory.balance.version+1`, [organizationId, raceSkuId, raceLocationId]);
+    await pool.query(`INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id,status,version) VALUES ($1,$2,$3,$4,'ACTIVE',1) ON CONFLICT DO NOTHING`, [raceReservationId, organizationId, approved!.order_id, approved!.payment_id]);
+    await pool.query(`INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,1.000000,'PCS') ON CONFLICT DO NOTHING`, [raceLineId, organizationId, raceReservationId, raceSkuId, raceLocationId]);
+    await pool.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id,reason_code,note,reservation_id) VALUES ($1,$2,'RESERVATION',$3,'DEPOSIT_APPROVAL','G4 P2 race seed',$4) ON CONFLICT DO NOTHING`, [raceOperationId, organizationId, actorId, raceReservationId]);
+    await pool.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,reservation_id,reservation_line_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVATION',1.000000,'PCS',0.000000,1.000000) ON CONFLICT DO NOTHING`, [raceMovementId, organizationId, raceSkuId, raceLocationId, raceOperationId, raceReservationId, raceLineId]);
+    const releaseRequest = {
+      method: 'POST' as const,
+      url: `/api/v2/inventory/reservations/${raceReservationId}/release`,
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-0000000007a9', 'idempotency-key': 'g4-p2-race-release', 'if-match': '"v1"' },
+      payload: { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: 'G4 P2 release race', lines: [{ reservationLineId: raceLineId, quantity: '1.000000' }] },
+    };
+    const issueRequest = {
+      method: 'POST' as const,
+      url: `/api/v2/inventory/reservations/${raceReservationId}/issue`,
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-0000000007aa', 'idempotency-key': 'g4-p2-race-issue', 'if-match': '"v1"' },
+      payload: { action: 'ISSUE', lines: [{ reservationLineId: raceLineId, quantity: '1.000000' }] },
+    };
+    const [release, issue] = await Promise.all([http.inject(releaseRequest), http.inject(issueRequest)]);
+    expect([release.statusCode, issue.statusCode].sort((left, right) => left - right)).toEqual([200, 409]);
+    const raceProjection = (await pool.query<{ status: string; version: number; active: string; consumed: string; released: string; movements: number }>(`SELECT r.status,r.version,rl.active_quantity::text AS active,rl.consumed_quantity::text AS consumed,rl.released_quantity::text AS released,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=r.organization_id AND reservation_id=r.id) AS movements FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE r.organization_id=$1 AND r.id=$2`, [organizationId, raceReservationId])).rows[0]!;
+    expect(raceProjection).toMatchObject({ version: 2, active: '0.000000', movements: 2 });
+    expect(['RELEASED', 'CONSUMED']).toContain(raceProjection.status);
+    expect(Number(raceProjection.consumed) + Number(raceProjection.released)).toBe(1);
+    expect((await http.inject(releaseRequest)).statusCode).toBe(release.statusCode);
+    expect((await http.inject(issueRequest)).statusCode).toBe(issue.statusCode);
+
+    const cancelCandidate = (await pool.query<{ order_id: string; payment_id: string; order_version: number; payment_version: number }>(`SELECT o.id AS order_id,p.id AS payment_id,o.version AS order_version,p.version AS payment_version FROM orders.order_header o JOIN receivables.payment p ON p.organization_id=o.organization_id AND p.order_id=o.id WHERE o.organization_id=$1 AND o.order_no='V2-UNSUPPORTED-simple' AND o.stage='DEPOSIT_PENDING' AND p.status='PENDING_REVIEW' LIMIT 1`, [organizationId])).rows[0];
+    expect(cancelCandidate).toBeDefined();
+    const cancelRequest = { method: 'POST' as const, url: `/api/v2/orders/${cancelCandidate!.order_id}/transitions`, headers: { ...mutationHeaders, 'idempotency-key': 'g4-p2-race-order-cancel', 'if-match': `"v${cancelCandidate!.order_version}"` }, payload: { action: 'CANCEL' } };
+    const approveRequest = { method: 'POST' as const, url: `/api/v2/payments/${cancelCandidate!.payment_id}/review`, headers: { cookie: actorBCookie, 'x-csrf-token': actorBCsrfToken, 'x-request-id': '00000000-0000-4000-8000-0000000007ab', 'idempotency-key': 'g4-p2-race-payment-approve', 'if-match': `"v${cancelCandidate!.payment_version}"` }, payload: { action: 'APPROVE', note: 'G4 P2 order/payment race' } };
+    const [cancel, approve] = await Promise.all([http.inject(cancelRequest), http.inject(approveRequest)]);
+    expect([cancel.statusCode, approve.statusCode].sort((left, right) => left - right)).toEqual([200, 409]);
+    expect((await pool.query<{ status: string }>('SELECT status FROM orders.order_header WHERE organization_id=$1 AND id=$2', [organizationId, cancelCandidate!.order_id])).rows[0]).toEqual({ status: 'CANCELLED' });
+    expect((await pool.query<{ status: string; version: number }>('SELECT status,version FROM receivables.payment WHERE organization_id=$1 AND id=$2', [organizationId, cancelCandidate!.payment_id])).rows[0]).toEqual({ status: 'PENDING_REVIEW', version: cancelCandidate!.payment_version });
+    expect((await pool.query<{ count: number }>('SELECT count(*)::int AS count FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$2', [organizationId, cancelCandidate!.payment_id])).rows[0]).toEqual({ count: 0 });
+    console.info(`G4_P2_BUSINESS_RACES ${JSON.stringify({ reservation: [release.statusCode, issue.statusCode], orderPayment: [cancel.statusCode, approve.statusCode], reservationProjection: raceProjection })}`);
   });
 
   async function seed(database: pg.Pool): Promise<void> {

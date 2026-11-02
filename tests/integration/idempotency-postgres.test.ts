@@ -155,7 +155,11 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
       // Make the repository connection the deadlock victim.  The peer keeps a
       // deliberately long detector timeout, while the repository callback
       // opts into a short one for this deterministic probe.
-      await right.query("SET deadlock_timeout = '5s'");
+      // The repository transaction must be the first detector.  The peer is
+      // deliberately slower and is allowed to finish after the repository
+      // rolls back; awaiting the peer inside the aborted callback would make
+      // the peer the victim again.
+      await right.query("SET deadlock_timeout = '30s'");
       await right.query('BEGIN');
       await right.query(`SELECT id FROM ${tableName} WHERE id=2 FOR UPDATE`);
       const rightPid = (await right.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
@@ -172,6 +176,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
       });
       let attempts = 0;
       let observedDeadlock: string | undefined;
+      let repositoryPid: number | undefined;
       const result = await repository.withTransaction(async (client) => {
         attempts += 1;
         if (attempts > 1) {
@@ -180,6 +185,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
           return 'retried-and-committed';
         }
         await client.query("SET LOCAL deadlock_timeout = '50ms'");
+        repositoryPid = (await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
         await client.query(`SELECT id FROM ${tableName} WHERE id=1 FOR UPDATE`);
         rightRelease();
         await rightAttemptStarted;
@@ -197,7 +203,6 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
           await client.query(`SELECT id FROM ${tableName} WHERE id=2 FOR UPDATE`);
         } catch (error) {
           observedDeadlock = errorCode(error);
-          await rightWait;
           throw error;
         }
         await rightWait;
@@ -207,7 +212,10 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
       expect(result).toBe('retried-and-committed');
       expect(attempts).toBe(2);
       expect(observedDeadlock).toBe('40P01');
-      console.info(`G4_P2_REAL_DEADLOCK ${JSON.stringify({ attempts, observedDeadlock, rightOutcome })}`);
+      expect(rightOutcome).toBe('COMMITTED');
+      expect(repositoryPid).toBeDefined();
+      expect(repositoryPid).not.toBe(rightPid);
+      console.info(`G4_P2_REAL_DEADLOCK ${JSON.stringify({ attempts, observedDeadlock, repositoryPid, rightPid, rightOutcome })}`);
     } finally {
       await right.query('ROLLBACK').catch(() => undefined);
       await right.query('RESET deadlock_timeout').catch(() => undefined);
