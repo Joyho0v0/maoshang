@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DomainProblemError } from '../../apps/api/src/common/http/domain-error.js';
 import { V2Controller, inventoryReservationVisible, projectV2Problem } from '../../apps/api/src/modules/v2/v2.controller.js';
 import type { AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
+import { PostgresReceivablesStore } from '../../apps/api/src/modules/receivables/infrastructure/postgres-receivables.store.js';
 
 const request = {
   url: '/api/v2/inventory/operations/00000000-0000-4000-8000-000000000921/reverse',
@@ -49,6 +50,7 @@ describe('Gate 4 v2 inventory and receivables route surface', () => {
     expect(file.problem).toMatchObject({ code: 'FILE_NOT_READY', retryable: true, meta: { kind: 'FILE_NOT_READY', statusHref: '/api/v2/files/00000000-0000-4000-8000-000000000925' } });
 
     const reversal = projectV2Problem(new DomainProblemError('REVERSAL_NOT_ALLOWED', 409, {
+      kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: '00000000-0000-4000-8000-000000000921', currentState: 'POSTED',
       operationId: '00000000-0000-4000-8000-000000000921', operationType: 'RESERVATION', currentStatus: 'POSTED',
     }), request);
     expect(reversal.problem).toMatchObject({ code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: '00000000-0000-4000-8000-000000000921' } });
@@ -56,7 +58,20 @@ describe('Gate 4 v2 inventory and receivables route surface', () => {
     const legacyResource = projectV2Problem(new DomainProblemError('STATE_CONFLICT', 409, {
       resourceType: 'INVENTORY_BALANCE', resourceId: '00000000-0000-4000-8000-000000000926', currentState: 'INSUFFICIENT_AVAILABLE',
     }), request);
-    expect(legacyResource.problem).toMatchObject({ code: 'STATE_CONFLICT', meta: { kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: '00000000-0000-4000-8000-000000000926' } });
+    expect(legacyResource.problem).toMatchObject({ code: 'STATE_CONFLICT', meta: { resourceType: 'INVENTORY_BALANCE', resourceId: '00000000-0000-4000-8000-000000000926' } });
+  });
+
+  it('requires payment currency conflicts to identify the existing Order', async () => {
+    const orderId = '00000000-0000-4000-8000-000000000930';
+    const ordersOwner = { getOrderForPayment: vi.fn().mockResolvedValue({ id: orderId, currency: 'USD', status: 'DRAFT' }) };
+    const store = new PostgresReceivablesStore({} as never, undefined, ordersOwner as never);
+    await expect(store.createPayment({} as never, {
+      organizationId: '00000000-0000-4000-8000-000000000924',
+      actorUserId: '00000000-0000-4000-8000-000000000923',
+      principal: {} as AuthorizationPrincipal,
+      requestId: '00000000-0000-4000-8000-000000000922',
+      value: { orderId, amount: '1.0000', currency: 'EUR', method: 'BANK_TRANSFER', paymentType: 'DEPOSIT' },
+    })).rejects.toMatchObject({ code: 'BUSINESS_RULE_VIOLATION', meta: { resourceType: 'ORDER', resourceId: orderId, currentState: 'CURRENCY_MISMATCH' } });
   });
 
   it('requires an explicit Inventory grant and intersects it with Order visibility', () => {

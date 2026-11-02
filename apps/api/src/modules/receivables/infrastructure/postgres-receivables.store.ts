@@ -48,7 +48,7 @@ export class PostgresReceivablesStore {
     if (this.ordersOwner === undefined) throw new Error('Orders owner adapter is not configured.');
     const orderRow = await this.ordersOwner.getOrderForPayment(client, input.organizationId, input.value.orderId, input.principal);
     if (orderRow === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); if (orderRow.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: orderRow.status });
-    if (orderRow.currency !== input.value.currency) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
+    if (orderRow.currency !== input.value.currency) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: 'CURRENCY_MISMATCH' });
     const id = randomUUID();
     await client.query('INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,created_by,submitted_by,submitted_at,metadata) VALUES ($1,$2,$3,COALESCE($4,\'DEPOSIT\'),$5::numeric,$6,$7,$8,NULL,NULL,$9::jsonb)', [id, input.organizationId, input.value.orderId, input.value.paymentType ?? null, amount, input.value.currency, input.value.method, input.actorUserId, JSON.stringify(input.value.metadata ?? {})]);
     await audit(client, input.organizationId, input.actorUserId, 'payment.created', id, input.requestId, { amount, currency: input.value.currency });
@@ -59,7 +59,7 @@ export class PostgresReceivablesStore {
   async assertApprovedDepositReservation(client: PoolClient, input: { organizationId: string; paymentId: string; orderId: string; principal: AuthorizationPrincipal }): Promise<void> {
     const payment = await this.lockPayment(client, input.organizationId, input.paymentId, input.principal);
     if (payment === undefined || payment.order_id !== input.orderId) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
-    if (payment.status !== 'APPROVED' || payment.payment_type !== 'DEPOSIT') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_RESERVATION', resourceId: input.paymentId, currentState: payment.status === 'APPROVED' ? `${payment.payment_type}_PAYMENT` : payment.status });
+    if (payment.status !== 'APPROVED' || payment.payment_type !== 'DEPOSIT') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'PAYMENT', resourceId: payment.id, currentState: payment.status === 'APPROVED' ? `${payment.payment_type}_PAYMENT` : payment.status });
   }
 
   async attachProof(client: PoolClient, input: { organizationId: string; actorUserId: string; principal: AuthorizationPrincipal; requestId: string; paymentId: string; expectedVersion: number; fileId: string }): Promise<PaymentRecord> {

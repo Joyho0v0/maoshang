@@ -510,6 +510,19 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     expect(payment.json()).toMatchObject({ paymentType: 'DEPOSIT', status: 'PENDING', createdBy: actorId, submittedBy: null });
     const paymentId = payment.json().id as string;
 
+    const staleSubmitRequest = {
+      method: 'POST' as const,
+      url: `/api/v2/payments/${paymentId}/submit-review`,
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000733', 'idempotency-key': 'v2-inventory-payment-submit-stale-1', 'if-match': '"v999"' },
+      payload: { action: 'SUBMIT_REVIEW' },
+    };
+    const staleSubmit = await http.inject(staleSubmitRequest);
+    expect(staleSubmit.statusCode, JSON.stringify(staleSubmit.json())).toBe(409);
+    expect(staleSubmit.json()).toMatchObject({ status: 409, code: 'VERSION_CONFLICT', retryable: false, meta: { kind: 'VERSION_CONFLICT', currentVersion: 1, currentEtag: '"v1"', resourceHref: `/api/v2/payments/${paymentId}` } });
+    const staleSubmitReplay = await http.inject(staleSubmitRequest);
+    expect(staleSubmitReplay.statusCode).toBe(409);
+    expect(staleSubmitReplay.json()).toEqual(staleSubmit.json());
+
     const submitted = await http.inject({
       method: 'POST',
       url: `/api/v2/payments/${paymentId}/submit-review`,
@@ -531,6 +544,18 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     const reservationRow = (await pool.query<{ id: string; version: number }>('SELECT id,version FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$2', [organizationId, paymentId])).rows[0];
     expect(reservationRow).toBeDefined();
     const reservationLineId = (await pool.query<{ id: string }>('SELECT id FROM inventory.reservation_line WHERE organization_id=$1 AND reservation_id=$2', [organizationId, reservationRow!.id])).rows[0]!.id;
+    const staleReleaseRequest = {
+      method: 'POST' as const,
+      url: `/api/v2/inventory/reservations/${reservationRow!.id}/release`,
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000734', 'idempotency-key': 'v2-inventory-release-stale-1', 'if-match': '"v999"' },
+      payload: { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: 'Stale release', lines: [{ reservationLineId, quantity: '0.500000' }] },
+    };
+    const staleRelease = await http.inject(staleReleaseRequest);
+    expect(staleRelease.statusCode, JSON.stringify(staleRelease.json())).toBe(409);
+    expect(staleRelease.json()).toMatchObject({ status: 409, code: 'VERSION_CONFLICT', retryable: false, meta: { kind: 'VERSION_CONFLICT', currentVersion: 1, currentEtag: '"v1"', resourceHref: `/api/v2/inventory/reservations/${reservationRow!.id}` } });
+    const staleReleaseReplay = await http.inject(staleReleaseRequest);
+    expect(staleReleaseReplay.statusCode).toBe(409);
+    expect(staleReleaseReplay.json()).toEqual(staleRelease.json());
     const release = await http.inject({
       method: 'POST',
       url: `/api/v2/inventory/reservations/${reservationRow!.id}/release`,
@@ -557,6 +582,49 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     const counts = (await pool.query<{ movements: number; audits: number; outbox: number; on_hand: string; reserved: string; active: string; consumed: string; released: string }>(`SELECT (SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id=$2) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type IN ('INVENTORY','PAYMENT','ORDER') AND resource_id IN ($2,$3,$4)) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_id IN ($2,$3,$4)) AS outbox,(SELECT on_hand::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$5 AND location_id=$6) AS on_hand,(SELECT reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$5 AND location_id=$6) AS reserved,(SELECT active_quantity::text FROM inventory.reservation_line WHERE organization_id=$1 AND id=$7) AS active,(SELECT consumed_quantity::text FROM inventory.reservation_line WHERE organization_id=$1 AND id=$7) AS consumed,(SELECT released_quantity::text FROM inventory.reservation_line WHERE organization_id=$1 AND id=$7) AS released`, [organizationId, reservationRow!.id, paymentId, orderId, sku.json().id, defaultLocationId, reservationLineId])).rows[0]!;
     expect(counts).toMatchObject({ movements: 3, audits: expect.any(Number), outbox: expect.any(Number), on_hand: '0.500000', reserved: '0.000000', active: '0.000000', consumed: '1.500000', released: '0.500000' });
     expect(operation.json()).toMatchObject({ id: issue.json().operation.id, operationType: 'ISSUE', reservationId: reservationRow!.id });
+
+    const simpleSku = await http.inject({
+      method: 'POST',
+      url: '/api/v2/skus',
+      headers: { ...mutationHeaders, 'idempotency-key': 'v2-inventory-simple-sku-1' },
+      payload: { productId: product.json().id, skuCode: 'V2-INV-SIMPLE-1', name: 'Simple inventory SKU', unit: 'PCS', standardizationMode: 'SIMPLE' },
+    });
+    const noneSku = await http.inject({
+      method: 'POST',
+      url: '/api/v2/skus',
+      headers: { ...mutationHeaders, 'idempotency-key': 'v2-inventory-none-sku-1' },
+      payload: { productId: product.json().id, skuCode: 'V2-INV-NONE-1', name: 'None inventory SKU', unit: 'PCS', standardizationMode: 'NONE' },
+    });
+    expect(simpleSku.statusCode).toBe(201);
+    expect(noneSku.statusCode).toBe(201);
+    const unclassifiedSkuId = '00000000-0000-4000-8000-000000000731';
+    await pool.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,standardization_mode,metadata) VALUES ($1,$2,$3,'V2-INV-UNCLASSIFIED-1','Unclassified inventory SKU','PCS','PCS','NONE',NULL,'{}'::jsonb) ON CONFLICT DO NOTHING`, [unclassifiedSkuId, organizationId, product.json().id]);
+    const unsupportedBefore = (await pool.query<{ operations: number; movements: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1) AS operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox`, [organizationId])).rows[0]!;
+    const assertUnsupported = async (skuId: string, currentState: string, key: string): Promise<void> => {
+      const request = { method: 'POST' as const, url: '/api/v2/inventory/initial-receipts', headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000731', 'idempotency-key': key }, payload: { action: 'INITIAL_RECEIPT', note: `Rejected ${currentState}`, lines: [{ skuId, locationId: defaultLocationId, quantity: '1.000000' }] } };
+      const first = await http.inject(request);
+      expect(first.statusCode, JSON.stringify(first.json())).toBe(409);
+      expect(first.json()).toMatchObject({ status: 409, code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'SKU', resourceId: skuId, currentState } });
+      const replay = await http.inject(request);
+      expect(replay.statusCode).toBe(409);
+      expect(replay.json()).toEqual(first.json());
+    };
+    await assertUnsupported(simpleSku.json().id as string, 'SIMPLE', 'v2-inventory-simple-receipt-1');
+    await assertUnsupported(noneSku.json().id as string, 'NONE', 'v2-inventory-none-receipt-1');
+    await assertUnsupported(unclassifiedSkuId, 'UNCLASSIFIED', 'v2-inventory-unclassified-receipt-1');
+    const unsupportedAfter = (await pool.query<{ operations: number; movements: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1) AS operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox`, [organizationId])).rows[0]!;
+    expect(unsupportedAfter).toEqual(unsupportedBefore);
+
+    const paymentFactsBefore = (await pool.query<{ payments: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM receivables.payment WHERE organization_id=$1) AS payments,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='payment.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='payment.created') AS outbox`, [organizationId])).rows[0]!;
+    const currencyRequest = { method: 'POST' as const, url: '/api/v2/payments', headers: { ...mutationHeaders, 'idempotency-key': 'v2-invalid-payment-currency-1', 'x-request-id': '00000000-0000-4000-8000-000000000732' }, payload: { orderId, paymentType: 'DEPOSIT', amount: '20.0000', currency: 'EUR', method: 'BANK_TRANSFER' } };
+    const currencyConflict = await http.inject(currencyRequest);
+    expect(currencyConflict.statusCode, JSON.stringify(currencyConflict.json())).toBe(409);
+    expect(currencyConflict.json()).toMatchObject({ status: 409, code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'ORDER', resourceId: orderId, currentState: 'CURRENCY_MISMATCH' } });
+    const currencyReplay = await http.inject(currencyRequest);
+    expect(currencyReplay.statusCode).toBe(409);
+    expect(currencyReplay.json()).toEqual(currencyConflict.json());
+    const paymentFactsAfter = (await pool.query<{ payments: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM receivables.payment WHERE organization_id=$1) AS payments,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='payment.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='payment.created') AS outbox`, [organizationId])).rows[0]!;
+    expect(paymentFactsAfter).toEqual(paymentFactsBefore);
   });
 
   async function seed(database: pg.Pool): Promise<void> {

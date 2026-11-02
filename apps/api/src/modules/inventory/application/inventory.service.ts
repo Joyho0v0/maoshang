@@ -36,6 +36,7 @@ export interface InventoryReverseInput {
   reasonCode?: string;
   note?: string;
 }
+export interface InventoryProblemProjectionOptions { v2?: boolean }
 
 export interface InventoryReservationInput { skuId: string; quantity: string; unit: string; warehouseId?: string }
 export interface InventoryObservationInput { skuId: string; observedQuantity: string; unit: string; locationId?: string }
@@ -120,10 +121,10 @@ export class InventoryService {
     return this.store.createSimpleObservation(client, { ...input, organizationId: principal.organizationId, actorUserId: principal.userId, requestId });
   }
 
-  async reverseOperation(principal: AuthorizationPrincipal, id: string, expectedVersion: number, input: InventoryReverseInput, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {
+  async reverseOperation(principal: AuthorizationPrincipal, id: string, expectedVersion: number, input: InventoryReverseInput, requestId: string, client: PoolClient, options?: InventoryProblemProjectionOptions): Promise<InventoryOperationRecord> {
     this.assertWrite(principal);
     if (input.operationType !== 'REVERSAL') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'operationType', code: 'ENUM', message: 'Reverse operationType must be REVERSAL.' }] });
-    return this.store.reverseOperation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, operationId: id, expectedVersion, ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode }), ...(input.note === undefined ? {} : { note: input.note }) });
+    return this.store.reverseOperation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, operationId: id, expectedVersion, ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode }), ...(input.note === undefined ? {} : { note: input.note }), ...(options?.v2 === true ? { v2: true } : {}) });
   }
 
   async createObservation(principal: AuthorizationPrincipal, input: InventoryObservationInput, requestId: string, client: PoolClient): Promise<InventoryObservationRecord> {
