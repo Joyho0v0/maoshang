@@ -107,7 +107,7 @@ export class InventoryService {
     return this.store.issueReservationCommand(client, input);
   }
 
-  async reserveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; orderId: string; paymentId: string; lines: readonly InventoryDepositLine[] }): Promise<InventoryDepositReservationResult> {
+  async reserveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; orderId: string; paymentId: string; lines: readonly InventoryDepositLine[]; v2?: boolean }): Promise<InventoryDepositReservationResult> {
     return this.store.reserveDeposit(client, input);
   }
 

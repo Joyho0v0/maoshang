@@ -53,7 +53,7 @@ export class ReceivablesService {
     this.assertReview(principal);
     if (command.action !== 'APPROVE' && command.action !== 'REJECT') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'action', code: 'ENUM', message: 'Review action must be APPROVE or REJECT.' }] });
     const action = command.action as 'APPROVE' | 'REJECT';
-    return this.withPaymentInvariantHandling(principal, 'payment.review', paymentId, requestId, () => this.store.review(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, action, ...(command.reason === undefined ? {} : { reason: command.reason }), ...(command.note === undefined ? {} : { note: command.note }) }), options);
+    return this.withPaymentInvariantHandling(principal, 'payment.review', paymentId, requestId, () => this.store.review(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, action, ...(command.reason === undefined ? {} : { reason: command.reason }), ...(command.note === undefined ? {} : { note: command.note }), ...(options?.v2 === true ? { v2: true } : {}) }), options);
   }
 
   async reverse(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient, options?: PaymentProblemProjectionOptions): Promise<PaymentRecord> {

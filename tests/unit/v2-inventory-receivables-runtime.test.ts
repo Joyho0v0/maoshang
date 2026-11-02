@@ -3,6 +3,7 @@ import { DomainProblemError } from '../../apps/api/src/common/http/domain-error.
 import { V2Controller, inventoryReservationVisible, projectV2Problem } from '../../apps/api/src/modules/v2/v2.controller.js';
 import type { AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
 import { PostgresReceivablesStore } from '../../apps/api/src/modules/receivables/infrastructure/postgres-receivables.store.js';
+import { PostgresInventoryStore } from '../../apps/api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
 
 const request = {
   url: '/api/v2/inventory/operations/00000000-0000-4000-8000-000000000921/reverse',
@@ -72,6 +73,52 @@ describe('Gate 4 v2 inventory and receivables route surface', () => {
       requestId: '00000000-0000-4000-8000-000000000922',
       value: { orderId, amount: '1.0000', currency: 'EUR', method: 'BANK_TRANSFER', paymentType: 'DEPOSIT' },
     })).rejects.toMatchObject({ code: 'BUSINESS_RULE_VIOLATION', meta: { resourceType: 'ORDER', resourceId: orderId, currentState: 'CURRENCY_MISMATCH' } });
+  });
+
+  it('projects a zero-movement v2 reversal rejection onto its real operation', async () => {
+    const operationId = '00000000-0000-4000-8000-000000000931';
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('SELECT id,version,operation_type,status')) return { rows: [{ id: operationId, version: 1, operation_type: 'RECEIPT', status: 'POSTED' }] };
+        if (sql.includes('FROM inventory.movement')) return { rows: [] };
+        throw new Error(`Unexpected SQL: ${sql}`);
+      }),
+    };
+    const store = new PostgresInventoryStore({} as never);
+    await expect(store.reverseOperation(client as never, {
+      organizationId: '00000000-0000-4000-8000-000000000924',
+      actorUserId: '00000000-0000-4000-8000-000000000923',
+      requestId: '00000000-0000-4000-8000-000000000922',
+      operationId,
+      expectedVersion: 1,
+      v2: true,
+    })).rejects.toMatchObject({ code: 'REVERSAL_NOT_ALLOWED', meta: { kind: 'STATE_CONFLICT', resourceType: 'INVENTORY_OPERATION', resourceId: operationId, currentState: 'POSTED' } });
+  });
+
+  it('projects non-STRICT deposit rows onto their real SKU or Order identity', async () => {
+    const organizationId = '00000000-0000-4000-8000-000000000924';
+    const actorUserId = '00000000-0000-4000-8000-000000000923';
+    const store = new PostgresInventoryStore({} as never);
+    const client = { query: vi.fn() };
+    await expect(store.reserveDeposit(client as never, {
+      organizationId,
+      actorUserId,
+      requestId: '00000000-0000-4000-8000-000000000922',
+      orderId: '00000000-0000-4000-8000-000000000925',
+      paymentId: '00000000-0000-4000-8000-000000000926',
+      v2: true,
+      lines: [{ orderLineId: '00000000-0000-4000-8000-000000000927', skuId: '00000000-0000-4000-8000-000000000928', quantity: '1.000000', unit: 'PCS', standardizationMode: 'SIMPLE' }],
+    })).rejects.toMatchObject({ code: 'STATE_CONFLICT', meta: { resourceType: 'SKU', resourceId: '00000000-0000-4000-8000-000000000928', currentState: 'SIMPLE' } });
+    await expect(store.reserveDeposit(client as never, {
+      organizationId,
+      actorUserId,
+      requestId: '00000000-0000-4000-8000-000000000922',
+      orderId: '00000000-0000-4000-8000-000000000925',
+      paymentId: '00000000-0000-4000-8000-000000000926',
+      v2: true,
+      lines: [],
+    })).rejects.toMatchObject({ code: 'STATE_CONFLICT', meta: { resourceType: 'ORDER', resourceId: '00000000-0000-4000-8000-000000000925', currentState: 'NO_STRICT_DEPOSIT_LINES' } });
+    expect(client.query).not.toHaveBeenCalled();
   });
 
   it('requires an explicit Inventory grant and intersects it with Order visibility', () => {

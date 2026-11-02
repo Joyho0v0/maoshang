@@ -196,7 +196,7 @@ export class PostgresInventoryStore {
       'SELECT id,sku_id,location_id,quantity::text,on_hand_delta::text,reserved_delta::text,unit,movement_type,reservation_id,reservation_line_id FROM inventory.movement WHERE organization_id=$1 AND operation_id=$2 ORDER BY location_id,sku_id,id',
       [input.organizationId, input.operationId],
     );
-    if (movements.rows.length === 0) throw reversalNotAllowed(original.id, original.operation_type, original.status);
+    if (movements.rows.length === 0) throw reversalNotAllowed(original.id, original.operation_type, original.status, input.v2 === true);
     await this.lockBalances(client, input.organizationId, movements.rows.map((movement) => ({ skuId: movement.sku_id, locationId: movement.location_id, quantity: absoluteInventoryQuantity(movement.quantity), unit: movement.unit })));
 
     const reservationLineIds = movements.rows.map((movement) => movement.reservation_line_id).filter((value): value is string => value !== null);
@@ -286,22 +286,31 @@ export class PostgresInventoryStore {
     return result;
   }
 
-  async reserveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; orderId: string; paymentId: string; lines: readonly InventoryDepositLine[] }): Promise<InventoryDepositReservationResult> {
+  async reserveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; orderId: string; paymentId: string; lines: readonly InventoryDepositLine[]; v2?: boolean }): Promise<InventoryDepositReservationResult> {
     const bySku = new Map<string, InventoryDepositLine>();
     for (const line of input.lines) {
       // Legacy v1 order items predate catalog standardization metadata and
       // carry NULL. Keep that compatibility path while rejecting an explicit
       // SIMPLE/NONE classification from quantity-bearing reservation logic.
-      if (line.standardizationMode !== null && line.standardizationMode !== 'STRICT') throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
+      if (line.standardizationMode !== null && line.standardizationMode !== 'STRICT') {
+        if (input.v2 === true) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'SKU', resourceId: line.skuId, currentState: line.standardizationMode });
+        throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
+      }
       const existing = bySku.get(line.skuId);
       if (existing === undefined) bySku.set(line.skuId, { ...line });
       else {
-        if (existing.unit !== line.unit) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
+        if (existing.unit !== line.unit) {
+          if (input.v2 === true) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'SKU', resourceId: line.skuId, currentState: 'UNIT_MISMATCH' });
+          throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
+        }
         existing.quantity = addInventoryQuantities(existing.quantity, line.quantity);
       }
     }
     const lines = [...bySku.values()].sort((left, right) => left.skuId.localeCompare(right.skuId));
-    if (lines.length === 0) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
+    if (lines.length === 0) {
+      if (input.v2 === true) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: input.orderId, currentState: 'NO_STRICT_DEPOSIT_LINES' });
+      throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
+    }
     const locationId = await this.ensureDefaultLocation(client, input.organizationId);
     const inventoryLines = lines.map((line) => ({ skuId: line.skuId, locationId, quantity: normalizeInventoryQuantity(line.quantity), unit: line.unit }));
     await this.lockBalances(client, input.organizationId, inventoryLines);

@@ -86,7 +86,7 @@ export class PostgresReceivablesStore {
     return (await this.findPaymentWithClient(client, input.organizationId, input.paymentId)) as PaymentRecord;
   }
 
-  async review(client: PoolClient, input: { organizationId: string; actorUserId: string; principal: AuthorizationPrincipal; requestId: string; paymentId: string; expectedVersion: number; action: 'APPROVE' | 'REJECT'; reason?: string; note?: string }): Promise<PaymentRecord> {
+  async review(client: PoolClient, input: { organizationId: string; actorUserId: string; principal: AuthorizationPrincipal; requestId: string; paymentId: string; expectedVersion: number; action: 'APPROVE' | 'REJECT'; reason?: string; note?: string; v2?: boolean }): Promise<PaymentRecord> {
     const payment = await this.lockPayment(client, input.organizationId, input.paymentId, input.principal); if (payment === undefined) throw new DomainProblemError('PERMISSION_DENIED', 403); if (payment.version !== input.expectedVersion) throw versionConflict(payment);
     const orderId = payment.order_id;
     if (this.ordersOwner === undefined) throw new Error('Orders owner adapter is not configured.');
@@ -112,12 +112,12 @@ export class PostgresReceivablesStore {
     const result = await this.findPaymentWithClient(client, input.organizationId, input.paymentId); if (result === undefined) throw new Error('Payment reverse returned no row.'); return result;
   }
 
-  private async approveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; paymentId: string; note?: string }, payment: PaymentRow, order: { id: string; version: number; status: string; stage: string }): Promise<void> {
+  private async approveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; paymentId: string; note?: string; v2?: boolean }, payment: PaymentRow, order: { id: string; version: number; status: string; stage: string }): Promise<void> {
     if (payment.payment_type !== 'DEPOSIT') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'PAYMENT', resourceId: payment.id, currentState: `${payment.payment_type}_APPROVAL_UNSUPPORTED` });
     const next = assertPaymentReviewTransition(payment.status, 'APPROVE');
     if (this.inventoryOwner === undefined || this.ordersOwner === undefined) throw new Error('Owning-module adapters are not configured.');
     const lines = await this.ordersOwner.getDepositLines(client, input.organizationId, order.id);
-    const reservation = await this.inventoryOwner.reserveDeposit(client, { organizationId: input.organizationId, actorUserId: input.actorUserId, requestId: input.requestId, orderId: order.id, paymentId: input.paymentId, lines });
+    const reservation = await this.inventoryOwner.reserveDeposit(client, { organizationId: input.organizationId, actorUserId: input.actorUserId, requestId: input.requestId, orderId: order.id, paymentId: input.paymentId, lines, ...(input.v2 === true ? { v2: true } : {}) });
     await this.ordersOwner.confirmDeposit(client, { organizationId: input.organizationId, orderId: order.id, expectedVersion: order.version, actorUserId: input.actorUserId, requestId: input.requestId });
     await client.query('UPDATE receivables.payment SET status=$3,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$4', [input.organizationId, input.paymentId, next, payment.version]);
     await client.query('INSERT INTO receivables.review (id,organization_id,payment_id,from_status,to_status,reviewer_user_id,note) VALUES ($1,$2,$3,$4,$5,$6,$7)', [randomUUID(), input.organizationId, input.paymentId, payment.status, next, input.actorUserId, input.note ?? null]);
