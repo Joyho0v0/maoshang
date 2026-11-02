@@ -37,6 +37,24 @@ describe('Inventory / Receivables follow-up invariants', () => {
     }));
   });
 
+  it('fails closed when a v1 payment create omits the payment type', async () => {
+    const createPayment = vi.fn();
+    const store = { createPayment } as unknown as PostgresReceivablesStore;
+    const service = new ReceivablesService(store);
+
+    await expect(service.createPayment(principal, {
+      orderId: '00000000-0000-4000-8000-000000000913',
+      amount: '10.00',
+      currency: 'USD',
+      method: 'BANK_TRANSFER',
+    }, 'request-v1-payment-type', {} as never)).rejects.toMatchObject({
+      code: 'STATE_CONFLICT',
+      status: 409,
+      meta: { resourceType: 'ORGANIZATION', resourceId: principal.organizationId, currentState: 'V1_PAYMENT_TYPE_REQUIRED' },
+    });
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
   it('maps duty separation failures to permission denial without retryable 500 semantics', async () => {
     const store = {
       review: vi.fn().mockRejectedValue(new PaymentInvariantError('DUTY_SEPARATION')),
@@ -104,6 +122,22 @@ describe('Inventory / Receivables follow-up invariants', () => {
       paymentId: '00000000-0000-4000-8000-000000000909',
       expectedVersion: 1,
     })).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+  });
+
+  it('rejects reservation reversal before any projection mutation', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ id: '00000000-0000-4000-8000-000000000914', version: 1, operation_type: 'RESERVATION', status: 'POSTED' }] });
+    const store = new PostgresInventoryStore({ query: vi.fn() } as never);
+
+    await expect(store.reverseOperation({ query } as never, {
+      organizationId: principal.organizationId,
+      actorUserId: principal.userId,
+      requestId: 'request-reservation-reversal',
+      operationId: '00000000-0000-4000-8000-000000000914',
+      expectedVersion: 1,
+      reasonCode: 'DATA_CORRECTION',
+      note: 'reject unsupported reservation reversal',
+    })).rejects.toMatchObject({ code: 'REVERSAL_NOT_ALLOWED', status: 409 });
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it('rejects the v1 reservation release before producing an enum-invalid response', async () => {

@@ -51,6 +51,15 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(customer.statusCode).toBe(201);
     const order = await http.inject({ method: 'POST', url: '/api/v1/orders', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-order-1' }, payload: { customerId: customer.json().id, orderNo: 'BE-IMP-05-ORDER-1', currency: 'USD', lines: [{ skuId: sku.json().id, quantity: '2', unitPrice: '10.00' }] } });
     expect(order.statusCode).toBe(201);
+    const legacyCountsBefore = (await pool.query<{ payments: number; audits: number; outbox: number }>('SELECT (SELECT count(*)::int FROM receivables.payment WHERE organization_id=$1) AS payments,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox', [organizationId])).rows[0]!;
+    const missingPaymentTypeRequest = { method: 'POST' as const, url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-v1-payment-type-required-1' }, payload: { orderId: order.json().id, amount: '20.00', currency: 'USD', method: 'BANK_TRANSFER' } };
+    const missingPaymentType = await http.inject(missingPaymentTypeRequest);
+    expect(missingPaymentType.statusCode).toBe(409);
+    expect(missingPaymentType.json()).toMatchObject({ code: 'STATE_CONFLICT', retryable: false, meta: { resourceType: 'ORGANIZATION', resourceId: organizationId, currentState: 'V1_PAYMENT_TYPE_REQUIRED' } });
+    const missingPaymentTypeReplay = await http.inject(missingPaymentTypeRequest);
+    expect(missingPaymentTypeReplay.statusCode).toBe(409);
+    expect(missingPaymentTypeReplay.json()).toEqual(missingPaymentType.json());
+    await expect(pool.query<{ payments: number; audits: number; outbox: number }>('SELECT (SELECT count(*)::int FROM receivables.payment WHERE organization_id=$1) AS payments,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox', [organizationId])).resolves.toMatchObject({ rows: [legacyCountsBefore] });
     const receipt = await http.inject({ method: 'POST', url: '/api/v1/inventory/initial-receipts', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-receipt-1' }, payload: { operationType: 'INITIAL_RECEIPT', lines: [{ skuId: sku.json().id, quantity: '5', unit: 'PCS' }] } });
     expect(receipt.statusCode).toBe(201);
     const adjustment = await http.inject({ method: 'POST', url: '/api/v1/inventory/adjustments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-adjustment-reason-1' }, payload: { operationType: 'ADJUSTMENT', reason: '  cycle count  ', lines: [{ skuId: sku.json().id, quantity: '1', unit: 'PCS' }] } });
@@ -65,7 +74,7 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     const balance = await http.inject({ method: 'GET', url: '/api/v1/inventory/balances?page%5Bsize%5D=10', headers: { cookie: actorCookie } });
     expect(balance.statusCode).toBe(200);
     expect(balance.json().data).toEqual([expect.objectContaining({ skuId: sku.json().id, onHand: '5.000000', reserved: '0.000000', available: '5.000000' })]);
-    const payment = await http.inject({ method: 'POST', url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-payment-1' }, payload: { orderId: order.json().id, amount: '20.00', currency: 'USD', method: 'BANK_TRANSFER' } });
+    const payment = await createV2Payment(http, actorHeaders, order.json().id, '20.00', 'be-imp-05-payment-1');
     expect(payment.statusCode).toBe(201);
     const submitted = await http.inject({ method: 'POST', url: '/api/v1/payments/' + payment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-submit-1', 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
     expect(submitted.statusCode).toBe(200);
@@ -120,7 +129,7 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(balanceAfterReverse.json().data).toEqual([expect.objectContaining({ onHand: '5.000000', reserved: '2.000000', available: '3.000000' })]);
 
     const insufficientOrder = await http.inject({ method: 'POST', url: '/api/v1/orders', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-order-2' }, payload: { customerId: customer.json().id, orderNo: 'BE-IMP-05-ORDER-2', currency: 'USD', lines: [{ skuId: sku.json().id, quantity: '10', unitPrice: '10.00' }] } });
-    const insufficientPayment = await http.inject({ method: 'POST', url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-payment-2' }, payload: { orderId: insufficientOrder.json().id, amount: '100.00', currency: 'USD', method: 'BANK_TRANSFER' } });
+    const insufficientPayment = await createV2Payment(http, actorHeaders, insufficientOrder.json().id, '100.00', 'be-imp-05-payment-2');
     const insufficientSubmit = await http.inject({ method: 'POST', url: '/api/v1/payments/' + insufficientPayment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-submit-2', 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
     expect(insufficientSubmit.statusCode).toBe(200);
     const rejectedApproval = await http.inject({ method: 'POST', url: '/api/v1/payments/' + insufficientPayment.json().id + '/review', headers: { ...reviewerHeaders, 'idempotency-key': 'be-imp-05-approve-2', 'if-match': '"v2"' }, payload: { action: 'APPROVE' } });
@@ -131,7 +140,7 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
 
     const cancelledOrder = await http.inject({ method: 'POST', url: '/api/v1/orders', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-order-cancelled-1' }, payload: { customerId: customer.json().id, orderNo: 'BE-IMP-05-ORDER-CANCELLED', currency: 'USD', lines: [{ skuId: sku.json().id, quantity: '1', unitPrice: '10.00' }] } });
     expect(cancelledOrder.statusCode).toBe(201);
-    const cancelledPayment = await http.inject({ method: 'POST', url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-payment-cancelled-1' }, payload: { orderId: cancelledOrder.json().id, amount: '10.00', currency: 'USD', method: 'BANK_TRANSFER' } });
+    const cancelledPayment = await createV2Payment(http, actorHeaders, cancelledOrder.json().id, '10.00', 'be-imp-05-payment-cancelled-1');
     expect(cancelledPayment.statusCode).toBe(201);
     const cancelledSubmit = await http.inject({ method: 'POST', url: '/api/v1/payments/' + cancelledPayment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': 'be-imp-05-submit-cancelled-1', 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
     expect(cancelledSubmit.statusCode).toBe(200);
@@ -172,7 +181,7 @@ describe('Inventory / Receivables HTTP PostgreSQL vertical slice', () => {
     expect(receipt.statusCode).toBe(201);
     const orders = await Promise.all([1, 2].map((index) => http.inject({ method: 'POST', url: '/api/v1/orders', headers: { ...actorHeaders, 'idempotency-key': `be-imp-05-concurrency-order-${index}` }, payload: { customerId: customer.json().id, orderNo: `BE-IMP-05-CONC-ORDER-${index}`, currency: 'USD', lines: [{ skuId: sku.json().id, quantity: '1', unitPrice: '10.00' }] } })));
     expect(orders.map((response) => response.statusCode)).toEqual([201, 201]);
-    const payments = await Promise.all(orders.map((order, index) => http.inject({ method: 'POST', url: '/api/v1/payments', headers: { ...actorHeaders, 'idempotency-key': `be-imp-05-concurrency-payment-${index}` }, payload: { orderId: order.json().id, amount: '10.00', currency: 'USD', method: 'BANK_TRANSFER' } })));
+    const payments = await Promise.all(orders.map((order, index) => createV2Payment(http, actorHeaders, order.json().id, '10.00', `be-imp-05-concurrency-payment-${index}`)));
     expect(payments.map((response) => response.statusCode)).toEqual([201, 201]);
     const submitted = await Promise.all(payments.map((payment, index) => http.inject({ method: 'POST', url: '/api/v1/payments/' + payment.json().id + '/submit-review', headers: { ...actorHeaders, 'idempotency-key': `be-imp-05-concurrency-submit-${index}`, 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } })));
     expect(submitted.map((response) => response.statusCode)).toEqual([200, 200]);
@@ -196,6 +205,11 @@ async function login(http: FastifyInstance, username: string): Promise<[string, 
 }
 
 function cookieFrom(value: string | string[] | undefined): string { const first = Array.isArray(value) ? value[0] : value; return (first ?? '').split(';')[0] ?? ''; }
+
+async function createV2Payment(http: FastifyInstance, headers: Record<string, string>, orderId: string, amount: string, key: string): Promise<Awaited<ReturnType<FastifyInstance['inject']>>> {
+  const [whole, fraction = ''] = amount.split('.');
+  return http.inject({ method: 'POST', url: '/api/v2/payments', headers: { ...headers, 'x-request-id': '00000000-0000-4000-8000-000000000730', 'idempotency-key': key }, payload: { orderId, paymentType: 'DEPOSIT', amount: `${whole}.${fraction.padEnd(4, '0')}`, currency: 'USD', method: 'BANK_TRANSFER' } });
+}
 
 async function seed(pool: pg.Pool): Promise<void> {
   await pool.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [organizationIdForSeed(), 'be-imp-05', 'BE IMP 05']);

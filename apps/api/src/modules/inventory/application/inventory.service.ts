@@ -20,6 +20,8 @@ import type {
   InventoryReleaseCommandResult,
   InventoryDepositLine,
   InventoryDepositReservationResult,
+  InventoryV2ObservationInput,
+  InventoryV2OperationInput,
 } from '../infrastructure/postgres-inventory.store.js';
 
 export interface InventoryOperationInput {
@@ -106,6 +108,16 @@ export class InventoryService {
 
   async reserveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; orderId: string; paymentId: string; lines: readonly InventoryDepositLine[] }): Promise<InventoryDepositReservationResult> {
     return this.store.reserveDeposit(client, input);
+  }
+
+  async createV2Operation(principal: AuthorizationPrincipal, input: Omit<InventoryV2OperationInput, 'organizationId' | 'actorUserId' | 'requestId'>, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {
+    this.assertWrite(principal);
+    return this.store.createV2Operation(client, { ...input, organizationId: principal.organizationId, actorUserId: principal.userId, requestId });
+  }
+
+  async createSimpleObservation(principal: AuthorizationPrincipal, input: Omit<InventoryV2ObservationInput, 'organizationId' | 'actorUserId' | 'requestId'>, requestId: string, client: PoolClient): Promise<InventoryObservationRecord> {
+    this.assertWrite(principal);
+    return this.store.createSimpleObservation(client, { ...input, organizationId: principal.organizationId, actorUserId: principal.userId, requestId });
   }
 
   async reverseOperation(principal: AuthorizationPrincipal, id: string, expectedVersion: number, input: InventoryReverseInput, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {

@@ -22,6 +22,8 @@ describe('inventory lifecycle worker commands', () => {
 
     await expect(service.expireReservations({ organizationId, actorUserId, requestId: 'expiry-1' })).resolves.toEqual({ examined: 1, released: 1, skipped: 0 });
     expect(releaseReservationCommand).toHaveBeenCalledWith(client, expect.objectContaining({ reservationId, expectedVersion: 4, operationType: 'EXPIRY_RELEASE', reasonCode: 'EXPIRY' }));
+    const candidateQuery = client.query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('FROM inventory.reservation') && sql.includes('expires_at'))?.[0] as string | undefined;
+    expect(candidateQuery).not.toMatch(/FOR UPDATE/i);
     expect(client.query).toHaveBeenCalledWith('BEGIN');
     expect(client.query).toHaveBeenCalledWith('COMMIT');
   });

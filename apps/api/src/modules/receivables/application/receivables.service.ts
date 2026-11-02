@@ -23,6 +23,16 @@ export class ReceivablesService {
 
   async createPayment(principal: AuthorizationPrincipal, input: PaymentCreateInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
     this.assertCreate(principal);
+    // v1 has no paymentType field.  Guessing DEPOSIT here would make a
+    // legacy request eligible for the deposit reservation side effect, so the
+    // transition is deliberately closed until the caller uses v2.
+    if (input.paymentType === undefined) {
+      throw new DomainProblemError('STATE_CONFLICT', 409, {
+        resourceType: 'ORGANIZATION',
+        resourceId: principal.organizationId,
+        currentState: 'V1_PAYMENT_TYPE_REQUIRED',
+      });
+    }
     return this.store.createPayment(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, value: input });
   }
 

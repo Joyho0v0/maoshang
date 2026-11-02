@@ -65,8 +65,7 @@ export class InventoryLifecycleService {
             AND expires_at IS NOT NULL
             AND expires_at <= clock_timestamp()
           ORDER BY order_id NULLS FIRST,payment_id NULLS FIRST,id
-          LIMIT $2
-          FOR UPDATE SKIP LOCKED`,
+          LIMIT $2`,
         [input.organizationId, limit],
       )).rows;
       if (candidates.length === 0) return { examined: 0, released: 0, skipped: 0 };
