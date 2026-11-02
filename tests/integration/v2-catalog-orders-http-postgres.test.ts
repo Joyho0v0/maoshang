@@ -718,6 +718,69 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     await expect(unsupportedDepositFacts()).resolves.toEqual(zeroMovementBefore);
   });
 
+  it.skipIf(process.env.DATABASE_URL === undefined)('aggregates repeated legacy-null v1 order lines atomically during deposit approval', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const mutationHeaders = { cookie, 'x-csrf-token': csrfToken };
+    const legacyProductId = '00000000-0000-4000-8000-000000000751';
+    const legacySkuId = '00000000-0000-4000-8000-000000000752';
+    const defaultLocationSeedId = '00000000-0000-4000-8000-000000000753';
+    await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'CUSTOMER','ALL_ORG') ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000000759', organizationId, actorId]);
+    await pool.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata) VALUES ($1,$2,'V1-LEGACY-NULL-PRODUCT','V1 legacy null product','PCS','ACTIVE','{}'::jsonb) ON CONFLICT DO NOTHING`, [legacyProductId, organizationId]);
+    await pool.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,low_stock_threshold,price,status,metadata,standardization_mode) VALUES ($1,$2,$3,'V1-LEGACY-NULL-SKU','V1 legacy null SKU','PCS','PCS','NONE',0,1.0000,'ACTIVE','{}'::jsonb,NULL) ON CONFLICT DO NOTHING`, [legacySkuId, organizationId, legacyProductId]);
+    const defaultLocationId = (await pool.query<{ id: string }>(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,'DEFAULT','Default location') ON CONFLICT (organization_id,code) DO UPDATE SET updated_at=clock_timestamp() RETURNING id`, [defaultLocationSeedId, organizationId])).rows[0]!.id;
+    await pool.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit) VALUES ($1,$2,$3,$4,5.000000,0.000000,'PCS') ON CONFLICT (organization_id,sku_id,location_id) DO UPDATE SET on_hand=5.000000,reserved=0.000000,unit='PCS'`, ['00000000-0000-4000-8000-000000000754', organizationId, legacySkuId, defaultLocationId]);
+
+    const createLegacyOrder = async (orderNo: string, key: string): Promise<string> => {
+      const order = await http.inject({
+        method: 'POST',
+        url: '/api/v1/orders',
+        headers: { ...mutationHeaders, 'idempotency-key': key },
+        payload: { customerId, orderNo, currency: 'USD', lines: [{ skuId: legacySkuId, quantity: '1', unitPrice: '1.00' }, { skuId: legacySkuId, quantity: '2', unitPrice: '1.00' }] },
+      });
+      expect(order.statusCode, JSON.stringify(order.json())).toBe(201);
+      const orderId = order.json().id as string;
+      for (const [action, actionKey, version] of [['QUOTING', `${key}-quoting`, 1], ['QUOTE_FOLLOW_UP', `${key}-follow-up`, 2], ['DEPOSIT_PENDING', `${key}-deposit-pending`, 3] as const]) {
+        const transition = await http.inject({ method: 'POST', url: `/api/v1/orders/${orderId}/transitions`, headers: { ...mutationHeaders, 'idempotency-key': actionKey, 'if-match': `"v${version}"` }, payload: { action } });
+        expect(transition.statusCode, JSON.stringify(transition.json())).toBe(200);
+      }
+      return orderId;
+    };
+
+    const seedLegacyPayment = async (orderId: string, paymentId: string): Promise<void> => {
+      await pool!.query(`INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,status,submitted_by,created_by,metadata) VALUES ($1,$2,$3,'DEPOSIT',3.0000,'USD','BANK_TRANSFER','PENDING',$4,$4,'{}'::jsonb)`, [paymentId, organizationId, orderId, actorId]);
+    };
+    const submitAndApprove = async (orderId: string, paymentId: string, keyPrefix: string): Promise<{ approve: Awaited<ReturnType<typeof http.inject>>; approveRequest: { method: 'POST'; url: string; headers: Record<string, string>; payload: { action: string } } }> => {
+      const submit = await http.inject({ method: 'POST', url: `/api/v1/payments/${paymentId}/submit-review`, headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000755', 'idempotency-key': `${keyPrefix}-submit`, 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
+      expect(submit.statusCode, JSON.stringify(submit.json())).toBe(200);
+      const approveRequest = { method: 'POST' as const, url: `/api/v1/payments/${paymentId}/review`, headers: { cookie: actorBCookie, 'x-csrf-token': actorBCsrfToken, 'x-request-id': '00000000-0000-4000-8000-000000000756', 'idempotency-key': `${keyPrefix}-approve`, 'if-match': '"v2"' }, payload: { action: 'APPROVE' } };
+      const approve = await http.inject(approveRequest);
+      return { approve, approveRequest };
+    };
+
+    const firstOrderId = await createLegacyOrder('V1-LEGACY-NULL-AGGREGATE-1', 'v1-legacy-null-aggregate-1');
+    const firstPaymentId = '00000000-0000-4000-8000-000000000757';
+    await seedLegacyPayment(firstOrderId, firstPaymentId);
+    const first = await submitAndApprove(firstOrderId, firstPaymentId, 'v1-legacy-null-payment-1');
+    expect(first.approve.statusCode, JSON.stringify(first.approve.json())).toBe(200);
+    const firstFacts = (await pool.query<{ reserved: string; quantity: string; reservation_count: number; operation_count: number; movement_count: number }>(`SELECT b.reserved::text AS reserved,COALESCE(sum(rl.quantity),0)::text AS quantity,(SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1 AND order_id=$2) AS reservation_count,(SELECT count(*)::int FROM inventory.operation o JOIN inventory.reservation r ON r.organization_id=o.organization_id AND r.id=o.reservation_id WHERE o.organization_id=$1 AND r.order_id=$2) AS operation_count,(SELECT count(*)::int FROM inventory.movement m JOIN inventory.reservation r ON r.organization_id=m.organization_id AND r.id=m.reservation_id WHERE m.organization_id=$1 AND r.order_id=$2) AS movement_count FROM inventory.balance b LEFT JOIN inventory.reservation r ON r.organization_id=b.organization_id AND r.order_id=$2 LEFT JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE b.organization_id=$1 AND b.sku_id=$3 AND b.location_id=$4 GROUP BY b.reserved`, [organizationId, firstOrderId, legacySkuId, defaultLocationId])).rows[0]!;
+    expect(firstFacts).toEqual({ reserved: '3.000000', quantity: '3.000000', reservation_count: 1, operation_count: 1, movement_count: 1 });
+
+    const secondOrderId = await createLegacyOrder('V1-LEGACY-NULL-AGGREGATE-2', 'v1-legacy-null-aggregate-2');
+    const secondPaymentId = '00000000-0000-4000-8000-000000000758';
+    await seedLegacyPayment(secondOrderId, secondPaymentId);
+    const beforeSecond = (await pool.query<{ reserved: string; reservations: number; operations: number; movements: number; audits: number; outbox: number }>(`SELECT b.reserved::text AS reserved,(SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1 AND order_id=$2) AS reservations,(SELECT count(*)::int FROM inventory.operation o JOIN inventory.reservation r ON r.organization_id=o.organization_id AND r.id=o.reservation_id WHERE o.organization_id=$1 AND r.order_id=$2) AS operations,(SELECT count(*)::int FROM inventory.movement m JOIN inventory.reservation r ON r.organization_id=m.organization_id AND r.id=m.reservation_id WHERE m.organization_id=$1 AND r.order_id=$2) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='PAYMENT' AND resource_id=$3 AND action='payment.approved') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_id=$3 AND event_type='payment.approved') AS outbox FROM inventory.balance b WHERE b.organization_id=$1 AND b.sku_id=$4 AND b.location_id=$5`, [organizationId, secondOrderId, secondPaymentId, legacySkuId, defaultLocationId])).rows[0]!;
+    const second = await submitAndApprove(secondOrderId, secondPaymentId, 'v1-legacy-null-payment-2');
+    expect(second.approve.statusCode, JSON.stringify(second.approve.json())).toBe(409);
+    expect(second.approve.json()).toMatchObject({ status: 409, code: 'INVENTORY_INSUFFICIENT' });
+    const secondReplay = await http.inject(second.approveRequest);
+    expect(secondReplay.statusCode).toBe(409);
+    expect(secondReplay.json()).toEqual(second.approve.json());
+    const secondState = (await pool.query<{ payment_status: string; payment_version: number; order_stage: string; order_version: number; reserved: string; reservations: number; operations: number; movements: number; audits: number; outbox: number }>(`SELECT p.status AS payment_status,p.version AS payment_version,o.stage AS order_stage,o.version AS order_version,b.reserved::text AS reserved,(SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1 AND order_id=$2) AS reservations,(SELECT count(*)::int FROM inventory.operation op JOIN inventory.reservation r ON r.organization_id=op.organization_id AND r.id=op.reservation_id WHERE op.organization_id=$1 AND r.order_id=$2) AS operations,(SELECT count(*)::int FROM inventory.movement m JOIN inventory.reservation r ON r.organization_id=m.organization_id AND r.id=m.reservation_id WHERE m.organization_id=$1 AND r.order_id=$2) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='PAYMENT' AND resource_id=$3 AND action='payment.approved') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_id=$3 AND event_type='payment.approved') AS outbox FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id JOIN inventory.balance b ON b.organization_id=p.organization_id AND b.sku_id=$4 AND b.location_id=$5 WHERE p.organization_id=$1 AND p.id=$3`, [organizationId, secondOrderId, secondPaymentId, legacySkuId, defaultLocationId])).rows[0]!;
+    expect(secondState).toEqual({ payment_status: 'PENDING_REVIEW', payment_version: 2, order_stage: 'DEPOSIT_PENDING', order_version: 4, reserved: '3.000000', reservations: 0, operations: 0, movements: 0, audits: 0, outbox: 0 });
+    expect(beforeSecond).toEqual({ reserved: '3.000000', reservations: 0, operations: 0, movements: 0, audits: 0, outbox: 0 });
+  });
+
   async function seed(database: pg.Pool): Promise<void> {
     await database.query('INSERT INTO org.organization (id, code, name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [organizationId, 'v2-formal', 'V2 Formal']);
     await database.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD','v2-subject','v2@example.test','V2 User') ON CONFLICT DO NOTHING`, [actorId, organizationId]);

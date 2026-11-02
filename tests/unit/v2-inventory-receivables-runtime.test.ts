@@ -142,6 +142,50 @@ describe('Gate 4 v2 inventory and receivables route surface', () => {
     expect(v1Client.query).toHaveBeenCalledTimes(1);
   });
 
+  it('aggregates repeated v1 legacy-null SKU lines before checking availability', async () => {
+    const skuId = '00000000-0000-4000-8000-000000000932';
+    const organizationId = '00000000-0000-4000-8000-000000000924';
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('INSERT INTO inventory.location')) return { rows: [{ id: '00000000-0000-4000-8000-000000000933' }] };
+        if (sql.includes('SELECT unit,status,standardization_mode')) return { rows: [{ unit: 'PCS', status: 'ACTIVE', standardization_mode: null }] };
+        if (sql.includes('INSERT INTO inventory.balance')) return { rows: [] };
+        if (sql.includes('SELECT id FROM inventory.balance')) return { rows: [] };
+        if (sql.includes('SELECT on_hand::text,reserved::text')) return { rows: [{ on_hand: '1.500000', reserved: '0.000000' }] };
+        throw new Error(`Unexpected SQL: ${sql}`);
+      }),
+    };
+    const store = new PostgresInventoryStore({} as never);
+    await expect(store.reserveDeposit(client as never, {
+      organizationId,
+      actorUserId: '00000000-0000-4000-8000-000000000923',
+      requestId: '00000000-0000-4000-8000-000000000922',
+      orderId: '00000000-0000-4000-8000-000000000925',
+      paymentId: '00000000-0000-4000-8000-000000000926',
+      lines: [
+        { orderLineId: '00000000-0000-4000-8000-000000000934', skuId, quantity: '1.000000', unit: 'PCS', standardizationMode: null },
+        { orderLineId: '00000000-0000-4000-8000-000000000935', skuId, quantity: '2.000000', unit: 'PCS', standardizationMode: null },
+      ],
+    })).rejects.toMatchObject({ code: 'INVENTORY_INSUFFICIENT', meta: { shortages: [expect.objectContaining({ requested: '3.000000', orderLineIds: ['00000000-0000-4000-8000-000000000934', '00000000-0000-4000-8000-000000000935'] })] } });
+  });
+
+  it('keeps v1 legacy-null unit mismatch rejection before inventory SQL', async () => {
+    const client = { query: vi.fn() };
+    const store = new PostgresInventoryStore({} as never);
+    await expect(store.reserveDeposit(client as never, {
+      organizationId: '00000000-0000-4000-8000-000000000924',
+      actorUserId: '00000000-0000-4000-8000-000000000923',
+      requestId: '00000000-0000-4000-8000-000000000922',
+      orderId: '00000000-0000-4000-8000-000000000925',
+      paymentId: '00000000-0000-4000-8000-000000000926',
+      lines: [
+        { orderLineId: '00000000-0000-4000-8000-000000000936', skuId: '00000000-0000-4000-8000-000000000937', quantity: '1.000000', unit: 'PCS', standardizationMode: null },
+        { orderLineId: '00000000-0000-4000-8000-000000000938', skuId: '00000000-0000-4000-8000-000000000937', quantity: '2.000000', unit: 'KG', standardizationMode: null },
+      ],
+    })).rejects.toMatchObject({ code: 'BUSINESS_RULE_VIOLATION' });
+    expect(client.query).not.toHaveBeenCalled();
+  });
+
   it('requires an explicit Inventory grant and intersects it with Order visibility', () => {
     const groupA = '00000000-0000-4000-8000-000000000926';
     const groupB = '00000000-0000-4000-8000-000000000927';
