@@ -3,13 +3,22 @@ import pg from 'pg';
 import { vi } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
+import { SessionService } from '../../apps/api/src/modules/identity/application/session.service.js';
 import { IdempotencyOwnershipLostError, IDEMPOTENCY_REPOSITORY, type PostgresIdempotencyRepository } from '../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
+import { InventoryLifecycleService } from '../../apps/api/src/modules/inventory/application/inventory-lifecycle.service.js';
+import { PostgresInventoryStore } from '../../apps/api/src/modules/inventory/infrastructure/postgres-inventory.store.js';
 
 describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
   const organizationId = '00000000-0000-4000-8000-000000000701';
   const actorId = '00000000-0000-4000-8000-000000000702';
   const actorBId = '00000000-0000-4000-8000-000000000714';
   const groupId = '00000000-0000-4000-8000-000000000703';
+  const otherGroupId = '00000000-0000-4000-8000-000000000717';
+  const scopeGroupUserId = '00000000-0000-4000-8000-000000000718';
+  const scopeOtherUserId = '00000000-0000-4000-8000-000000000719';
+  const scopeOwnUserId = '00000000-0000-4000-8000-000000000720';
+  const scopeEmptyUserId = '00000000-0000-4000-8000-000000000721';
+  const scopeOrderOtherUserId = '00000000-0000-4000-8000-000000000722';
   const customerId = '00000000-0000-4000-8000-000000000704';
   const imageFileId = '00000000-0000-4000-8000-000000000711';
   const replacementImageFileId = '00000000-0000-4000-8000-000000000712';
@@ -20,6 +29,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
   let csrfToken = '';
   let actorBCookie = '';
   let actorBCsrfToken = '';
+  const scopedSessions = new Map<string, readonly [string, string]>();
 
   beforeAll(async () => {
     const databaseUrl = process.env.DATABASE_URL;
@@ -31,6 +41,11 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       authenticationProvider: new ControlledAuthenticationProvider([
         { username: 'v2@example.test', subject: 'v2-subject', passwordHash: hashControlledPassword('pw') },
         { username: 'v2-actor-b@example.test', subject: 'v2-actor-b-subject', passwordHash: hashControlledPassword('pw-b') },
+        { username: 'v2-scope-group@example.test', subject: 'v2-scope-group-subject', passwordHash: hashControlledPassword('scope-pw') },
+        { username: 'v2-scope-other@example.test', subject: 'v2-scope-other-subject', passwordHash: hashControlledPassword('scope-pw') },
+        { username: 'v2-scope-own@example.test', subject: 'v2-scope-own-subject', passwordHash: hashControlledPassword('scope-pw') },
+        { username: 'v2-scope-empty@example.test', subject: 'v2-scope-empty-subject', passwordHash: hashControlledPassword('scope-pw') },
+        { username: 'v2-scope-order-other@example.test', subject: 'v2-scope-order-other-subject', passwordHash: hashControlledPassword('scope-pw') },
       ]),
     });
     await app.init();
@@ -57,6 +72,12 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     expect(actorBLogin.statusCode).toBe(201);
     actorBCookie = cookieFrom(actorBLogin.headers['set-cookie']);
     actorBCsrfToken = actorBLogin.json().csrfToken as string;
+    const sessionService = app!.get(SessionService);
+    const loginScoped = async (username: string): Promise<readonly [string, string]> => {
+      const session = await sessionService.createSession({ provider: 'LOCAL_PASSWORD', username, password: 'scope-pw' });
+      return [`session_id=${session.sessionToken}`, session.document.csrfToken];
+    };
+    for (const username of ['v2-scope-group@example.test', 'v2-scope-other@example.test', 'v2-scope-own@example.test', 'v2-scope-empty@example.test', 'v2-scope-order-other@example.test']) scopedSessions.set(username, await loginScoped(username));
   });
 
   afterAll(async () => {
@@ -718,6 +739,98 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     await expect(unsupportedDepositFacts()).resolves.toEqual(zeroMovementBefore);
   });
 
+  it.skipIf(process.env.DATABASE_URL === undefined)('enforces the v2 reservation scope intersection for list, get and commands', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const reservation = (await pool.query<{ id: string; version: number; order_id: string; payment_id: string }>(`SELECT id,version,order_id,payment_id FROM inventory.reservation WHERE organization_id=$1 AND order_id IS NOT NULL AND payment_id IS NOT NULL ORDER BY created_at DESC,id DESC LIMIT 1`, [organizationId])).rows[0];
+    expect(reservation).toBeDefined();
+    await pool.query('UPDATE orders.order_header SET business_group_id=$3 WHERE organization_id=$1 AND id=$2', [organizationId, reservation!.order_id, groupId]);
+    const line = (await pool.query<{ id: string }>('SELECT id FROM inventory.reservation_line WHERE organization_id=$1 AND reservation_id=$2 ORDER BY id LIMIT 1', [organizationId, reservation!.id])).rows[0];
+    expect(line).toBeDefined();
+    const cases = [
+      { name: 'all-org', session: [cookie, csrfToken] as const, list: true, visible: true },
+      { name: 'group-in', session: scopedSessions.get('v2-scope-group@example.test')!, list: true, visible: true },
+      { name: 'group-out', session: scopedSessions.get('v2-scope-other@example.test')!, list: false, visible: false },
+      { name: 'own-without-owner', session: scopedSessions.get('v2-scope-own@example.test')!, list: false, visible: false },
+      { name: 'empty-group', session: scopedSessions.get('v2-scope-empty@example.test')!, list: false, visible: false },
+      { name: 'order-out', session: scopedSessions.get('v2-scope-order-other@example.test')!, list: false, visible: false },
+    ] as const;
+    for (const testCase of cases) {
+      const [sessionCookie, sessionCsrf] = testCase.session;
+      const list = await http.inject({ method: 'GET', url: '/api/v2/inventory/reservations?page%5Bsize%5D=100', headers: { cookie: sessionCookie } });
+      expect(list.statusCode, `${testCase.name} list`).toBe(200);
+      expect(list.json().data.some((row: { id: string }) => row.id === reservation!.id), `${testCase.name} list visibility`).toBe(testCase.list);
+      const get = await http.inject({ method: 'GET', url: `/api/v2/inventory/reservations/${reservation!.id}`, headers: { cookie: sessionCookie } });
+      expect(get.statusCode, `${testCase.name} get`).toBe(testCase.visible ? 200 : 404);
+      const commandHeaders = { cookie: sessionCookie, 'x-csrf-token': sessionCsrf, 'if-match': '"v999"' };
+      const commandBody = { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: 'Scope probe', lines: [{ reservationLineId: line!.id, quantity: '0.100000' }] };
+      const release = await http.inject({ method: 'POST', url: `/api/v2/inventory/reservations/${reservation!.id}/release`, headers: { ...commandHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000780', 'idempotency-key': `g4-p2-scope-release-${testCase.name}` }, payload: commandBody });
+      const issue = await http.inject({ method: 'POST', url: `/api/v2/inventory/reservations/${reservation!.id}/issue`, headers: { ...commandHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000781', 'idempotency-key': `g4-p2-scope-issue-${testCase.name}` }, payload: { action: 'ISSUE', lines: commandBody.lines } });
+      expect(release.statusCode, `${testCase.name} release`).toBe(testCase.visible ? 409 : 404);
+      expect(issue.statusCode, `${testCase.name} issue`).toBe(testCase.visible ? 409 : 404);
+    }
+    console.info(`G4_P2_SCOPE_MATRIX ${JSON.stringify(cases.map(({ name, list, visible }) => ({ name, list, visible })))}`);
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('runs multi-tenant expiry/reconciliation twice and records representative EXPLAIN plans', async () => {
+    if (pool === undefined) return;
+    const lifecycle = new InventoryLifecycleService(pool, new PostgresInventoryStore(pool));
+    const secondOrganizationId = '00000000-0000-4000-8000-000000000764';
+    const secondActorId = '00000000-0000-4000-8000-000000000765';
+    await pool.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [secondOrganizationId, 'V2-P2-SECOND', 'V2 P2 Second']);
+    await pool.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','g4-p2-second-subject','g4-p2-second@example.test','G4 P2 Second') ON CONFLICT DO NOTHING`, [secondActorId, secondOrganizationId]);
+    const tenants = await lifecycle.listExpiryTenants();
+    expect(tenants.map((tenant) => tenant.organizationId)).toEqual([...tenants].map((tenant) => tenant.organizationId).sort());
+    expect(tenants).toEqual(expect.arrayContaining([{ organizationId, actorUserId: expect.any(String) }, { organizationId: secondOrganizationId, actorUserId: secondActorId }]));
+
+    const strict = (await pool.query<{ sku_id: string; location_id: string; order_id: string; payment_id: string }>(`SELECT rl.sku_id,rl.location_id,r.order_id,r.payment_id FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE r.organization_id=$1 AND r.status='CONSUMED' ORDER BY r.created_at DESC,r.id DESC LIMIT 1`, [organizationId])).rows[0];
+    expect(strict).toBeDefined();
+    const expiryReservationId = '00000000-0000-4000-8000-000000000766';
+    const expiryLineId = '00000000-0000-4000-8000-000000000767';
+    const expiryOperationId = '00000000-0000-4000-8000-000000000768';
+    const expiryMovementId = '00000000-0000-4000-8000-000000000769';
+    await pool.query('UPDATE inventory.balance SET reserved=0.500000,version=version+1 WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3', [organizationId, strict!.sku_id, strict!.location_id]);
+    await pool.query(`INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id,status,expires_at) VALUES ($1,$2,$3,$4,'ACTIVE',clock_timestamp()-interval '1 minute')`, [expiryReservationId, organizationId, strict!.order_id, strict!.payment_id]);
+    await pool.query(`INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,0.500000,'PCS')`, [expiryLineId, organizationId, expiryReservationId, strict!.sku_id, strict!.location_id]);
+    await pool.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id,reason_code,note,reservation_id) VALUES ($1,$2,'RESERVATION',$3,'DEPOSIT_APPROVAL','P2 expiry seed',$4)`, [expiryOperationId, organizationId, actorId, expiryReservationId]);
+    await pool.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,reservation_id,reservation_line_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVATION',0.500000,'PCS',0.000000,0.500000)`, [expiryMovementId, organizationId, strict!.sku_id, strict!.location_id, expiryOperationId, expiryReservationId, expiryLineId]);
+    const firstExpiry = await lifecycle.expireReservations({ organizationId, actorUserId: actorId, requestId: '00000000-0000-4000-8000-000000000770' });
+    const secondExpiry = await lifecycle.expireReservations({ organizationId, actorUserId: actorId, requestId: '00000000-0000-4000-8000-000000000771' });
+    expect(firstExpiry).toEqual({ examined: 1, released: 1, skipped: 0 });
+    expect(secondExpiry).toEqual({ examined: 0, released: 0, skipped: 0 });
+    await expect(pool.query<{ status: string; releases: number; active: string; released: string }>(`SELECT r.status,(SELECT count(*)::int FROM inventory.movement m WHERE m.organization_id=r.organization_id AND m.reservation_id=r.id AND m.movement_type='EXPIRY_RELEASE') AS releases,rl.active_quantity::text AS active,rl.released_quantity::text AS released FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE r.organization_id=$1 AND r.id=$2`, [organizationId, expiryReservationId])).resolves.toMatchObject({ rows: [{ status: 'EXPIRED', releases: 1, active: '0.000000', released: '0.500000' }] });
+    const reconciliationOne = await lifecycle.reconcile(organizationId);
+    const reconciliationTwo = await lifecycle.reconcile(organizationId);
+    expect(reconciliationOne).toMatchObject({ healthy: true, checked: expect.any(Number), mismatches: [] });
+    expect(reconciliationTwo).toEqual(reconciliationOne);
+
+    const explain = await pool.connect();
+    try {
+      await explain.query('BEGIN');
+      await explain.query('CREATE TEMP TABLE gate4_explain_operations (id uuid PRIMARY KEY) ON COMMIT DROP');
+      await explain.query('INSERT INTO gate4_explain_operations (id) SELECT gen_random_uuid() FROM generate_series(1,2000)');
+      await explain.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) SELECT id,$1,'RECEIPT',$2 FROM gate4_explain_operations`, [organizationId, actorId]);
+      await explain.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) SELECT gen_random_uuid(),$1,$2,$3,id,'RECEIPT',0.000001,'PCS',0.000001,0.000000 FROM gate4_explain_operations`, [organizationId, strict!.sku_id, strict!.location_id]);
+      await explain.query('ANALYZE inventory.balance');
+      await explain.query('ANALYZE inventory.movement');
+      await explain.query('ANALYZE receivables.payment');
+      const plans: Record<string, unknown> = {};
+      for (const [name, query, values] of [
+        ['balance', 'SELECT id FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 ORDER BY updated_at DESC,id LIMIT 50', [organizationId, strict!.sku_id, strict!.location_id]],
+        ['movement', 'SELECT id FROM inventory.movement WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 ORDER BY occurred_at DESC,id LIMIT 50', [organizationId, strict!.sku_id, strict!.location_id]],
+        ['payment', 'SELECT id FROM receivables.payment WHERE organization_id=$1 AND status=$2 ORDER BY updated_at DESC,id LIMIT 50', [organizationId, 'APPROVED']],
+      ] as const) {
+        const result = await explain.query<{ 'QUERY PLAN': Array<{ Plan: unknown }> }>(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`, [...values]);
+        plans[name] = result.rows[0]?.['QUERY PLAN']?.[0]?.Plan;
+        expect(plans[name]).toBeDefined();
+      }
+      console.info(`G4_P2_EXPLAIN ${JSON.stringify({ representativeRows: 2000, plans })}`);
+      await explain.query('ROLLBACK');
+    } finally {
+      explain.release();
+    }
+  });
+
   it.skipIf(process.env.DATABASE_URL === undefined)('aggregates repeated legacy-null v1 order lines atomically during deposit approval', async () => {
     if (app === undefined || pool === undefined) return;
     const http = app.getHttpAdapter().getInstance();
@@ -786,6 +899,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     await database.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD','v2-subject','v2@example.test','V2 User') ON CONFLICT DO NOTHING`, [actorId, organizationId]);
     await database.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD','v2-actor-b-subject','v2-actor-b@example.test','V2 Actor B') ON CONFLICT DO NOTHING`, [actorBId, organizationId]);
     await database.query('INSERT INTO org.business_group (id, organization_id, code, name) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [groupId, organizationId, 'V2-GROUP', 'V2 Group']);
+    await database.query('INSERT INTO org.business_group (id, organization_id, code, name) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [otherGroupId, organizationId, 'V2-OTHER-GROUP', 'V2 Other Group']);
     await database.query('INSERT INTO org.membership (id, organization_id, user_id, business_group_id, is_primary) VALUES ($1,$2,$3,$4,true) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000705', organizationId, actorId, groupId]);
     await database.query('INSERT INTO org.membership (id, organization_id, user_id, business_group_id, is_primary) VALUES ($1,$2,$3,$4,true) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000715', organizationId, actorBId, groupId]);
     await database.query('INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000000706', organizationId, actorId, '00000000-0000-4000-8000-000000001001']);
@@ -796,12 +910,43 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     for (const [id, resourceType] of [['00000000-0000-4000-8000-000000000717', 'ORGANIZATION'], ['00000000-0000-4000-8000-000000000718', 'ORDER'], ['00000000-0000-4000-8000-000000000719', 'FILE'], ['00000000-0000-4000-8000-000000000722', 'INVENTORY']] as const) {
       await database.query('INSERT INTO iam.user_data_scope (id, organization_id, user_id, resource_type, scope_type) VALUES ($1,$2,$3,$4,\'ALL_ORG\') ON CONFLICT DO NOTHING', [id, organizationId, actorBId, resourceType]);
     }
+    const scopeUsers = [
+      [scopeGroupUserId, 'v2-scope-group-subject', 'v2-scope-group@example.test', 'group', groupId],
+      [scopeOtherUserId, 'v2-scope-other-subject', 'v2-scope-other@example.test', 'other', otherGroupId],
+      [scopeOwnUserId, 'v2-scope-own-subject', 'v2-scope-own@example.test', 'own', null],
+      [scopeEmptyUserId, 'v2-scope-empty-subject', 'v2-scope-empty@example.test', 'empty', null],
+      [scopeOrderOtherUserId, 'v2-scope-order-other-subject', 'v2-scope-order-other@example.test', 'order-other', otherGroupId],
+    ] as const;
+    for (const [userId, subject, username] of scopeUsers) {
+      await database.query('INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,\'LOCAL_PASSWORD\',$3,$4,$5) ON CONFLICT DO NOTHING', [userId, organizationId, subject, username, username]);
+      await database.query('INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,\'00000000-0000-4000-8000-000000001001\') ON CONFLICT DO NOTHING', [randomScopeId(userId, 'role'), organizationId, userId]);
+    }
+    const scopeDefinitions = [
+      [scopeGroupUserId, 'group', 'GROUP_SET', groupId],
+      [scopeOtherUserId, 'other', 'GROUP_SET', otherGroupId],
+      [scopeOwnUserId, 'own', 'OWN', null],
+      [scopeEmptyUserId, 'empty', 'GROUP_SET', null],
+      [scopeOrderOtherUserId, 'order-other', 'GROUP_SET', otherGroupId],
+    ] as const;
+    for (const [userId, key, scopeType, group] of scopeDefinitions) {
+      for (const resourceType of ['INVENTORY', 'ORDER'] as const) {
+        const effectiveScopeType = key === 'empty' && resourceType !== 'INVENTORY' ? 'ALL_ORG' : key === 'order-other' && resourceType === 'INVENTORY' ? 'ALL_ORG' : scopeType;
+        const scopeId = randomScopeId(userId, resourceType);
+        await database.query('INSERT INTO iam.user_data_scope (id, organization_id, user_id, resource_type, scope_type) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [scopeId, organizationId, userId, resourceType, effectiveScopeType]);
+        if (effectiveScopeType === 'GROUP_SET' && group !== null) await database.query('INSERT INTO iam.data_scope_group (scope_id, organization_id, group_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [scopeId, organizationId, group]);
+      }
+    }
     await database.query('INSERT INTO crm.customer (id, organization_id, name, owner_user_id, business_group_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [customerId, organizationId, 'V2 Customer', actorId, groupId]);
     await database.query(`INSERT INTO files.file_object (id, organization_id, created_by, business_group_id, object_key, original_name, declared_content_type, declared_size_bytes, status, metadata) VALUES ($1,$2,$3,$4,$5,'v2-image.png','image/png',12,'AVAILABLE','{}'::jsonb) ON CONFLICT DO NOTHING`, [imageFileId, organizationId, actorId, groupId, `v2-formal-image-object-key-${imageFileId}`]);
     await database.query(`INSERT INTO files.file_object (id, organization_id, created_by, business_group_id, object_key, original_name, declared_content_type, declared_size_bytes, status, metadata) VALUES ($1,$2,$3,$4,$5,'v2-replacement-image.png','image/png',12,'AVAILABLE','{}'::jsonb) ON CONFLICT DO NOTHING`, [replacementImageFileId, organizationId, actorId, groupId, `v2-formal-replacement-image-object-key-${replacementImageFileId}`]);
     await database.query(`INSERT INTO files.file_object (id, organization_id, created_by, business_group_id, object_key, original_name, declared_content_type, declared_size_bytes, status, metadata) VALUES ($1,$2,$3,$4,$5,'v2-not-ready-image.png','image/png',12,'SCANNING','{}'::jsonb) ON CONFLICT DO NOTHING`, [notReadyFileId, organizationId, actorId, groupId, `v2-formal-not-ready-image-object-key-${notReadyFileId}`]);
   }
 });
+
+function randomScopeId(userId: string, suffix: string): string {
+  const code = suffix === 'role' ? '0' : suffix === 'INVENTORY' ? '1' : suffix === 'ORDER' ? '2' : '3';
+  return `00000000-0000-4000-8000-${userId.replaceAll('-', '').slice(-8)}${code}000`;
+}
 
 function cookieFrom(value: string | string[] | undefined): string {
   const cookie = Array.isArray(value) ? value[0] : value;

@@ -91,6 +91,12 @@ class PostgresPrincipalGuard implements CanActivate {
   }
 }
 
+function errorCode(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : error instanceof Error ? error.name : 'UNKNOWN';
+}
+
 describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', () => {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 25 });
   const repository = new PostgresIdempotencyRepository(pool);
@@ -131,6 +137,126 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL idempotency protocol', ()
 
     await expect(repository.withTransaction((client) => repository.claim(client, { ...input, requestHash: 'request-b' }))).rejects.toBeInstanceOf(IdempotencyConflictError);
     await expect(repository.execute(input, async () => ({ status: 500, body: {} }))).resolves.toMatchObject({ status: 201, body: result.body, resultHref: `/api/v1/customers/${customerId}`, replayed: true });
+  });
+
+  it('manufactures a real 40P01 with two connections and retries the transaction', async () => {
+    const table = `gate4_deadlock_${randomUUID().replaceAll('-', '')}`;
+    const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+    const tableName = quoteIdentifier(table);
+    const right = await pool.connect();
+    let rightRelease!: () => void;
+    const rightReleased = new Promise<void>((resolve) => { rightRelease = resolve; });
+    let rightAttempt!: () => void;
+    const rightAttemptStarted = new Promise<void>((resolve) => { rightAttempt = resolve; });
+    let rightOutcome: string | undefined;
+    try {
+      await pool.query(`CREATE TABLE ${tableName} (id integer PRIMARY KEY, value integer NOT NULL)`);
+      await pool.query(`INSERT INTO ${tableName} (id,value) VALUES (1,0),(2,0)`);
+      await right.query('BEGIN');
+      await right.query(`SELECT id FROM ${tableName} WHERE id=2 FOR UPDATE`);
+      const rightPid = (await right.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+      const rightWait = rightReleased.then(async () => {
+        rightAttempt();
+        try {
+          await right.query(`SELECT id FROM ${tableName} WHERE id=1 FOR UPDATE`);
+          await right.query('COMMIT');
+          rightOutcome = 'COMMITTED';
+        } catch (error) {
+          rightOutcome = errorCode(error);
+          await right.query('ROLLBACK').catch(() => undefined);
+        }
+      });
+      let attempts = 0;
+      let observedDeadlock: string | undefined;
+      const result = await repository.withTransaction(async (client) => {
+        attempts += 1;
+        if (attempts > 1) {
+          await client.query(`SELECT id FROM ${tableName} WHERE id=1 FOR UPDATE`);
+          await client.query(`SELECT id FROM ${tableName} WHERE id=2 FOR UPDATE`);
+          return 'retried-and-committed';
+        }
+        await client.query(`SELECT id FROM ${tableName} WHERE id=1 FOR UPDATE`);
+        rightRelease();
+        await rightAttemptStarted;
+        let waiting = false;
+        for (let poll = 0; poll < 100; poll += 1) {
+          const activity = await pool.query<{ wait_event_type: string | null; wait_event: string | null }>('SELECT wait_event_type,wait_event FROM pg_stat_activity WHERE pid=$1', [rightPid]);
+          if (activity.rows[0]?.wait_event_type === 'Lock') {
+            waiting = true;
+            break;
+          }
+          await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        }
+        if (!waiting) throw new Error('The peer transaction did not reach its row lock wait.');
+        try {
+          await client.query(`SELECT id FROM ${tableName} WHERE id=2 FOR UPDATE`);
+        } catch (error) {
+          observedDeadlock = errorCode(error);
+          await rightWait;
+          throw error;
+        }
+        await rightWait;
+        observedDeadlock = rightOutcome;
+        if (observedDeadlock !== '40P01') throw new Error(`Expected a real deadlock, got ${observedDeadlock ?? 'no error'}`);
+        throw Object.assign(new Error('Retry after peer transaction deadlock'), { code: '40P01' });
+      });
+      await rightWait;
+      expect(result).toBe('retried-and-committed');
+      expect(attempts).toBe(2);
+      expect(observedDeadlock).toBe('40P01');
+      console.info(`G4_P2_REAL_DEADLOCK ${JSON.stringify({ attempts, observedDeadlock, rightOutcome })}`);
+    } finally {
+      await right.query('ROLLBACK').catch(() => undefined);
+      right.release();
+      await pool.query(`DROP TABLE IF EXISTS ${tableName}`).catch(() => undefined);
+    }
+  });
+
+  it('manufactures a real 40001 and records recovery after bounded exhaustion', async () => {
+    const table = `gate4_serializable_${randomUUID().replaceAll('-', '')}`;
+    const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+    const tableName = quoteIdentifier(table);
+    const left = await pool.connect();
+    const right = await pool.connect();
+    let reads = 0;
+    let bothRead!: () => void;
+    const bothReadPromise = new Promise<void>((resolve) => { bothRead = resolve; });
+    try {
+      await pool.query(`CREATE TABLE ${tableName} (id integer PRIMARY KEY, value integer NOT NULL)`);
+      await pool.query(`INSERT INTO ${tableName} (id,value) VALUES (1,0)`);
+      const serializableWorker = async (client: pg.PoolClient): Promise<void> => {
+        await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+        await client.query(`SELECT value FROM ${tableName} WHERE id=1`);
+        reads += 1;
+        if (reads === 2) bothRead();
+        await bothReadPromise;
+        await client.query(`UPDATE ${tableName} SET value=value+1 WHERE id=1`);
+        await client.query('COMMIT');
+      };
+      const outcomes = await Promise.allSettled([serializableWorker(left), serializableWorker(right)]);
+      const errorCodes = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected').map((outcome) => errorCode(outcome.reason));
+      expect(errorCodes).toContain('40001');
+      console.info(`G4_P2_REAL_SERIALIZATION ${JSON.stringify({ errorCodes })}`);
+
+      const input: PostgresIdempotencyInput = { actorId, organizationId, operationId: 'createCustomerP2Recovery', idempotencyKey: `p2-recovery-${randomUUID()}`, requestHash: 'request-a' };
+      const forcedSerialization = Object.assign(new Error('forced serialization exhaustion'), { code: '40001' });
+      let attempts = 0;
+      const recovery = await repository.execute(input, async (client) => {
+        attempts += 1;
+        await client.query('SELECT 1');
+        throw forcedSerialization;
+      });
+      expect(recovery).toMatchObject({ state: 'RECOVERY_REQUIRED', operationId: input.operationId, retryAfterMs: 0 });
+      expect(attempts).toBe(3);
+      await expect(repository.withTransaction((client) => repository.statusByKey(client, { actorId, organizationId, operationId: input.operationId, idempotencyKey: input.idempotencyKey }))).resolves.toMatchObject({ state: 'RECOVERY_REQUIRED', operationId: input.operationId });
+      console.info(`G4_P2_RECOVERY_EXHAUSTED ${JSON.stringify({ attempts, state: (recovery as CommandStatus).state })}`);
+    } finally {
+      await left.query('ROLLBACK').catch(() => undefined);
+      await right.query('ROLLBACK').catch(() => undefined);
+      left.release();
+      right.release();
+      await pool.query(`DROP TABLE IF EXISTS ${tableName}`).catch(() => undefined);
+    }
   });
 
   it('lets one expired contender take over while preserving the command identity', async () => {

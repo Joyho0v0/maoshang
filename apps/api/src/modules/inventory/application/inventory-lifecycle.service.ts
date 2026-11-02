@@ -40,10 +40,15 @@ export class InventoryLifecycleService {
 
   async listExpiryTenants(): Promise<readonly InventoryExpiryTenant[]> {
     const result = await this.pool.query<{ organization_id: string; actor_user_id: string }>(
-      `SELECT o.id AS organization_id,min(u.id)::text AS actor_user_id
+      `SELECT o.id AS organization_id,u.id AS actor_user_id
          FROM org.organization o
-         JOIN iam.user_account u ON u.organization_id=o.id AND u.status='ACTIVE'
-        GROUP BY o.id
+         JOIN LATERAL (
+           SELECT id
+             FROM iam.user_account
+            WHERE organization_id=o.id AND status='ACTIVE'
+            ORDER BY id
+            LIMIT 1
+         ) AS u ON true
         ORDER BY o.id`,
     );
     return result.rows.map((row) => ({ organizationId: row.organization_id, actorUserId: row.actor_user_id }));
