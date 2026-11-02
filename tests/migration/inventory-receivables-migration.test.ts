@@ -35,7 +35,8 @@ describe('Inventory / Receivables integrity migration', () => {
 
   it('defines the additive 011 service-principal actor migration without changing earlier migration identity', async () => {
     const servicePrincipal = await readFile(new URL('../../packages/database/migrations/011_inventory_service_principal_actor.sql', import.meta.url), 'utf8');
-    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql'];
+    const successor = await readFile(new URL('../../packages/database/migrations/012_inventory_service_principal_actor_hardening.sql', import.meta.url), 'utf8');
+    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql', '012_inventory_service_principal_actor_hardening.sql'];
     expect(servicePrincipal).toMatch(/CREATE TABLE IF NOT EXISTS iam\.service_principal/i);
     expect(servicePrincipal).toMatch(/INVENTORY_LIFECYCLE_WORKER/i);
     expect(servicePrincipal).toMatch(/inventory_service_principal_uuid/i);
@@ -45,6 +46,11 @@ describe('Inventory / Receivables integrity migration', () => {
     expect(servicePrincipal).toMatch(/lock_timeout/i);
     expect(servicePrincipal).toMatch(/statement_timeout/i);
     expect(servicePrincipal).not.toMatch(/iam\.user_account.*provider/i);
+    expect(successor).toMatch(/audit_event_require_attributed_actor/i);
+    expect(successor).toMatch(/LEGACY_UNATTRIBUTED/i);
+    expect(successor).toMatch(/lock_timeout/i);
+    expect(successor).toMatch(/statement_timeout/i);
+    expect(successor).not.toMatch(/ALTER TABLE.*011|DROP TABLE|DROP SCHEMA/i);
     for (const migrationName of migrationNames) await expect(readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8')).resolves.toBeTypeOf('string');
   });
 
@@ -75,6 +81,7 @@ describe('Inventory / Receivables integrity migration', () => {
       await client.query(`INSERT INTO audit.audit_event (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,NULL,'legacy.test','INVENTORY',$3,'SUCCEEDED',$4)`, [auditId, organizationId, userId, requestId]);
       await client.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,'RECEIPT',$3)`, [randomUUID(), organizationId, userId]);
       await client.query(await readFile(new URL('../../packages/database/migrations/011_inventory_service_principal_actor.sql', import.meta.url), 'utf8'));
+      await client.query(await readFile(new URL('../../packages/database/migrations/012_inventory_service_principal_actor_hardening.sql', import.meta.url), 'utf8'));
       const principal = (await client.query<{ id: string; status: string }>('SELECT id,status FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER'])).rows[0];
       expect(principal).toMatchObject({ status: 'ACTIVE', id: expect.any(String) });
       const triggerOrganizationId = '00000000-0000-4000-8000-000000000915';
@@ -87,6 +94,7 @@ describe('Inventory / Receivables integrity migration', () => {
       await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind) VALUES ($1,$2,\'RELEASE\',\'USER\')', [randomUUID(), organizationId])).rejects.toThrow();
       await expect(client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_kind,actor_user_id,actor_service_principal_id) VALUES ($1,$2,\'RELEASE\',\'USER\',$3,$4)', [randomUUID(), organizationId, userId, principal!.id])).rejects.toThrow();
       await expect(client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'USER\',\'invalid.no-actor\',\'INVENTORY\',$3,\'FAILED\',$4)', [randomUUID(), organizationId, auditId, requestId])).rejects.toThrow();
+      await expect(client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'LEGACY_UNATTRIBUTED\',\'invalid.new-legacy\',\'INVENTORY\',$3,\'FAILED\',$4)', [randomUUID(), organizationId, auditId, requestId])).rejects.toThrow();
       await expect(client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,actor_user_id,actor_service_principal_id,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'USER\',$3,$4,\'invalid.dual-actor\',\'INVENTORY\',$5,\'FAILED\',$6)', [randomUUID(), organizationId, userId, principal!.id, auditId, requestId])).rejects.toThrow();
       const otherOrganizationId = '00000000-0000-4000-8000-000000000916';
       await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [otherOrganizationId, 'ACTOR-OTHER', 'Actor other']);
@@ -97,6 +105,12 @@ describe('Inventory / Receivables integrity migration', () => {
       expect((await client.query<{ action: string; actor_kind: string; actor_user_id: string }>('SELECT action,actor_kind,actor_user_id FROM audit.audit_event WHERE action=\'identity.service_principal.provisioned\' AND resource_id=$1', [principal!.id])).rows).toEqual([{ action: 'identity.service_principal.provisioned', actor_kind: 'USER', actor_user_id: userId }]);
       const serviceAuditId = '00000000-0000-4000-8000-000000000918';
       await client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,actor_service_principal_id,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'SERVICE\',$3,\'inventory.expiry.released\',\'INVENTORY\',$4,\'SUCCEEDED\',$5)', [serviceAuditId, organizationId, principal!.id, auditId, requestId]);
+      const groupId = '00000000-0000-4000-8000-000000000919';
+      await client.query('INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$2,\'ACTOR-GROUP\',\'Actor group\')', [groupId, organizationId]);
+      await expect(client.query('INSERT INTO org.membership (id,organization_id,user_id,business_group_id) VALUES ($1,$2,$3,$4)', [randomUUID(), organizationId, principal!.id, groupId])).rejects.toThrow();
+      await expect(client.query(`INSERT INTO iam.session (id,organization_id,user_id,token_hash,authz_version,session_epoch,expires_at) VALUES ($1,$2,$3,decode(repeat('00',32),'hex'),1,1,clock_timestamp()+interval '1 hour')`, [randomUUID(), organizationId, principal!.id])).rejects.toThrow();
+      await expect(client.query('INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,\'00000000-0000-4000-8000-000000001001\')', [randomUUID(), organizationId, principal!.id])).rejects.toThrow();
+      await expect(client.query('INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,\'INVENTORY\',\'ALL_ORG\')', [randomUUID(), organizationId, principal!.id])).rejects.toThrow();
       const auditPool = new pg.Pool({ connectionString: databaseUrl.toString() });
       try {
         const internalAudit = await new PostgresIdentityStore(auditPool).listInternalAuditEvents({ organizationId });
@@ -108,6 +122,7 @@ describe('Inventory / Receivables integrity migration', () => {
         await auditPool.end();
       }
       await client.query(await readFile(new URL('../../packages/database/migrations/011_inventory_service_principal_actor.sql', import.meta.url), 'utf8'));
+      await client.query(await readFile(new URL('../../packages/database/migrations/012_inventory_service_principal_actor_hardening.sql', import.meta.url), 'utf8'));
       const stable = await client.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=$2', [organizationId, 'INVENTORY_LIFECYCLE_WORKER']);
       expect(stable.rows).toEqual([{ id: principal!.id }]);
     } finally {
@@ -134,7 +149,7 @@ describe('Inventory / Receivables integrity migration', () => {
     await admin.end();
     const client = new pg.Client({ connectionString: databaseUrl.toString() });
     const organizationId = '00000000-0000-4000-8000-000000000801';
-    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql'];
+    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql', '012_inventory_service_principal_actor_hardening.sql'];
     try {
       await client.connect();
       for (const migrationName of migrationNames) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
@@ -208,7 +223,7 @@ describe('Inventory / Receivables integrity migration', () => {
       await client.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,'UPGRADE','Upgrade location')`, [locationId, organizationId]);
       await client.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,'ISSUE',$3),($4,$2,'RELEASE',$3)`, [issueOperationId, organizationId, actorId, releaseOperationId]);
       await client.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,movement_type,quantity,unit) VALUES ($1,$2,$3,$4,$5,'ISSUE',-2.000000,'PCS'),($6,$2,$3,$4,$7,'RELEASE',-1.000000,'PCS')`, [issueMovementId, organizationId, skuId, locationId, issueOperationId, releaseMovementId, releaseOperationId]);
-      for (const migrationName of ['009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      for (const migrationName of ['009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql', '012_inventory_service_principal_actor_hardening.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
       const rows = await client.query<{ movement_type: string; quantity: string; on_hand_delta: string; reserved_delta: string }>('SELECT movement_type,quantity::text,on_hand_delta::text,reserved_delta::text FROM inventory.movement WHERE organization_id=$1 ORDER BY movement_type', [organizationId]);
       expect(rows.rows).toEqual([
         { movement_type: 'ISSUE', quantity: '-2.000000', on_hand_delta: '-2.000000', reserved_delta: '0.000000' },
@@ -263,6 +278,52 @@ describe('Inventory / Receivables integrity migration', () => {
       expect(schemaState.rows).toEqual([]);
       expect(indexState.rows).toEqual([]);
       expect(dataState.rows).toEqual([{ count: '1' }]);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      await blocker.end().catch(() => undefined);
+      await client.end().catch(() => undefined);
+      const cleanup = new pg.Client({ connectionString: adminUrl.toString() });
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+      await cleanup.end();
+    }
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('rolls back successor 012 when its audit trigger lock cannot be acquired', async () => {
+    const baseUrl = process.env.DATABASE_URL;
+    if (baseUrl === undefined) return;
+    const parsed = new URL(baseUrl);
+    if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname)) throw new Error('Successor migration timeout test requires a local PostgreSQL host.');
+    const databaseName = `be_imp_05_actor_lock_${process.pid}_${randomUUID().slice(0, 8)}`.slice(0, 63);
+    const adminUrl = new URL(baseUrl); adminUrl.pathname = '/postgres';
+    const databaseUrl = new URL(baseUrl); databaseUrl.pathname = `/${databaseName}`;
+    const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+    const organizationId = '00000000-0000-4000-8000-000000000941';
+    const auditId = '00000000-0000-4000-8000-000000000942';
+    const requestId = '00000000-0000-4000-8000-000000000943';
+    const admin = new pg.Client({ connectionString: adminUrl.toString() });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+    await admin.end();
+    const client = new pg.Client({ connectionString: databaseUrl.toString() });
+    const blocker = new pg.Client({ connectionString: databaseUrl.toString() });
+    try {
+      await client.connect();
+      for (const migrationName of ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql', '011_inventory_service_principal_actor.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [organizationId, 'BE-IMP-05-ACTOR-LOCK', 'Actor lock']);
+      await blocker.connect();
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE audit.audit_event IN ACCESS EXCLUSIVE MODE');
+      const started = Date.now();
+      await expect(client.query(await readFile(new URL('../../packages/database/migrations/012_inventory_service_principal_actor_hardening.sql', import.meta.url), 'utf8'))).rejects.toMatchObject({ code: '55P03' });
+      expect(Date.now() - started).toBeLessThan(5000);
+      await client.query('ROLLBACK');
+      await blocker.query('ROLLBACK');
+      const triggerState = await client.query<{ trigger_name: string }>(`SELECT trigger_name FROM information_schema.triggers WHERE event_object_schema='audit' AND event_object_table='audit_event' AND trigger_name='audit_event_require_attributed_actor'`);
+      const functionState = await client.query<{ count: string }>(`SELECT count(*)::text AS count FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='audit' AND p.proname='reject_new_unattributed_actor'`);
+      expect(triggerState.rows).toEqual([]);
+      expect(functionState.rows).toEqual([{ count: '0' }]);
+      await expect(client.query('INSERT INTO audit.audit_event (id,organization_id,actor_kind,action,resource_type,resource_id,outcome,request_id) VALUES ($1,$2,\'LEGACY_UNATTRIBUTED\',\'rollback.legacy\',\'INVENTORY\',$1,\'FAILED\',$3)', [auditId, organizationId, requestId])).resolves.toBeDefined();
     } finally {
       await blocker.query('ROLLBACK').catch(() => undefined);
       await blocker.end().catch(() => undefined);
