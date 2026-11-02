@@ -89,7 +89,7 @@ export class IdempotencyConflictError extends Error {
 }
 
 export class CommandFailureError extends Error {
-  constructor(readonly problem: ProblemDocument) {
+  constructor(readonly problem: ProblemDocument, readonly replayed = false) {
     super(problem.title);
     this.name = 'CommandFailureError';
   }

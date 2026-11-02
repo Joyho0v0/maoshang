@@ -262,7 +262,7 @@ export class PostgresIdempotencyRepository {
       const stored = await this.withTransaction((client) => this.readById(client, claim.commandId));
       return this.replayStored<T>(stored, replay);
     }
-    if (claim.state === 'FAILED') throw new CommandFailureError(claim.problem ?? storedFailure());
+    if (claim.state === 'FAILED') throw new CommandFailureError(claim.problem ?? storedFailure(), true);
     if (claim.claimRole !== 'OWNER') return claim;
     if (claim.ownerToken === undefined) throw new Error('Idempotency owner token is missing.');
 
@@ -371,7 +371,7 @@ export class PostgresIdempotencyRepository {
     });
     const status = toStatus(row);
     if (status.state === 'SUCCEEDED') return this.replayStored<T>(row, replay);
-    if (status.state === 'FAILED') throw new CommandFailureError(status.problem ?? storedFailure());
+    if (status.state === 'FAILED') throw new CommandFailureError(status.problem ?? storedFailure(), true);
     return status;
   }
 

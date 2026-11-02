@@ -424,7 +424,10 @@ export class V2Controller {
       for (const [name, value] of Object.entries(outcome.responseHeaders ?? {})) reply.header(name, value); if (outcome.replayed === true) reply.header('idempotent-replay', 'true'); reply.code(outcome.status).header('cache-control', 'no-store').header('x-request-id', requestId(request)); return outcome.body;
     } catch (error) {
       if (error instanceof IdempotencyConflictError) throw this.problem(409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key was reused with a different request', request, { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' });
-      if (error instanceof CommandFailureError) throw new ProblemError(error.problem);
+      if (error instanceof CommandFailureError) {
+        if (error.replayed) reply.header('idempotent-replay', 'true');
+        throw new ProblemError(error.problem);
+      }
       if (error instanceof RecoverableProblemError) {
         throw this.recoveryProblem(request, reply, operationId);
       }

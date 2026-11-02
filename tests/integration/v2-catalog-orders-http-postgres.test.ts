@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { vi } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
@@ -783,6 +785,59 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     expect(recoveredReplay.headers['idempotent-replay']).toBe('true');
     const recoveryAfter = (await pool.query<{ observations: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='inventory.observation.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='inventory.observation.created') AS outbox`, [organizationId])).rows[0]!;
     expect(recoveryAfter).toEqual({ observations: recoveryBefore.observations + 1, audits: recoveryBefore.audits + 1, outbox: recoveryBefore.outbox + 1 });
+
+    // Repeat the complete recovery chain with the database's actual deadlock
+    // SQLSTATE.  The repository must exhaust its bounded 40P01 retry policy,
+    // persist RECOVERY_REQUIRED, and let the same command be taken over and
+    // replayed after the trigger is removed.  This is intentionally separate
+    // from the 40001 probe above: a retry implementation that only handles
+    // serialization failures must not appear equivalent.
+    const deadlockFunction = 'gate4_v2_deadlock_retry_exhaustion';
+    const deadlockTrigger = 'gate4_v2_deadlock_retry_exhaustion_trigger';
+    const deadlockKey = 'v2-deadlock-retry-exhaustion-recovery-1';
+    const deadlockRequest = {
+      method: 'POST' as const,
+      url: '/api/v2/inventory/observations',
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000783', 'idempotency-key': deadlockKey },
+      payload: { skuId: simpleSku.json().id as string, note: 'Deadlock retry exhaustion recovery probe', observedAt: new Date().toISOString(), availabilityStatus: 'AVAILABLE' },
+    };
+    await pool.query(`DROP TRIGGER IF EXISTS ${deadlockTrigger} ON inventory.observation`);
+    await pool.query(`DROP FUNCTION IF EXISTS ${deadlockFunction}()`);
+    await pool.query(`CREATE FUNCTION ${deadlockFunction}() RETURNS trigger LANGUAGE plpgsql AS $gate4$
+      BEGIN
+        IF NEW.organization_id = '${organizationId}'::uuid THEN
+          RAISE EXCEPTION 'gate4 deterministic deadlock failure' USING ERRCODE = '40P01';
+        END IF;
+        RETURN NEW;
+      END;
+    $gate4$`);
+    await pool.query(`CREATE TRIGGER ${deadlockTrigger} BEFORE INSERT ON inventory.observation FOR EACH ROW EXECUTE FUNCTION ${deadlockFunction}()`);
+    const deadlockBefore = (await pool.query<{ observations: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='inventory.observation.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='inventory.observation.created') AS outbox`, [organizationId])).rows[0]!;
+    let deadlockFailure: Awaited<ReturnType<typeof http.inject>>;
+    try {
+      deadlockFailure = await http.inject(deadlockRequest);
+    } finally {
+      await pool.query(`DROP TRIGGER IF EXISTS ${deadlockTrigger} ON inventory.observation`);
+      await pool.query(`DROP FUNCTION IF EXISTS ${deadlockFunction}()`);
+    }
+    expect(deadlockFailure!.statusCode, JSON.stringify(deadlockFailure!.json())).toBe(503);
+    expect(deadlockFailure!.json()).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', retryable: true, meta: { kind: 'IDEMPOTENCY', operationId: 'createSimpleInventoryObservationV2', commandStatusHref: '/api/v2/commands/status' } });
+    expect(deadlockFailure!.headers['cache-control']).toBe('no-store');
+    expect(deadlockFailure!.headers['content-location']).toBe('/api/v2/commands/status');
+    expect(deadlockFailure!.headers['retry-after']).toBe('1');
+    const deadlockStatus = await http.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { cookie, 'idempotency-key': deadlockKey, 'x-command-operation': 'createSimpleInventoryObservationV2' } });
+    expect(deadlockStatus.statusCode, JSON.stringify(deadlockStatus.json())).toBe(200);
+    expect(deadlockStatus.json()).toMatchObject({ state: 'RECOVERY_REQUIRED', operationId: 'createSimpleInventoryObservationV2', resource: null, resultHref: null, problem: null });
+    await pool.query(`UPDATE integration.idempotency_record SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE organization_id=$1 AND actor_user_id=$2 AND operation_id='createSimpleInventoryObservationV2' AND key_hash=digest($3,'sha256')`, [organizationId, actorId, deadlockKey]);
+    const deadlockRecovered = await http.inject(deadlockRequest);
+    expect(deadlockRecovered.statusCode, JSON.stringify(deadlockRecovered.json())).toBe(201);
+    const deadlockReplay = await http.inject(deadlockRequest);
+    expect(deadlockReplay.statusCode).toBe(201);
+    expect(deadlockReplay.headers['idempotent-replay']).toBe('true');
+    expect(deadlockReplay.json()).toEqual(deadlockRecovered.json());
+    const deadlockAfter = (await pool.query<{ observations: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.observation WHERE organization_id=$1) AS observations,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND action='inventory.observation.created') AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND event_type='inventory.observation.created') AS outbox`, [organizationId])).rows[0]!;
+    expect(deadlockAfter).toEqual({ observations: deadlockBefore.observations + 1, audits: deadlockBefore.audits + 1, outbox: deadlockBefore.outbox + 1 });
+    console.info(`G4_P2_40P01_HTTP ${JSON.stringify({ failureStatus: deadlockFailure!.statusCode, statusState: deadlockStatus.json().state, recoveryStatus: deadlockRecovered.statusCode, replayStatus: deadlockReplay.statusCode, effects: deadlockAfter })}`);
   });
 
   it.skipIf(process.env.DATABASE_URL === undefined)('enforces the v2 reservation scope intersection for list, get and commands', async () => {
@@ -1059,6 +1114,158 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     console.info(`G4_P2_BUSINESS_RACES ${JSON.stringify({ reservation: [release.statusCode, issue.statusCode], orderPayment: [cancel.statusCode, approve.statusCode], reservationProjection: raceProjection })}`);
   });
 
+  it.skipIf(process.env.DATABASE_URL === undefined)('forces both reservation race orderings and verifies replay bodies, headers, and effects', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const mutationHeaders = { cookie, 'x-csrf-token': csrfToken };
+    const approved = (await pool.query<{ order_id: string; payment_id: string }>(`SELECT p.order_id,p.id AS payment_id FROM receivables.payment p WHERE p.organization_id=$1 AND p.status='APPROVED' ORDER BY p.updated_at DESC,p.id DESC LIMIT 1`, [organizationId])).rows[0];
+    expect(approved).toBeDefined();
+    const skuId = randomUUID();
+    const productId = randomUUID();
+    const locationId = randomUUID();
+    const nonce = randomUUID().slice(0, 8);
+    await pool.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata) VALUES ($1,$2,$3,$4,'PCS','ACTIVE','{}'::jsonb)`, [productId, organizationId, `G4-P2-CTRL-P-${nonce}`, `G4 P2 controlled product ${nonce}`]);
+    await pool.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,standardization_mode,low_stock_threshold,price,status,metadata) VALUES ($1,$2,$3,$4,$5,'PCS','PCS','NONE','STRICT',0,1,'ACTIVE','{}'::jsonb)`, [skuId, organizationId, productId, `G4-P2-CTRL-SKU-${nonce}`, `G4 P2 controlled SKU ${nonce}`]);
+    await pool.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,$3,$4)`, [locationId, organizationId, `G4-P2-CTRL-${nonce}`, `G4 P2 controlled location ${nonce}`]);
+    const balanceId = randomUUID();
+    await pool.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit) VALUES ($1,$2,$3,$4,1.000000,1.000000,'PCS')`, [balanceId, organizationId, skuId, locationId]);
+
+    const scenarios = [
+      { name: 'release-first', first: 'RELEASE' as const },
+      { name: 'issue-first', first: 'ISSUE' as const },
+    ];
+    const observed: Record<string, unknown> = {};
+    for (const scenario of scenarios) {
+      const reservationId = randomUUID();
+      const lineId = randomUUID();
+      const operationId = randomUUID();
+      const movementId = randomUUID();
+      const releaseKey = `g4-p2-controlled-${nonce}-${scenario.name}-release`;
+      const issueKey = `g4-p2-controlled-${nonce}-${scenario.name}-issue`;
+      await pool.query(`UPDATE inventory.balance SET on_hand=1.000000,reserved=1.000000,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2`, [organizationId, balanceId]);
+      await pool.query(`INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id,status,version) VALUES ($1,$2,$3,$4,'ACTIVE',1)`, [reservationId, organizationId, approved!.order_id, approved!.payment_id]);
+      await pool.query(`INSERT INTO inventory.reservation_line (id,organization_id,reservation_id,sku_id,location_id,quantity,unit) VALUES ($1,$2,$3,$4,$5,1.000000,'PCS')`, [lineId, organizationId, reservationId, skuId, locationId]);
+      await pool.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id,reason_code,note,reservation_id) VALUES ($1,$2,'RESERVATION',$3,'DEPOSIT_APPROVAL',$4,$5)`, [operationId, organizationId, actorId, `G4 P2 controlled seed ${scenario.name}`, reservationId]);
+      await pool.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,reservation_id,reservation_line_id,movement_type,quantity,unit,on_hand_delta,reserved_delta) VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVATION',1.000000,'PCS',0.000000,1.000000)`, [movementId, organizationId, skuId, locationId, operationId, reservationId, lineId]);
+      const releaseRequest = {
+        method: 'POST' as const,
+        url: `/api/v2/inventory/reservations/${reservationId}/release`,
+        headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': releaseKey, 'if-match': '"v1"' },
+        payload: { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: `G4 P2 controlled ${scenario.name}`, lines: [{ reservationLineId: lineId, quantity: '1.000000' }] },
+      };
+      const issueRequest = {
+        method: 'POST' as const,
+        url: `/api/v2/inventory/reservations/${reservationId}/issue`,
+        headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': issueKey, 'if-match': '"v1"' },
+        payload: { action: 'ISSUE', lines: [{ reservationLineId: lineId, quantity: '1.000000' }] },
+      };
+      const firstRequest = scenario.first === 'RELEASE' ? releaseRequest : issueRequest;
+      const secondRequest = scenario.first === 'RELEASE' ? issueRequest : releaseRequest;
+      const blocker = await pool.connect();
+      let first: Awaited<ReturnType<typeof http.inject>>;
+      let second: Awaited<ReturnType<typeof http.inject>>;
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('SELECT id FROM inventory.balance WHERE organization_id=$1 AND id=$2 FOR UPDATE', [organizationId, balanceId]);
+        const firstPromise = http.inject(firstRequest);
+        await waitForPostgresLockWait(pool, 1, 'inventory.balance');
+        const secondPromise = http.inject(secondRequest);
+        await waitForPostgresLockWait(pool, 2, '');
+        await blocker.query('COMMIT');
+        [first, second] = await Promise.all([firstPromise, secondPromise]);
+      } finally {
+        await blocker.query('ROLLBACK').catch(() => undefined);
+        blocker.release();
+      }
+      expect(first!.statusCode, `${scenario.name} first: ${JSON.stringify(first!.json())}`).toBe(200);
+      expect(second!.statusCode, `${scenario.name} second: ${JSON.stringify(second!.json())}`).toBe(409);
+      expect(first!.headers['cache-control']).toBe('no-store');
+      expect(second!.headers['cache-control']).toBe('no-store');
+      expect(first!.json()).toMatchObject({ reservation: { id: reservationId, version: 2 }, operation: { operationType: scenario.first } });
+      expect(second!.json()).toMatchObject({ status: 409, code: 'VERSION_CONFLICT', retryable: false, meta: { kind: 'VERSION_CONFLICT', currentVersion: 2, currentEtag: '"v2"', resourceHref: `/api/v2/inventory/reservations/${reservationId}` } });
+      const effects = async (): Promise<{ operations: number; movements: number; audits: number; outbox: number }> => (await pool!.query<{ operations: number; movements: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND reservation_id=$2) AS operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id=$2) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='INVENTORY' AND resource_id=$2) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_id=$2) AS outbox`, [organizationId, reservationId])).rows[0]!;
+      const beforeReplay = await effects();
+      expect(beforeReplay).toEqual({ operations: 2, movements: 2, audits: 1, outbox: 1 });
+      const releaseReplay = await http.inject(releaseRequest);
+      const issueReplay = await http.inject(issueRequest);
+      expect(releaseReplay.statusCode).toBe(releaseRequest === firstRequest ? first!.statusCode : second!.statusCode);
+      expect(issueReplay.statusCode).toBe(issueRequest === firstRequest ? first!.statusCode : second!.statusCode);
+      expect(releaseReplay.headers['idempotent-replay']).toBe('true');
+      expect(issueReplay.headers['idempotent-replay']).toBe('true');
+      expect(releaseReplay.json()).toEqual(releaseRequest === firstRequest ? first!.json() : second!.json());
+      expect(issueReplay.json()).toEqual(issueRequest === firstRequest ? first!.json() : second!.json());
+      await expect(effects()).resolves.toEqual(beforeReplay);
+      const projection = (await pool.query<{ status: string; version: number; active: string; consumed: string; released: string }>(`SELECT r.status,r.version,rl.active_quantity::text AS active,rl.consumed_quantity::text AS consumed,rl.released_quantity::text AS released FROM inventory.reservation r JOIN inventory.reservation_line rl ON rl.organization_id=r.organization_id AND rl.reservation_id=r.id WHERE r.organization_id=$1 AND r.id=$2`, [organizationId, reservationId])).rows[0]!;
+      expect(projection).toEqual({ status: scenario.first === 'ISSUE' ? 'CONSUMED' : 'RELEASED', version: 2, active: '0.000000', consumed: scenario.first === 'ISSUE' ? '1.000000' : '0.000000', released: scenario.first === 'RELEASE' ? '1.000000' : '0.000000' });
+      observed[scenario.name] = { firstStatus: first!.statusCode, secondStatus: second!.statusCode, projection, effects: beforeReplay, releaseReplay: releaseReplay.headers['idempotent-replay'], issueReplay: issueReplay.headers['idempotent-replay'] };
+    }
+
+    const strictSku = (await pool.query<{ id: string }>('SELECT id FROM catalog.sku WHERE organization_id=$1 AND sku_code=$2', [organizationId, 'V2-SKU-1'])).rows[0];
+    const defaultLocation = (await pool.query<{ id: string }>('SELECT id FROM inventory.location WHERE organization_id=$1 AND code=$2', [organizationId, 'DEFAULT'])).rows[0];
+    expect(strictSku).toBeDefined();
+    expect(defaultLocation).toBeDefined();
+    const orderPaymentScenarios = [
+      { name: 'cancel-first', first: 'CANCEL' as const },
+      { name: 'approve-first', first: 'APPROVE' as const },
+    ];
+    for (const scenario of orderPaymentScenarios) {
+      const orderKey = `g4-p2-controlled-${nonce}-${scenario.name}-order`;
+      const order = await http.inject({ method: 'POST', url: '/api/v2/orders', headers: { ...mutationHeaders, 'idempotency-key': orderKey }, payload: { customerId, orderNo: `G4-P2-CONTROLLED-${scenario.name}-${nonce}`, currency: 'USD', lines: [{ itemKind: 'STANDARD', skuId: strictSku!.id, quantity: '1' }] } });
+      expect(order.statusCode, JSON.stringify(order.json())).toBe(201);
+      const orderId = order.json().id as string;
+      for (const [toStage, key, version] of [['QUOTING', `${orderKey}-quoting`, 1], ['QUOTE_FOLLOW_UP', `${orderKey}-follow-up`, 2], ['DEPOSIT_PENDING', `${orderKey}-deposit-pending`, 3] as const]) {
+        const transition = await http.inject({ method: 'POST', url: `/api/v2/orders/${orderId}/transitions`, headers: { ...mutationHeaders, 'idempotency-key': key, 'if-match': `"v${version}"` }, payload: { action: 'ADVANCE', toStage } });
+        expect(transition.statusCode, JSON.stringify(transition.json())).toBe(200);
+      }
+      await pool.query(`INSERT INTO inventory.balance (id,organization_id,sku_id,location_id,on_hand,reserved,unit) VALUES ($1,$2,$3,$4,1.000000,0.000000,'PCS') ON CONFLICT (organization_id,sku_id,location_id) DO UPDATE SET on_hand=1.000000,reserved=0.000000,updated_at=clock_timestamp()`, [randomUUID(), organizationId, strictSku!.id, defaultLocation!.id]);
+      const payment = await http.inject({ method: 'POST', url: '/api/v2/payments', headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `${orderKey}-payment` }, payload: { orderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'BANK_TRANSFER' } });
+      expect(payment.statusCode, JSON.stringify(payment.json())).toBe(201);
+      const paymentId = payment.json().id as string;
+      const submit = await http.inject({ method: 'POST', url: `/api/v2/payments/${paymentId}/submit-review`, headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `${orderKey}-submit`, 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
+      expect(submit.statusCode, JSON.stringify(submit.json())).toBe(200);
+      const cancelRequest = { method: 'POST' as const, url: `/api/v2/orders/${orderId}/transitions`, headers: { ...mutationHeaders, 'x-request-id': randomUUID(), 'idempotency-key': `${orderKey}-cancel`, 'if-match': '"v4"' }, payload: { action: 'CANCEL' } };
+      const approveRequest = { method: 'POST' as const, url: `/api/v2/payments/${paymentId}/review`, headers: { cookie: actorBCookie, 'x-csrf-token': actorBCsrfToken, 'x-request-id': randomUUID(), 'idempotency-key': `${orderKey}-approve`, 'if-match': '"v2"' }, payload: { action: 'APPROVE', note: `G4 P2 controlled ${scenario.name}` } };
+      const firstRequest = scenario.first === 'CANCEL' ? cancelRequest : approveRequest;
+      const secondRequest = scenario.first === 'CANCEL' ? approveRequest : cancelRequest;
+      const blocker = await pool.connect();
+      let first: Awaited<ReturnType<typeof http.inject>>;
+      let second: Awaited<ReturnType<typeof http.inject>>;
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('SELECT id FROM orders.order_header WHERE organization_id=$1 AND id=$2 FOR UPDATE', [organizationId, orderId]);
+        const firstPromise = http.inject(firstRequest);
+        await waitForPostgresLockWait(pool, 1, 'orders.order_header');
+        const secondPromise = http.inject(secondRequest);
+        await waitForPostgresLockWait(pool, 2, '');
+        await blocker.query('COMMIT');
+        [first, second] = await Promise.all([firstPromise, secondPromise]);
+      } finally {
+        await blocker.query('ROLLBACK').catch(() => undefined);
+        blocker.release();
+      }
+      expect(first!.statusCode, `${scenario.name} first: ${JSON.stringify(first!.json())}`).toBe(200);
+      expect(second!.statusCode, `${scenario.name} second: ${JSON.stringify(second!.json())}`).toBe(409);
+      expect(first!.headers['cache-control']).toBe('no-store');
+      expect(second!.headers['cache-control']).toBe('no-store');
+      expect(first!.json()).not.toEqual(second!.json());
+      expect(second!.json()).toMatchObject({ status: 409, code: scenario.first === 'CANCEL' ? 'STATE_CONFLICT' : 'VERSION_CONFLICT', retryable: false });
+      const beforeReplay = (await pool.query<{ order_status: string; order_stage: string; order_version: number; payment_status: string; payment_version: number; reservations: number; operations: number; movements: number }>(`SELECT o.status AS order_status,o.stage AS order_stage,o.version AS order_version,p.status AS payment_status,p.version AS payment_version,(SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$3) AS reservations,(SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND reservation_id IN (SELECT id FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$3)) AS operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id IN (SELECT id FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$3)) AS movements FROM orders.order_header o JOIN receivables.payment p ON p.organization_id=o.organization_id AND p.order_id=o.id WHERE o.organization_id=$1 AND o.id=$2 AND p.id=$3`, [organizationId, orderId, paymentId])).rows[0]!;
+      expect(beforeReplay).toMatchObject(scenario.first === 'CANCEL' ? { order_status: 'CANCELLED', order_stage: 'DEPOSIT_PENDING', order_version: 5, payment_status: 'PENDING_REVIEW', payment_version: 2, reservations: 0, operations: 0, movements: 0 } : { order_status: 'CONFIRMED', order_stage: 'DEPOSIT_CONFIRMED', order_version: 5, payment_status: 'APPROVED', payment_version: 3, reservations: 1, operations: 1, movements: 1 });
+      const cancelReplay = await http.inject(cancelRequest);
+      const approveReplay = await http.inject(approveRequest);
+      expect(cancelReplay.statusCode).toBe(cancelRequest === firstRequest ? first!.statusCode : second!.statusCode);
+      expect(approveReplay.statusCode).toBe(approveRequest === firstRequest ? first!.statusCode : second!.statusCode);
+      expect(cancelReplay.headers['idempotent-replay']).toBe('true');
+      expect(approveReplay.headers['idempotent-replay']).toBe('true');
+      expect(cancelReplay.json()).toEqual(cancelRequest === firstRequest ? first!.json() : second!.json());
+      expect(approveReplay.json()).toEqual(approveRequest === firstRequest ? first!.json() : second!.json());
+      const afterReplay = (await pool.query<typeof beforeReplay>(`SELECT o.status AS order_status,o.stage AS order_stage,o.version AS order_version,p.status AS payment_status,p.version AS payment_version,(SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$3) AS reservations,(SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1 AND reservation_id IN (SELECT id FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$3)) AS operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id IN (SELECT id FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$3)) AS movements FROM orders.order_header o JOIN receivables.payment p ON p.organization_id=o.organization_id AND p.order_id=o.id WHERE o.organization_id=$1 AND o.id=$2 AND p.id=$3`, [organizationId, orderId, paymentId])).rows[0]!;
+      expect(afterReplay).toEqual(beforeReplay);
+      observed[`orderPayment:${scenario.name}`] = { firstStatus: first!.statusCode, secondStatus: second!.statusCode, firstCode: first!.json().code ?? null, secondCode: second!.json().code ?? null, projection: beforeReplay, cancelReplay: cancelReplay.headers['idempotent-replay'], approveReplay: approveReplay.headers['idempotent-replay'] };
+    }
+    console.info(`G4_P2_CONTROLLED_RESERVATION_RACES ${JSON.stringify(observed)}`);
+  }, 30000);
+
   async function seed(database: pg.Pool): Promise<void> {
     await database.query('INSERT INTO org.organization (id, code, name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [organizationId, 'v2-formal', 'V2 Formal']);
     await database.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD','v2-subject','v2@example.test','V2 User') ON CONFLICT DO NOTHING`, [actorId, organizationId]);
@@ -1117,4 +1324,22 @@ function cookieFrom(value: string | string[] | undefined): string {
   const cookie = Array.isArray(value) ? value[0] : value;
   if (cookie === undefined) throw new Error('Expected a session cookie');
   return cookie.split(';', 1)[0] as string;
+}
+
+async function waitForPostgresLockWait(database: pg.Pool, minimum: number, queryFragment: string): Promise<void> {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const count = (await database.query<{ count: number }>(`SELECT count(*)::int AS count
+      FROM pg_stat_activity
+      WHERE pid <> pg_backend_pid()
+        AND datname = current_database()
+        AND state = 'active'
+        AND wait_event_type = 'Lock'
+        AND query ILIKE $1`, [`%${queryFragment}%`])).rows[0]?.count ?? 0;
+    if (count >= minimum) return;
+    await sleep(10);
+  }
+  const activity = await database.query<{ pid: number; state: string; wait_event_type: string | null; wait_event: string | null; query: string }>(`SELECT pid,state,wait_event_type,wait_event,left(query,240) AS query
+    FROM pg_stat_activity
+    WHERE pid <> pg_backend_pid() AND datname = current_database() AND state <> 'idle' ORDER BY pid`);
+  throw new Error(`Timed out waiting for ${minimum} PostgreSQL lock wait(s) containing ${queryFragment}: ${JSON.stringify(activity.rows)}`);
 }
