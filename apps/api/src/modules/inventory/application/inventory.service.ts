@@ -31,6 +31,8 @@ export interface InventoryOperationInput {
 export interface InventoryReverseInput {
   operationType: 'REVERSAL';
   lines: readonly { skuId: string; quantity: string; unit?: string; locationId?: string }[];
+  reasonCode?: string;
+  note?: string;
 }
 
 export interface InventoryReservationInput { skuId: string; quantity: string; unit: string; warehouseId?: string }
@@ -98,14 +100,18 @@ export class InventoryService {
     return this.store.releaseReservationCommand(client, input);
   }
 
+  async issueReservationCommand(client: PoolClient, input: Omit<InventoryReleaseCommandInput, 'operationType' | 'reasonCode'>): Promise<InventoryReleaseCommandResult> {
+    return this.store.issueReservationCommand(client, input);
+  }
+
   async reserveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; orderId: string; paymentId: string; lines: readonly InventoryDepositLine[] }): Promise<InventoryDepositReservationResult> {
     return this.store.reserveDeposit(client, input);
   }
 
   async reverseOperation(principal: AuthorizationPrincipal, id: string, expectedVersion: number, input: InventoryReverseInput, requestId: string, client: PoolClient): Promise<InventoryOperationRecord> {
     this.assertWrite(principal);
-    if (input.operationType !== 'REVERSAL' || !Array.isArray(input.lines) || input.lines.length < 1) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'operationType', code: 'ENUM', message: 'Reverse operationType must be REVERSAL and include lines.' }] });
-    return this.store.reverseOperation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, operationId: id, expectedVersion });
+    if (input.operationType !== 'REVERSAL') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'operationType', code: 'ENUM', message: 'Reverse operationType must be REVERSAL.' }] });
+    return this.store.reverseOperation(client, { organizationId: principal.organizationId, actorUserId: principal.userId, requestId, operationId: id, expectedVersion, ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode }), ...(input.note === undefined ? {} : { note: input.note }) });
   }
 
   async createObservation(principal: AuthorizationPrincipal, input: InventoryObservationInput, requestId: string, client: PoolClient): Promise<InventoryObservationRecord> {

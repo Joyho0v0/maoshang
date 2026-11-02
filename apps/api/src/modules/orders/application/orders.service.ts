@@ -7,7 +7,7 @@ import { assertOrderStageTransition, type OrderStage, statusForStage } from '../
 import { canSeeCustomer, type CustomerVisibility } from '../../crm/domain/crm.js';
 
 export interface OrderLineInput { skuId: string; quantity: string; unitPrice: string }
-export interface DepositOrderLine { skuId: string; quantity: string; unit: string; standardizationMode: 'STRICT' | 'SIMPLE' | 'NONE' | null }
+export interface DepositOrderLine { orderLineId: string; skuId: string; quantity: string; unit: string; standardizationMode: 'STRICT' | 'SIMPLE' | 'NONE' | null }
 export interface OrderRecord { id: string; organizationId: string; version: number; createdAt: string; updatedAt: string; customerId: string; orderNo: string; ownerUserId?: string; businessGroupId?: string; currency: string; status: 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED'; stage: OrderStage; lines: readonly OrderLineInput[]; totalAmount: string; metadata?: Record<string, unknown>; capabilities?: readonly string[]; allowedTransitions?: readonly string[] }
 export interface OrderPage { data: readonly OrderRecord[]; page: { nextCursor: string | null; hasNext: boolean } }
 export interface OrdersStore {
@@ -23,8 +23,20 @@ export interface OrdersStore {
   recordAudit?(input: { organizationId: string; actorUserId: string; action: string; resourceType: string; resourceId?: string; outcome: 'DENIED' | 'FAILED'; requestId: string; reason: string }): Promise<void>;
 }
 
+export interface InventoryReservationReleasePort {
+  releaseReservationCommand(client: PoolClient, input: {
+    organizationId: string;
+    actorUserId: string;
+    requestId: string;
+    reservationId: string;
+    expectedVersion: number;
+    reasonCode: string;
+    note: string;
+  }): Promise<unknown>;
+}
+
 export class OrdersService {
-  constructor(private readonly store: OrdersStore) {}
+  constructor(private readonly store: OrdersStore, private readonly inventoryOwner?: InventoryReservationReleasePort) {}
 
   async getOrder(principal: AuthorizationPrincipal, id: string, requestId = '00000000-0000-4000-8000-000000000000'): Promise<OrderRecord> { await this.require(principal, 'order.read', requestId, id, 'order.read'); const order = await this.store.findOrder(principal.organizationId, id); if (order === undefined || !this.visible(principal, order)) { await this.recordDenied(principal, 'order.read', id, requestId, 'scope-denied'); throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); } return this.project(principal, order); }
   async listOrders(principal: AuthorizationPrincipal, filters: { after?: string; size?: number; sort?: string; statuses?: readonly string[] }, requestId = '00000000-0000-4000-8000-000000000000'): Promise<OrderPage> { await this.require(principal, 'order.read', requestId, undefined, 'order.read'); return this.store.listOrders(principal, filters); }
@@ -83,6 +95,32 @@ export class OrdersService {
   async confirmDeposit(client: PoolClient, input: { organizationId: string; orderId: string; expectedVersion: number; actorUserId: string; requestId: string }): Promise<void> {
     if (this.store.confirmDeposit === undefined) throw new Error('Orders deposit adapter is not configured.');
     return this.store.confirmDeposit(client, input);
+  }
+
+  async releaseReservationsForCancel(client: PoolClient, input: { organizationId: string; orderId: string; actorUserId: string; requestId: string }): Promise<void> {
+    if (this.inventoryOwner === undefined) throw new Error('Inventory reservation adapter is not configured.');
+    const reservations = (await client.query<{ id: string; payment_id: string; version: number }>(
+      `SELECT id,payment_id,version
+         FROM inventory.reservation
+        WHERE organization_id=$1 AND order_id=$2 AND payment_id IS NOT NULL
+          AND status IN ('ACTIVE','PARTIALLY_CONSUMED')
+        ORDER BY id`,
+      [input.organizationId, input.orderId],
+    )).rows;
+    const paymentIds = [...new Set(reservations.map((reservation) => reservation.payment_id))].sort();
+    if (paymentIds.length > 0) await client.query(
+      'SELECT id FROM receivables.payment WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',
+      [input.organizationId, paymentIds],
+    );
+    for (const reservation of reservations) await this.inventoryOwner.releaseReservationCommand(client, {
+      organizationId: input.organizationId,
+      actorUserId: input.actorUserId,
+      requestId: input.requestId,
+      reservationId: reservation.id,
+      expectedVersion: Number(reservation.version),
+      reasonCode: 'ORDER_CANCEL',
+      note: 'Order cancellation released the remaining reservation quantity.',
+    });
   }
 
   private async requireOrder(principal: AuthorizationPrincipal, id: string, client: PoolClient | undefined, requestId: string, action: string): Promise<OrderRecord> { const order = await this.store.findOrder(principal.organizationId, id, client); if (order === undefined || !this.visible(principal, order)) { await this.recordDenied(principal, action, id, requestId, 'scope-denied'); throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); } return order; }

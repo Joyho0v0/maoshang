@@ -45,7 +45,7 @@ describe('Inventory / Receivables integrity migration', () => {
     await admin.end();
     const client = new pg.Client({ connectionString: databaseUrl.toString() });
     const organizationId = '00000000-0000-4000-8000-000000000801';
-    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql'];
+    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql', '009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql'];
     try {
       await client.connect();
       for (const migrationName of migrationNames) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
@@ -76,6 +76,55 @@ describe('Inventory / Receivables integrity migration', () => {
       ]);
       const checks = await client.query<{ conname: string }>(`SELECT conname FROM pg_constraint WHERE conrelid = 'receivables.review'::regclass AND conname = 'receivables_review_status_check'`);
       expect(checks.rows).toEqual([{ conname: 'receivables_review_status_check' }]);
+    } finally {
+      await client.end().catch(() => undefined);
+      const cleanup = new pg.Client({ connectionString: adminUrl.toString() });
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+      await cleanup.end();
+    }
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('preserves signed legacy ISSUE and RELEASE deltas during 008 to 009 upgrade', async () => {
+    const baseUrl = process.env.DATABASE_URL;
+    if (baseUrl === undefined) return;
+    const parsed = new URL(baseUrl);
+    if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname)) throw new Error('Migration upgrade test requires a local PostgreSQL host.');
+    const databaseName = `be_imp_05_upgrade_${process.pid}_${randomUUID().slice(0, 8)}`.slice(0, 63);
+    const adminUrl = new URL(baseUrl); adminUrl.pathname = '/postgres';
+    const databaseUrl = new URL(baseUrl); databaseUrl.pathname = `/${databaseName}`;
+    const admin = new pg.Client({ connectionString: adminUrl.toString() });
+    const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+    const organizationId = '00000000-0000-4000-8000-000000000821';
+    const actorId = '00000000-0000-4000-8000-000000000822';
+    const productId = '00000000-0000-4000-8000-000000000823';
+    const skuId = '00000000-0000-4000-8000-000000000824';
+    const locationId = '00000000-0000-4000-8000-000000000825';
+    const issueOperationId = '00000000-0000-4000-8000-000000000826';
+    const releaseOperationId = '00000000-0000-4000-8000-000000000827';
+    const issueMovementId = '00000000-0000-4000-8000-000000000828';
+    const releaseMovementId = '00000000-0000-4000-8000-000000000829';
+    const migrationNames = ['001_foundation.sql', '002_identity_authorization.sql', '003_files.sql', '004_crm_catalog_orders.sql', '005_catalog_orders_v2_expand.sql', '006_catalog_orders_v2_dual_version.sql', '007_inventory_receivables.sql', '008_inventory_receivables_integrity.sql'];
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+    await admin.end();
+    const client = new pg.Client({ connectionString: databaseUrl.toString() });
+    try {
+      await client.connect();
+      for (const migrationName of migrationNames) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      await client.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$3)', [organizationId, 'BE-IMP-05-UPGRADE', 'BE IMP 05 upgrade']);
+      await client.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','upgrade-subject','upgrade@example.test','Upgrade User')`, [actorId, organizationId]);
+      await client.query(`INSERT INTO catalog.product (id,organization_id,product_code,name,unit,status,metadata,version) VALUES ($1,$2,'UPGRADE-PRODUCT','Upgrade Product','PCS','ACTIVE','{}'::jsonb,1)`, [productId, organizationId]);
+      await client.query(`INSERT INTO catalog.sku (id,organization_id,product_id,sku_code,name,unit,base_unit,tracking_mode,low_stock_threshold,price,status,metadata,version) VALUES ($1,$2,$3,'UPGRADE-SKU','Upgrade SKU','PCS','PCS','NONE',0,1.0000,'ACTIVE','{}'::jsonb,1)`, [skuId, organizationId, productId]);
+      await client.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,'UPGRADE','Upgrade location')`, [locationId, organizationId]);
+      await client.query(`INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,'ISSUE',$3),($4,$2,'RELEASE',$3)`, [issueOperationId, organizationId, actorId, releaseOperationId]);
+      await client.query(`INSERT INTO inventory.movement (id,organization_id,sku_id,location_id,operation_id,movement_type,quantity,unit) VALUES ($1,$2,$3,$4,$5,'ISSUE',-2.000000,'PCS'),($6,$2,$3,$4,$7,'RELEASE',-1.000000,'PCS')`, [issueMovementId, organizationId, skuId, locationId, issueOperationId, releaseMovementId, releaseOperationId]);
+      for (const migrationName of ['009_inventory_receivables_hardening.sql', '010_inventory_receivables_facts.sql']) await client.query(await readFile(new URL(`../../packages/database/migrations/${migrationName}`, import.meta.url), 'utf8'));
+      const rows = await client.query<{ movement_type: string; quantity: string; on_hand_delta: string; reserved_delta: string }>('SELECT movement_type,quantity::text,on_hand_delta::text,reserved_delta::text FROM inventory.movement WHERE organization_id=$1 ORDER BY movement_type', [organizationId]);
+      expect(rows.rows).toEqual([
+        { movement_type: 'ISSUE', quantity: '-2.000000', on_hand_delta: '-2.000000', reserved_delta: '0.000000' },
+        { movement_type: 'RELEASE', quantity: '-1.000000', on_hand_delta: '0.000000', reserved_delta: '-1.000000' },
+      ]);
     } finally {
       await client.end().catch(() => undefined);
       const cleanup = new pg.Client({ connectionString: adminUrl.toString() });

@@ -38,15 +38,15 @@ export class PostgresOrdersStore implements OrdersStore {
   }
 
   async getDepositLines(client: PoolClient, organizationId: string, orderId: string): Promise<readonly DepositOrderLine[]> {
-    const result = await client.query<{ sku_id: string; quantity: string; unit: string; standardization_mode: DepositOrderLine['standardizationMode'] }>(
-      `SELECT oi.sku_id,oi.quantity::text,s.unit,s.standardization_mode
+    const result = await client.query<{ order_line_id: string; sku_id: string; quantity: string; unit: string; standardization_mode: DepositOrderLine['standardizationMode'] }>(
+      `SELECT oi.id AS order_line_id,oi.sku_id,oi.quantity::text,s.unit,s.standardization_mode
          FROM orders.order_item oi
          JOIN catalog.sku s ON s.organization_id=oi.organization_id AND s.id=oi.sku_id
         WHERE oi.organization_id=$1 AND oi.order_id=$2 AND oi.item_kind='STANDARD' AND oi.sku_id IS NOT NULL
         ORDER BY oi.sku_id,oi.id`,
       [organizationId, orderId],
     );
-    return result.rows.map((row) => ({ skuId: row.sku_id, quantity: row.quantity, unit: row.unit, standardizationMode: row.standardization_mode }));
+    return result.rows.map((row) => ({ orderLineId: row.order_line_id, skuId: row.sku_id, quantity: row.quantity, unit: row.unit, standardizationMode: row.standardization_mode }));
   }
 
   async confirmDeposit(client: PoolClient, input: { organizationId: string; orderId: string; expectedVersion: number; actorUserId: string; requestId: string }): Promise<void> {

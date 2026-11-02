@@ -11,9 +11,9 @@ import type { FilesService } from '../../files/application/files.service.js';
 export interface PaymentRecord { id: string; organizationId: string; version: number; createdAt: string; updatedAt: string; orderId: string; amount: string; currency: string; method: 'BANK_TRANSFER' | 'CASH' | 'CARD' | 'OTHER'; status: 'PENDING' | 'PAID' | 'FAILED' | 'REVERSED'; metadata: Record<string, unknown> }
 export interface PaymentPage { data: readonly PaymentRecord[]; page: { nextCursor: string | null; hasNext: boolean } }
 export interface PaymentFilters { organizationId?: string; principal?: AuthorizationPrincipal; after?: string; size?: number; sort?: string; statuses?: readonly string[]; orderIds?: readonly string[] }
-export interface PaymentCreateInput { orderId: string; amount: string; currency: string; method: PaymentRecord['method']; metadata?: Record<string, unknown> }
+export interface PaymentCreateInput { orderId: string; amount: string; currency: string; method: PaymentRecord['method']; paymentType?: 'DEPOSIT' | 'BALANCE' | 'REFUND'; metadata?: Record<string, unknown> }
 
-interface PaymentRow extends QueryResultRow { id: string; organization_id: string; version: number; created_at: Date; updated_at: Date; order_id: string; payment_type: 'DEPOSIT' | 'BALANCE' | 'REFUND'; amount: string; currency: string; method: PaymentRecord['method']; status: PaymentStatus; metadata: Record<string, unknown>; submitted_by: string }
+interface PaymentRow extends QueryResultRow { id: string; organization_id: string; version: number; created_at: Date; updated_at: Date; order_id: string; payment_type: 'DEPOSIT' | 'BALANCE' | 'REFUND'; amount: string; currency: string; method: PaymentRecord['method']; status: PaymentStatus; metadata: Record<string, unknown>; submitted_by: string | null; created_by: string }
 
 export class PostgresReceivablesStore {
   constructor(private readonly pool: Pool, private readonly inventoryOwner?: InventoryService, private readonly ordersOwner?: OrdersService, private readonly filesOwner?: FilesService) {}
@@ -31,7 +31,7 @@ export class PostgresReceivablesStore {
     if (filters.orderIds !== undefined) { values.push(filters.orderIds); conditions.push('p.order_id = ANY($' + (++index) + '::uuid[])'); }
     if (cursor !== undefined) { values.push(cursor.updatedAt, cursor.id); conditions.push(descending ? `(p.${sortColumn},p.id) < ($${++index}::timestamptz,$${++index}::uuid)` : `(p.${sortColumn},p.id) > ($${++index}::timestamptz,$${++index}::uuid)`); }
     values.push(size + 1);
-    const result = await this.pool.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.payment_type,p.amount::text,p.currency,p.method,p.status,p.metadata,p.submitted_by FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + conditions.join(' AND ') + ` ORDER BY p.${sortColumn} ` + (descending ? 'DESC' : 'ASC') + ',p.id ' + (descending ? 'DESC' : 'ASC') + ' LIMIT $' + (++index), values);
+    const result = await this.pool.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.payment_type,p.amount::text,p.currency,p.method,p.status,p.metadata,p.created_by,p.submitted_by FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + conditions.join(' AND ') + ` ORDER BY p.${sortColumn} ` + (descending ? 'DESC' : 'ASC') + ',p.id ' + (descending ? 'DESC' : 'ASC') + ' LIMIT $' + (++index), values);
     const rows = result.rows.slice(0, size); const last = rows.at(-1);
     return { data: rows.map(mapPayment), page: { hasNext: result.rows.length > size, nextCursor: result.rows.length > size && last !== undefined ? createCursor({ updatedAt: (sortColumn === 'created_at' ? last.created_at : last.updated_at).toISOString(), id: last.id }, sort, cursorFilters(filters)) : null } };
   }
@@ -39,7 +39,7 @@ export class PostgresReceivablesStore {
   async findPayment(organizationId: string, id: string, principal: AuthorizationPrincipal): Promise<PaymentRecord | undefined> {
     const values: unknown[] = [organizationId, id]; const conditions = ['p.organization_id=$1', 'p.id=$2', 'o.organization_id=$1'];
     appendPaymentScope(conditions, values, principal, 'o');
-    const result = await this.pool.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.payment_type,p.amount::text,p.currency,p.method,p.status,p.metadata,p.submitted_by FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + conditions.join(' AND '), values);
+    const result = await this.pool.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.payment_type,p.amount::text,p.currency,p.method,p.status,p.metadata,p.created_by,p.submitted_by FROM receivables.payment p JOIN orders.order_header o ON o.organization_id=p.organization_id AND o.id=p.order_id WHERE ' + conditions.join(' AND '), values);
     const row = result.rows[0]; return row === undefined ? undefined : mapPayment(row);
   }
 
@@ -50,16 +50,24 @@ export class PostgresReceivablesStore {
     if (orderRow === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); if (orderRow.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'ORDER', resourceId: orderRow.id, currentState: orderRow.status });
     if (orderRow.currency !== input.value.currency) throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
     const id = randomUUID();
-    await client.query('INSERT INTO receivables.payment (id,organization_id,order_id,amount,currency,method,submitted_by,metadata) VALUES ($1,$2,$3,$4::numeric,$5,$6,$7,$8::jsonb)', [id, input.organizationId, input.value.orderId, amount, input.value.currency, input.value.method, input.actorUserId, JSON.stringify(input.value.metadata ?? {})]);
+    await client.query('INSERT INTO receivables.payment (id,organization_id,order_id,payment_type,amount,currency,method,created_by,submitted_by,submitted_at,metadata) VALUES ($1,$2,$3,COALESCE($4,\'DEPOSIT\'),$5::numeric,$6,$7,$8,NULL,NULL,$9::jsonb)', [id, input.organizationId, input.value.orderId, input.value.paymentType ?? null, amount, input.value.currency, input.value.method, input.actorUserId, JSON.stringify(input.value.metadata ?? {})]);
     await audit(client, input.organizationId, input.actorUserId, 'payment.created', id, input.requestId, { amount, currency: input.value.currency });
     await outbox(client, input.organizationId, id, 'payment.created', { paymentId: id, requestId: input.requestId });
     const result = await this.findPaymentWithClient(client, input.organizationId, id); if (result === undefined) throw new Error('Payment insert returned no row.'); return result;
+  }
+
+  async assertApprovedDepositReservation(client: PoolClient, input: { organizationId: string; paymentId: string; orderId: string; principal: AuthorizationPrincipal }): Promise<void> {
+    const payment = await this.lockPayment(client, input.organizationId, input.paymentId, input.principal);
+    if (payment === undefined || payment.order_id !== input.orderId) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    if (payment.status !== 'APPROVED' || payment.payment_type !== 'DEPOSIT') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_RESERVATION', resourceId: input.paymentId, currentState: payment.status === 'APPROVED' ? `${payment.payment_type}_PAYMENT` : payment.status });
   }
 
   async attachProof(client: PoolClient, input: { organizationId: string; actorUserId: string; principal: AuthorizationPrincipal; requestId: string; paymentId: string; expectedVersion: number; fileId: string }): Promise<PaymentRecord> {
     const payment = await this.lockPayment(client, input.organizationId, input.paymentId, input.principal);
     if (payment === undefined) throw new DomainProblemError('PERMISSION_DENIED', 403);
     if (payment.version !== input.expectedVersion) throw versionConflict(payment);
+    const proofCount = (await client.query<{ count: string }>('SELECT count(*)::text AS count FROM receivables.payment_proof WHERE organization_id=$1 AND payment_id=$2', [input.organizationId, input.paymentId])).rows[0];
+    if (proofCount !== undefined && Number(proofCount.count) >= 20) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'proofs', code: 'MAX_ITEMS', message: 'A payment may have at most 20 proofs.' }] });
     if (this.filesOwner === undefined) throw new Error('Files owner adapter is not configured.');
     const file = await this.filesOwner.findAvailableFileForUse({ client, principal: input.principal, fileId: input.fileId });
     if (file === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
@@ -74,21 +82,21 @@ export class PostgresReceivablesStore {
   async submitReview(client: PoolClient, input: { organizationId: string; actorUserId: string; principal: AuthorizationPrincipal; requestId: string; paymentId: string; expectedVersion: number }): Promise<PaymentRecord> {
     const payment = await this.lockPayment(client, input.organizationId, input.paymentId, input.principal); if (payment === undefined) throw new DomainProblemError('PERMISSION_DENIED', 403); if (payment.version !== input.expectedVersion) throw versionConflict(payment);
     const next = assertPaymentReviewTransition(payment.status, 'SUBMIT_REVIEW');
-    await this.setPaymentStatus(client, input, payment, next, undefined);
+    await this.setPaymentStatus(client, input, payment, next, undefined, undefined, true);
     return (await this.findPaymentWithClient(client, input.organizationId, input.paymentId)) as PaymentRecord;
   }
 
-  async review(client: PoolClient, input: { organizationId: string; actorUserId: string; principal: AuthorizationPrincipal; requestId: string; paymentId: string; expectedVersion: number; action: 'APPROVE' | 'REJECT'; reason?: string }): Promise<PaymentRecord> {
+  async review(client: PoolClient, input: { organizationId: string; actorUserId: string; principal: AuthorizationPrincipal; requestId: string; paymentId: string; expectedVersion: number; action: 'APPROVE' | 'REJECT'; reason?: string; note?: string }): Promise<PaymentRecord> {
     const payment = await this.lockPayment(client, input.organizationId, input.paymentId, input.principal); if (payment === undefined) throw new DomainProblemError('PERMISSION_DENIED', 403); if (payment.version !== input.expectedVersion) throw versionConflict(payment);
     const orderId = payment.order_id;
     if (this.ordersOwner === undefined) throw new Error('Orders owner adapter is not configured.');
     const orderRow = await this.ordersOwner.getOrderForPayment(client, input.organizationId, orderId, input.principal);
     if (orderRow === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
-    assertPaymentDutiesSeparated(payment.submitted_by, input.actorUserId);
+    assertPaymentDutiesSeparated(payment.submitted_by ?? '', input.actorUserId);
     if (input.action === 'REJECT') {
       if (input.reason === undefined || input.reason.trim().length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'reason', code: 'REQUIRED', message: 'Reject reason is required.' }] });
       const next = assertPaymentReviewTransition(payment.status, 'REJECT');
-      await this.setPaymentStatus(client, input, payment, next, input.reason);
+      await this.setPaymentStatus(client, input, payment, next, input.reason, undefined);
     } else {
       await this.approveDeposit(client, input, payment, orderRow);
     }
@@ -100,11 +108,11 @@ export class PostgresReceivablesStore {
     if (payment.payment_type !== 'DEPOSIT') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'PAYMENT', resourceId: payment.id, currentState: `${payment.payment_type}_REVERSE_UNSUPPORTED` });
     const next = assertPaymentReviewTransition(payment.status, 'REVERSE');
     await this.releasePaymentReservations(client, input, payment);
-    await this.setPaymentStatus(client, input, payment, next, input.reason);
+    await this.setPaymentStatus(client, input, payment, next, input.reason, undefined);
     const result = await this.findPaymentWithClient(client, input.organizationId, input.paymentId); if (result === undefined) throw new Error('Payment reverse returned no row.'); return result;
   }
 
-  private async approveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; paymentId: string }, payment: PaymentRow, order: { id: string; version: number; status: string; stage: string }): Promise<void> {
+  private async approveDeposit(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; paymentId: string; note?: string }, payment: PaymentRow, order: { id: string; version: number; status: string; stage: string }): Promise<void> {
     if (payment.payment_type !== 'DEPOSIT') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'PAYMENT', resourceId: payment.id, currentState: `${payment.payment_type}_APPROVAL_UNSUPPORTED` });
     const next = assertPaymentReviewTransition(payment.status, 'APPROVE');
     if (this.inventoryOwner === undefined || this.ordersOwner === undefined) throw new Error('Owning-module adapters are not configured.');
@@ -112,7 +120,7 @@ export class PostgresReceivablesStore {
     const reservation = await this.inventoryOwner.reserveDeposit(client, { organizationId: input.organizationId, actorUserId: input.actorUserId, requestId: input.requestId, orderId: order.id, paymentId: input.paymentId, lines });
     await this.ordersOwner.confirmDeposit(client, { organizationId: input.organizationId, orderId: order.id, expectedVersion: order.version, actorUserId: input.actorUserId, requestId: input.requestId });
     await client.query('UPDATE receivables.payment SET status=$3,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$4', [input.organizationId, input.paymentId, next, payment.version]);
-    await client.query('INSERT INTO receivables.review (id,organization_id,payment_id,from_status,to_status,reviewer_user_id) VALUES ($1,$2,$3,$4,$5,$6)', [randomUUID(), input.organizationId, input.paymentId, payment.status, next, input.actorUserId]);
+    await client.query('INSERT INTO receivables.review (id,organization_id,payment_id,from_status,to_status,reviewer_user_id,note) VALUES ($1,$2,$3,$4,$5,$6,$7)', [randomUUID(), input.organizationId, input.paymentId, payment.status, next, input.actorUserId, input.note ?? null]);
     await audit(client, input.organizationId, input.actorUserId, 'payment.approved', input.paymentId, input.requestId, { orderId: order.id, reservationId: reservation.reservationId });
     await outbox(client, input.organizationId, input.paymentId, 'payment.approved', { paymentId: input.paymentId, orderId: order.id, reservationId: reservation.reservationId, requestId: input.requestId });
   }
@@ -131,9 +139,9 @@ export class PostgresReceivablesStore {
     });
   }
 
-  private async setPaymentStatus(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; paymentId: string }, payment: PaymentRow, next: PaymentStatus, reason?: string): Promise<void> {
-    await client.query('UPDATE receivables.payment SET status=$3,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$4', [input.organizationId, input.paymentId, next, payment.version]);
-    await client.query('INSERT INTO receivables.review (id,organization_id,payment_id,from_status,to_status,reviewer_user_id,reason) VALUES ($1,$2,$3,$4,$5,$6,$7)', [randomUUID(), input.organizationId, input.paymentId, payment.status, next, input.actorUserId, reason ?? null]);
+  private async setPaymentStatus(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; paymentId: string }, payment: PaymentRow, next: PaymentStatus, reason?: string, note?: string, markSubmitted = false): Promise<void> {
+    await client.query('UPDATE receivables.payment SET status=$3,submitted_by=CASE WHEN $5::boolean THEN $6 ELSE submitted_by END,submitted_at=CASE WHEN $5::boolean THEN clock_timestamp() ELSE submitted_at END,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$4', [input.organizationId, input.paymentId, next, payment.version, markSubmitted, input.actorUserId]);
+    await client.query('INSERT INTO receivables.review (id,organization_id,payment_id,from_status,to_status,reviewer_user_id,reason,note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [randomUUID(), input.organizationId, input.paymentId, payment.status, next, input.actorUserId, reason ?? null, note ?? null]);
     await audit(client, input.organizationId, input.actorUserId, 'payment.status.changed', input.paymentId, input.requestId, { from: payment.status, to: next });
     await outbox(client, input.organizationId, input.paymentId, 'payment.status.changed', { paymentId: input.paymentId, requestId: input.requestId });
   }
@@ -147,12 +155,12 @@ export class PostgresReceivablesStore {
     const lockedOrder = await this.ordersOwner.getOrderForPayment(client, organizationId, orderId, principal);
     if (lockedOrder === undefined) return undefined;
 
-    const result = await client.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.payment_type,p.amount::text,p.currency,p.method,p.status,p.metadata,p.submitted_by FROM receivables.payment p WHERE p.organization_id=$1 AND p.id=$2 FOR UPDATE', [organizationId, id]);
+    const result = await client.query<PaymentRow>('SELECT p.id,p.organization_id,p.version,p.created_at,p.updated_at,p.order_id,p.payment_type,p.amount::text,p.currency,p.method,p.status,p.metadata,p.created_by,p.submitted_by FROM receivables.payment p WHERE p.organization_id=$1 AND p.id=$2 FOR UPDATE', [organizationId, id]);
     return result.rows[0];
   }
 
   private async findPaymentWithClient(client: PoolClient, organizationId: string, id: string): Promise<PaymentRecord | undefined> {
-    const result = await client.query<PaymentRow>('SELECT id,organization_id,version,created_at,updated_at,order_id,payment_type,amount::text,currency,method,status,metadata,submitted_by FROM receivables.payment WHERE organization_id=$1 AND id=$2', [organizationId, id]);
+    const result = await client.query<PaymentRow>('SELECT id,organization_id,version,created_at,updated_at,order_id,payment_type,amount::text,currency,method,status,metadata,created_by,submitted_by FROM receivables.payment WHERE organization_id=$1 AND id=$2', [organizationId, id]);
     const row = result.rows[0]; return row === undefined ? undefined : mapPayment(row);
   }
 

@@ -328,6 +328,16 @@ export class PostgresIdempotencyRepository {
     return row.rows[0] === undefined ? undefined : publicStatus(toStatus(row.rows[0]));
   }
 
+  /**
+   * V2 has a closed resource-reference shape.  Keep the legacy status
+   * methods byte-compatible for the v1 command-status endpoint while making
+   * the versioned boundary explicit at the call site.
+   */
+  async statusByKeyV2(client: PoolClient, input: Omit<PostgresIdempotencyInput, 'requestHash'>): Promise<CommandStatus | undefined> {
+    const row = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_READ_SQL, [input.organizationId, input.actorId, input.operationId, hashBuffer(input.idempotencyKey)]);
+    return row.rows[0] === undefined ? undefined : publicStatus(toStatus(row.rows[0]), true);
+  }
+
   async statusById(client: PoolClient, commandId: string): Promise<CommandStatus | undefined> {
     const row = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_SNAPSHOT_BY_ID_SQL, [commandId]);
     return row.rows[0] === undefined ? undefined : publicStatus(toStatus(row.rows[0]));
@@ -403,10 +413,11 @@ function storedFailure(): ProblemDocument {
 function replayStoredResult<T>(row: StoredIdempotencyRow): CommandResult<T> {
   const resource = toResourceReference(row);
   const responseHeaders = normalizeResponseHeaders(row.response_headers);
+  const resultHref = resultHrefFor(row);
   return {
     status: row.http_status ?? 200,
     body: row.response_body as T,
-    ...(row.resource_href === null ? {} : { resultHref: row.resource_href }),
+    ...(resultHref === null ? {} : { resultHref }),
     ...(resource === null ? {} : { resource }),
     ...(responseHeaders === undefined ? {} : { responseHeaders }),
     replayed: true,
@@ -446,14 +457,49 @@ function toStatus(row: StoredIdempotencyRow): InternalCommandStatus {
     retryAfterMs: recovery ? 0 : row.state === 'IN_PROGRESS' ? Math.max(1, row.lease_remaining_ms) : 0,
     httpStatus: row.http_status,
     resource,
-    resultHref: null,
+    resultHref: row.state === 'SUCCEEDED' ? resultHrefFor(row) : null,
     problem: row.problem_body,
     attemptCount: row.attempt_count,
   };
 }
 
-function publicStatus(status: InternalCommandStatus): CommandStatus {
-  return Object.fromEntries(Object.entries(status).filter(([key]) => key !== 'attemptCount')) as CommandStatus;
+function publicStatus(status: InternalCommandStatus, v2 = false): CommandStatus {
+  const resource = status.resource;
+  const publicResource = v2 && resource !== null && typeof resource === 'object' && !Array.isArray(resource)
+    ? (() => {
+      const candidate = resource as Record<string, unknown>;
+      if (typeof candidate.type !== 'string' || typeof candidate.id !== 'string' || typeof candidate.href !== 'string') return resource;
+      return { resourceType: candidate.type, resourceId: candidate.id, href: candidate.href };
+    })()
+    : resource;
+  return {
+    commandId: status.commandId,
+    operationId: status.operationId,
+    state: status.state,
+    startedAt: status.startedAt,
+    completedAt: status.completedAt,
+    expiresAt: status.expiresAt,
+    retryAfterMs: status.retryAfterMs,
+    httpStatus: status.httpStatus,
+    resource: publicResource,
+    // The legacy v1 CommandStatus contract deliberately keeps resultHref null
+    // for terminal success.  The v2 status endpoint opts into the newer
+    // operation locator through the explicit v2 mapper above.
+    resultHref: v2 ? status.resultHref : null,
+    problem: status.problem,
+  };
+}
+
+function resultHrefFor(row: Pick<StoredIdempotencyRow, 'response_body' | 'resource_href'>): string | null {
+  const body = row.response_body;
+  if (body !== null && typeof body === 'object' && !Array.isArray(body)) {
+    const operation = (body as Record<string, unknown>).operation;
+    if (operation !== null && typeof operation === 'object' && !Array.isArray(operation)) {
+      const operationId = (operation as Record<string, unknown>).id;
+      if (typeof operationId === 'string') return `/api/v2/inventory/operations/${operationId}`;
+    }
+  }
+  return row.resource_href;
 }
 
 function toResourceReference(row: Pick<StoredIdempotencyRow, 'resource_type' | 'resource_id' | 'resource_version' | 'resource_href'>): ResourceReference | null {

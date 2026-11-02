@@ -40,13 +40,20 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
   try {
     do {
       const processed = await worker.runOnce();
-      const expiryOrganizationId = env.INVENTORY_EXPIRY_ORGANIZATION_ID;
-      const expiryActorUserId = env.INVENTORY_EXPIRY_ACTOR_USER_ID;
-      const expired = expiryOrganizationId !== undefined && expiryActorUserId !== undefined
-        ? await inventoryLifecycle.expireReservations({ organizationId: expiryOrganizationId, actorUserId: expiryActorUserId, requestId: `inventory-expiry-worker:${new Date().toISOString()}` })
-        : undefined;
+      const configuredOrganizationId = env.INVENTORY_EXPIRY_ORGANIZATION_ID;
+      const configuredActorUserId = env.INVENTORY_EXPIRY_ACTOR_USER_ID;
+      const tenants = configuredOrganizationId !== undefined && configuredActorUserId !== undefined
+        ? [{ organizationId: configuredOrganizationId, actorUserId: configuredActorUserId }]
+        : await inventoryLifecycle.listExpiryTenants();
+      let expiredCount = 0;
+      for (const tenant of tenants) {
+        const expired = await inventoryLifecycle.expireReservations({ organizationId: tenant.organizationId, actorUserId: tenant.actorUserId, requestId: `inventory-expiry-worker:${tenant.organizationId}:${new Date().toISOString()}` });
+        expiredCount += expired.released;
+        const reconciliation = await inventoryLifecycle.reconcile(tenant.organizationId);
+        if (!reconciliation.healthy) process.stderr.write(JSON.stringify({ type: 'inventory.reconciliation_failed', organizationId: tenant.organizationId, checked: reconciliation.checked, mismatches: reconciliation.mismatches }) + '\n');
+      }
       if (once || stopping) break;
-      if (processed === 0 && (expired?.released ?? 0) === 0) await sleep(1000);
+      if (processed === 0 && expiredCount === 0) await sleep(1000);
     } while (!stopping);
   } finally {
     process.off('SIGTERM', stop);

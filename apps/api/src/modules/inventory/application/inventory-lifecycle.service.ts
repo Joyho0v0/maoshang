@@ -25,6 +25,11 @@ export interface InventoryReconciliationResult {
   mismatches: readonly InventoryReconciliationMismatch[];
 }
 
+export interface InventoryExpiryTenant {
+  organizationId: string;
+  actorUserId: string;
+}
+
 /**
  * Inventory-owned background commands. The worker calls this service; it never
  * mutates a projection directly and therefore shares the same release command
@@ -32,6 +37,17 @@ export interface InventoryReconciliationResult {
  */
 export class InventoryLifecycleService {
   constructor(private readonly pool: Pool, private readonly inventory: PostgresInventoryStore) {}
+
+  async listExpiryTenants(): Promise<readonly InventoryExpiryTenant[]> {
+    const result = await this.pool.query<{ organization_id: string; actor_user_id: string }>(
+      `SELECT o.id AS organization_id,min(u.id)::text AS actor_user_id
+         FROM org.organization o
+         JOIN iam.user_account u ON u.organization_id=o.id AND u.status='ACTIVE'
+        GROUP BY o.id
+        ORDER BY o.id`,
+    );
+    return result.rows.map((row) => ({ organizationId: row.organization_id, actorUserId: row.actor_user_id }));
+  }
 
   async expireReservations(input: { organizationId: string; actorUserId: string; requestId: string; limit?: number }): Promise<ReservationExpiryRun> {
     const limit = Math.max(1, Math.min(100, input.limit ?? 50));
@@ -49,7 +65,8 @@ export class InventoryLifecycleService {
             AND expires_at IS NOT NULL
             AND expires_at <= clock_timestamp()
           ORDER BY order_id NULLS FIRST,payment_id NULLS FIRST,id
-          LIMIT $2`,
+          LIMIT $2
+          FOR UPDATE SKIP LOCKED`,
         [input.organizationId, limit],
       )).rows;
       if (candidates.length === 0) return { examined: 0, released: 0, skipped: 0 };

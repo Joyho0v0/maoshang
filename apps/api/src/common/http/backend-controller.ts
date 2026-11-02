@@ -63,7 +63,8 @@ export function problemForBackend(error: unknown, request: FastifyRequest, resou
     const code = error.code;
     const status = error.status;
     const meta = error.meta ?? (code === 'VALIDATION_FAILED' ? { violations: [{ field: 'request', code: 'INVALID', message: 'The request is invalid.' }] } : undefined);
-    return new ProblemError(buildProblem({ status, code, title: titleFor(code), requestId, retryable: false, ...(resourceHref === undefined ? {} : { instance: resourceHref }), ...(meta === undefined ? {} : { meta }) }));
+    const publicMeta = normalizeLegacyProblemMeta(request, code, meta);
+    return new ProblemError(buildProblem({ status, code, title: titleFor(code), requestId, retryable: false, ...(resourceHref === undefined ? {} : { instance: resourceHref }), ...(publicMeta === undefined ? {} : { meta: publicMeta }) }));
   }
   if (isPgCode(error, '23505')) return new ProblemError(buildProblem({ status: 409, code: 'DUPLICATE_BUSINESS_KEY', title: 'Business key already exists', requestId, retryable: false }));
   if (isPgCode(error, '23503')) return new ProblemError(buildProblem({ status: 404, code: 'RESOURCE_NOT_FOUND', title: 'Resource not found', requestId, retryable: false }));
@@ -72,6 +73,20 @@ export function problemForBackend(error: unknown, request: FastifyRequest, resou
     return new ProblemError(buildProblem({ status: 400, code: 'VALIDATION_FAILED', title: 'Validation failed', requestId, retryable: false, meta: { violations: [{ field: 'query', code: error.message, message: 'The pagination query is invalid.' }] } }));
   }
   return new RecoverableProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Internal server error', requestId, retryable: true }));
+}
+
+function normalizeLegacyProblemMeta(request: FastifyRequest, code: string, meta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (meta === undefined || !request.url.startsWith('/api/v1/') || code !== 'INVENTORY_INSUFFICIENT' || !Array.isArray(meta.shortages)) return meta;
+  return {
+    shortages: meta.shortages.map((shortage) => {
+      if (!isRecord(shortage)) return shortage;
+      return { skuId: shortage.skuId, requested: shortage.requested, available: shortage.available, unit: shortage.unit };
+    }),
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function titleFor(code: string): string {

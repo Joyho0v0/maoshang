@@ -433,13 +433,130 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       payload: { productCode: 'V2-OWNER-LOSS', name: 'Owner loss', unit: 'PCS' },
     };
     const ownershipLoss = await http.inject(ownershipLossRequest);
-    expect(ownershipLoss.statusCode).toBe(500);
-    expect(ownershipLoss.json()).toMatchObject({ status: 500, code: 'INTERNAL_ERROR', retryable: true });
+    expect(ownershipLoss.statusCode).toBe(503);
+    expect(ownershipLoss.json()).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', retryable: true });
+    expect(ownershipLoss.headers['cache-control']).toBe('no-store');
+    expect(ownershipLoss.headers['content-location']).toBeUndefined();
+    expect(ownershipLoss.headers['retry-after']).toBeUndefined();
     await expect(pool.query<{ state: string; http_status: number | null; problem_body: unknown }>("SELECT state,http_status,problem_body FROM integration.idempotency_record WHERE organization_id=$1 AND actor_user_id=$2 AND operation_id='createProductV2' AND key_hash=digest('v2-owner-loss-1','sha256')", [organizationId, actorId])).resolves.toSatisfy((result) => result.rows[0]?.state === 'IN_PROGRESS' && result.rows[0]?.http_status === null && result.rows[0]?.problem_body === null);
     await expect(pool.query('SELECT count(*)::int AS count FROM catalog.product WHERE organization_id=$1 AND product_code=$2', [organizationId, 'V2-OWNER-LOSS'])).resolves.toMatchObject({ rows: [{ count: 0 }] });
     fenced.fenceOwner = originalFenceOwner;
     const ownershipRecovered = await http.inject(ownershipLossRequest);
     expect(ownershipRecovered.statusCode).toBe(201);
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('executes the v2 strict inventory and deposit reservation lifecycle over HTTP and PostgreSQL', async () => {
+    if (app === undefined || pool === undefined) return;
+    const http = app.getHttpAdapter().getInstance();
+    const mutationHeaders = { cookie, 'x-csrf-token': csrfToken };
+    const defaultLocationId = '00000000-0000-4000-8000-000000000720';
+    await pool.query(`INSERT INTO inventory.location (id,organization_id,code,name) VALUES ($1,$2,'DEFAULT','Default warehouse') ON CONFLICT (organization_id,code) DO NOTHING`, [defaultLocationId, organizationId]);
+
+    const product = await http.inject({
+      method: 'POST',
+      url: '/api/v2/products',
+      headers: { ...mutationHeaders, 'idempotency-key': 'v2-inventory-product-1' },
+      payload: { productCode: 'V2-INV-P-1', name: 'Inventory product', unit: 'PCS' },
+    });
+    expect(product.statusCode).toBe(201);
+    const sku = await http.inject({
+      method: 'POST',
+      url: '/api/v2/skus',
+      headers: { ...mutationHeaders, 'idempotency-key': 'v2-inventory-sku-1' },
+      payload: { productId: product.json().id, skuCode: 'V2-INV-SKU-1', name: 'Inventory SKU', unit: 'PCS', standardizationMode: 'STRICT' },
+    });
+    expect(sku.statusCode).toBe(201);
+    const policy = await http.inject({
+      method: 'PATCH',
+      url: `/api/v2/skus/${sku.json().id}`,
+      headers: { ...mutationHeaders, 'idempotency-key': 'v2-inventory-policy-1', 'if-match': '"v1"' },
+      payload: { pricePolicy: { action: 'CREATE', currency: 'USD', unitPrice: '10.0000', validFrom: new Date(Date.now() - 1000).toISOString(), validTo: null, isPrimary: true, riskBufferBps: 0 } },
+    });
+    expect(policy.statusCode).toBe(200);
+    const order = await http.inject({
+      method: 'POST',
+      url: '/api/v2/orders',
+      headers: { ...mutationHeaders, 'idempotency-key': 'v2-inventory-order-1' },
+      payload: { customerId, orderNo: 'V2-INV-ORDER-1', currency: 'USD', lines: [{ itemKind: 'STANDARD', skuId: sku.json().id, quantity: '2' }] },
+    });
+    expect(order.statusCode).toBe(201);
+    const orderId = order.json().id as string;
+    for (const [toStage, key, version] of [['QUOTING', 'v2-inventory-order-quoting', 1], ['QUOTE_FOLLOW_UP', 'v2-inventory-order-follow-up', 2], ['DEPOSIT_PENDING', 'v2-inventory-order-deposit-pending', 3] as const]) {
+      const transition = await http.inject({
+        method: 'POST',
+        url: `/api/v2/orders/${orderId}/transitions`,
+        headers: { ...mutationHeaders, 'idempotency-key': key, 'if-match': `"v${version}"` },
+        payload: { action: 'ADVANCE', toStage },
+      });
+      expect(transition.statusCode, `advance order to ${toStage}: ${JSON.stringify(transition.json())}`).toBe(200);
+    }
+
+    const receipt = await http.inject({
+      method: 'POST',
+      url: '/api/v2/inventory/initial-receipts',
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000721', 'idempotency-key': 'v2-inventory-receipt-1' },
+      payload: { action: 'INITIAL_RECEIPT', note: 'Initial strict stock', lines: [{ skuId: sku.json().id, locationId: defaultLocationId, quantity: '2.000000' }] },
+    });
+    expect(receipt.statusCode, JSON.stringify(receipt.json())).toBe(201);
+    expect(receipt.json()).toMatchObject({ operationType: 'INITIAL_RECEIPT', lines: [{ quantity: '2.000000', onHandDelta: '2.000000' }] });
+
+    const payment = await http.inject({
+      method: 'POST',
+      url: '/api/v2/payments',
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000722', 'idempotency-key': 'v2-inventory-payment-1' },
+      payload: { orderId, paymentType: 'DEPOSIT', amount: '20.0000', currency: 'USD', method: 'BANK_TRANSFER' },
+    });
+    expect(payment.statusCode, JSON.stringify(payment.json())).toBe(201);
+    expect(payment.json()).toMatchObject({ paymentType: 'DEPOSIT', status: 'PENDING', createdBy: actorId, submittedBy: null });
+    const paymentId = payment.json().id as string;
+
+    const submitted = await http.inject({
+      method: 'POST',
+      url: `/api/v2/payments/${paymentId}/submit-review`,
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000723', 'idempotency-key': 'v2-inventory-payment-submit-1', 'if-match': '"v1"' },
+      payload: { action: 'SUBMIT_REVIEW' },
+    });
+    expect(submitted.statusCode).toBe(200);
+    expect(submitted.json()).toMatchObject({ status: 'PENDING_REVIEW', version: 2, createdBy: actorId, submittedBy: actorId, submittedAt: expect.any(String) });
+
+    const approved = await http.inject({
+      method: 'POST',
+      url: `/api/v2/payments/${paymentId}/review`,
+      headers: { cookie: actorBCookie, 'x-csrf-token': actorBCsrfToken, 'x-request-id': '00000000-0000-4000-8000-000000000724', 'idempotency-key': 'v2-inventory-payment-approve-1', 'if-match': '"v2"' },
+      payload: { action: 'APPROVE', note: 'Reviewed by separate approver' },
+    });
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json()).toMatchObject({ status: 'APPROVED', version: 3, reviewHistory: expect.arrayContaining([expect.objectContaining({ action: 'APPROVE', note: 'Reviewed by separate approver', fromStatus: 'PENDING_REVIEW', toStatus: 'APPROVED' })]) });
+
+    const reservationRow = (await pool.query<{ id: string; version: number }>('SELECT id,version FROM inventory.reservation WHERE organization_id=$1 AND payment_id=$2', [organizationId, paymentId])).rows[0];
+    expect(reservationRow).toBeDefined();
+    const reservationLineId = (await pool.query<{ id: string }>('SELECT id FROM inventory.reservation_line WHERE organization_id=$1 AND reservation_id=$2', [organizationId, reservationRow!.id])).rows[0]!.id;
+    const release = await http.inject({
+      method: 'POST',
+      url: `/api/v2/inventory/reservations/${reservationRow!.id}/release`,
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000725', 'idempotency-key': 'v2-inventory-release-1', 'if-match': '"v1"' },
+      payload: { action: 'RELEASE', reasonCode: 'USER_RELEASE', note: 'Partial release', lines: [{ reservationLineId, quantity: '0.500000' }] },
+    });
+    expect(release.statusCode).toBe(200);
+    expect(release.json()).toMatchObject({ reservation: { id: reservationRow!.id, version: 2, status: 'ACTIVE', lines: [{ id: reservationLineId, activeQuantity: '1.500000', consumedQuantity: '0.000000', releasedQuantity: '0.500000' }] }, operation: { operationType: 'RELEASE', reservationId: reservationRow!.id, lines: [{ reservationLineId, quantity: '0.500000', reservedDelta: '-0.500000' }] } });
+
+    const issue = await http.inject({
+      method: 'POST',
+      url: `/api/v2/inventory/reservations/${reservationRow!.id}/issue`,
+      headers: { ...mutationHeaders, 'x-request-id': '00000000-0000-4000-8000-000000000726', 'idempotency-key': 'v2-inventory-issue-1', 'if-match': '"v2"' },
+      payload: { action: 'ISSUE', lines: [{ reservationLineId, quantity: '1.500000' }] },
+    });
+    expect(issue.statusCode).toBe(200);
+    expect(issue.json()).toMatchObject({ reservation: { id: reservationRow!.id, version: 3, status: 'CONSUMED', lines: [{ id: reservationLineId, activeQuantity: '0.000000', consumedQuantity: '1.500000', releasedQuantity: '0.500000' }] }, operation: { operationType: 'ISSUE', reservationId: reservationRow!.id, lines: [{ reservationLineId, quantity: '1.500000', onHandDelta: '-1.500000', reservedDelta: '-1.500000' }] } });
+
+    const reservation = await http.inject({ method: 'GET', url: `/api/v2/inventory/reservations/${reservationRow!.id}`, headers: { cookie } });
+    expect(reservation.statusCode).toBe(200);
+    expect(reservation.headers.etag).toBe('"v3"');
+    const operation = await http.inject({ method: 'GET', url: `/api/v2/inventory/operations/${issue.json().operation.id}`, headers: { cookie } });
+    expect(operation.statusCode).toBe(200);
+    const counts = (await pool.query<{ movements: number; audits: number; outbox: number; on_hand: string; reserved: string; active: string; consumed: string; released: string }>(`SELECT (SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1 AND reservation_id=$2) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type IN ('INVENTORY','PAYMENT','ORDER') AND resource_id IN ($2,$3,$4)) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_id IN ($2,$3,$4)) AS outbox,(SELECT on_hand::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$5 AND location_id=$6) AS on_hand,(SELECT reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$5 AND location_id=$6) AS reserved,(SELECT active_quantity::text FROM inventory.reservation_line WHERE organization_id=$1 AND id=$7) AS active,(SELECT consumed_quantity::text FROM inventory.reservation_line WHERE organization_id=$1 AND id=$7) AS consumed,(SELECT released_quantity::text FROM inventory.reservation_line WHERE organization_id=$1 AND id=$7) AS released`, [organizationId, reservationRow!.id, paymentId, orderId, sku.json().id, defaultLocationId, reservationLineId])).rows[0]!;
+    expect(counts).toMatchObject({ movements: 3, audits: expect.any(Number), outbox: expect.any(Number), on_hand: '0.500000', reserved: '0.000000', active: '0.000000', consumed: '1.500000', released: '0.500000' });
+    expect(operation.json()).toMatchObject({ id: issue.json().operation.id, operationType: 'ISSUE', reservationId: reservationRow!.id });
   });
 
   async function seed(database: pg.Pool): Promise<void> {

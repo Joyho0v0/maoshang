@@ -14,6 +14,7 @@ const MIGRATION_FILES = [
   ['007', '007_inventory_receivables.sql'],
   ['008', '008_inventory_receivables_integrity.sql'],
   ['009', '009_inventory_receivables_hardening.sql'],
+  ['010', '010_inventory_receivables_facts.sql'],
 ] as const;
 
 const FIXED_BOOTSTRAP_FILES = new Set([
@@ -22,13 +23,15 @@ const FIXED_BOOTSTRAP_FILES = new Set([
   'outbox-postgres.test.ts',
   'v2-catalog-orders-http-postgres.test.ts',
   'inventory-receivables-http-postgres.test.ts',
+  'api.test.ts',
+  'runtime-upgrade.test.ts',
 ]);
 
 export function bootstrapForIntegrationFile(fileName: string): string[] {
   if (!FIXED_BOOTSTRAP_FILES.has(fileName)) return [];
-  return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts'
+  return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts' || fileName === 'api.test.ts'
     ? MIGRATION_FILES.map(([number]) => number)
-    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009').map(([number]) => number);
+    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010').map(([number]) => number);
 }
 
 export function databaseNameForIntegrationFile(fileName: string, index: number, pid: number, suffix: string): string {

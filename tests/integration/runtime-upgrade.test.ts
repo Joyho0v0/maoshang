@@ -6,7 +6,7 @@ import { createContractValidator } from '../../packages/contracts/openapi/runtim
 
 const runtimeConfig = {
   nodeEnv: 'test' as const,
-  databaseUrl: 'postgres://localhost/test',
+  databaseUrl: process.env.DATABASE_URL ?? 'postgres://localhost/test',
   sessionSecret: 's'.repeat(32),
 };
 

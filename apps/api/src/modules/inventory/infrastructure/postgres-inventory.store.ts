@@ -29,15 +29,16 @@ export interface InventoryReleaseCommandInput {
   operationType?: 'RELEASE' | 'EXPIRY_RELEASE';
   reasonCode?: string;
   note?: string;
+  lines?: readonly { reservationLineId: string; quantity: string }[];
 }
 export interface InventoryReleaseCommandResult {
   operationId: string;
   reservationId: string;
   reservationVersion: number;
-  status: 'RELEASED' | 'EXPIRED';
+  status: 'ACTIVE' | 'PARTIALLY_CONSUMED' | 'CONSUMED' | 'RELEASED' | 'EXPIRED';
   lineIds: readonly string[];
 }
-export interface InventoryDepositLine { skuId: string; quantity: string; unit: string; standardizationMode: 'STRICT' | 'SIMPLE' | 'NONE' | null }
+export interface InventoryDepositLine { orderLineId: string; skuId: string; quantity: string; unit: string; standardizationMode: 'STRICT' | 'SIMPLE' | 'NONE' | null }
 export interface InventoryDepositReservationResult { reservationId: string; operationId: string }
 
 interface BalanceRow extends QueryResultRow { id: string; organization_id: string; version: number; created_at: Date; updated_at: Date; sku_id: string; location_id: string; on_hand: string; reserved: string; below_threshold: boolean; unit: string; low_stock_threshold: string; }
@@ -145,7 +146,7 @@ export class PostgresInventoryStore {
     return result;
   }
 
-  async reverseOperation(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; operationId: string; expectedVersion: number }): Promise<InventoryOperationRecord> {
+  async reverseOperation(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; operationId: string; expectedVersion: number; reasonCode?: string; note?: string }): Promise<InventoryOperationRecord> {
     const originalResult = await client.query<{ id: string; version: number; operation_type: string; status: 'POSTED' | 'REVERSED' }>(
       'SELECT id,version,operation_type,status FROM inventory.operation WHERE organization_id=$1 AND id=$2 FOR UPDATE',
       [input.organizationId, input.operationId],
@@ -163,23 +164,74 @@ export class PostgresInventoryStore {
       });
     }
     if (original.version !== input.expectedVersion) throw operationVersionConflict(original.id, original.version);
-    if (!['INITIAL_RECEIPT', 'RECEIPT', 'ADJUSTMENT', 'ISSUE', 'RESERVATION', 'RELEASE'].includes(original.operation_type)) throw reversalNotAllowed(original.id, original.operation_type, original.status);
+    if (!['INITIAL_RECEIPT', 'RECEIPT', 'ADJUSTMENT', 'ISSUE', 'RESERVATION', 'RELEASE', 'EXPIRY_RELEASE'].includes(original.operation_type)) throw reversalNotAllowed(original.id, original.operation_type, original.status);
 
-    const movements = await client.query<{ id: string; sku_id: string; location_id: string; quantity: string; unit: string; movement_type: InventoryMovementRecord['movementType']; reservation_id: string | null }>(
-      'SELECT id,sku_id,location_id,quantity::text,unit,movement_type,reservation_id FROM inventory.movement WHERE organization_id=$1 AND operation_id=$2 ORDER BY location_id,sku_id,id',
+    const movements = await client.query<{ id: string; sku_id: string; location_id: string; quantity: string; on_hand_delta: string; reserved_delta: string; unit: string; movement_type: InventoryMovementRecord['movementType']; reservation_id: string | null; reservation_line_id: string | null }>(
+      'SELECT id,sku_id,location_id,quantity::text,on_hand_delta::text,reserved_delta::text,unit,movement_type,reservation_id,reservation_line_id FROM inventory.movement WHERE organization_id=$1 AND operation_id=$2 ORDER BY location_id,sku_id,id',
       [input.organizationId, input.operationId],
     );
     if (movements.rows.length === 0) throw reversalNotAllowed(original.id, original.operation_type, original.status);
     await this.lockBalances(client, input.organizationId, movements.rows.map((movement) => ({ skuId: movement.sku_id, locationId: movement.location_id, quantity: absoluteInventoryQuantity(movement.quantity), unit: movement.unit })));
 
+    const reservationLineIds = movements.rows.map((movement) => movement.reservation_line_id).filter((value): value is string => value !== null);
+    if (reservationLineIds.length > 0) {
+      const lineRows = await client.query<{ id: string; consumed_quantity: string; released_quantity: string }>(
+        'SELECT id,consumed_quantity::text,released_quantity::text FROM inventory.reservation_line WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',
+        [input.organizationId, [...new Set(reservationLineIds)].sort()],
+      );
+      if (lineRows.rows.length !== new Set(reservationLineIds).size) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+      for (const movement of movements.rows) {
+        if (movement.reservation_line_id === null) continue;
+        const line = lineRows.rows.find((candidate) => candidate.id === movement.reservation_line_id);
+        const quantity = absoluteInventoryQuantity(movement.quantity);
+        const component = movement.movement_type === 'ISSUE' ? line?.consumed_quantity : movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE' ? line?.released_quantity : undefined;
+        if (component !== undefined && compareInventoryQuantities(component, quantity) < 0) throw new DomainProblemError('REVERSAL_WOULD_VIOLATE_INVARIANT', 409, { violations: [{ reservationLineId: movement.reservation_line_id, quantity, component }] });
+      }
+    }
+    // Preflight every balance before creating the reversal operation.  The
+    // movement quantity is not the authoritative projection delta for v2:
+    // ISSUE carries a positive quantity with a negative on-hand delta, while
+    // reservation/release movements use reserved_delta.  Computing the undo
+    // from the persisted signed deltas prevents a partial reversal from
+    // driving a balance negative or drifting from the ledger.
+    const orderedMovements = [...movements.rows].sort((left, right) => `${left.location_id}:${left.sku_id}:${left.id}`.localeCompare(`${right.location_id}:${right.sku_id}:${right.id}`));
+    for (const movement of orderedMovements) {
+      const reservationMovement = movement.movement_type === 'RESERVATION' || movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE';
+      const undoOnHand = reservationMovement ? '0.000000' : negateInventoryQuantity(movement.on_hand_delta);
+      const undoReserved = reservationMovement ? negateInventoryQuantity(movement.reserved_delta) : '0.000000';
+      const balance = (await client.query<{ on_hand: string; reserved: string }>(
+        'SELECT on_hand::text,reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 FOR UPDATE',
+        [input.organizationId, movement.sku_id, movement.location_id],
+      )).rows[0];
+      if (balance === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+      const onHand = addInventoryQuantities(balance.on_hand, undoOnHand);
+      const reserved = addInventoryQuantities(balance.reserved, undoReserved);
+      const available = addInventoryQuantities(onHand, `-${reserved}`);
+      if (compareInventoryQuantities(onHand, '0.000000') < 0 || compareInventoryQuantities(reserved, '0.000000') < 0 || compareInventoryQuantities(available, '0.000000') < 0) {
+        throw new DomainProblemError('REVERSAL_WOULD_VIOLATE_INVARIANT', 409, { violations: [{ skuId: movement.sku_id, locationId: movement.location_id, onHand, reserved, delta: reservationMovement ? undoReserved : undoOnHand, unit: movement.unit }] });
+      }
+    }
     const reversalOperationId = randomUUID();
-    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,actor_user_id) VALUES ($1,$2,\'REVERSAL\',$3)', [reversalOperationId, input.organizationId, input.actorUserId]);
-    for (const movement of movements.rows) {
+    await client.query('INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,actor_user_id) VALUES ($1,$2,\'REVERSAL\',$3,$4,$5)', [reversalOperationId, input.organizationId, input.reasonCode ?? null, input.note ?? null, input.actorUserId]);
+    for (const movement of orderedMovements) {
       const line: InventoryLine = { skuId: movement.sku_id, locationId: movement.location_id, quantity: absoluteInventoryQuantity(movement.quantity), unit: movement.unit };
-      const delta = negateInventoryQuantity(movement.quantity);
-      const reservationMovement = movement.movement_type === 'RESERVATION' || movement.movement_type === 'RELEASE';
+      const reservationMovement = movement.movement_type === 'RESERVATION' || movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE';
+      const delta = reservationMovement ? negateInventoryQuantity(movement.reserved_delta) : negateInventoryQuantity(movement.on_hand_delta);
       await this.applyBalance(client, input.organizationId, line, delta, false, reservationMovement, true);
-      await this.insertMovement(client, { organizationId: input.organizationId, operationId: reversalOperationId, ...(movement.reservation_id === null ? {} : { reservationId: movement.reservation_id }), line, quantity: delta, movementType: 'REVERSAL', onHandDelta: reservationMovement ? '0.000000' : delta, reservedDelta: reservationMovement ? delta : '0.000000' });
+      if (movement.reservation_line_id !== null && movement.movement_type === 'ISSUE') await client.query('UPDATE inventory.reservation_line SET consumed_quantity=consumed_quantity-$3::numeric WHERE organization_id=$1 AND id=$2', [input.organizationId, movement.reservation_line_id, absoluteInventoryQuantity(movement.quantity)]);
+      if (movement.reservation_line_id !== null && (movement.movement_type === 'RELEASE' || movement.movement_type === 'EXPIRY_RELEASE')) await client.query('UPDATE inventory.reservation_line SET released_quantity=released_quantity-$3::numeric WHERE organization_id=$1 AND id=$2', [input.organizationId, movement.reservation_line_id, absoluteInventoryQuantity(movement.quantity)]);
+      await this.insertMovement(client, { organizationId: input.organizationId, operationId: reversalOperationId, ...(movement.reservation_id === null ? {} : { reservationId: movement.reservation_id }), ...(movement.reservation_line_id === null ? {} : { reservationLineId: movement.reservation_line_id }), line, quantity: delta, movementType: 'REVERSAL', onHandDelta: reservationMovement ? '0.000000' : delta, reservedDelta: reservationMovement ? delta : '0.000000' });
+    }
+    const reservationIds = [...new Set(movements.rows.map((movement) => movement.reservation_id).filter((value): value is string => value !== null))];
+    for (const reservationId of reservationIds) {
+      const aggregate = (await client.query<{ active: string; consumed: string; released: string }>(
+        'SELECT COALESCE(sum(active_quantity),0)::text active,COALESCE(sum(consumed_quantity),0)::text consumed,COALESCE(sum(released_quantity),0)::text released FROM inventory.reservation_line WHERE organization_id=$1 AND reservation_id=$2',
+        [input.organizationId, reservationId],
+      )).rows[0]!;
+      const status = compareInventoryQuantities(aggregate.active, '0.000000') > 0
+        ? compareInventoryQuantities(aggregate.consumed, '0.000000') > 0 ? 'PARTIALLY_CONSUMED' : 'ACTIVE'
+        : original.operation_type === 'EXPIRY_RELEASE' ? 'EXPIRED' : compareInventoryQuantities(aggregate.consumed, '0.000000') > 0 ? 'CONSUMED' : 'RELEASED';
+      await client.query('UPDATE inventory.reservation SET status=$3,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2', [input.organizationId, reservationId, status]);
     }
     await client.query('UPDATE inventory.operation SET status=\'REVERSED\',version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$3', [input.organizationId, input.operationId, input.expectedVersion]);
     await client.query('INSERT INTO inventory.operation_reversal (organization_id,operation_id,reversal_operation_id) VALUES ($1,$2,$3)', [input.organizationId, input.operationId, reversalOperationId]);
@@ -227,13 +279,13 @@ export class PostgresInventoryStore {
     const locationId = await this.ensureDefaultLocation(client, input.organizationId);
     const inventoryLines = lines.map((line) => ({ skuId: line.skuId, locationId, quantity: normalizeInventoryQuantity(line.quantity), unit: line.unit }));
     await this.lockBalances(client, input.organizationId, inventoryLines);
-    const shortages: { skuId: string; requested: string; available: string; unit: string }[] = [];
+    const shortages: { kind: 'DEPOSIT'; orderLineIds: string[]; skuId: string; locationId: string; requested: string; available: string; unit: string }[] = [];
     for (const line of inventoryLines) {
       const row = (await client.query<{ on_hand: string; reserved: string }>('SELECT on_hand::text,reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 FOR UPDATE', [input.organizationId, line.skuId, line.locationId])).rows[0];
       const available = row === undefined ? '0.000000' : addInventoryQuantities(row.on_hand, `-${row.reserved}`);
-      if (row === undefined || compareInventoryQuantities(available, line.quantity) < 0) shortages.push({ skuId: line.skuId, requested: line.quantity, available: available.startsWith('-') ? '0.000000' : available, unit: line.unit });
+      if (row === undefined || compareInventoryQuantities(available, line.quantity) < 0) shortages.push({ kind: 'DEPOSIT', orderLineIds: input.lines.filter((candidate) => candidate.skuId === line.skuId).map((candidate) => candidate.orderLineId), skuId: line.skuId, locationId, requested: line.quantity, available: available.startsWith('-') ? '0.000000' : available, unit: line.unit });
     }
-    if (shortages.length > 0) throw new DomainProblemError('INVENTORY_INSUFFICIENT', 409, { shortages });
+    if (shortages.length > 0) throw new DomainProblemError('INVENTORY_INSUFFICIENT', 409, { kind: 'INVENTORY_INSUFFICIENT', shortages });
     const reservationId = randomUUID();
     const operationId = randomUUID();
     await client.query('INSERT INTO inventory.reservation (id,organization_id,order_id,payment_id) VALUES ($1,$2,$3,$4)', [reservationId, input.organizationId, input.orderId, input.paymentId]);
@@ -249,10 +301,17 @@ export class PostgresInventoryStore {
     return { reservationId, operationId };
   }
 
-  /** Cross-aggregate release command owned by Inventory. Callers hold order/payment first. */
+  /** Cross-aggregate reservation command owned by Inventory. Callers hold order/payment first. */
   async releaseReservationCommand(client: PoolClient, input: InventoryReleaseCommandInput): Promise<InventoryReleaseCommandResult> {
     const operationType = input.operationType ?? 'RELEASE';
-    const nextStatus = operationType === 'EXPIRY_RELEASE' ? 'EXPIRED' : 'RELEASED';
+    return this.applyReservationCommand(client, input, operationType);
+  }
+
+  async issueReservationCommand(client: PoolClient, input: Omit<InventoryReleaseCommandInput, 'operationType' | 'reasonCode'>): Promise<InventoryReleaseCommandResult> {
+    return this.applyReservationCommand(client, input, 'ISSUE');
+  }
+
+  private async applyReservationCommand(client: PoolClient, input: InventoryReleaseCommandInput, operationType: 'RELEASE' | 'EXPIRY_RELEASE' | 'ISSUE'): Promise<InventoryReleaseCommandResult> {
     const candidate = await client.query<{ id: string; version: number; status: InventoryReservationRecord['status'] }>(
       'SELECT id,version,status FROM inventory.reservation WHERE organization_id=$1 AND id=$2',
       [input.organizationId, input.reservationId],
@@ -270,7 +329,23 @@ export class PostgresInventoryStore {
       .filter((line) => compareInventoryQuantities(line.remaining, '0') > 0);
     if (remainingLines.length === 0) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_RESERVATION', resourceId: initial.id, currentState: initial.status });
 
-    await this.lockBalances(client, input.organizationId, remainingLines.map((line) => ({ skuId: line.sku_id, locationId: line.location_id, quantity: line.remaining, unit: line.unit })));
+    const byId = new Map(remainingLines.map((line) => [line.id, line]));
+    const requested = input.lines === undefined
+      ? remainingLines.map((line) => ({ reservationLineId: line.id, quantity: line.remaining }))
+      : input.lines;
+    const seen = new Set<string>();
+    const selected = requested.map((item) => {
+      if (seen.has(item.reservationLineId)) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'lines', code: 'DUPLICATE_LINE', message: 'Reservation lines may appear only once.' }] });
+      seen.add(item.reservationLineId);
+      const line = byId.get(item.reservationLineId);
+      if (line === undefined || !/^\d+\.[0-9]{6}$/.test(item.quantity) || compareInventoryQuantities(item.quantity, line.remaining) > 0 || compareInventoryQuantities(item.quantity, '0.000000') <= 0) {
+        throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_RESERVATION', resourceId: initial.id, currentState: 'QUANTITY_UNAVAILABLE' });
+      }
+      return { ...line, requested: item.quantity };
+    });
+    if (selected.length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'lines', code: 'MIN_ITEMS', message: 'At least one reservation line is required.' }] });
+
+    await this.lockBalances(client, input.organizationId, selected.map((line) => ({ skuId: line.sku_id, locationId: line.location_id, quantity: line.requested, unit: line.unit })));
     const locked = await client.query<{ id: string; version: number; status: InventoryReservationRecord['status'] }>(
       'SELECT id,version,status FROM inventory.reservation WHERE organization_id=$1 AND id=$2 FOR UPDATE',
       [input.organizationId, input.reservationId],
@@ -280,30 +355,48 @@ export class PostgresInventoryStore {
     if (input.expectedVersion !== undefined && reservation.version !== input.expectedVersion) throw reservationVersionConflict(reservation.id, reservation.version);
     if (reservation.status !== 'ACTIVE' && reservation.status !== 'PARTIALLY_CONSUMED') throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'INVENTORY_RESERVATION', resourceId: reservation.id, currentState: reservation.status });
 
+    const preflight = await Promise.all(selected.map(async (line) => {
+      const balance = (await client.query<{ on_hand: string; reserved: string }>('SELECT on_hand::text,reserved::text FROM inventory.balance WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3 FOR UPDATE', [input.organizationId, line.sku_id, line.location_id])).rows[0];
+      const enoughReserved = balance !== undefined && compareInventoryQuantities(balance.reserved, line.requested) >= 0;
+      const enoughOnHand = balance !== undefined && compareInventoryQuantities(balance.on_hand, line.requested) >= 0;
+      if (!enoughReserved || (operationType === 'ISSUE' && !enoughOnHand)) throw new DomainProblemError('INVENTORY_INSUFFICIENT', 409, { kind: 'INVENTORY_INSUFFICIENT', shortages: [{ kind: 'RESERVATION_COMMAND', skuId: line.sku_id, locationId: line.location_id, reservationLineId: line.id, requested: line.requested, available: operationType === 'ISSUE' ? balance?.on_hand ?? '0.000000' : balance?.reserved ?? '0.000000', unit: line.unit }] });
+      return { line, balance };
+    }));
+
     const operationId = randomUUID();
     await client.query(
       'INSERT INTO inventory.operation (id,organization_id,operation_type,reason_code,note,reservation_id,actor_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
       [operationId, input.organizationId, operationType, input.reasonCode ?? null, input.note ?? null, input.reservationId, input.actorUserId],
     );
-    for (const line of remainingLines) {
-      await this.applyBalance(client, input.organizationId, { skuId: line.sku_id, locationId: line.location_id, quantity: line.remaining, unit: line.unit }, `-${line.remaining}`, false, true);
+    for (const { line, balance } of preflight.sort((left, right) => `${left.line.location_id}:${left.line.sku_id}`.localeCompare(`${right.line.location_id}:${right.line.sku_id}`))) {
+      const onHandDelta = operationType === 'ISSUE' ? `-${line.requested}` : '0.000000';
+      const reservedDelta = `-${line.requested}`;
+      const onHand = addInventoryQuantities(balance!.on_hand, onHandDelta);
+      const reserved = addInventoryQuantities(balance!.reserved, reservedDelta);
+      const available = addInventoryQuantities(onHand, `-${reserved}`);
+      const threshold = (await client.query<{ low_stock_threshold: string }>('SELECT low_stock_threshold::text FROM catalog.sku WHERE organization_id=$1 AND id=$2', [input.organizationId, line.sku_id])).rows[0]?.low_stock_threshold ?? '0.000000';
+      await client.query('UPDATE inventory.balance SET on_hand=$4::numeric,reserved=$5::numeric,below_threshold=$6,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND sku_id=$2 AND location_id=$3', [input.organizationId, line.sku_id, line.location_id, onHand, reserved, compareInventoryQuantities(available, threshold) < 0]);
+      if (operationType === 'ISSUE') await client.query('UPDATE inventory.reservation_line SET consumed_quantity=consumed_quantity+$3::numeric WHERE organization_id=$1 AND id=$2', [input.organizationId, line.id, line.requested]);
+      else await client.query('UPDATE inventory.reservation_line SET released_quantity=released_quantity+$3::numeric WHERE organization_id=$1 AND id=$2', [input.organizationId, line.id, line.requested]);
       await this.insertMovement(client, {
         organizationId: input.organizationId,
         operationId,
         reservationId: input.reservationId,
         reservationLineId: line.id,
-        line: { skuId: line.sku_id, locationId: line.location_id, quantity: line.remaining, unit: line.unit },
-        quantity: line.remaining,
+        line: { skuId: line.sku_id, locationId: line.location_id, quantity: line.requested, unit: line.unit },
+        quantity: line.requested,
         movementType: operationType,
-        onHandDelta: '0.000000',
-        reservedDelta: `-${line.remaining}`,
+        onHandDelta,
+        reservedDelta,
       });
-      await client.query('UPDATE inventory.reservation_line SET released_quantity=released_quantity+$3::numeric WHERE organization_id=$1 AND id=$2', [input.organizationId, line.id, line.remaining]);
     }
-    await client.query('UPDATE inventory.reservation SET status=$3,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$4', [input.organizationId, input.reservationId, nextStatus, reservation.version]);
-    await audit(client, input.organizationId, input.actorUserId, operationType === 'EXPIRY_RELEASE' ? 'inventory.reservation.expired' : 'inventory.reservation.released', input.reservationId, input.requestId, { operationId, reasonCode: input.reasonCode ?? null });
-    await outbox(client, input.organizationId, input.reservationId, operationType === 'EXPIRY_RELEASE' ? 'inventory.reservation.expired' : 'inventory.reservation.released', { reservationId: input.reservationId, operationId, requestId: input.requestId });
-    return { operationId, reservationId: input.reservationId, reservationVersion: reservation.version + 1, status: nextStatus, lineIds: remainingLines.map((line) => line.id) };
+    const aggregate = (await client.query<{ active: string; consumed: string; released: string }>('SELECT COALESCE(sum(active_quantity),0)::text AS active,COALESCE(sum(consumed_quantity),0)::text AS consumed,COALESCE(sum(released_quantity),0)::text AS released FROM inventory.reservation_line WHERE organization_id=$1 AND reservation_id=$2', [input.organizationId, input.reservationId])).rows[0]!;
+    const status = compareInventoryQuantities(aggregate.active, '0.000000') > 0 ? compareInventoryQuantities(aggregate.consumed, '0.000000') > 0 ? 'PARTIALLY_CONSUMED' : 'ACTIVE' : operationType === 'EXPIRY_RELEASE' ? 'EXPIRED' : operationType === 'ISSUE' ? 'CONSUMED' : 'RELEASED';
+    await client.query('UPDATE inventory.reservation SET status=$3,version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$4', [input.organizationId, input.reservationId, status, reservation.version]);
+    const action = operationType === 'ISSUE' ? 'issued' : operationType === 'EXPIRY_RELEASE' ? 'expired' : 'released';
+    await audit(client, input.organizationId, input.actorUserId, `inventory.reservation.${action}`, input.reservationId, input.requestId, { operationId, reasonCode: input.reasonCode ?? null });
+    await outbox(client, input.organizationId, input.reservationId, `inventory.reservation.${action}`, { reservationId: input.reservationId, operationId, requestId: input.requestId });
+    return { operationId, reservationId: input.reservationId, reservationVersion: reservation.version + 1, status, lineIds: selected.map((line) => line.id) };
   }
 
   async releaseReservation(client: PoolClient, input: { organizationId: string; actorUserId: string; requestId: string; reservationId: string; expectedVersion: number }): Promise<InventoryOperationRecord> {
@@ -365,7 +458,7 @@ export class PostgresInventoryStore {
     const violatesInvariant = compareInventoryQuantities(newOnHand, '0') < 0 || compareInventoryQuantities(newReserved, '0') < 0 || compareInventoryQuantities(available, '0') < 0 || (issue && compareInventoryQuantities(available, '0') < 0);
     if (violatesInvariant) {
       if (reversal) throw new DomainProblemError('REVERSAL_WOULD_VIOLATE_INVARIANT', 409, { violations: [{ skuId: line.skuId, locationId: line.locationId, onHand: newOnHand, reserved: newReserved, delta, unit: line.unit }] });
-      throw new DomainProblemError('INVENTORY_INSUFFICIENT', 409, { shortages: [{ skuId: line.skuId, requested: line.quantity, available: available.startsWith('-') ? '0.000000' : available, unit: line.unit }] });
+      throw new DomainProblemError('INVENTORY_INSUFFICIENT', 409, { kind: 'INVENTORY_INSUFFICIENT', shortages: [{ kind: 'RESERVATION_COMMAND', skuId: line.skuId, locationId: line.locationId, reservationLineId: randomUUID(), requested: line.quantity, available: available.startsWith('-') ? '0.000000' : available, unit: line.unit }] });
     }
     const oldAvailable = addInventoryQuantities(row.on_hand, `-${row.reserved}`);
     const oldBelowThreshold = row.below_threshold || compareInventoryQuantities(oldAvailable, row.low_stock_threshold) < 0;

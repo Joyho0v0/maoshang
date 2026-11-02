@@ -2,7 +2,7 @@ import { createApp } from '../../apps/api/src/main.js';
 
 describe('Fastify API entry point', () => {
   it('serves a no-store session-bound CSRF bootstrap response', async () => {
-    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
+    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: process.env.DATABASE_URL ?? 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
     await app.init();
     try {
       const response = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v1/auth/csrf' });
@@ -18,7 +18,7 @@ describe('Fastify API entry point', () => {
   });
 
   it('fails closed on command status lookup without an authenticated principal', async () => {
-    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
+    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: process.env.DATABASE_URL ?? 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
     await app.init();
     try {
       const response = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v1/commands/status', headers: { 'idempotency-key': 'key-1', 'x-command-operation': 'reviewPayment' } });
@@ -32,7 +32,7 @@ describe('Fastify API entry point', () => {
   });
 
   it('maps unknown routes and framework exceptions to RFC 9457 problems', async () => {
-    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
+    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: process.env.DATABASE_URL ?? 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
     await app.init();
     try {
       const response = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v1/does-not-exist' });
@@ -51,7 +51,7 @@ describe('Fastify API entry point', () => {
   });
 
   it('runs the real safety guard before an unsafe controller can execute', async () => {
-    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
+    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: process.env.DATABASE_URL ?? 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
     await app.init();
     try {
       const response = await app.getHttpAdapter().getInstance().inject({ method: 'POST', url: '/api/v1/auth/sessions', payload: { provider: 'LOCAL_PASSWORD' } });
@@ -64,7 +64,7 @@ describe('Fastify API entry point', () => {
   });
 
   it('rejects an invalid session DTO after CSRF and before the controller', async () => {
-    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
+    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: process.env.DATABASE_URL ?? 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
     await app.init();
     try {
       const csrfResponse = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v1/auth/csrf' });
@@ -84,7 +84,7 @@ describe('Fastify API entry point', () => {
   });
 
   it('emits the operation-declared dependency problem for a valid session request', async () => {
-    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
+    const app = await createApp({ config: { nodeEnv: 'test', databaseUrl: process.env.DATABASE_URL ?? 'postgres://localhost/test', sessionSecret: 's'.repeat(32) } });
     await app.init();
     try {
       const csrfResponse = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v1/auth/csrf' });

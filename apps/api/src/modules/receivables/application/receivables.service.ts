@@ -4,7 +4,7 @@ import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { PaymentInvariantError } from '../domain/receivables.js';
 import type { PostgresReceivablesStore, PaymentCreateInput, PaymentFilters, PaymentPage, PaymentRecord } from '../infrastructure/postgres-receivables.store.js';
 
-export interface PaymentCommandInput { action: string; reason?: string; metadata?: Record<string, unknown> }
+export interface PaymentCommandInput { action: string; reason?: string; note?: string; metadata?: Record<string, unknown> }
 
 export class ReceivablesService {
   constructor(private readonly store: PostgresReceivablesStore) {}
@@ -42,13 +42,17 @@ export class ReceivablesService {
     this.assertReview(principal);
     if (command.action !== 'APPROVE' && command.action !== 'REJECT') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'action', code: 'ENUM', message: 'Review action must be APPROVE or REJECT.' }] });
     const action = command.action as 'APPROVE' | 'REJECT';
-    return this.withPaymentInvariantHandling(principal, 'payment.review', paymentId, requestId, () => this.store.review(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, action, ...(command.reason === undefined ? {} : { reason: command.reason }) }));
+    return this.withPaymentInvariantHandling(principal, 'payment.review', paymentId, requestId, () => this.store.review(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, action, ...(command.reason === undefined ? {} : { reason: command.reason }), ...(command.note === undefined ? {} : { note: command.note }) }));
   }
 
   async reverse(principal: AuthorizationPrincipal, paymentId: string, expectedVersion: number, command: PaymentCommandInput, requestId: string, client: PoolClient): Promise<PaymentRecord> {
     this.assertReview(principal);
     if (command.action !== 'REVERSE') throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'action', code: 'ENUM', message: 'Reverse action must be REVERSE.' }] });
     return this.withPaymentInvariantHandling(principal, 'payment.reverse', paymentId, requestId, () => this.store.reverse(client, { organizationId: principal.organizationId, actorUserId: principal.userId, principal, requestId, paymentId, expectedVersion, ...(command.reason === undefined ? {} : { reason: command.reason }) }));
+  }
+
+  async assertApprovedDepositReservation(client: PoolClient, principal: AuthorizationPrincipal, paymentId: string, orderId: string): Promise<void> {
+    await this.store.assertApprovedDepositReservation(client, { organizationId: principal.organizationId, paymentId, orderId, principal });
   }
 
   private async withPaymentInvariantHandling<T>(principal: AuthorizationPrincipal, action: string, paymentId: string, requestId: string, work: () => Promise<T>): Promise<T> {

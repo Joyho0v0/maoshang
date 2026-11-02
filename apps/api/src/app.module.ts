@@ -132,8 +132,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     },
     {
       provide: OrdersService,
-      useFactory: (store: PostgresOrdersStore) => new OrdersService(store),
-      inject: [PostgresOrdersStore],
+      useFactory: (store: PostgresOrdersStore, inventory: InventoryService) => new OrdersService(store, inventory),
+      inject: [PostgresOrdersStore, InventoryService],
     },
     {
       provide: PostgresInventoryStore,
