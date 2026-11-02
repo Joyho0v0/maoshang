@@ -1,5 +1,5 @@
 import type { OutboxEvent } from './worker.js';
-import type { InventoryLifecycleObservabilityStore } from '../../api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
+import type { InventoryLifecycleObservabilityStore, LifecycleAlertDeliveryClaim } from '../../api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
 
 export interface InventoryLifecycleAlertSink {
   deliver(event: OutboxEvent): Promise<void>;
@@ -11,6 +11,15 @@ export class AlertSinkUnavailableError extends Error {
   constructor() {
     super('Inventory lifecycle alert sink is not configured.');
     this.name = 'AlertSinkUnavailableError';
+  }
+}
+
+export class AlertDeliveryNotReadyError extends Error {
+  readonly code = 'ALERT_DELIVERY_NOT_READY' as const;
+
+  constructor() {
+    super('Inventory lifecycle alert delivery is not ready for acknowledgement.');
+    this.name = 'AlertDeliveryNotReadyError';
   }
 }
 
@@ -37,12 +46,13 @@ export class InventoryLifecycleAlertProcessor {
     const eventId = event.payload.alertEventId;
     if (typeof eventId !== 'string') throw new AlertSinkUnavailableError();
     if (this.delivery !== undefined) {
-      if (!(await this.delivery.beginAlertDelivery(eventId))) return;
+      const claim: LifecycleAlertDeliveryClaim | undefined = await this.delivery.beginAlertDelivery(eventId);
+      if (claim === undefined) throw new AlertDeliveryNotReadyError();
       try {
         await this.sink.deliver(event);
-        await this.delivery.markAlertDeliveryPublished(eventId);
+        await this.delivery.markAlertDeliveryPublished(eventId, claim.ownerToken);
       } catch (error) {
-        await this.delivery.markAlertDeliveryFailed(eventId, error);
+        await this.delivery.markAlertDeliveryFailed(eventId, error, claim.ownerToken).catch(() => undefined);
         throw error;
       }
       return;

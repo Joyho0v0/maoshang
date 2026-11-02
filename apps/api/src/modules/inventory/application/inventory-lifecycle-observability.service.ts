@@ -4,6 +4,10 @@ import { AuthorizationDeniedError, type AuthorizationPrincipal } from '../../ide
 export type LifecycleRunKind = 'EXPIRY' | 'RECONCILIATION';
 export type LifecycleRunStatus = 'RUNNING' | 'SUCCEEDED' | 'UNHEALTHY' | 'FAILED';
 export type LifecycleAlertDeliveryStatus = 'PENDING' | 'CLAIMED' | 'PUBLISHED' | 'FAILED';
+export interface LifecycleAlertDeliveryClaim {
+  eventId: string;
+  ownerToken: Buffer;
+}
 export type LifecycleFailureCode =
   | 'SERVICE_PRINCIPAL_MISSING'
   | 'SERVICE_PRINCIPAL_DISABLED'
@@ -170,9 +174,9 @@ export interface InventoryLifecycleObservabilityStore {
   recordReconciliationBatch(client: PoolClient, claim: LifecycleRunClaim, input: LifecycleReconciliationBatchInput): Promise<void>;
   heartbeat(claim: LifecycleRunClaim): Promise<void>;
   finishRun(input: LifecycleFinishInput): Promise<void>;
-  beginAlertDelivery(eventId: string): Promise<boolean>;
-  markAlertDeliveryPublished(eventId: string): Promise<void>;
-  markAlertDeliveryFailed(eventId: string, error: unknown): Promise<void>;
+  beginAlertDelivery(eventId: string): Promise<LifecycleAlertDeliveryClaim | undefined>;
+  markAlertDeliveryPublished(eventId: string, ownerToken: Buffer): Promise<void>;
+  markAlertDeliveryFailed(eventId: string, error: unknown, ownerToken: Buffer): Promise<void>;
   retain(input: { organizationId?: string; mismatchDays: number; terminalDays: number; limit: number }): Promise<{ mismatches: number; runs: number }>;
   getState(organizationId: string, runKind: LifecycleRunKind): Promise<LifecycleRunStateView | undefined>;
   listRuns(input: { organizationId: string; runKind?: LifecycleRunKind; limit: number; after?: { startedAt: string; id: string } }): Promise<readonly LifecycleRunView[]>;
@@ -213,6 +217,15 @@ export class LifecycleRunFinalizationConflictError extends Error {
   constructor() {
     super('The lifecycle run already has a different terminal result.');
     this.name = 'LifecycleRunFinalizationConflictError';
+  }
+}
+
+export class LifecycleAlertDeliveryOwnershipLostError extends Error {
+  readonly code = 'LIFECYCLE_ALERT_DELIVERY_OWNERSHIP_LOST' as const;
+
+  constructor() {
+    super('The lifecycle alert delivery lease is no longer owned.');
+    this.name = 'LifecycleAlertDeliveryOwnershipLostError';
   }
 }
 

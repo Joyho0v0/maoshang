@@ -52,9 +52,9 @@ describe('inventory lifecycle observability application boundary', () => {
   it('fences durable alert delivery and records failed attempts before retry', async () => {
     const delivered: string[] = [];
     const delivery = {
-      beginAlertDelivery: async () => true,
-      markAlertDeliveryPublished: async (id: string) => { delivered.push(`published:${id}`); },
-      markAlertDeliveryFailed: async (id: string) => { delivered.push(`failed:${id}`); },
+      beginAlertDelivery: async () => ({ eventId: 'alert-2', ownerToken: Buffer.alloc(32, 7) }),
+      markAlertDeliveryPublished: async (id: string, token: Buffer) => { expect(token).toEqual(Buffer.alloc(32, 7)); delivered.push(`published:${id}`); },
+      markAlertDeliveryFailed: async (id: string, _error: unknown, token: Buffer) => { expect(token).toEqual(Buffer.alloc(32, 7)); delivered.push(`failed:${id}`); },
     };
     const event = { id: 'event-2', topic: 'inventory.lifecycle.alert.opened', payload: { alertEventId: 'alert-2' } };
     const processor = new InventoryLifecycleAlertProcessor(new ControlledInventoryLifecycleAlertSink(), delivery);
@@ -65,5 +65,15 @@ describe('inventory lifecycle observability application boundary', () => {
     await expect(failedProcessor.process(event)).rejects.toThrow('sink down');
     expect(delivered).toEqual(['published:alert-2', 'failed:alert-2']);
     await expect(processor.process({ ...event, payload: {} })).rejects.toMatchObject({ code: 'ALERT_SINK_UNAVAILABLE' });
+  });
+
+  it('does not acknowledge an alert while durable delivery is in backoff', async () => {
+    const delivery = {
+      beginAlertDelivery: async () => undefined,
+      markAlertDeliveryPublished: async () => undefined,
+      markAlertDeliveryFailed: async () => undefined,
+    };
+    const processor = new InventoryLifecycleAlertProcessor(new ControlledInventoryLifecycleAlertSink(), delivery);
+    await expect(processor.process({ id: 'event-3', topic: 'inventory.lifecycle.alert.reminder', payload: { alertEventId: 'alert-3' } })).rejects.toMatchObject({ code: 'ALERT_DELIVERY_NOT_READY' });
   });
 });

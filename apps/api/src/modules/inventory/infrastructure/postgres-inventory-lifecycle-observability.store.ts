@@ -2,10 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import {
   LifecycleRunAlreadyRunningError,
+  LifecycleAlertDeliveryOwnershipLostError,
   LifecycleRunFinalizationConflictError,
   LifecycleRunReplayConflictError,
   LifecycleRunOwnershipLostError,
   type ExpiryBatchInput,
+  type LifecycleAlertDeliveryClaim,
   type InventoryLifecycleObservabilityStore,
   type LifecycleBeginInput,
   type LifecycleDiscoveryFailureInput,
@@ -146,6 +148,7 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
       await this.ensureState(client, input.organizationId, input.runKind);
       const runId = randomUUID();
       await client.query(`INSERT INTO inventory.lifecycle_run (id,organization_id,run_kind,worker_run_id,request_id,observed_service_principal_id,status,failure_code,details,started_at,completed_at) VALUES ($1,$2,$3,$4,$5,$6,'FAILED',$7,$8::jsonb,clock_timestamp(),clock_timestamp())`, [runId, input.organizationId, input.runKind, input.workerRunId, input.requestId, input.observedServicePrincipalId ?? null, input.failureCode, JSON.stringify(input.details ?? {})]);
+      await this.insertFailureBatch(client, { organizationId: input.organizationId, runId, runKind: input.runKind }, input.failureCode);
       await this.updateFailureState(client, input.organizationId, input.runKind, input.failureCode, false);
       await this.openIncident(client, { organizationId: input.organizationId, runId, runKind: input.runKind, requestId: input.requestId, workerRunId: input.workerRunId, failureCode: input.failureCode });
     });
@@ -186,11 +189,18 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
       const state = (await client.query<{ active_run_id: string | null; claim_owner_token: Buffer | null; claim_expires_at: DateLike | null }>(`SELECT active_run_id,claim_owner_token,claim_expires_at FROM inventory.lifecycle_run_state WHERE organization_id=$1 AND run_kind=$2 FOR UPDATE`, [input.claim.organizationId, input.claim.runKind])).rows[0];
       if (state?.active_run_id !== input.claim.runId || !buffersEqual(state.claim_owner_token, input.claim.ownerToken) || state.claim_expires_at === null || new Date(state.claim_expires_at).getTime() <= Date.now()) throw new LifecycleRunOwnershipLostError();
       if (input.status === 'SUCCEEDED' && input.failureCode !== undefined) throw new LifecycleRunFinalizationConflictError();
-      const batchSummary = (await client.query<{ failed_count: string; unhealthy_count: string }>(`SELECT count(*) FILTER (WHERE status='FAILED')::text AS failed_count,count(*) FILTER (WHERE status='UNHEALTHY')::text AS unhealthy_count FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2`, [input.claim.organizationId, input.claim.runId])).rows[0]!;
-      const failedCount = Number(batchSummary.failed_count);
-      const unhealthyCount = Number(batchSummary.unhealthy_count);
-      const status = input.status === 'SUCCEEDED' && failedCount > 0 ? 'FAILED' : input.status === 'SUCCEEDED' && unhealthyCount > 0 ? 'UNHEALTHY' : input.status;
-      const failureCode = status === 'SUCCEEDED' ? null : (input.failureCode ?? defaultFailureCode(input.claim.runKind, status));
+      let batches = (await client.query<{ status: 'SUCCEEDED' | 'UNHEALTHY' | 'FAILED'; failure_code: LifecycleFailureCode | null }>(`SELECT status,failure_code FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2 ORDER BY sequence FOR UPDATE`, [input.claim.organizationId, input.claim.runId])).rows;
+      if (batches.length === 0) {
+        if (input.status !== 'FAILED') throw new LifecycleRunFinalizationConflictError();
+        const failureCode = input.failureCode ?? defaultFailureCode(input.claim.runKind, 'FAILED');
+        await this.insertFailureBatch(client, { organizationId: input.claim.organizationId, runId: input.claim.runId, runKind: input.claim.runKind }, failureCode);
+        batches = (await client.query<{ status: 'SUCCEEDED' | 'UNHEALTHY' | 'FAILED'; failure_code: LifecycleFailureCode | null }>(`SELECT status,failure_code FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2 ORDER BY sequence FOR UPDATE`, [input.claim.organizationId, input.claim.runId])).rows;
+      }
+      const failedBatches = batches.filter((batch) => batch.status === 'FAILED');
+      const unhealthyBatches = batches.filter((batch) => batch.status === 'UNHEALTHY');
+      const status: Exclude<LifecycleRunStatus, 'RUNNING'> = failedBatches.length > 0 ? 'FAILED' : unhealthyBatches.length > 0 ? 'UNHEALTHY' : 'SUCCEEDED';
+      const failureCode = status === 'SUCCEEDED' ? null : status === 'UNHEALTHY' ? 'RECONCILIATION_MISMATCH' : failedBatches[0]?.failure_code ?? null;
+      if (status !== input.status || (input.failureCode !== undefined && input.failureCode !== failureCode) || (status !== 'SUCCEEDED' && failureCode === null)) throw new LifecycleRunFinalizationConflictError();
       await client.query(`UPDATE inventory.lifecycle_run SET status=$3,failure_code=$4,details=details || $5::jsonb,completed_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND status='RUNNING'`, [input.claim.organizationId, input.claim.runId, status, failureCode, JSON.stringify(input.details ?? {})]);
       if (status === 'SUCCEEDED') {
         await client.query(`UPDATE inventory.lifecycle_run_state SET active_run_id=NULL,claim_owner_token=NULL,claim_expires_at=NULL,consecutive_failure_count=0,last_success_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE organization_id=$1 AND run_kind=$2`, [input.claim.organizationId, input.claim.runKind]);
@@ -204,18 +214,21 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
     });
   }
 
-  async beginAlertDelivery(eventId: string): Promise<boolean> {
-    const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='CLAIMED',delivery_attempts=delivery_attempts+1,delivery_claimed_at=clock_timestamp(),delivery_claim_owner_token=$2,delivery_claim_expires_at=clock_timestamp()+interval '30 seconds',last_delivery_error=NULL WHERE id=$1 AND (delivery_status IN ('PENDING','FAILED') AND (next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp()) OR delivery_status='CLAIMED' AND delivery_claim_expires_at <= clock_timestamp())`, [eventId, randomBytes(32)]);
-    return result.rowCount === 1;
+  async beginAlertDelivery(eventId: string): Promise<LifecycleAlertDeliveryClaim | undefined> {
+    const ownerToken = randomBytes(32);
+    const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='CLAIMED',delivery_attempts=delivery_attempts+1,delivery_claimed_at=clock_timestamp(),delivery_claim_owner_token=$2,delivery_claim_expires_at=clock_timestamp()+interval '30 seconds',last_delivery_error=NULL,next_attempt_at=NULL WHERE id=$1 AND ((delivery_status IN ('PENDING','FAILED') AND (next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp())) OR (delivery_status='CLAIMED' AND delivery_claim_expires_at <= clock_timestamp()))`, [eventId, ownerToken]);
+    return result.rowCount === 1 ? { eventId, ownerToken } : undefined;
   }
 
-  async markAlertDeliveryPublished(eventId: string): Promise<void> {
-    await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='PUBLISHED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=clock_timestamp(),next_attempt_at=NULL WHERE id=$1 AND delivery_status='CLAIMED'`, [eventId]);
+  async markAlertDeliveryPublished(eventId: string, ownerToken: Buffer): Promise<void> {
+    const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='PUBLISHED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=clock_timestamp(),next_attempt_at=NULL WHERE id=$1 AND delivery_status='CLAIMED' AND delivery_claim_owner_token=$2`, [eventId, ownerToken]);
+    if (result.rowCount !== 1) throw new LifecycleAlertDeliveryOwnershipLostError();
   }
 
-  async markAlertDeliveryFailed(eventId: string, error: unknown): Promise<void> {
+  async markAlertDeliveryFailed(eventId: string, error: unknown, ownerToken: Buffer): Promise<void> {
     const message = error instanceof Error ? error.message.slice(0, 512) : 'alert delivery failed';
-    await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,last_delivery_error=$2,next_attempt_at=clock_timestamp()+interval '60 seconds' WHERE id=$1 AND delivery_status='CLAIMED'`, [eventId, message]);
+    const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,last_delivery_error=$2,next_attempt_at=clock_timestamp()+interval '60 seconds',published_at=NULL WHERE id=$1 AND delivery_status='CLAIMED' AND delivery_claim_owner_token=$3`, [eventId, message, ownerToken]);
+    if (result.rowCount !== 1) throw new LifecycleAlertDeliveryOwnershipLostError();
   }
 
   async retain(input: { organizationId?: string; mismatchDays: number; terminalDays: number; limit: number }): Promise<{ mismatches: number; runs: number }> {
@@ -225,7 +238,7 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
       const orgClause = input.organizationId === undefined ? '' : ' AND organization_id=$3';
       const mismatchParams: unknown[] = [input.mismatchDays, input.limit];
       if (input.organizationId !== undefined) mismatchParams.push(input.organizationId);
-      const mismatch = await client.query(`WITH doomed AS (SELECT organization_id,run_id,balance_id FROM inventory.lifecycle_reconciliation_mismatch WHERE observed_at < clock_timestamp() - ($1::int * interval '1 day')${orgClause} ORDER BY observed_at,balance_id LIMIT $2) DELETE FROM inventory.lifecycle_reconciliation_mismatch m USING doomed d WHERE m.organization_id=d.organization_id AND m.run_id=d.run_id AND m.balance_id=d.balance_id`, mismatchParams);
+      const mismatch = await client.query(`WITH doomed AS (SELECT m.organization_id,m.run_id,m.balance_id FROM inventory.lifecycle_reconciliation_mismatch m JOIN inventory.lifecycle_run r ON r.organization_id=m.organization_id AND r.id=m.run_id WHERE r.status <> 'RUNNING' AND r.completed_at IS NOT NULL AND m.observed_at < clock_timestamp() - ($1::int * interval '1 day')${orgClause.replaceAll('organization_id', 'm.organization_id')} ORDER BY m.observed_at,m.balance_id FOR UPDATE OF m SKIP LOCKED LIMIT $2) DELETE FROM inventory.lifecycle_reconciliation_mismatch m USING doomed d WHERE m.organization_id=d.organization_id AND m.run_id=d.run_id AND m.balance_id=d.balance_id`, mismatchParams);
       const alertParams: unknown[] = [input.terminalDays, input.limit];
       if (input.organizationId !== undefined) alertParams.push(input.organizationId);
       const incidents = await client.query<{ id: string }>(
@@ -304,6 +317,14 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
 
   private async ensureState(client: PoolClient, organizationId: string, runKind: LifecycleRunKind): Promise<void> {
     await client.query(`INSERT INTO inventory.lifecycle_run_state (organization_id,run_kind) VALUES ($1,$2) ON CONFLICT (organization_id,run_kind) DO NOTHING`, [organizationId, runKind]);
+  }
+
+  private async insertFailureBatch(client: PoolClient, input: { organizationId: string; runId: string; runKind: LifecycleRunKind }, failureCode: LifecycleFailureCode): Promise<void> {
+    if (input.runKind === 'EXPIRY') {
+      await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,examined,released,skipped,failure_code,started_at,completed_at) VALUES ($1,$2,$3,$4,1,'FAILED',0,0,0,$5,clock_timestamp(),clock_timestamp())`, [randomUUID(), input.organizationId, input.runId, input.runKind, failureCode]);
+      return;
+    }
+    await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,checked,mismatch_count,full_mismatch_count,details_truncated,failure_code,started_at,completed_at) VALUES ($1,$2,$3,$4,1,'FAILED',0,0,0,false,$5,clock_timestamp(),clock_timestamp())`, [randomUUID(), input.organizationId, input.runId, input.runKind, failureCode]);
   }
 
   private async nextBatchSequence(client: PoolClient, claim: LifecycleRunClaim): Promise<number> {
