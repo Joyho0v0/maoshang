@@ -327,15 +327,20 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
   }
 
   private async insertFailureBatch(client: PoolClient, input: { organizationId: string; runId: string; runKind: LifecycleRunKind }, failureCode: LifecycleFailureCode): Promise<void> {
+    const sequence = await this.nextBatchSequenceForRun(client, input.organizationId, input.runId);
     if (input.runKind === 'EXPIRY') {
-      await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,examined,released,skipped,failure_code,started_at,completed_at) VALUES ($1,$2,$3,$4,1,'FAILED',0,0,0,$5,clock_timestamp(),clock_timestamp())`, [randomUUID(), input.organizationId, input.runId, input.runKind, failureCode]);
+      await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,examined,released,skipped,failure_code,started_at,completed_at) VALUES ($1,$2,$3,$4,$5,'FAILED',0,0,0,$6,clock_timestamp(),clock_timestamp())`, [randomUUID(), input.organizationId, input.runId, input.runKind, sequence, failureCode]);
       return;
     }
-    await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,checked,mismatch_count,full_mismatch_count,details_truncated,failure_code,started_at,completed_at) VALUES ($1,$2,$3,$4,1,'FAILED',0,0,0,false,$5,clock_timestamp(),clock_timestamp())`, [randomUUID(), input.organizationId, input.runId, input.runKind, failureCode]);
+    await client.query(`INSERT INTO inventory.lifecycle_run_batch (id,organization_id,run_id,run_kind,sequence,status,checked,mismatch_count,full_mismatch_count,details_truncated,failure_code,started_at,completed_at) VALUES ($1,$2,$3,$4,$5,'FAILED',0,0,0,false,$6,clock_timestamp(),clock_timestamp())`, [randomUUID(), input.organizationId, input.runId, input.runKind, sequence, failureCode]);
   }
 
   private async nextBatchSequence(client: PoolClient, claim: LifecycleRunClaim): Promise<number> {
-    const row = (await client.query<{ next_sequence: number }>(`SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2`, [claim.organizationId, claim.runId])).rows[0]!;
+    return this.nextBatchSequenceForRun(client, claim.organizationId, claim.runId);
+  }
+
+  private async nextBatchSequenceForRun(client: PoolClient, organizationId: string, runId: string): Promise<number> {
+    const row = (await client.query<{ next_sequence: number }>(`SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2`, [organizationId, runId])).rows[0]!;
     return Number(row.next_sequence);
   }
 

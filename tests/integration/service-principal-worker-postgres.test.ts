@@ -13,6 +13,59 @@ import { OutboxWorker } from '../../apps/worker/src/worker.js';
 import { DisabledInventoryLifecycleAlertSink, InventoryLifecycleAlertProcessor } from '../../apps/worker/src/inventory-lifecycle-alert-processor.js';
 
 describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () => {
+  it.skipIf(process.env.DATABASE_URL === undefined)('takes over stale runs with an existing batch for both lifecycle kinds', async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (databaseUrl === undefined) return;
+    const pool = new pg.Pool({ connectionString: databaseUrl, max: 6 });
+    const organizationId = '00000000-0000-4000-8000-000000000b11';
+    await pool.query('INSERT INTO org.organization (id,code,name) VALUES ($1,\'STALE-BATCH\',\'STALE-BATCH\')', [organizationId]);
+    try {
+      const principal = (await pool.query<{ id: string }>('SELECT id FROM iam.service_principal WHERE organization_id=$1 AND service_code=\'INVENTORY_LIFECYCLE_WORKER\'', [organizationId])).rows[0];
+      expect(principal?.id).toBeDefined();
+      const observability = new PostgresInventoryLifecycleObservabilityStore(pool);
+      const recordBatch = async (claim: LifecycleRunClaim): Promise<void> => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          if (claim.runKind === 'EXPIRY') {
+            await observability.recordExpiryBatch(client, claim, { examined: 1, released: 0, skipped: 1 });
+          } else {
+            await observability.recordReconciliationBatch(client, claim, { checked: 0, fullMismatchCount: 0, mismatches: [] });
+          }
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+      };
+
+      for (const runKind of ['EXPIRY', 'RECONCILIATION'] as const) {
+        const staleInput = { organizationId, runKind, workerRunId: randomUUID(), requestId: randomUUID(), servicePrincipalId: principal!.id };
+        const stale = await observability.beginRun(staleInput);
+        if ('replayed' in stale) throw new Error('expected a fresh stale batch claim');
+        await recordBatch(stale);
+        await pool.query('UPDATE inventory.lifecycle_run_state SET claim_expires_at=clock_timestamp()-interval \'1 second\' WHERE organization_id=$1 AND run_kind=$2 AND active_run_id=$3', [organizationId, runKind, stale.runId]);
+
+        const replacement = await observability.beginRun({ ...staleInput, workerRunId: randomUUID(), requestId: randomUUID() });
+        if ('replayed' in replacement) throw new Error('expected stale batch replacement claim');
+        await expect(pool.query<{ status: string; failure_code: string | null; sequence: number }>(`SELECT r.status,r.failure_code,b.sequence FROM inventory.lifecycle_run r JOIN inventory.lifecycle_run_batch b ON b.organization_id=r.organization_id AND b.run_id=r.id WHERE r.id=$1 ORDER BY b.sequence DESC LIMIT 1`, [stale.runId])).resolves.toMatchObject({ rows: [{ status: 'FAILED', failure_code: 'LEASE_EXPIRED', sequence: 2 }] });
+        await expect(pool.query<{ active_run_id: string }>('SELECT active_run_id FROM inventory.lifecycle_run_state WHERE organization_id=$1 AND run_kind=$2', [organizationId, runKind])).resolves.toMatchObject({ rows: [{ active_run_id: replacement.runId }] });
+        await expect(pool.query<{ count: string }>(`SELECT count(*)::text AS count FROM inventory.lifecycle_alert_incident WHERE organization_id=$1 AND alert_type='STALE_LEASE' AND subject_key=$2`, [organizationId, `${runKind.toLowerCase()}:STALE_LEASE`])).resolves.toMatchObject({ rows: [{ count: '1' }] });
+        const replay = await observability.beginRun(staleInput);
+        expect(replay).toEqual(expect.objectContaining({ replayed: true, runId: stale.runId, status: 'FAILED', failureCode: 'LEASE_EXPIRED' }));
+        await expect(pool.query<{ count: string }>('SELECT count(*)::text AS count FROM inventory.lifecycle_run_batch WHERE organization_id=$1 AND run_id=$2', [organizationId, stale.runId])).resolves.toMatchObject({ rows: [{ count: '2' }] });
+        await expect(pool.query<{ count: string }>(`SELECT count(*)::text AS count FROM inventory.lifecycle_alert_incident WHERE organization_id=$1 AND alert_type='STALE_LEASE' AND subject_key=$2`, [organizationId, `${runKind.toLowerCase()}:STALE_LEASE`])).resolves.toMatchObject({ rows: [{ count: '1' }] });
+
+        await recordBatch(replacement);
+        await observability.finishRun({ claim: replacement, status: 'SUCCEEDED' });
+      }
+    } finally {
+      await pool.end();
+    }
+  });
+
   it.skipIf(process.env.DATABASE_URL === undefined)('runs a real discovered worker round without human actors and isolates bad tenants', async () => {
     const databaseUrl = process.env.DATABASE_URL;
     if (databaseUrl === undefined) return;
@@ -259,7 +312,7 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       await pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',delivery_attempts=GREATEST(delivery_attempts,1),last_delivery_error='backoff',next_attempt_at=clock_timestamp()+interval '1 hour',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,published_at=NULL WHERE id=$1`, [deferredEvent.id]);
       await pool.query(`UPDATE integration.outbox_event SET status='PUBLISHED',published_at=clock_timestamp(),available_at=clock_timestamp()+interval '1 day',claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE organization_id = ANY($1::uuid[]) AND id <> $2`, [[readyOrg, disabledOrg, missingOrg], (await pool.query<{ outbox_event_id: string }>('SELECT outbox_event_id FROM inventory.lifecycle_alert_event WHERE id=$1', [deferredEvent.id])).rows[0]!.outbox_event_id]);
       const deferredOutboxId = (await pool.query<{ outbox_event_id: string }>('SELECT outbox_event_id FROM inventory.lifecycle_alert_event WHERE id=$1', [deferredEvent.id])).rows[0]!.outbox_event_id!;
-      await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp(),last_error_code=NULL WHERE id=$1`, [deferredOutboxId]);
+      await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp(),published_at=NULL,last_error_code=NULL,claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE id=$1`, [deferredOutboxId]);
       const deferredWorker = new OutboxWorker(new PostgresOutboxSource(pool), { publish: (event) => new InventoryLifecycleAlertProcessor(new DisabledInventoryLifecycleAlertSink(), observability).process(event) });
       for (let attempt = 0; attempt < 6; attempt += 1) {
         await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp(),attempts=0,claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE id=$1`, [deferredOutboxId]);
