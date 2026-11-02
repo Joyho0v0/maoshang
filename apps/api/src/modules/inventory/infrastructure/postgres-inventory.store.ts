@@ -292,8 +292,14 @@ export class PostgresInventoryStore {
       // Legacy v1 order items predate catalog standardization metadata and
       // carry NULL. Keep that compatibility path while rejecting an explicit
       // SIMPLE/NONE classification from quantity-bearing reservation logic.
-      if (line.standardizationMode !== null && line.standardizationMode !== 'STRICT') {
-        if (input.v2 === true) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'SKU', resourceId: line.skuId, currentState: line.standardizationMode });
+      if (line.standardizationMode !== 'STRICT') {
+        if (input.v2 === true) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'SKU', resourceId: line.skuId, currentState: line.standardizationMode ?? 'UNCLASSIFIED' });
+        if (line.standardizationMode === null) {
+          // Legacy v1 order items may still carry NULL standardization metadata.
+          // Preserve that compatibility path while keeping v2 fail-closed.
+          bySku.set(line.skuId, { ...line });
+          continue;
+        }
         throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 409);
       }
       const existing = bySku.get(line.skuId);

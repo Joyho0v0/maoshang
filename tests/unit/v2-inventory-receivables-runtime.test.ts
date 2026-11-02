@@ -121,6 +121,27 @@ describe('Gate 4 v2 inventory and receivables route surface', () => {
     expect(client.query).not.toHaveBeenCalled();
   });
 
+  it('rejects legacy-null deposit rows only on the v2 path', async () => {
+    const skuId = '00000000-0000-4000-8000-000000000929';
+    const input = {
+      organizationId: '00000000-0000-4000-8000-000000000924',
+      actorUserId: '00000000-0000-4000-8000-000000000923',
+      requestId: '00000000-0000-4000-8000-000000000922',
+      orderId: '00000000-0000-4000-8000-000000000925',
+      paymentId: '00000000-0000-4000-8000-000000000926',
+      lines: [{ orderLineId: '00000000-0000-4000-8000-000000000927', skuId, quantity: '1.000000', unit: 'PCS', standardizationMode: null }],
+    } as const;
+    const store = new PostgresInventoryStore({} as never);
+    const v2Client = { query: vi.fn() };
+    await expect(store.reserveDeposit(v2Client as never, { ...input, v2: true })).rejects.toMatchObject({ code: 'STATE_CONFLICT', meta: { resourceType: 'SKU', resourceId: skuId, currentState: 'UNCLASSIFIED' } });
+    expect(v2Client.query).not.toHaveBeenCalled();
+
+    const legacyError = new Error('legacy-v1-query-reached');
+    const v1Client = { query: vi.fn().mockRejectedValue(legacyError) };
+    await expect(store.reserveDeposit(v1Client as never, input)).rejects.toBe(legacyError);
+    expect(v1Client.query).toHaveBeenCalledTimes(1);
+  });
+
   it('requires an explicit Inventory grant and intersects it with Order visibility', () => {
     const groupA = '00000000-0000-4000-8000-000000000926';
     const groupB = '00000000-0000-4000-8000-000000000927';

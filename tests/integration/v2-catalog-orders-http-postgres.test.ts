@@ -628,7 +628,8 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     expect(paymentFactsAfter).toEqual(paymentFactsBefore);
 
     const unsupportedDepositFacts = async (): Promise<{ reservations: number; operations: number; movements: number; audits: number; outbox: number }> => (await database.query<{ reservations: number; operations: number; movements: number; audits: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM inventory.reservation WHERE organization_id=$1) AS reservations,(SELECT count(*)::int FROM inventory.operation WHERE organization_id=$1) AS operations,(SELECT count(*)::int FROM inventory.movement WHERE organization_id=$1) AS movements,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audits,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox`, [organizationId])).rows[0]!;
-    const assertUnsupportedDeposit = async (skuId: string, mode: 'SIMPLE' | 'NONE', keySuffix: string): Promise<void> => {
+    const assertUnsupportedDeposit = async (skuId: string, mode: 'SIMPLE' | 'NONE' | 'UNCLASSIFIED', keySuffix: string): Promise<void> => {
+      if (mode === 'UNCLASSIFIED') await database.query('UPDATE catalog.sku SET standardization_mode=\'STRICT\' WHERE organization_id=$1 AND id=$2', [organizationId, skuId]);
       const policy = await http.inject({
         method: 'PATCH',
         url: `/api/v2/skus/${skuId}`,
@@ -644,6 +645,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       });
       expect(order.statusCode, JSON.stringify(order.json())).toBe(201);
       const orderId = order.json().id as string;
+      if (mode === 'UNCLASSIFIED') await database.query('UPDATE catalog.sku SET standardization_mode=NULL WHERE organization_id=$1 AND id=$2', [organizationId, skuId]);
       for (const [toStage, key, version] of [['QUOTING', `v2-unsupported-order-quoting-${keySuffix}`, 1], ['QUOTE_FOLLOW_UP', `v2-unsupported-order-follow-up-${keySuffix}`, 2], ['DEPOSIT_PENDING', `v2-unsupported-order-deposit-pending-${keySuffix}`, 3] as const]) {
         const transition = await http.inject({ method: 'POST', url: `/api/v2/orders/${orderId}/transitions`, headers: { ...mutationHeaders, 'idempotency-key': key, 'if-match': `"v${version}"` }, payload: { action: 'ADVANCE', toStage } });
         expect(transition.statusCode, JSON.stringify(transition.json())).toBe(200);
@@ -651,15 +653,15 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
       const payment = await http.inject({
         method: 'POST',
         url: '/api/v2/payments',
-        headers: { ...mutationHeaders, 'x-request-id': `00000000-0000-4000-8000-${keySuffix === 'simple' ? '000000000735' : '000000000736'}`, 'idempotency-key': `v2-unsupported-payment-${keySuffix}` },
+        headers: { ...mutationHeaders, 'x-request-id': `00000000-0000-4000-8000-${keySuffix === 'simple' ? '000000000735' : keySuffix === 'none' ? '000000000736' : '000000000746'}`, 'idempotency-key': `v2-unsupported-payment-${keySuffix}` },
         payload: { orderId, paymentType: 'DEPOSIT', amount: '1.0000', currency: 'USD', method: 'BANK_TRANSFER' },
       });
       expect(payment.statusCode, JSON.stringify(payment.json())).toBe(201);
       const paymentId = payment.json().id as string;
-      const submit = await http.inject({ method: 'POST', url: `/api/v2/payments/${paymentId}/submit-review`, headers: { ...mutationHeaders, 'x-request-id': `00000000-0000-4000-8000-${keySuffix === 'simple' ? '000000000737' : '000000000738'}`, 'idempotency-key': `v2-unsupported-submit-${keySuffix}`, 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
+      const submit = await http.inject({ method: 'POST', url: `/api/v2/payments/${paymentId}/submit-review`, headers: { ...mutationHeaders, 'x-request-id': `00000000-0000-4000-8000-${keySuffix === 'simple' ? '000000000737' : keySuffix === 'none' ? '000000000738' : '000000000747'}`, 'idempotency-key': `v2-unsupported-submit-${keySuffix}`, 'if-match': '"v1"' }, payload: { action: 'SUBMIT_REVIEW' } });
       expect(submit.statusCode, JSON.stringify(submit.json())).toBe(200);
       const before = await unsupportedDepositFacts();
-      const approveRequest = { method: 'POST' as const, url: `/api/v2/payments/${paymentId}/review`, headers: { cookie: actorBCookie, 'x-csrf-token': actorBCsrfToken, 'x-request-id': `00000000-0000-4000-8000-${keySuffix === 'simple' ? '000000000739' : '000000000740'}`, 'idempotency-key': `v2-unsupported-approve-${keySuffix}`, 'if-match': '"v2"' }, payload: { action: 'APPROVE', note: `Unsupported ${mode} approval` } };
+      const approveRequest = { method: 'POST' as const, url: `/api/v2/payments/${paymentId}/review`, headers: { cookie: actorBCookie, 'x-csrf-token': actorBCsrfToken, 'x-request-id': `00000000-0000-4000-8000-${keySuffix === 'simple' ? '000000000739' : keySuffix === 'none' ? '000000000740' : '000000000748'}`, 'idempotency-key': `v2-unsupported-approve-${keySuffix}`, 'if-match': '"v2"' }, payload: { action: 'APPROVE', note: `Unsupported ${mode} approval` } };
       const approve = await http.inject(approveRequest);
       expect(approve.statusCode, JSON.stringify(approve.json())).toBe(409);
       expect(approve.json()).toMatchObject({ status: 409, code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'SKU', resourceId: skuId, currentState: mode } });
@@ -672,6 +674,7 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     };
     await assertUnsupportedDeposit(simpleSku.json().id as string, 'SIMPLE', 'simple');
     await assertUnsupportedDeposit(noneSku.json().id as string, 'NONE', 'none');
+    await assertUnsupportedDeposit(unclassifiedSkuId, 'UNCLASSIFIED', 'unclassified');
 
     const nonStandardOrder = await http.inject({
       method: 'POST',
