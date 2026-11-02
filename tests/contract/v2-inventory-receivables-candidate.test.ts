@@ -81,7 +81,7 @@ function headerNames(value: any, document: any): string[] {
   return Object.keys(resolved?.headers ?? {});
 }
 
-describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
+describe('v2 Inventory / Receivables 2.1.1 Payment 404 erratum candidate', () => {
   it('is the additive 39-operation candidate with exact metadata and a byte-identical old baseline', async () => {
     const sourceText = await text('openapi.yaml');
     const baselineText = await text('openapi.baseline.yaml');
@@ -89,7 +89,7 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     const baseline = parse(baselineText) as any;
     const operationIds = Object.values(source.paths).flatMap((item: any) => Object.values(item).filter((entry: any) => entry?.operationId).map((entry: any) => entry.operationId));
 
-    expect(source.info).toMatchObject({ version: '2.1.0-review', 'x-contract-status': 'FROZEN' });
+    expect(source.info).toMatchObject({ version: '2.1.1-review', 'x-contract-status': 'PENDING_REVIEW' });
     expect(sourceText).not.toBe(baselineText);
     expect(Object.values(baseline.paths).flatMap((item: any) => Object.values(item).filter((entry: any) => entry?.operationId).map((entry: any) => entry.operationId))).toEqual(oldOperationIds);
     for (const [path, item] of Object.entries(baseline.paths as Record<string, any>)) {
@@ -103,16 +103,14 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(operationIds).toEqual([...oldOperationIds, ...newOperationIds]);
 
     const diff = await json('approved-diff.json');
-    const addedPaths = Object.keys(source.paths).filter((path) => !(path in baseline.paths));
-    const addedSchemas = Object.keys(source.components.schemas).filter((name) => !(name in baseline.components.schemas));
-    const addedHeaders = Object.keys(source.components.headers).filter((name) => !(name in baseline.components.headers));
-    const addedParameters = Object.keys(source.components.parameters).filter((name) => !(name in baseline.components.parameters));
-    const addedResponses = Object.keys(source.components.responses).filter((name) => !(name in baseline.components.responses));
-    expect(diff.additivePaths).toEqual(addedPaths);
-    expect(diff.additiveSchemas).toEqual(addedSchemas);
-    expect(diff.additiveComponents.headers).toEqual(addedHeaders);
-    expect(diff.additiveComponents.parameters).toEqual(addedParameters);
-    expect(diff.additiveComponents.responses).toEqual(addedResponses);
+    expect(diff.from).toMatchObject({ version: '2.1.0-review', status: 'FROZEN', openapiSha256: '47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7' });
+    expect(diff.to).toEqual({ version: '2.1.1-review', status: 'PENDING_REVIEW' });
+    expect(diff.additivePaths).toEqual([]);
+    expect(diff.additiveSchemas).toEqual([]);
+    expect(diff.additiveComponents).toEqual({ headers: [], parameters: [], responses: [] });
+    expect(diff.responseErrata).toEqual([{ operationId: 'createPaymentV2', path: '/payments', status: '404', response: 'Problem404Mutation' }]);
+    expect(response(source, 'createPaymentV2', '404')).toEqual({ $ref: '#/components/responses/Problem404Mutation' });
+    expect(Object.keys(operationById(source, 'createPaymentV2').responses).sort()).toEqual(['201', '202', '400', '401', '403', '404', '409', '429', '500', '502', '503'].sort());
     expect(diff.compatibilityAssertions).toEqual({ existingOperationDeleted: false, existingOperationRenamed: false, existingRequiredParameterTightened: false, existingResponseSemanticsChanged: false, v1Modified: false, oldV2BaselineModified: false });
 
     await expect(SwaggerParser.dereference(source as never)).resolves.toBeTruthy();
@@ -162,11 +160,7 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(schemas.InventoryReservationV2.properties.paymentId).toEqual({ $ref: '#/components/schemas/Uuid' });
     expect(schemas.CommandResourceV2.properties.resourceType.enum).toEqual(expect.arrayContaining(['INVENTORY_RESERVATION', 'INVENTORY_OPERATION', 'INVENTORY_OBSERVATION', 'PAYMENT']));
     expect(schemas.CommandOperationIdV2.enum).toEqual(expect.arrayContaining(mutationOperationIds));
-    expect(diff.enumBranches.InventoryOperationTypeV2).toEqual(schemas.InventoryOperationTypeV2.enum);
-    expect(diff.enumBranches.InventoryMovementTypeV2).toEqual(schemas.InventoryMovementTypeV2.enum);
-    expect(diff.enumBranches.PaymentTypeV2).toEqual(schemas.PaymentTypeV2.enum);
-    expect(diff.enumBranches.PaymentStatusV2).toEqual(schemas.PaymentStatusV2.enum);
-    expect(diff.enumBranches['CommandResourceV2.resourceType']).toEqual(schemas.CommandResourceV2.properties.resourceType.enum);
+    expect(diff.enumBranches).toEqual({});
 
     const balanceQuery = operationById(source, 'listInventoryBalancesV2').parameters.map((parameter: any) => resolvedRef(parameter, source)).filter((parameter: any) => parameter.in === 'query');
     expect(balanceQuery.find((parameter: any) => parameter.name === 'filter[skuId]')?.schema).toEqual({ $ref: '#/components/schemas/Uuid' });
@@ -195,7 +189,6 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(schemas.InventoryAdjustmentLineRequestV2.properties.quantityDelta).toBeDefined();
     expect(schemas.InventoryAdjustmentLineRequestV2.properties.unit).toBeUndefined();
     const succeededBranches = schemas.CommandStatus.oneOf.map((entry: any) => entry.$ref).filter((ref: string) => ref.includes('Succeeded') && !ref.endsWith('SucceededV2')).map((ref: string) => ref.split('/').pop());
-    expect(diff.enumBranches.CommandStatusSucceededV2).toEqual(succeededBranches);
     expect(succeededBranches).toEqual(expect.arrayContaining([
       'CommandStatusSucceededReleaseInventoryReservationV2', 'CommandStatusSucceededIssueInventoryReservationV2', 'CommandStatusSucceededSimpleObservationV2',
       'CommandStatusSucceededInitialReceiptV2', 'CommandStatusSucceededReceiptV2', 'CommandStatusSucceededAdjustmentV2', 'CommandStatusSucceededReverseInventoryOperationV2',
@@ -410,13 +403,14 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     const diff = await json('approved-diff.json');
     const headers = await json('header-matrix.json');
     const consumers = await json('consumer-inventory.json');
-    expect(manifest).toMatchObject({ status: 'FROZEN', contractStatus: 'FROZEN', candidateVersion: '2.1.0-review', operationCount: 39, openapiSha256: manifest.newV2.openapiSha256, documentSha256: manifest.newV2.documentSha256, generatedTypesSha256: manifest.newV2.generatedTypesSha256, generatedClientSha256: manifest.newV2.generatedClientSha256 });
+    expect(manifest).toMatchObject({ status: 'PENDING_REVIEW', contractStatus: 'PENDING_REVIEW', candidateVersion: '2.1.1-review', operationCount: 39, openapiSha256: manifest.newV2.openapiSha256, documentSha256: manifest.newV2.documentSha256, generatedTypesSha256: manifest.newV2.generatedTypesSha256, generatedClientSha256: manifest.newV2.generatedClientSha256 });
+    expect(manifest.previousV2).toMatchObject({ version: '2.1.0-review', status: 'FROZEN', openapiSha256: '47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7' });
     expect(manifest.oldV2).toMatchObject({ openapiSha256: '48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6', generatedTypesSha256: 'f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888', generatedClientSha256: '22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c' });
     expect(manifest.newV2.openapiSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.newV2.generatedTypesSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.newV2.generatedClientSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(fixtures).toMatchObject({ inventoryReceivables: expect.any(Object), headers: expect.any(Object), recovery: expect.any(Object) });
-    expect(diff).toMatchObject({ oldOperationCount: 18, newOperationCount: 39, preservedOperationIds: oldOperationIds, addedOperationIds: newOperationIds });
+    expect(diff).toMatchObject({ oldOperationCount: 39, newOperationCount: 39, preservedOperationIds: [...oldOperationIds, ...newOperationIds], addedOperationIds: [], removedOperationIds: [], responseErrata: [{ operationId: 'createPaymentV2', status: '404', response: 'Problem404Mutation' }] });
     expect(headers.releaseIssue200.forbidden).toEqual(expect.arrayContaining(['Location', 'Content-Location']));
     expect(headers.paymentCommand200.required.some((value: string) => value.startsWith('Content-Location'))).toBe(true);
     expect(headers.recovery503.forbidden).toEqual(expect.arrayContaining(['Idempotent-Replay']));
@@ -434,12 +428,14 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(types).toContain('InventoryReservationCommandResultV2');
     expect(client).toContain('releaseInventoryReservationV2');
     expect(validator).toContain('MutationRecovery503ProblemV2');
-    expect(JSON.parse(document).info.version).toBe('2.1.0-review');
+    expect(document).toContain('2.1.1-review');
     expect(manifest.openapiSha256).toBe(sha256(await text('openapi.yaml')));
     expect(manifest.documentSha256).toBe(sha256(await text('document.json')));
     expect(manifest.generatedTypesSha256).toBe(sha256(types));
     expect(manifest.generatedClientSha256).toBe(sha256(client));
     expect(manifest.newV2).toMatchObject({ openapiSha256: manifest.openapiSha256, documentSha256: manifest.documentSha256, generatedTypesSha256: manifest.generatedTypesSha256, generatedClientSha256: manifest.generatedClientSha256 });
+    expect(client).toContain('"createPaymentV2"');
+    expect(client).toContain('Problem404');
   });
 
   it('validates the new synchronous and recovery fixture bodies through the generated AJV runtime', async () => {
@@ -456,6 +452,9 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
     expect(fixtures.inventoryReceivables.operationGet.operationType).toBe('RELEASE');
     expect(fixtures.inventoryReceivables.recoveryEffects).toMatchObject({ evidence: expect.stringContaining('Gate 4'), reservationEtag: '"v2"', operationEtag: '"v1"', operationCount: 1, movementCount: 1 });
     expect(validator.validate('MutationRecovery503ProblemV2', fixtures.recovery.problem)).toBe(true);
+    expect(validator.validate('Problem404', fixtures.valid.paymentCreateNotFound)).toBe(true);
+    expect(validator.validate('Problem404', { ...fixtures.valid.paymentCreateNotFound, meta: { resourceId: '55555555-5555-4555-8555-555555555555' } })).toBe(false);
+    expect(validator.validate('Problem403', fixtures.valid.paymentCreatePermissionDenied)).toBe(true);
     expect(validator.validate('InventoryInsufficientProblemV2', fixtures.inventoryReceivables.inventoryInsufficientProblem)).toBe(true);
     expect(validator.validate('InventoryInsufficientProblemV2', fixtures.inventoryReceivables.inventoryInsufficientProblemInvalid)).toBe(false);
     expect(validator.validateSchema((JSON.parse(await text('document.json')) as any).components.schemas.PositiveDecimalQuantityV2, '1.000000')).toBe(true);
@@ -481,8 +480,18 @@ describe('v2 Inventory / Receivables 2.1.0 review candidate', () => {
 
     await expect(client(200, fixtures.inventoryReceivables.reservationCommand200, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store', ETag: '"v2"' }).call('releaseInventoryReservationV2', { pathParams: { reservationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, headers: commandHeaders, body: releaseBody })).resolves.toMatchObject({ status: 200 });
     for (const [name, fixture] of Object.entries(fixtures.headers.negative) as [string, any][]) {
+      if (fixture.operationId === 'createPaymentV2') continue;
       const payload = fixture.status === 502 ? fixtures.valid.problemDependencyFailure : fixture.status === 503 ? fixtures.recovery.problem : fixtures.inventoryReceivables.reservationCommand200;
       await expect(callFixture(fixture, payload), name).rejects.toThrow(/Forbidden response header/);
+    }
+    const paymentHeaders = { 'X-CSRF-Token': 'csrf-token-value-with-at-least-16', 'Idempotency-Key': 'payment-create-erratum', 'X-Request-ID': uuid };
+    const paymentBody = { orderId: '55555555-5555-4555-8555-555555555555', paymentType: 'DEPOSIT' as const, amount: '1.0000', currency: 'USD', method: 'BANK_TRANSFER' as const };
+    const paymentCall = (payload: unknown, responseHeaders: Record<string, string>) => client(404, payload, responseHeaders).call('createPaymentV2', { headers: paymentHeaders, body: paymentBody });
+    await expect(paymentCall(fixtures.valid.paymentCreateNotFound, fixtures.headers.positive.paymentCreate404First.headers)).rejects.toMatchObject({ status: 404, headers: { 'X-Request-ID': uuid } });
+    await expect(paymentCall(fixtures.valid.paymentCreateNotFound, fixtures.headers.positive.paymentCreate404Replay.headers)).rejects.toMatchObject({ status: 404, headers: { 'Idempotent-Replay': 'true' } });
+    for (const name of ['paymentCreate404WithETag', 'paymentCreate404WithLocation', 'paymentCreate404WithContentLocation', 'paymentCreate404WithRetryAfter']) {
+      const fixture = fixtures.headers.negative[name];
+      await expect(paymentCall(fixtures.valid.paymentCreateNotFound, fixture.headers), name).rejects.toThrow(/Forbidden response header/);
     }
     const releaseInProgress = { ...fixtures.valid.commandInProgress, operationId: 'releaseInventoryReservationV2' };
     await expect(client(202, releaseInProgress, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store', 'Content-Location': '/api/v2/commands/status', 'Retry-After': '1' }).call('releaseInventoryReservationV2', { pathParams: { reservationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, headers: commandHeaders, body: releaseBody })).resolves.toMatchObject({ status: 202 });

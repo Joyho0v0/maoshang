@@ -9723,6 +9723,34 @@ export const operations = {
           }
         }
       },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
       "409": {
         "schema": "Problem409",
         "contentType": "application/problem+json",

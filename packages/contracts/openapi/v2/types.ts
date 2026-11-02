@@ -61376,6 +61376,52 @@ export interface operations {
                     });
                 };
             };
+            /** @description Terminal mutation hidden-resource problem; Idempotent-Replay is emitted only on a replay */
+            404: {
+                headers: {
+                    "X-Request-ID": string;
+                    "Cache-Control": "no-store";
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": ({
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail?: string;
+                        instance?: string;
+                        code: string;
+                        /** Format: uuid */
+                        requestId: string;
+                        retryable: boolean;
+                    } & {
+                        /** @constant */
+                        status: 404;
+                        /** @constant */
+                        code: "RESOURCE_NOT_FOUND";
+                        /** @constant */
+                        retryable: false;
+                    }) | ({
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail?: string;
+                        instance?: string;
+                        code: string;
+                        /** Format: uuid */
+                        requestId: string;
+                        retryable: boolean;
+                    } & {
+                        /** @constant */
+                        status: 404;
+                        /** @constant */
+                        code: "COMMAND_NOT_FOUND";
+                        /** @constant */
+                        retryable: false;
+                    });
+                };
+            };
             /** @description Terminal mutation conflict problem; Idempotent-Replay is emitted only on a replay */
             409: {
                 headers: {

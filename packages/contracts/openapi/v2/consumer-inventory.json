@@ -1,6 +1,6 @@
 {
   "readOnly": true,
-  "candidateVersion": "2.1.0-review",
+  "candidateVersion": "2.1.1-review",
   "affectedFiles": [
     "apps/web/src/core/session-runtime.ts:372",
     "apps/web/src/core/types.ts:101",
@@ -21,5 +21,13 @@
     "queryCache": "apps/web/src/core/domain-api.ts:165 is the current cache-key call site; no dedicated versioned query/cache-key module exists",
     "filesBridge": "No corresponding Files bridge implementation exists in apps/web/src; payment proof remains Files-owned and must be wired during runtime promotion"
   },
-  "implementationStatus": "not changed in Gate 3"
+  "implementationStatus": "artifact-only erratum; FE-IMP-04 and runtime route activation are not started",
+  "contractImpact": {
+    "operationId": "createPaymentV2",
+    "path": "/api/v2/payments",
+    "addedErrorResponse": 404,
+    "responseSchema": "Problem404Mutation",
+    "consumerAction": "handle as an indistinguishable terminal RESOURCE_NOT_FOUND; do not inspect resource identity or detail",
+    "implementationStatus": "no apps/web change in candidate"
+  }
 }

@@ -1,10 +1,10 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Autoflow Catalog and Orders API v2 (frozen contract candidate)",
-    "version": "2.1.0-review",
-    "description": "Joint Inventory and Receivables frozen contract candidate. The semantic contract is frozen for promotion input; runtime route activation remains gated by Gate 4.",
-    "x-contract-status": "FROZEN",
+    "title": "Autoflow Catalog and Orders API v2 (2.1.1 erratum candidate)",
+    "version": "2.1.1-review",
+    "description": "Narrow Payment create 404 erratum candidate. Runtime route activation remains gated by Gate 4; this candidate is pending joint review and is not frozen or promoted.",
+    "x-contract-status": "PENDING_REVIEW",
     "x-v1-artifact-unchanged": true
   },
   "servers": [
@@ -122143,6 +122143,182 @@
                                 }
                               },
                               "additionalProperties": false
+                            }
+                          }
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Terminal mutation hidden-resource problem; Idempotent-Replay is emitted only on a replay",
+            "headers": {
+              "X-Request-ID": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Idempotent-Replay": {
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "title",
+                            "status",
+                            "code",
+                            "requestId",
+                            "retryable"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "pattern": "^urn:autoflow:problem:[a-z0-9-]+$"
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "status": {
+                              "type": "integer",
+                              "minimum": 400,
+                              "maximum": 599
+                            },
+                            "detail": {
+                              "type": "string",
+                              "maxLength": 2048
+                            },
+                            "instance": {
+                              "type": "string",
+                              "pattern": "^/api/v2/"
+                            },
+                            "code": {
+                              "type": "string",
+                              "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+                            },
+                            "requestId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "retryable": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "code",
+                            "retryable"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": 404
+                            },
+                            "code": {
+                              "const": "RESOURCE_NOT_FOUND"
+                            },
+                            "retryable": {
+                              "const": false
+                            }
+                          }
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "title",
+                            "status",
+                            "code",
+                            "requestId",
+                            "retryable"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "pattern": "^urn:autoflow:problem:[a-z0-9-]+$"
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "status": {
+                              "type": "integer",
+                              "minimum": 400,
+                              "maximum": 599
+                            },
+                            "detail": {
+                              "type": "string",
+                              "maxLength": 2048
+                            },
+                            "instance": {
+                              "type": "string",
+                              "pattern": "^/api/v2/"
+                            },
+                            "code": {
+                              "type": "string",
+                              "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+                            },
+                            "requestId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "retryable": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "code",
+                            "retryable"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": 404
+                            },
+                            "code": {
+                              "const": "COMMAND_NOT_FOUND"
+                            },
+                            "retryable": {
+                              "const": false
                             }
                           }
                         }

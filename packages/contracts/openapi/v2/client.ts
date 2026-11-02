@@ -9727,6 +9727,34 @@ export const operations = {
           }
         }
       },
+      "404": {
+        "schema": "Problem404",
+        "contentType": "application/problem+json",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Idempotent-Replay": {
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        }
+      },
       "409": {
         "schema": "Problem409",
         "contentType": "application/problem+json",
@@ -11933,7 +11961,7 @@ export type OperationErrorMap = {
   "createInventoryAdjustmentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
   "reverseInventoryOperationV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
   "listPaymentsV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
-  "createPaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
+  "createPaymentV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
   "getPaymentV2": components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["Problem503"];
   "attachPaymentProofV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];
   "submitPaymentReviewV2": components['schemas']["Problem400"] | components['schemas']["Problem401"] | components['schemas']["Problem403"] | components['schemas']["Problem404"] | components['schemas']["Problem409"] | components['schemas']["Problem428"] | components['schemas']["Problem429"] | components['schemas']["Problem500"] | components['schemas']["Problem502"] | components['schemas']["MutationRecovery503ProblemV2"];

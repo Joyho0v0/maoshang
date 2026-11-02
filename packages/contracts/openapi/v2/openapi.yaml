@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Autoflow Catalog and Orders API v2 (frozen contract candidate)
-  version: 2.1.0-review
-  description: Joint Inventory and Receivables frozen contract candidate. The semantic contract is frozen for promotion input; runtime route activation remains gated by Gate 4.
-  x-contract-status: FROZEN
+  title: Autoflow Catalog and Orders API v2 (2.1.1 erratum candidate)
+  version: 2.1.1-review
+  description: Narrow Payment create 404 erratum candidate. Runtime route activation remains gated by Gate 4; this candidate is pending joint review and is not frozen or promoted.
+  x-contract-status: PENDING_REVIEW
   x-v1-artifact-unchanged: true
 servers:
   - url: /api/v2
@@ -709,6 +709,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem400Mutation' }
         '401': { $ref: '#/components/responses/Problem401Mutation' }
         '403': { $ref: '#/components/responses/Problem403Mutation' }
+        '404': { $ref: '#/components/responses/Problem404Mutation' }
         '409': { $ref: '#/components/responses/Problem409Mutation' }
         '429': { $ref: '#/components/responses/Problem429Mutation' }
         '500': { $ref: '#/components/responses/Problem500Mutation' }

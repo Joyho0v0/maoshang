@@ -1,25 +1,32 @@
 {
-  "from": { "version": "2.0.0-review", "openapiSha256": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6", "typesSha256": "f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888", "clientSha256": "22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c" },
-  "to": { "version": "2.1.0-review", "status": "FROZEN" },
-  "oldOperationCount": 18,
+  "from": {
+    "version": "2.1.0-review",
+    "status": "FROZEN",
+    "openapiSha256": "47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7",
+    "documentSha256": "3b85150606259b8601884912b22e44a25572c0e02f1f90aa25851cc071f53287",
+    "typesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
+    "clientSha256": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f"
+  },
+  "to": { "version": "2.1.1-review", "status": "PENDING_REVIEW" },
+  "oldV2": {
+    "version": "2.0.0-review",
+    "openapiSha256": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6",
+    "typesSha256": "f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888",
+    "clientSha256": "22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c"
+  },
+  "oldOperationCount": 39,
   "newOperationCount": 39,
-  "preservedOperationIds": ["getCsrfTokenV2", "getCurrentSessionV2", "getCommandStatusV2", "listProductsV2", "createProductV2", "getProductV2", "updateProductV2", "listSkusV2", "createSkuV2", "getSkuV2", "updateSkuV2", "listOrdersV2", "createOrderV2", "getOrderV2", "updateOrderV2", "transitionOrderV2", "getFileStatusV2", "createFileDownloadIntentV2"],
-  "addedOperationIds": ["listInventoryBalancesV2", "listInventoryMovementsV2", "listInventoryReservationsV2", "getInventoryReservationV2", "releaseInventoryReservationV2", "issueInventoryReservationV2", "listSimpleInventoryObservationsV2", "createSimpleInventoryObservationV2", "getSimpleInventoryObservationV2", "getInventoryOperationV2", "createInitialReceiptV2", "createInventoryReceiptV2", "createInventoryAdjustmentV2", "reverseInventoryOperationV2", "listPaymentsV2", "createPaymentV2", "getPaymentV2", "attachPaymentProofV2", "submitPaymentReviewV2", "reviewPaymentV2", "reversePaymentV2"],
-  "additivePaths": ["/inventory/balances", "/inventory/movements", "/inventory/reservations", "/inventory/reservations/{reservationId}", "/inventory/reservations/{reservationId}/release", "/inventory/reservations/{reservationId}/issue", "/inventory/observations", "/inventory/observations/{observationId}", "/inventory/operations/{operationId}", "/inventory/initial-receipts", "/inventory/receipts", "/inventory/adjustments", "/inventory/operations/{operationId}/reverse", "/payments", "/payments/{paymentId}", "/payments/{paymentId}/proofs", "/payments/{paymentId}/submit-review", "/payments/{paymentId}/review", "/payments/{paymentId}/reverse"],
-  "additiveSchemas": ["DecimalQuantityV2", "PositiveDecimalQuantityV2", "SignedDecimalQuantityV2", "NonZeroSignedDecimalQuantityV2", "DecimalAmountV2", "NonNegativeDecimalAmountV2", "InventoryReservationStatusV2", "AvailabilityStatusV2", "InventoryOperationTypeV2", "InventoryMovementTypeV2", "InventoryOperationStatusV2", "PaymentTypeV2", "PaymentStatusV2", "PaymentMethodV2", "InventoryBalanceSortV2", "InventoryMovementSortV2", "InventoryReservationSortV2", "InventoryObservationSortV2", "PaymentSortV2", "PublicInventoryAdjustmentReasonCodeV2", "PublicInventoryReleaseReasonCodeV2", "PublicInventoryReverseReasonCodeV2", "InventoryOwnerReasonCodeV2", "InventoryOperationReasonCodeV2", "InventoryReasonCodeV2", "InventoryReleaseReasonCodeV2", "InventoryReverseReasonCodeV2", "InventoryLineV2", "InventoryBalanceV2", "InventoryMovementV2", "InventoryReservationLineV2", "InventoryReservationV2", "SimpleInventoryObservationV2", "InventoryOperationLineV2", "InventoryOperationInitialLineV2", "InventoryOperationAdjustmentLineV2", "InventoryOperationReservationLineV2", "InventoryOperationReleaseLineV2", "InventoryOperationExpiryReleaseLineV2", "InventoryOperationIssueLineV2", "InventoryOperationReversalLineV2", "InventoryOperationV2", "InventoryReservationCommandResultV2", "InventoryShortageDepositV2", "InventoryShortageReservationCommandV2", "InventoryShortageV2", "InventoryInsufficientProblemV2", "PaymentProofV2", "PaymentReviewHistoryV2", "PaymentReviewHistoryBaseV2", "PaymentReviewSubmitHistoryV2", "PaymentReviewApproveHistoryV2", "PaymentReviewRejectHistoryV2", "PaymentReviewReverseHistoryV2", "PaymentSummaryV2", "PaymentCoreV2", "PaymentDetailV2", "OrderPaymentSummaryV2", "InventoryLineRequestV2", "InventoryReservationReleaseRequestV2", "InventoryReservationIssueLineRequestV2", "InventoryReservationIssueRequestV2", "InventoryObservationCreateRequestV2", "InventoryInitialReceiptCreateRequestV2", "InventoryReceiptCreateRequestV2", "InventoryAdjustmentLineRequestV2", "InventoryAdjustmentCreateRequestV2", "InventoryOperationReverseRequestV2", "PaymentCreateRequestV2", "PaymentProofCreateRequestV2", "PaymentSubmitReviewRequestV2", "PaymentApproveRequestV2", "PaymentRejectRequestV2", "PaymentReviewRequestV2", "PaymentReverseRequestV2", "InventoryBalancePageV2", "InventoryMovementPageV2", "InventoryReservationPageV2", "SimpleInventoryObservationPageV2", "PaymentPageV2", "CommandOperationIdV2", "CommandStatusSucceededReleaseInventoryReservationV2", "CommandStatusSucceededIssueInventoryReservationV2", "CommandStatusSucceededSimpleObservationV2", "CommandStatusSucceededInitialReceiptV2", "CommandStatusSucceededReceiptV2", "CommandStatusSucceededAdjustmentV2", "CommandStatusSucceededReverseInventoryOperationV2", "CommandStatusSucceededCreatePaymentV2", "CommandStatusSucceededPaymentProofV2", "CommandStatusSucceededPaymentSubmitReviewV2", "CommandStatusSucceededPaymentReviewV2", "CommandStatusSucceededPaymentReverseV2", "MutationRecovery503ProblemV2"],
-  "additiveComponents": {
-    "headers": ["PaymentContentLocation"],
-    "parameters": ["RequestIdRequiredHeader", "ReservationId", "ObservationId", "OperationId", "PaymentId", "InventoryBalanceSkuFilter", "InventoryBalanceLocationFilter", "InventoryBalanceBelowThresholdFilter", "InventoryBalanceSort", "InventoryMovementSkuFilter", "InventoryMovementLocationFilter", "InventoryMovementOperationFilter", "InventoryMovementReservationFilter", "InventoryMovementTypeFilter", "InventoryMovementSort", "InventoryReservationStatusFilter", "InventoryReservationSkuFilter", "InventoryReservationLocationFilter", "InventoryReservationOrderFilter", "InventoryReservationPaymentFilter", "InventoryReservationSort", "InventoryObservationSkuFilter", "InventoryObservationStatusFilter", "InventoryObservationSort", "PaymentStatusFilter", "PaymentTypeFilter", "PaymentOrderFilter", "PaymentSort"],
-    "responses": ["InventoryBalancePage", "InventoryMovementPage", "InventoryReservationPage", "InventoryReservation", "InventoryReservationCommandResult", "InventoryObservationPage", "InventoryObservation", "InventoryObservationCreated", "InventoryOperation", "InventoryOperationCreated", "PaymentPage", "PaymentDetail", "PaymentCreated", "PaymentCommand", "ProblemDependency502V2", "MutationRecovery503V2"]
-  },
-  "enumBranches": {
-    "InventoryOperationTypeV2": ["INITIAL_RECEIPT", "RECEIPT", "ADJUSTMENT", "RESERVATION", "RELEASE", "EXPIRY_RELEASE", "ISSUE", "REVERSAL"],
-    "InventoryMovementTypeV2": ["RECEIPT", "ISSUE", "ADJUSTMENT", "RESERVATION", "RELEASE", "EXPIRY_RELEASE", "REVERSAL"],
-    "PaymentTypeV2": ["DEPOSIT", "BALANCE", "REFUND"],
-    "PaymentStatusV2": ["PENDING", "PENDING_REVIEW", "APPROVED", "REJECTED", "REVERSED"],
-    "CommandResourceV2.resourceType": ["PRODUCT", "SKU", "ORDER", "INVENTORY_RESERVATION", "INVENTORY_OPERATION", "INVENTORY_OBSERVATION", "PAYMENT"],
-    "CommandStatusSucceededV2": ["CommandStatusSucceededReleaseInventoryReservationV2", "CommandStatusSucceededIssueInventoryReservationV2", "CommandStatusSucceededSimpleObservationV2", "CommandStatusSucceededInitialReceiptV2", "CommandStatusSucceededReceiptV2", "CommandStatusSucceededAdjustmentV2", "CommandStatusSucceededReverseInventoryOperationV2", "CommandStatusSucceededCreatePaymentV2", "CommandStatusSucceededPaymentProofV2", "CommandStatusSucceededPaymentSubmitReviewV2", "CommandStatusSucceededPaymentReviewV2", "CommandStatusSucceededPaymentReverseV2"]
-  },
-  "additiveHeaderRules": ["required X-Request-ID for new mutations", "Cache-Control no-store", "reservation command 200 forbids Location and Content-Location", "payment command 200 retains payment Content-Location", "202 and recovery 503 use command status Content-Location", "claim-before 502 has no status locator"],
-  "compatibilityAssertions": { "existingOperationDeleted": false, "existingOperationRenamed": false, "existingRequiredParameterTightened": false, "existingResponseSemanticsChanged": false, "v1Modified": false, "oldV2BaselineModified": false }
+  "preservedOperationIds": [
+    "getCsrfTokenV2", "getCurrentSessionV2", "getCommandStatusV2", "listProductsV2", "createProductV2", "getProductV2", "updateProductV2", "listSkusV2", "createSkuV2", "getSkuV2", "updateSkuV2", "listOrdersV2", "createOrderV2", "getOrderV2", "updateOrderV2", "transitionOrderV2", "getFileStatusV2", "createFileDownloadIntentV2", "listInventoryBalancesV2", "listInventoryMovementsV2", "listInventoryReservationsV2", "getInventoryReservationV2", "releaseInventoryReservationV2", "issueInventoryReservationV2", "listSimpleInventoryObservationsV2", "createSimpleInventoryObservationV2", "getSimpleInventoryObservationV2", "getInventoryOperationV2", "createInitialReceiptV2", "createInventoryReceiptV2", "createInventoryAdjustmentV2", "reverseInventoryOperationV2", "listPaymentsV2", "createPaymentV2", "getPaymentV2", "attachPaymentProofV2", "submitPaymentReviewV2", "reviewPaymentV2", "reversePaymentV2"
+  ],
+  "addedOperationIds": [],
+  "removedOperationIds": [],
+  "additivePaths": [],
+  "additiveSchemas": [],
+  "additiveComponents": { "headers": [], "parameters": [], "responses": [] },
+  "responseErrata": [{ "operationId": "createPaymentV2", "path": "/payments", "status": "404", "response": "Problem404Mutation" }],
+  "enumBranches": {},
+  "additiveHeaderRules": ["payment create 404 requires X-Request-ID and Cache-Control no-store", "payment create 404 optionally carries Idempotent-Replay on terminal replay", "payment create 404 forbids ETag, Location, Content-Location, and Retry-After"],
+  "compatibilityAssertions": { "existingOperationDeleted": false, "existingOperationRenamed": false, "existingRequiredParameterTightened": false, "existingResponseSemanticsChanged": false, "v1Modified": false, "oldV2BaselineModified": false },
+  "migrationImpact": "NONE"
 }

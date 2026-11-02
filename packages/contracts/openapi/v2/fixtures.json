@@ -36,6 +36,31 @@
       "retryable": true,
       "meta": { "kind": "FILE_NOT_READY", "fileId": "33333333-3333-4333-8333-333333333333", "state": "PENDING_UPLOAD", "statusHref": "/api/v2/files/33333333-3333-4333-8333-333333333333" }
     },
+    "paymentCreateNotFound": {
+      "type": "urn:autoflow:problem:resource-not-found",
+      "title": "Resource not found",
+      "status": 404,
+      "code": "RESOURCE_NOT_FOUND",
+      "requestId": "77777777-7777-4777-8777-777777777777",
+      "retryable": false
+    },
+    "paymentCreatePermissionDenied": {
+      "type": "urn:autoflow:problem:permission-denied",
+      "title": "Permission denied",
+      "status": 403,
+      "code": "PERMISSION_DENIED",
+      "requestId": "77777777-7777-4777-8777-777777777777",
+      "retryable": false
+    },
+    "paymentCreateKeyReuse": {
+      "type": "urn:autoflow:problem:idempotency-key-reused",
+      "title": "Idempotency key reused",
+      "status": 409,
+      "code": "IDEMPOTENCY_KEY_REUSED",
+      "requestId": "77777777-7777-4777-8777-777777777777",
+      "retryable": false,
+      "meta": { "kind": "IDEMPOTENCY", "key": "payment-create-erratum" }
+    },
     "skuUnclassifiedStateConflict": {
       "type": "urn:autoflow:problem:state-conflict",
       "title": "SKU is unclassified",
@@ -436,11 +461,17 @@
       "reservation200WithLocation": { "operationId": "releaseInventoryReservationV2", "status": 200, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "ETag": "\"v2\"", "Location": "/api/v2/inventory/reservations/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } },
       "reservation200WithContentLocation": { "operationId": "issueInventoryReservationV2", "status": 200, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "ETag": "\"v2\"", "Content-Location": "/api/v2/commands/status" } },
       "recovery503WithReplay": { "operationId": "releaseInventoryReservationV2", "status": 503, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Retry-After": "1", "Content-Location": "/api/v2/commands/status", "Idempotent-Replay": "true" } },
-      "claimBefore502WithStatusHref": { "operationId": "issueInventoryReservationV2", "status": 502, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Content-Location": "/api/v2/commands/status" } }
+      "claimBefore502WithStatusHref": { "operationId": "issueInventoryReservationV2", "status": 502, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Content-Location": "/api/v2/commands/status" } },
+      "paymentCreate404WithETag": { "operationId": "createPaymentV2", "status": 404, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "ETag": "\"v1\"" } },
+      "paymentCreate404WithLocation": { "operationId": "createPaymentV2", "status": 404, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Location": "/api/v2/orders/55555555-5555-4555-8555-555555555555" } },
+      "paymentCreate404WithContentLocation": { "operationId": "createPaymentV2", "status": 404, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Content-Location": "/api/v2/commands/status" } },
+      "paymentCreate404WithRetryAfter": { "operationId": "createPaymentV2", "status": 404, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Retry-After": "1" } }
     },
     "positive": {
       "payment200WithContentLocation": { "operationId": "reviewPaymentV2", "status": 200, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "ETag": "\"v2\"", "Content-Location": "/api/v2/payments/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } },
-      "command202WithStatusHref": { "status": 202, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Content-Location": "/api/v2/commands/status", "Retry-After": "1" } }
+      "command202WithStatusHref": { "status": 202, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Content-Location": "/api/v2/commands/status", "Retry-After": "1" } },
+      "paymentCreate404First": { "operationId": "createPaymentV2", "status": 404, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store" } },
+      "paymentCreate404Replay": { "operationId": "createPaymentV2", "status": 404, "headers": { "X-Request-ID": "77777777-7777-4777-8777-777777777777", "Cache-Control": "no-store", "Idempotent-Replay": "true" } }
     }
   },
   "recovery": {
