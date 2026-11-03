@@ -80,6 +80,28 @@ describe('inventory email alert rehearsal', () => {
     expect(transport.sendCalls).toBe(0);
   });
 
+  it.each([
+    'synthetic-secret-canary@example.test',
+    'token=fake-rehearsal-secret',
+    'invalid\nsecret',
+  ])('does not echo an invalid execution ID in CLI output: %j', async (invalidExecutionId) => {
+    const transport = new FakeTransport();
+    const lines: string[] = [];
+    const loadConfig = vi.fn(() => config);
+    const createTransport = vi.fn(() => transport);
+    const exitCode = await runInventoryEmailAlertRehearsalCli(
+      { ...baseEnv, INVENTORY_EMAIL_REHEARSAL_EXECUTION_ID: invalidExecutionId },
+      dependencies(transport, { loadConfig, createTransport, writeLine: (line) => lines.push(line) }),
+    );
+    expect(exitCode).toBe(10);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ executionId: '', outcome: 'BLOCKED_NO_SEND', sendCalls: 0, cleanup: 'NOT_CREATED', safeCode: 'EMAIL_REHEARSAL_EXECUTION_ID_INVALID' });
+    expect(lines[0]).not.toContain(invalidExecutionId);
+    expect(loadConfig).not.toHaveBeenCalled();
+    expect(createTransport).not.toHaveBeenCalled();
+    expect(transport.sendCalls).toBe(0);
+  });
+
   it('maps config and transport initialization failures without creating a sink', async () => {
     const configFailure = await runInventoryEmailAlertRehearsal(baseEnv, dependencies(new FakeTransport(), {
       loadConfig: () => { throw new Error('secret=fake-secret provider response=535'); },

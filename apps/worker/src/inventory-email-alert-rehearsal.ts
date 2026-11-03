@@ -74,9 +74,10 @@ export async function runInventoryEmailAlertRehearsal(
   dependencies: InventoryEmailRehearsalDependencies = defaultDependencies(),
 ): Promise<InventoryEmailRehearsalExecution> {
   const executionId = env.INVENTORY_EMAIL_REHEARSAL_EXECUTION_ID ?? '';
+  const outputExecutionId = safeExecutionId(executionId);
   const blocked = (safeCode: InventoryEmailRehearsalSafeCode): InventoryEmailRehearsalExecution => ({
     type: 'inventory_email_rehearsal_result',
-    executionId,
+    executionId: outputExecutionId,
     outcome: 'BLOCKED_NO_SEND',
     sendCalls: 0,
     cleanup: 'NOT_CREATED',
@@ -150,7 +151,7 @@ export async function runInventoryEmailAlertRehearsalCli(
   } catch {
     result = {
       type: 'inventory_email_rehearsal_result',
-      executionId: env.INVENTORY_EMAIL_REHEARSAL_EXECUTION_ID ?? '',
+      executionId: safeExecutionId(env.INVENTORY_EMAIL_REHEARSAL_EXECUTION_ID),
       outcome: 'BLOCKED_NO_SEND',
       sendCalls: 0,
       cleanup: 'NOT_CREATED',
@@ -159,6 +160,11 @@ export async function runInventoryEmailAlertRehearsalCli(
   }
   dependencies.writeLine(JSON.stringify(result));
   return exitCodeFor(result);
+}
+
+function safeExecutionId(value: string | undefined): string {
+  const executionId = value ?? '';
+  return EXECUTION_ID_PATTERN.test(executionId) ? executionId : '';
 }
 
 function defaultDependencies(): InventoryEmailRehearsalDependencies {
