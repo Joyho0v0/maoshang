@@ -27,6 +27,7 @@
     "start:api": "tsx apps/api/src/main.ts",
     "start:worker": "tsx apps/worker/src/main.ts",
     "alert:email:verify": "tsx apps/worker/src/inventory-email-alert-preflight.ts",
+    "alert:email:rehearse-once": "tsx apps/worker/src/inventory-email-alert-rehearsal.ts",
     "typecheck:node": "tsc -p tsconfig.json --noEmit",
     "typecheck:web": "npm --prefix apps/web run typecheck",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
