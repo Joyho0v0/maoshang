@@ -118,7 +118,7 @@ function readInventoryEmailSecret(secretFile: string): Pick<InventoryEmailAlertC
     if (Object.keys(record).sort().join(',') !== expected.join(',')) throw new Error('Secret file schema is invalid.');
     if (record.schemaVersion !== 1) throw new Error('Secret file schemaVersion is invalid.');
     const values = {
-      smtpUsername: secretValue(record.smtpUsername, 'smtpUsername'),
+      smtpUsername: smtpUsernameValue(record.smtpUsername),
       smtpSecret: secretValue(record.smtpSecret, 'smtpSecret'),
       fromAddress: mailboxValue(record.fromAddress, 'fromAddress'),
       toAddress: mailboxValue(record.toAddress, 'toAddress'),
@@ -134,9 +134,14 @@ function readInventoryEmailSecret(secretFile: string): Pick<InventoryEmailAlertC
 
 function secretValue(value: unknown, name: string): string {
   if (typeof value !== 'string') throw new Error(`Secret file ${name} is invalid.`);
-  const trimmed = value.trim();
-  if (trimmed.length === 0 || /[\r\n\0]/u.test(trimmed)) throw new Error(`Secret file ${name} is invalid.`);
-  return trimmed;
+  if (value.length === 0 || /[\r\n\0]/u.test(value)) throw new Error(`Secret file ${name} is invalid.`);
+  return value;
+}
+
+function smtpUsernameValue(value: unknown): string {
+  const username = secretValue(value, 'smtpUsername');
+  if (username !== username.trim()) throw new Error('Secret file smtpUsername is invalid.');
+  return username;
 }
 
 function mailboxValue(value: unknown, name: string): string {

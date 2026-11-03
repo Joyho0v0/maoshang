@@ -217,6 +217,38 @@ describe('inventory email alert sink', () => {
   });
 
   it.each([
+    ['smtpSecret', 'fake-secret\n'],
+    ['smtpUsername', '\rfake-user@example.test'],
+    ['fromAddress', 'alerts@example.test\n'],
+  ] as const)('rejects %s when its decoded value contains a control character', (field, value) => {
+    const directory = mkdtempSync(join(tmpdir(), 'inventory-email-secret-control-'));
+    const secretFile = join(directory, 'secret.json');
+    const env = {
+      NODE_ENV: 'test', DATABASE_URL: 'postgres://localhost/db', SESSION_SECRET: 's'.repeat(32),
+      INVENTORY_LIFECYCLE_ALERT_SINK: 'EMAIL' as const, INVENTORY_LIFECYCLE_ALERT_EMAIL_ROUTE_NAME: config.routeName,
+      INVENTORY_LIFECYCLE_ALERT_EMAIL_FROM_NAME: config.fromName, INVENTORY_LIFECYCLE_ALERT_EMAIL_MESSAGE_ID_DOMAIN: config.messageIdDomain,
+      INVENTORY_LIFECYCLE_ALERT_SMTP_HOST: config.smtpHost, INVENTORY_LIFECYCLE_ALERT_SMTP_PORT: String(config.smtpPort),
+      INVENTORY_LIFECYCLE_ALERT_SMTP_TLS_MODE: config.tlsMode, INVENTORY_LIFECYCLE_ALERT_SMTP_AUTH_METHOD: config.authMethod,
+      INVENTORY_LIFECYCLE_ALERT_EMAIL_SECRET_FILE: secretFile,
+    };
+    try {
+      const secret = {
+        schemaVersion: 1,
+        smtpUsername: config.smtpUsername,
+        smtpSecret: config.smtpSecret,
+        fromAddress: config.fromAddress,
+        toAddress: config.toAddress,
+        [field]: value,
+      };
+      writeFileSync(secretFile, JSON.stringify(secret));
+      chmodSync(secretFile, 0o600);
+      expect(() => loadInventoryEmailAlertConfig(env)).toThrow(/Secret file/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
     [{ code: 'EAUTH', responseCode: 535, permanent: true }, 'EMAIL_SMTP_AUTH_OR_CONFIG_FAILED'],
     [{ code: 'ETLS' }, 'EMAIL_SMTP_TLS_FAILED'],
     [{ code: 'ETIMEDOUT', permanent: false }, 'EMAIL_SMTP_TRANSIENT_FAILURE'],
