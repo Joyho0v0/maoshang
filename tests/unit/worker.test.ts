@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { runInventoryLifecycleOnce, validateInventoryExpiryEnvironment } from '../../apps/worker/src/main.js';
+import { buildWorker, runInventoryLifecycleOnce, validateInventoryExpiryEnvironment } from '../../apps/worker/src/main.js';
 import { OutboxRetryAtError, OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
 import { INVENTORY_LIFECYCLE_SERVICE_CODE, serviceCommandActor } from '../../apps/api/src/common/security/command-actor.js';
+import type { RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
+import { EmailInventoryLifecycleAlertSink } from '../../apps/worker/src/inventory-email-alert-sink.js';
 
 describe('transactional outbox worker entry point', () => {
   it('publishes and acknowledges each claimed event exactly once per run', async () => {
@@ -144,5 +146,19 @@ describe('transactional outbox worker entry point', () => {
     expect(() => validateInventoryExpiryEnvironment('test', { INVENTORY_EXPIRY_ORGANIZATION_ID: 'org-1' })).toThrow(/both organization and service principal/);
     expect(() => validateInventoryExpiryEnvironment('production', { INVENTORY_EXPIRY_ORGANIZATION_ID: 'org-1', INVENTORY_EXPIRY_SERVICE_PRINCIPAL_ID: 'service-1' })).toThrow(/production/);
     expect(() => validateInventoryExpiryEnvironment('test', { INVENTORY_EXPIRY_ORGANIZATION_ID: 'org-1', INVENTORY_EXPIRY_SERVICE_PRINCIPAL_ID: 'service-1' })).not.toThrow();
+  });
+
+  it('wires EMAIL as the selected sink without opening a network connection', async () => {
+    const config: RuntimeConfig = {
+      nodeEnv: 'test', databaseUrl: 'postgres://localhost/db', sessionSecret: 's'.repeat(32), inventoryLifecycleAlertSink: 'EMAIL',
+      inventoryEmailAlert: {
+        routeName: '我的测试邮箱', fromName: 'Autoflow Inventory Alerts', messageIdDomain: 'alerts.example.test', smtpHost: 'smtp.example.test', smtpPort: 587,
+        tlsMode: 'STARTTLS_REQUIRED', authMethod: 'AUTO', secretFile: '/tmp/fake-secret.json', smtpUsername: 'fake-user@example.test', smtpSecret: 'fake-secret',
+        fromAddress: 'alerts@example.test', toAddress: 'test-recipient@example.test',
+      },
+    };
+    const built = buildWorker(config, {} as never);
+    expect(built.alertSink).toBeInstanceOf(EmailInventoryLifecycleAlertSink);
+    if ('close' in built.alertSink) await built.alertSink.close();
   });
 });

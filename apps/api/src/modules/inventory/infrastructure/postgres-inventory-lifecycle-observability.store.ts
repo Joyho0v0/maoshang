@@ -233,8 +233,8 @@ export class PostgresInventoryLifecycleObservabilityStore implements InventoryLi
   }
 
   async markAlertDeliveryFailed(eventId: string, error: unknown, ownerToken: Buffer): Promise<void> {
-    const message = error instanceof Error ? error.message.slice(0, 512) : 'alert delivery failed';
-    const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,last_delivery_error=$2,next_attempt_at=clock_timestamp()+interval '60 seconds',published_at=NULL WHERE id=$1 AND delivery_status='CLAIMED' AND delivery_claim_owner_token=$3`, [eventId, message, ownerToken]);
+    const safeCode = safeAlertDeliveryErrorCode(error);
+    const result = await this.pool.query(`UPDATE inventory.lifecycle_alert_event SET delivery_status='FAILED',delivery_claimed_at=NULL,delivery_claim_owner_token=NULL,delivery_claim_expires_at=NULL,last_delivery_error=$2,next_attempt_at=clock_timestamp()+interval '60 seconds',published_at=NULL WHERE id=$1 AND delivery_status='CLAIMED' AND delivery_claim_owner_token=$3`, [eventId, safeCode, ownerToken]);
     if (result.rowCount !== 1) throw new LifecycleAlertDeliveryOwnershipLostError();
   }
 
@@ -455,4 +455,13 @@ function alertTypeFor(code: LifecycleFailureCode): string {
 
 function severityFor(code: LifecycleFailureCode): 'WARNING' | 'ERROR' | 'CRITICAL' {
   return code.startsWith('SERVICE_PRINCIPAL_') || code === 'LEASE_EXPIRED' ? 'WARNING' : 'ERROR';
+}
+
+function safeAlertDeliveryErrorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'safeCode' in error) {
+    const safeCode = (error as { safeCode?: unknown }).safeCode;
+    if (typeof safeCode === 'string' && /^EMAIL_SMTP_[A-Z_]+$/u.test(safeCode)) return safeCode;
+  }
+  if (error instanceof Error && /^[A-Z][A-Z0-9_]{2,80}$/u.test(error.name)) return error.name;
+  return 'ALERT_DELIVERY_FAILED';
 }

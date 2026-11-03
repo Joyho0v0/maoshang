@@ -88,6 +88,20 @@ describe('inventory lifecycle observability application boundary', () => {
     await expect(processor.process({ id: 'event-4', topic: 'inventory.lifecycle.alert.opened', payload: { alertEventId: 'alert-4' } })).resolves.toBeUndefined();
   });
 
+  it('delivers low-stock topics without inventing a lifecycle delivery row', async () => {
+    const delivered: string[] = [];
+    const sink = { deliver: async (event: { topic: string }) => { delivered.push(event.topic); } };
+    const delivery = {
+      beginAlertDelivery: async () => { throw new Error('low-stock must not use lifecycle delivery state'); },
+      markAlertDeliveryPublished: async () => undefined,
+      markAlertDeliveryFailed: async () => undefined,
+    };
+    const processor = new InventoryLifecycleAlertProcessor(sink, delivery);
+
+    await expect(processor.process({ id: 'event-low-stock', topic: 'InventoryLowStockCrossed', payload: {} })).resolves.toBeUndefined();
+    expect(delivered).toEqual(['InventoryLowStockCrossed']);
+  });
+
   it('records sink success separately when durable event acknowledgement fails', async () => {
     let failed = false;
     const processor = new InventoryLifecycleAlertProcessor(new ControlledInventoryLifecycleAlertSink(), {

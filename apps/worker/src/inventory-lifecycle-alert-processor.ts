@@ -43,7 +43,13 @@ export class InventoryLifecycleAlertProcessor {
   constructor(private readonly sink: InventoryLifecycleAlertSink, private readonly delivery?: Pick<InventoryLifecycleObservabilityStore, 'beginAlertDelivery' | 'markAlertDeliveryPublished' | 'markAlertDeliveryFailed'>) {}
 
   async process(event: OutboxEvent): Promise<void> {
-    if (!event.topic.startsWith('inventory.lifecycle.alert.')) return;
+    const lifecycleAlert = event.topic.startsWith('inventory.lifecycle.alert.');
+    const lowStockAlert = event.topic === 'InventoryLowStockCrossed' || event.topic === 'InventoryLowStockRecovered';
+    if (!lifecycleAlert && !lowStockAlert) return;
+    if (lowStockAlert) {
+      await this.sink.deliver(event);
+      return;
+    }
     const eventId = event.payload.alertEventId;
     if (typeof eventId !== 'string') throw new AlertSinkUnavailableError();
     if (this.delivery !== undefined) {

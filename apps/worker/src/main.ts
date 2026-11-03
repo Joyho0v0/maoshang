@@ -19,8 +19,9 @@ import type { InventoryLifecycleObservabilityStore, LifecycleRunClaim } from '..
 import { INVENTORY_LIFECYCLE_SERVICE_CODE } from '../../api/src/common/security/command-actor.js';
 import { isServicePrincipalValidationError, PostgresServicePrincipalStore, type ServicePrincipalFailureCategory } from '../../api/src/modules/identity/infrastructure/postgres-service-principal.store.js';
 import { ControlledInventoryLifecycleAlertSink, DisabledInventoryLifecycleAlertSink, InventoryLifecycleAlertProcessor } from './inventory-lifecycle-alert-processor.js';
+import { createNodemailerInventoryEmailTransport, EmailInventoryLifecycleAlertSink } from './inventory-email-alert-sink.js';
 
-export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService; observability: InventoryLifecycleObservabilityStore } {
+export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })): { worker: OutboxWorker; pool: pg.Pool; inventoryLifecycle: InventoryLifecycleService; observability: InventoryLifecycleObservabilityStore; alertSink: ControlledInventoryLifecycleAlertSink | DisabledInventoryLifecycleAlertSink | EmailInventoryLifecycleAlertSink } {
   if (config.nodeEnv === 'production') throw new Error('Controlled file adapters are disabled in production.');
   const source = new CombinedOutboxSource(new PostgresOutboxSource(pool), new PostgresOutboxSource(pool, 'integration.identity_outbox_event'));
   const idempotency = new PostgresIdempotencyRepository(pool);
@@ -30,7 +31,11 @@ export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({
   const observability = new PostgresInventoryLifecycleObservabilityStore(pool, servicePrincipals);
   const alertSink = config.inventoryLifecycleAlertSink === 'CONTROLLED'
     ? new ControlledInventoryLifecycleAlertSink()
-    : new DisabledInventoryLifecycleAlertSink();
+    : config.inventoryLifecycleAlertSink === 'EMAIL'
+      ? config.inventoryEmailAlert === undefined
+        ? (() => { throw new Error('Email alert configuration is required when EMAIL sink is selected.'); })()
+        : new EmailInventoryLifecycleAlertSink(config.inventoryEmailAlert, createNodemailerInventoryEmailTransport(config.inventoryEmailAlert))
+      : new DisabledInventoryLifecycleAlertSink();
   const alertProcessor = new InventoryLifecycleAlertProcessor(alertSink, observability);
   const publisher: EventPublisher = {
     async publish(event) {
@@ -40,7 +45,7 @@ export function buildWorker(config: RuntimeConfig, pool: pg.Pool = new pg.Pool({
       process.stdout.write(JSON.stringify({ eventId: event.id, topic: event.topic }) + '\n');
     },
   };
-  return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool), observability), observability };
+  return { worker: new OutboxWorker(source, publisher), pool, inventoryLifecycle: new InventoryLifecycleService(pool, new PostgresInventoryStore(pool), new PostgresServicePrincipalStore(pool), observability), observability, alertSink };
 }
 
 export interface InventoryLifecycleRoundResult {
@@ -178,7 +183,7 @@ async function withLifecycleHeartbeat<T>(claim: LifecycleRunClaim, observability
 export async function runWorkerFromEnvironment(env: Record<string, string | undefined> = process.env): Promise<void> {
   const config = loadRuntimeConfig(env);
   validateInventoryExpiryEnvironment(config.nodeEnv, env);
-  const { worker, pool, inventoryLifecycle, observability } = buildWorker(config);
+  const { worker, pool, inventoryLifecycle, observability, alertSink } = buildWorker(config);
   const once = env.WORKER_ONCE === 'true';
   let stopping = false;
   const stop = () => { stopping = true; };
@@ -203,6 +208,7 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
   } finally {
     process.off('SIGTERM', stop);
     process.off('SIGINT', stop);
+    if ('close' in alertSink) await alertSink.close();
     await pool.end();
   }
 }
