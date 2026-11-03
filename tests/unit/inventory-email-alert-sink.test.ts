@@ -174,6 +174,78 @@ describe('inventory email alert sink', () => {
     expect(buildInventoryEmailSmtpOptions({ ...config, smtpPort: 465, tlsMode: 'IMPLICIT_TLS' })).toMatchObject({ secure: true, requireTLS: false, ignoreTLS: false });
   });
 
+  it.each([
+    ['AUTO', undefined],
+    ['PLAIN', 'PLAIN'],
+    ['LOGIN', 'LOGIN'],
+  ] as const)('maps %s to Nodemailer SASL method semantics', (authMethod, expectedMethod) => {
+    const options = buildInventoryEmailSmtpOptions({ ...config, authMethod });
+    expect(options.auth).toMatchObject({ user: config.smtpUsername, pass: config.smtpSecret });
+    if (expectedMethod === undefined) expect(options.auth).not.toHaveProperty('method');
+    else expect(options.auth).toMatchObject({ method: expectedMethod });
+    expect(options.auth).not.toHaveProperty('type');
+  });
+
+  it('accepts pretty JSON and trailing LF while rejecting decoded duplicate keys', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'inventory-email-secret-format-'));
+    const secretFile = join(directory, 'secret.json');
+    const env = {
+      NODE_ENV: 'test', DATABASE_URL: 'postgres://localhost/db', SESSION_SECRET: 's'.repeat(32),
+      INVENTORY_LIFECYCLE_ALERT_SINK: 'EMAIL' as const, INVENTORY_LIFECYCLE_ALERT_EMAIL_ROUTE_NAME: config.routeName,
+      INVENTORY_LIFECYCLE_ALERT_EMAIL_FROM_NAME: config.fromName, INVENTORY_LIFECYCLE_ALERT_EMAIL_MESSAGE_ID_DOMAIN: config.messageIdDomain,
+      INVENTORY_LIFECYCLE_ALERT_SMTP_HOST: config.smtpHost, INVENTORY_LIFECYCLE_ALERT_SMTP_PORT: String(config.smtpPort),
+      INVENTORY_LIFECYCLE_ALERT_SMTP_TLS_MODE: config.tlsMode, INVENTORY_LIFECYCLE_ALERT_SMTP_AUTH_METHOD: config.authMethod,
+      INVENTORY_LIFECYCLE_ALERT_EMAIL_SECRET_FILE: secretFile,
+    };
+    try {
+      writeFileSync(secretFile, `{
+  "schemaVersion": 1,
+  "smtpUsername": "${config.smtpUsername}",
+  "smtpSecret": "${config.smtpSecret}",
+  "fromAddress": "${config.fromAddress}",
+  "toAddress": "${config.toAddress}"
+}
+`);
+      chmodSync(secretFile, 0o600);
+      expect(loadInventoryEmailAlertConfig(env).toAddress).toBe(config.toAddress);
+
+      writeFileSync(secretFile, `{"schemaVersion":1,"\\u0073chemaVersion":1,"smtpUsername":"${config.smtpUsername}","smtpSecret":"${config.smtpSecret}","fromAddress":"${config.fromAddress}","toAddress":"${config.toAddress}"}`);
+      expect(() => loadInventoryEmailAlertConfig(env)).toThrow(/Secret file/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [{ code: 'EAUTH', responseCode: 535, permanent: true }, 'EMAIL_SMTP_AUTH_OR_CONFIG_FAILED'],
+    [{ code: 'ETLS' }, 'EMAIL_SMTP_TLS_FAILED'],
+    [{ code: 'ETIMEDOUT', permanent: false }, 'EMAIL_SMTP_TRANSIENT_FAILURE'],
+    [{ responseCode: 451, permanent: false }, 'EMAIL_SMTP_TRANSIENT_FAILURE'],
+    [{ responseCode: 550, permanent: true }, 'EMAIL_SMTP_PERMANENT_REJECTION'],
+    [new Error('provider response must not leak'), 'EMAIL_SMTP_UNKNOWN_FAILURE'],
+  ] as const)('classifies verify failure %j as %s', async (failure, expectedCode) => {
+    const directory = mkdtempSync(join(tmpdir(), 'inventory-email-preflight-failure-'));
+    const secretFile = join(directory, 'secret.json');
+    writeFileSync(secretFile, JSON.stringify({ schemaVersion: 1, smtpUsername: config.smtpUsername, smtpSecret: config.smtpSecret, fromAddress: config.fromAddress, toAddress: config.toAddress }));
+    chmodSync(secretFile, 0o600);
+    const output: string[] = [];
+    try {
+      await expect(runInventoryEmailAlertPreflight({
+        NODE_ENV: 'test', DATABASE_URL: 'postgres://localhost/db', SESSION_SECRET: 's'.repeat(32), INVENTORY_LIFECYCLE_ALERT_SINK: 'EMAIL',
+        INVENTORY_LIFECYCLE_ALERT_EMAIL_ROUTE_NAME: config.routeName, INVENTORY_LIFECYCLE_ALERT_EMAIL_FROM_NAME: config.fromName, INVENTORY_LIFECYCLE_ALERT_EMAIL_MESSAGE_ID_DOMAIN: config.messageIdDomain,
+        INVENTORY_LIFECYCLE_ALERT_SMTP_HOST: config.smtpHost, INVENTORY_LIFECYCLE_ALERT_SMTP_PORT: String(config.smtpPort), INVENTORY_LIFECYCLE_ALERT_SMTP_TLS_MODE: config.tlsMode,
+        INVENTORY_LIFECYCLE_ALERT_SMTP_AUTH_METHOD: config.authMethod, INVENTORY_LIFECYCLE_ALERT_EMAIL_SECRET_FILE: secretFile,
+      }, () => ({
+        send: async () => ({ accepted: [config.toAddress], rejected: [] }),
+        verify: async () => { throw failure; },
+        close: async () => undefined,
+      }), (line) => output.push(line))).rejects.toThrow(expectedCode);
+      expect(output).toEqual([]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('preflights configuration with verify only and reports no secret values', async () => {
     let verified = 0;
     let sent = 0;

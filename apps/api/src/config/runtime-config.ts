@@ -110,7 +110,7 @@ function readInventoryEmailSecret(secretFile: string): Pick<InventoryEmailAlertC
     if (stat.uid !== 0 && stat.uid !== uid) throw new Error('Secret file owner is not trusted.');
     if (stat.size > 16 * 1024) throw new Error('Secret file is too large.');
     const text = readFileSync(descriptor, 'utf8');
-    if (/\r|\n|\0/u.test(text) || hasDuplicateJsonKeys(text)) throw new Error('Secret file contains unsafe or duplicate fields.');
+    if (hasDuplicateJsonKeys(text)) throw new Error('Secret file contains unsafe or duplicate fields.');
     const parsed: unknown = JSON.parse(text);
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Secret file must contain a JSON object.');
     const record = parsed as Record<string, unknown>;
@@ -176,7 +176,13 @@ function hasDuplicateJsonKeys(text: string): boolean {
       while (/\s/u.test(text[after] ?? '')) after += 1;
       if (text[after] === ':' && stack.at(-1) !== null && stack.at(-1) !== undefined) {
         const keys = stack.at(-1)!;
-        const key = text.slice(index + 1, cursor);
+        let key: unknown;
+        try {
+          key = JSON.parse(text.slice(index, cursor + 1));
+        } catch {
+          return true;
+        }
+        if (typeof key !== 'string') return true;
         if (keys.has(key)) return true;
         keys.add(key);
       }

@@ -208,9 +208,25 @@ export async function runWorkerFromEnvironment(env: Record<string, string | unde
   } finally {
     process.off('SIGTERM', stop);
     process.off('SIGINT', stop);
-    if ('close' in alertSink) await alertSink.close();
-    await pool.end();
+    await closeWorkerResources(alertSink, pool);
   }
+}
+
+export async function closeWorkerResources(alertSink: unknown, pool: Pick<pg.Pool, 'end'>): Promise<void> {
+  let closeFailure = false;
+  let poolFailure: unknown;
+  try {
+    if (typeof alertSink === 'object' && alertSink !== null && 'close' in alertSink && typeof alertSink.close === 'function') await alertSink.close();
+  } catch {
+    closeFailure = true;
+  }
+  try {
+    await pool.end();
+  } catch (error) {
+    poolFailure = error;
+  }
+  if (closeFailure) throw new Error('EMAIL_SMTP_CLOSE_FAILED');
+  if (poolFailure !== undefined) throw poolFailure;
 }
 
 export async function runWorkerOnce(source: ConstructorParameters<typeof OutboxWorker>[0], publisher: ConstructorParameters<typeof OutboxWorker>[1]): Promise<number> {

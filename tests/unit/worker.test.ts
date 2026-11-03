@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildWorker, runInventoryLifecycleOnce, validateInventoryExpiryEnvironment } from '../../apps/worker/src/main.js';
+import { buildWorker, closeWorkerResources, runInventoryLifecycleOnce, validateInventoryExpiryEnvironment } from '../../apps/worker/src/main.js';
 import { OutboxRetryAtError, OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
 import { INVENTORY_LIFECYCLE_SERVICE_CODE, serviceCommandActor } from '../../apps/api/src/common/security/command-actor.js';
 import type { RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
@@ -160,5 +160,13 @@ describe('transactional outbox worker entry point', () => {
     const built = buildWorker(config, {} as never);
     expect(built.alertSink).toBeInstanceOf(EmailInventoryLifecycleAlertSink);
     if ('close' in built.alertSink) await built.alertSink.close();
+  });
+
+  it('always ends the database pool when the alert sink close fails', async () => {
+    const close = vi.fn().mockRejectedValue(new Error('provider response must not leak'));
+    const end = vi.fn().mockResolvedValue(undefined);
+    await expect(closeWorkerResources({ close }, { end })).rejects.toThrow('EMAIL_SMTP_CLOSE_FAILED');
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledTimes(1);
   });
 });

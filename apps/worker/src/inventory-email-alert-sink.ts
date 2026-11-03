@@ -87,7 +87,7 @@ export function buildInventoryEmailSmtpOptions(config: InventoryEmailAlertConfig
     secure: config.tlsMode === 'IMPLICIT_TLS',
     requireTLS: config.tlsMode === 'STARTTLS_REQUIRED',
     ignoreTLS: false,
-    auth: { user: config.smtpUsername, pass: config.smtpSecret, ...(config.authMethod === 'AUTO' ? {} : { type: config.authMethod.toLowerCase() as 'plain' | 'login' }) },
+    auth: { user: config.smtpUsername, pass: config.smtpSecret, ...(config.authMethod === 'AUTO' ? {} : { method: config.authMethod }) },
     maxConnections: 1,
     maxMessages: 50,
     maxRequeues: 0,
@@ -210,7 +210,7 @@ function safeEnum<T extends string>(value: unknown, values: readonly T[]): T {
   return value as T;
 }
 
-function normalizeInventoryEmailError(error: unknown): InventoryEmailTransportError {
+export function normalizeInventoryEmailError(error: unknown): InventoryEmailTransportError {
   if (error instanceof InventoryEmailTransportError) return error;
   const candidate = isErrorLike(error) ? error : {};
   const code = candidate.code;

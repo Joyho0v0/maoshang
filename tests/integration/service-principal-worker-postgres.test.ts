@@ -9,8 +9,9 @@ import { PostgresIdentityStore } from '../../apps/api/src/modules/identity/infra
 import { userCommandActor } from '../../apps/api/src/common/security/command-actor.js';
 import { LifecycleRunAlreadyRunningError, LifecycleRunFinalizationConflictError, LifecycleRunOwnershipLostError, type LifecycleRunClaim } from '../../apps/api/src/modules/inventory/application/inventory-lifecycle-observability.service.js';
 import { PostgresOutboxSource } from '../../apps/worker/src/postgres-outbox-source.js';
-import { OutboxWorker } from '../../apps/worker/src/worker.js';
+import { OutboxWorker, type OutboxSource } from '../../apps/worker/src/worker.js';
 import { DisabledInventoryLifecycleAlertSink, InventoryLifecycleAlertProcessor } from '../../apps/worker/src/inventory-lifecycle-alert-processor.js';
+import { EmailInventoryLifecycleAlertSink, type InventoryEmailAlertConfig, type InventoryEmailMessage, type InventoryEmailSendResult, type InventoryEmailTransport } from '../../apps/worker/src/inventory-email-alert-sink.js';
 
 describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () => {
   it.skipIf(process.env.DATABASE_URL === undefined)('takes over stale runs with an existing batch for both lifecycle kinds', async () => {
@@ -448,4 +449,109 @@ describe('Inventory lifecycle service-principal worker PostgreSQL boundary', () 
       await pool.end();
     }
   });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('persists safe email failures and prevents duplicate sends after an outer outbox ack failure', async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (databaseUrl === undefined) return;
+    const pool = new pg.Pool({ connectionString: databaseUrl, max: 6 });
+    const organizationId = randomUUID();
+    const config: InventoryEmailAlertConfig = {
+      routeName: '我的测试邮箱', fromName: 'Autoflow Inventory Alerts', messageIdDomain: 'alerts.example.test', smtpHost: 'smtp.example.test', smtpPort: 587,
+      tlsMode: 'STARTTLS_REQUIRED', authMethod: 'AUTO', secretFile: '/tmp/fake-secret.json', smtpUsername: 'fake-user@example.test', smtpSecret: 'fake-secret',
+      fromAddress: 'alerts@example.test', toAddress: 'test-recipient@example.test',
+    };
+    const transport = new IntegrationFakeEmailTransport(config.toAddress);
+    try {
+      await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp()+interval '1 day',claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE status IN ('PENDING','CLAIMED')`);
+      await pool.query('INSERT INTO org.organization (id,code,name) VALUES ($1,$2,$2)', [organizationId, `EMAIL-${organizationId.slice(0, 8)}`]);
+      const observability = new PostgresInventoryLifecycleObservabilityStore(pool);
+      const failedEvent = await insertEmailLifecycleEvent(pool, organizationId, 'EMAIL-FAILURE', 'RECONCILIATION_EXECUTION_FAILED');
+      transport.error = Object.assign(new Error('provider response=451 recipient=test-recipient@example.test secret=fake-secret'), { code: 'ETIMEDOUT', permanent: false });
+      const sink = new EmailInventoryLifecycleAlertSink(config, transport);
+      const processor = new InventoryLifecycleAlertProcessor(sink, observability);
+      const source = new PostgresOutboxSource(pool);
+      const failedClaim = (await source.claimBatch(1))[0];
+      expect(failedClaim?.id).toBe(failedEvent.outboxEventId);
+      await expect(processor.process(failedClaim!)).rejects.toMatchObject({ safeCode: 'EMAIL_SMTP_TRANSIENT_FAILURE' });
+      await expect(pool.query<{ delivery_status: string; last_delivery_error: string }>('SELECT delivery_status,last_delivery_error FROM inventory.lifecycle_alert_event WHERE id=$1', [failedEvent.alertEventId])).resolves.toMatchObject({ rows: [{ delivery_status: 'FAILED', last_delivery_error: 'EMAIL_SMTP_TRANSIENT_FAILURE' }] });
+      const failedFacts = await pool.query<{ last_delivery_error: string; payload: Record<string, unknown> }>('SELECT last_delivery_error,payload FROM inventory.lifecycle_alert_event WHERE id=$1', [failedEvent.alertEventId]);
+      expect(JSON.stringify(failedFacts.rows[0])).not.toContain('provider response=451');
+      expect(JSON.stringify(failedFacts.rows[0])).not.toContain('fake-secret');
+      await pool.query(`UPDATE integration.outbox_event SET status='PENDING',available_at=clock_timestamp()+interval '1 hour',claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE id=$1`, [failedEvent.outboxEventId]);
+
+      transport.error = undefined;
+      const successEvent = await insertEmailLifecycleEvent(pool, organizationId, 'EMAIL-ACK', 'RECONCILIATION_EXECUTION_FAILED');
+      await pool.query('UPDATE integration.outbox_event SET available_at=clock_timestamp()+interval \'1 hour\' WHERE id=$1', [failedEvent.outboxEventId]);
+      const ackFailureSource = ackFailureOnceSource(source);
+      const successWorker = new OutboxWorker(ackFailureSource, { publish: (event) => processor.process(event) });
+      await expect(successWorker.runOnce(1)).rejects.toThrow('outer outbox acknowledgement unavailable');
+      const sendsAfterFirstSuccess = transport.messages.filter((message) => message.messageId.includes(successEvent.alertEventId)).length;
+      expect(sendsAfterFirstSuccess).toBe(1);
+      await expect(pool.query<{ delivery_status: string; delivery_attempts: number }>('SELECT delivery_status,delivery_attempts FROM inventory.lifecycle_alert_event WHERE id=$1', [successEvent.alertEventId])).resolves.toMatchObject({ rows: [{ delivery_status: 'PUBLISHED', delivery_attempts: 1 }] });
+      await pool.query('UPDATE integration.outbox_event SET status=\'PENDING\',available_at=clock_timestamp(),published_at=NULL,claimed_at=NULL,claim_owner_token=NULL,claim_expires_at=NULL WHERE id=$1', [successEvent.outboxEventId]);
+      await expect(successWorker.runOnce(1)).resolves.toBe(1);
+      expect(transport.messages.filter((message) => message.messageId.includes(successEvent.alertEventId))).toHaveLength(1);
+      await expect(pool.query<{ status: string }>('SELECT status FROM integration.outbox_event WHERE id=$1', [successEvent.outboxEventId])).resolves.toMatchObject({ rows: [{ status: 'PUBLISHED' }] });
+    } finally {
+      await pool.end();
+    }
+  });
 });
+
+class IntegrationFakeEmailTransport implements InventoryEmailTransport {
+  readonly messages: InventoryEmailMessage[] = [];
+  error: unknown;
+
+  constructor(private readonly acceptedAddress: string) {}
+
+  async send(message: InventoryEmailMessage): Promise<InventoryEmailSendResult> {
+    this.messages.push(message);
+    if (this.error !== undefined) throw this.error;
+    return { accepted: [this.acceptedAddress], rejected: [] };
+  }
+
+  async verify(): Promise<void> {}
+
+  async close(): Promise<void> {}
+}
+
+async function insertEmailLifecycleEvent(pool: pg.Pool, organizationId: string, label: string, alertType: string): Promise<{ alertEventId: string; outboxEventId: string }> {
+  const incidentId = randomUUID();
+  const alertEventId = randomUUID();
+  const outboxEventId = randomUUID();
+  const payload = {
+    alertEventId,
+    incidentId,
+    runId: null,
+    organizationId,
+    alertType,
+    severity: 'ERROR',
+    transition: 'OPENED',
+    workerRunId: randomUUID(),
+    requestId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+  };
+  await pool.query(`INSERT INTO inventory.lifecycle_alert_incident (id,organization_id,alert_type,subject_key,status,severity,episode,occurrence_count,next_notification_at)
+    VALUES ($1,$2,$3,$4,'OPEN','ERROR',1,1,clock_timestamp())`, [incidentId, organizationId, alertType, `${label}:${organizationId}`]);
+  await pool.query(`INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload)
+    VALUES ($1,$2,'INVENTORY_LIFECYCLE_ALERT',$3,'inventory.lifecycle.alert.opened',$4::jsonb)`, [outboxEventId, organizationId, incidentId, JSON.stringify(payload)]);
+  await pool.query(`INSERT INTO inventory.lifecycle_alert_event (id,organization_id,incident_id,outbox_event_id,sequence,transition,payload,next_attempt_at)
+    VALUES ($1,$2,$3,$4,1,'OPENED',$5::jsonb,clock_timestamp())`, [alertEventId, organizationId, incidentId, outboxEventId, JSON.stringify(payload)]);
+  return { alertEventId, outboxEventId };
+}
+
+function ackFailureOnceSource(source: PostgresOutboxSource): OutboxSource {
+  let fail = true;
+  return {
+    claimBatch: (limit) => source.claimBatch(limit),
+    markPublished: async (id, claimToken) => {
+      if (fail) {
+        fail = false;
+        throw new Error('outer outbox acknowledgement unavailable');
+      }
+      await source.markPublished(id, claimToken);
+    },
+    markFailed: (id, error, claimToken) => source.markFailed(id, error, claimToken),
+    defer: (id, retryAt, claimToken) => source.defer(id, retryAt, claimToken),
+  };
+}
