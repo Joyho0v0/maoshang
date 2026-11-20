@@ -1,0 +1,39 @@
+<script setup lang="ts">
+import { computed, inject, ref } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
+
+import { INVENTORY_API_KEY, resolveV2Mutation, type InventoryReceivablesApi, type PaymentCreateRequest } from '../core/inventory-api';
+import { toDomainApiError } from '../core/domain-api';
+import FormErrorSummary from '../ui/FormErrorSummary.vue';
+import ProblemSummary from '../ui/ProblemSummary.vue';
+
+const api = inject<InventoryReceivablesApi>(INVENTORY_API_KEY);
+if (!api) throw new Error('Inventory API provider is missing.');
+const router = useRouter();
+const orderId = ref('00000000-0000-4000-8000-000000000401');
+const paymentType = ref<PaymentCreateRequest['paymentType']>('DEPOSIT');
+const amount = ref('1200.0000');
+const currency = ref('CNY');
+const method = ref<PaymentCreateRequest['method']>('BANK_TRANSFER');
+const submitting = ref(false);
+const problem = ref<ReturnType<typeof toDomainApiError>['problem']>();
+const errors = computed(() => [
+  ...(orderId.value.trim() ? [] : [{ field: 'payment-order', message: '请填写订单 UUID。' }]),
+  ...(/^(?:0|[1-9]\d*)\.\d{4}$/.test(amount.value) && amount.value !== '0.0000' ? [] : [{ field: 'payment-amount', message: '金额必须是正的四位小数字符串。' }]),
+  ...(currency.value.trim() ? [] : [{ field: 'payment-currency', message: '请填写币种。' }]),
+]);
+async function submit(): Promise<void> {
+  if (errors.value.length > 0 || submitting.value) return;
+  submitting.value = true; problem.value = undefined;
+  try {
+    const result = await api.createPayment({ orderId: orderId.value.trim(), paymentType: paymentType.value, amount: amount.value, currency: currency.value.trim(), method: method.value });
+    const resolved = await resolveV2Mutation(result);
+    if (api.capabilities?.includes('payment.read') !== false) await router.push(`/payments/${resolved.data.id}`);
+    else await router.push({ path: '/payments', query: { receipt: resolved.data.id } });
+  } catch (error) { problem.value = toDomainApiError(error).problem; } finally { submitting.value = false; }
+}
+</script>
+
+<template>
+  <div class="page form-page"><RouterLink class="back-link" to="/payments">← 返回收款</RouterLink><p class="eyebrow">应收与收款</p><h1>新建收款</h1><p class="form-intro">金额以 canonical numeric(19,4) 字符串提交，不在浏览器中经过 number 运算。</p><ProblemSummary v-if="problem" :problem="problem" /><FormErrorSummary :errors="errors" /><form class="domain-form" @submit.prevent="submit"><label for="payment-order">订单 UUID</label><input id="payment-order" v-model="orderId"><label for="payment-type">收款类型</label><select id="payment-type" v-model="paymentType"><option value="DEPOSIT">定金</option><option value="BALANCE">尾款</option><option value="REFUND">退款</option></select><label for="payment-amount">金额</label><input id="payment-amount" v-model="amount" inputmode="decimal"><label for="payment-currency">币种</label><input id="payment-currency" v-model="currency"><label for="payment-method">方式</label><select id="payment-method" v-model="method"><option value="BANK_TRANSFER">银行转账</option><option value="CASH">现金</option><option value="CARD">银行卡</option><option value="OTHER">其他</option></select><div class="form-actions"><button class="button" type="submit" :disabled="submitting">{{ submitting ? '提交中…' : '保存收款' }}</button><RouterLink class="button button--quiet" to="/payments">取消</RouterLink></div></form></div>
+</template>

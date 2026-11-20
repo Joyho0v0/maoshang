@@ -3,10 +3,16 @@ import { inject } from 'vue';
 import { RouterLink, RouterView } from 'vue-router';
 
 import { DOMAIN_API_KEY, type DomainApi } from '../core/domain-api';
+import { INVENTORY_API_KEY, type InventoryReceivablesApi } from '../core/inventory-api';
 
 const api = inject<DomainApi>(DOMAIN_API_KEY);
+const inventoryApi = inject<InventoryReceivablesApi>(INVENTORY_API_KEY);
 function canNavigate(capability: string): boolean {
   return api?.capabilities === undefined || api.capabilities.includes(capability);
+}
+
+function canNavigateV2(capability: string): boolean {
+  return inventoryApi?.capabilities === undefined || inventoryApi.capabilities.includes(capability);
 }
 </script>
 
@@ -52,6 +58,18 @@ function canNavigate(capability: string): boolean {
             to="/orders"
           >
             订单
+          </RouterLink>
+          <RouterLink
+            v-if="canNavigateV2('inventory.read')"
+            to="/inventory?tab=balances"
+          >
+            库存
+          </RouterLink>
+          <RouterLink
+            v-if="canNavigateV2('payment.read')"
+            to="/payments"
+          >
+            收款
           </RouterLink>
           <RouterLink to="/empty">
             待办中心

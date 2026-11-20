@@ -5,6 +5,7 @@ import { createPinia } from 'pinia';
 
 import App from './App.vue';
 import { createProductionDomainApi, DOMAIN_API_KEY } from './core/domain-api';
+import { createProductionInventoryApi, INVENTORY_API_KEY } from './core/inventory-api';
 import { createLazyGeneratedContractAdapter } from './core/lazy-adapter';
 import { SessionRuntime } from './core/session-runtime';
 import { useSessionStore } from './core/session-store';
@@ -29,7 +30,11 @@ async function start(): Promise<void> {
   const domainApi = import.meta.env.MODE === 'production'
     ? createProductionDomainApi(sessionRuntime)
     : (await import('./core/domain-fixtures')).createFixtureDomainApi({ scenario: fixtureScenario() });
+  const inventoryApi = import.meta.env.MODE === 'production'
+    ? createProductionInventoryApi(sessionRuntime)
+    : (await import('./core/inventory-fixtures')).createFixtureInventoryApi({ scenario: fixtureScenario() });
   app.provide(DOMAIN_API_KEY, domainApi);
+  app.provide(INVENTORY_API_KEY, inventoryApi);
   const snapshot = await sessionRuntime.bootstrap();
   sessionStore.setSnapshot(snapshot);
   app.mount('#app');

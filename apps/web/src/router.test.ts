@@ -32,6 +32,20 @@ describe('application router', () => {
     expect(router.currentRoute.value.name).toBe('orders');
   });
 
+  it('keeps static v2 creation routes ahead of dynamic detail routes', async () => {
+    const router = createAppRouter(createMemoryHistory());
+
+    await router.push('/inventory/operations/new/receipt');
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe('inventory-operation-receipt');
+
+    await router.push('/inventory/observations/new');
+    expect(router.currentRoute.value.name).toBe('inventory-observation-create');
+
+    await router.push('/payments/new');
+    expect(router.currentRoute.value.name).toBe('payment-create');
+  });
+
   it('blocks authenticated deep links when the bootstrap capability is absent', async () => {
     const router = createAppRouter(createMemoryHistory(), {
       snapshot: {

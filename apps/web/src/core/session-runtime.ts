@@ -171,7 +171,7 @@ export class SessionRuntime {
 
   get snapshot(): SessionSnapshot {
     const snapshot: SessionSnapshot = { ...this.state };
-    const csrfToken = this.sensitive.get('csrfToken');
+    const csrfToken = this.sensitive.get('csrfToken:v1');
     if (csrfToken) snapshot.csrfToken = csrfToken;
     return snapshot;
   }
@@ -230,7 +230,7 @@ export class SessionRuntime {
     this.setState({ status: 'logging-out', epoch: operationEpoch });
     let failure: unknown;
     try {
-      await this.adapter.logout(controller.signal, this.sensitive.get('csrfToken'));
+      await this.adapter.logout(controller.signal, this.sensitive.get('csrfToken:v1'));
     } catch (error) {
       failure = error;
     } finally {
@@ -249,6 +249,22 @@ export class SessionRuntime {
         operationEpoch,
         controller.signal,
         Date.now() + this.requestTimeoutMs,
+        'v1',
+      );
+    } finally {
+      this.activeRequests.delete(controller);
+    }
+  }
+
+  async rotateCsrfV2(): Promise<SessionSnapshot> {
+    const operationEpoch = this.state.epoch;
+    const controller = this.trackRequest();
+    try {
+      return await this.rotateCsrfWithDeadline(
+        operationEpoch,
+        controller.signal,
+        Date.now() + this.requestTimeoutMs,
+        'v2',
       );
     } finally {
       this.activeRequests.delete(controller);
@@ -268,6 +284,11 @@ export class SessionRuntime {
     try {
       while (true) {
         try {
+          const apiVersion = request.apiVersion ?? 'v1';
+          const requiresCsrf = request.requiresCsrf ?? MUTATING_METHODS.has(request.method.toUpperCase());
+          if (apiVersion === 'v2' && requiresCsrf && this.sensitive.get('csrfToken:v2') === undefined) {
+            await this.rotateCsrfWithDeadline(epoch, controller.signal, deadline, 'v2');
+          }
           const prepared = this.prepareRequest(request);
           const response = await this.adapter.request(prepared, controller.signal);
           if (timedOut) throw new RequestTimeoutError();
@@ -282,7 +303,7 @@ export class SessionRuntime {
           }
           if (!csrfReplayUsed && isCsrfFailure(error)) {
             csrfReplayUsed = true;
-            await this.rotateCsrfWithDeadline(epoch, controller.signal, deadline);
+            await this.rotateCsrfWithDeadline(epoch, controller.signal, deadline, request.apiVersion ?? 'v1');
             continue;
           }
           throw error;
@@ -312,6 +333,7 @@ export class SessionRuntime {
       status: 'in-flight',
       state: 'submitting',
       ...(request.operationId === undefined ? {} : { operationId: request.operationId }),
+      ...(request.apiVersion === undefined ? {} : { apiVersion: request.apiVersion }),
       method: request.method,
       href: request.href,
       ...(request.body === undefined ? {} : { canonicalBody: canonicalBody(request.body) }),
@@ -369,8 +391,9 @@ export class SessionRuntime {
       while (true) {
         const statusResponse = await this.request({
           method: 'GET',
-          href: '/api/v1/commands/status',
-          operationId: 'getCommandStatus',
+          apiVersion: stored.apiVersion ?? 'v1',
+          href: stored.apiVersion === 'v2' ? '/api/v2/commands/status' : '/api/v1/commands/status',
+          operationId: stored.apiVersion === 'v2' ? 'getCommandStatusV2' : 'getCommandStatus',
           idempotencyKey: stored.idempotencyKey,
           requiresCsrf: false,
           headers: { 'X-Command-Operation': stored.operationId },
@@ -398,7 +421,7 @@ export class SessionRuntime {
         if (href === null || href === undefined) {
           throw new PendingCommandRecoveryError('The command succeeded without an authoritative resource reference.');
         }
-        const authoritative = await this.request({ method: 'GET', href, requiresCsrf: false });
+        const authoritative = await this.request({ method: 'GET', apiVersion: stored.apiVersion ?? 'v1', href, requiresCsrf: false });
         this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
         return authoritative;
       }
@@ -445,6 +468,7 @@ export class SessionRuntime {
     try {
       const response = await this.request({
         method: command.method,
+        apiVersion: command.apiVersion ?? 'v1',
         href: command.href,
         ...(command.operationId === undefined ? {} : { operationId: command.operationId }),
         ...(command.canonicalBody === undefined ? {} : { body: JSON.parse(command.canonicalBody) as unknown }),
@@ -471,7 +495,7 @@ export class SessionRuntime {
     const appOrigin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
     const headerOptions = { requestId: createRequestId() } as Parameters<typeof createRequestHeaders>[0];
     const requiresCsrf = request.requiresCsrf ?? MUTATING_METHODS.has(request.method.toUpperCase());
-    const csrfToken = this.sensitive.get('csrfToken');
+    const csrfToken = this.sensitive.get(`csrfToken:${request.apiVersion ?? 'v1'}`);
     if (requiresCsrf && !csrfToken) throw new CsrfTokenMissingError();
     if (csrfToken) headerOptions.csrfToken = csrfToken;
     if (request.idempotencyKey) headerOptions.idempotencyKey = request.idempotencyKey;
@@ -505,13 +529,13 @@ export class SessionRuntime {
   private activateSession(user: SessionUser, identity: SessionIdentity, csrfToken: string): void {
     const fingerprint = createIdentityFingerprint(identity);
     if (this.identityFingerprint === fingerprint) {
-      this.sensitive.set('csrfToken', csrfToken);
+      this.sensitive.set('csrfToken:v1', csrfToken);
       this.setState({ status: 'authenticated', epoch: this.state.epoch, user, identity });
       return;
     }
     const epoch = this.advanceEpoch();
     this.identityFingerprint = fingerprint;
-    this.sensitive.set('csrfToken', csrfToken);
+    this.sensitive.set('csrfToken:v1', csrfToken);
     this.setState({ status: 'authenticated', epoch, user, identity });
   }
 
@@ -547,6 +571,7 @@ export class SessionRuntime {
     operationEpoch: number,
     parentSignal: AbortSignal,
     deadline: number,
+    apiVersion: 'v1' | 'v2',
   ): Promise<SessionSnapshot> {
     const controller = this.trackRequest();
     let timedOut = false;
@@ -575,12 +600,14 @@ export class SessionRuntime {
         else controller.signal.addEventListener('abort', cancelListener, { once: true });
       });
       const response = await Promise.race([
-        this.adapter.rotateCsrf(controller.signal),
+        apiVersion === 'v2'
+          ? (this.adapter.rotateCsrfV2?.(controller.signal) ?? Promise.reject(new Error('v2 CSRF rotation is unavailable.')))
+          : this.adapter.rotateCsrf(controller.signal),
         cancellation,
       ]);
       if (this.state.epoch !== operationEpoch) throw new SessionEpochChangedError();
       if (timedOut || parentSignal.aborted) throw new RequestTimeoutError();
-      this.sensitive.set('csrfToken', response.csrfToken);
+      this.sensitive.set(`csrfToken:${apiVersion}`, response.csrfToken);
       return this.snapshot;
     } catch (error) {
       if (this.state.epoch !== operationEpoch) throw new SessionEpochChangedError();
@@ -612,7 +639,7 @@ function canonicalBody(value: unknown): string {
 }
 
 function toProblem(error: unknown): ProblemDetails {
-  if (error instanceof ApiProblemError) {
+  if (isApiProblemErrorLike(error)) {
     return { ...error.problem, headers: { ...error.headers } };
   }
   if (error instanceof RequestTimeoutError) {
@@ -633,6 +660,15 @@ function toProblem(error: unknown): ProblemDetails {
     status: 500,
     detail: error instanceof Error ? error.message : 'Unexpected request failure',
   };
+}
+
+function isApiProblemErrorLike(value: unknown): value is {
+  readonly problem: ProblemDetails;
+  readonly headers: Readonly<Record<string, string>>;
+} {
+  if (value instanceof ApiProblemError) return true;
+  if (!isRecord(value) || !isRecord(value.problem) || !isRecord(value.headers)) return false;
+  return typeof value.problem.status === 'number' && typeof value.problem.title === 'string';
 }
 
 function isProblemDetails(value: unknown): value is ProblemDetails {

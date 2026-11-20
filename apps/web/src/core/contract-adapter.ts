@@ -14,6 +14,15 @@ import {
 import type { OperationParameterContract } from '../../../../packages/contracts/openapi/client.js';
 import { createContractValidator } from '../../../../packages/contracts/openapi/runtime-validator.js';
 import type { components } from '../../../../packages/contracts/openapi/generated.js';
+import {
+  GeneratedV2Client,
+  operations as v2Operations,
+  type OperationId as V2OperationId,
+  type OperationInputMap as V2OperationInputMap,
+  type OperationResponseMap as V2OperationResponseMap,
+} from '../../../../packages/contracts/openapi/v2/client.js';
+import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/runtime-validator.js';
+import v2Document from '../../../../packages/contracts/openapi/v2/document.json';
 import { frozenOpenApiDocument } from './contract-document';
 import type {
   ApiRequest,
@@ -27,7 +36,9 @@ import type {
 } from './types';
 
 const contractValidator = createContractValidator(frozenOpenApiDocument);
+const v2ContractValidator = createV2RuntimeValidator(v2Document as Record<string, unknown>);
 const API_PREFIX = '/api/v1';
+const V2_API_PREFIX = '/api/v2';
 
 export interface GeneratedContractAdapterOptions {
   readonly baseUrl?: string;
@@ -59,6 +70,26 @@ export function createGeneratedContractAdapter(
       },
     });
     return client.call(operationId, input as never) as Promise<OperationResponseMap[Id]>;
+  }
+
+  async function callV2<Id extends V2OperationId>(
+    operationId: Id,
+    input: V2OperationInputMap[Id],
+    signal?: AbortSignal,
+  ): Promise<V2OperationResponseMap[Id]> {
+    const v2BaseUrl = options.baseUrl === undefined
+      ? V2_API_PREFIX
+      : options.baseUrl.replace(/\/api\/v1\/?$/, V2_API_PREFIX);
+    const client = new GeneratedV2Client({
+      baseUrl: v2BaseUrl,
+      validator: v2ContractValidator,
+      fetch: async (inputUrl, init) => {
+        const requestInit: RequestInit = { ...init };
+        if (signal !== undefined) requestInit.signal = signal;
+        return fetchImpl(inputUrl, requestInit);
+      },
+    });
+    return client.call(operationId, input);
   }
 
   return {
@@ -116,7 +147,17 @@ export function createGeneratedContractAdapter(
       return { csrfToken: response.data.csrfToken };
     },
 
+    async rotateCsrfV2(signal): Promise<{ csrfToken: string }> {
+      const response = await callV2('getCsrfTokenV2', {}, signal);
+      return { csrfToken: response.data.csrfToken };
+    },
+
     async request(request: ApiRequest, signal: AbortSignal): Promise<HttpResponse<unknown>> {
+      if (request.apiVersion === 'v2') {
+        const resolved = resolveV2Operation(request);
+        const response = await callV2(resolved.operationId, resolved.input, signal);
+        return response as HttpResponse<unknown>;
+      }
       const resolved = resolveOperation(request);
       const response = await call(resolved.operationId, resolved.input, signal);
       return response as HttpResponse<unknown>;
@@ -208,6 +249,67 @@ function resolveOperation(request: ApiRequest): ResolvedRequest {
     ...(body !== undefined ? { body } : {}),
   };
   return { operationId: match.operationId, input };
+}
+
+interface ResolvedV2Request {
+  readonly operationId: V2OperationId;
+  readonly input: V2OperationInputMap[V2OperationId];
+}
+
+function resolveV2Operation(request: ApiRequest): ResolvedV2Request {
+  if (request.operationId === undefined || !(request.operationId in v2Operations)) {
+    throw new Error(`Unknown v2 generated operationId: ${request.operationId ?? '(missing)'}.`);
+  }
+  const operationId = request.operationId as V2OperationId;
+  const origin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
+  const url = new URL(request.href, origin);
+  if (url.origin !== origin || !url.pathname.startsWith(`${V2_API_PREFIX}/`)) {
+    throw new Error(`Unsafe v2 API href: ${request.href}`);
+  }
+  const operation = v2Operations[operationId];
+  const path = url.pathname.slice(V2_API_PREFIX.length) || '/';
+  const pathParams = matchPath(operation.path, path);
+  if (pathParams === undefined || operation.method.toLowerCase() !== request.method.toLowerCase()) {
+    throw new Error(`operationId ${operationId} does not match ${request.method} ${path}.`);
+  }
+  const query = collectV2Query(url.searchParams, operation.parameters ?? []);
+  const body = request.body === undefined
+    ? undefined
+    : typeof request.body === 'string'
+      ? parseCanonicalBody(request.body)
+      : request.body;
+  const input = {
+    ...(Object.keys(pathParams).length > 0 ? { pathParams } : {}),
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+    headers: request.headers ?? {},
+    ...(body === undefined ? {} : { body }),
+  } as V2OperationInputMap[V2OperationId];
+  return { operationId, input };
+}
+
+function collectV2Query(
+  searchParams: URLSearchParams,
+  parameters: readonly { readonly name: string; readonly in: string; readonly schema?: { readonly type?: string } }[],
+): Record<string, string | number | boolean> {
+  const allowed = new Map(parameters.filter((parameter) => parameter.in === 'query').map((parameter) => [parameter.name, parameter]));
+  const query: Record<string, string | number | boolean> = {};
+  for (const [name, value] of searchParams.entries()) {
+    const parameter = allowed.get(name);
+    if (parameter === undefined) throw new Error(`Unknown v2 query parameter: ${name}`);
+    if (name in query) throw new Error(`Repeated v2 query parameter: ${name}`);
+    const type = parameter.schema?.type;
+    if (type === 'integer' || type === 'number') {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || !Number.isInteger(numeric)) throw new Error(`Invalid v2 numeric query parameter: ${name}`);
+      query[name] = numeric;
+    } else if (type === 'boolean') {
+      if (value !== 'true' && value !== 'false') throw new Error(`Invalid v2 boolean query parameter: ${name}`);
+      query[name] = value === 'true';
+    } else {
+      query[name] = value;
+    }
+  }
+  return query;
 }
 
 function matchPath(template: string, path: string): Record<string, string> | undefined {
