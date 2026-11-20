@@ -1,18 +1,37 @@
 <script setup lang="ts">
-import { inject } from 'vue';
+import { inject, provide } from 'vue';
 import { RouterLink, RouterView } from 'vue-router';
 
 import { DOMAIN_API_KEY, type DomainApi } from '../core/domain-api';
-import { INVENTORY_API_KEY, type InventoryReceivablesApi } from '../core/inventory-api';
+import { createFixtureInventoryApi } from '../core/inventory-fixtures';
+import { createProductionInventoryApi, INVENTORY_API_KEY, type InventoryReceivablesApi } from '../core/inventory-api';
+import type { FixtureScenario } from '../core/domain-fixtures';
+import type { SessionRuntime } from '../core/session-runtime';
 
 const api = inject<DomainApi>(DOMAIN_API_KEY);
-const inventoryApi = inject<InventoryReceivablesApi>(INVENTORY_API_KEY);
+const sessionRuntime = inject<SessionRuntime>('session-runtime');
+const inventoryApi = import.meta.env.MODE === 'production'
+  ? createProductionInventoryApi(requireSessionRuntime(sessionRuntime))
+  : createFixtureInventoryApi({ scenario: inventoryFixtureScenario() });
+provide<InventoryReceivablesApi>(INVENTORY_API_KEY, inventoryApi);
 function canNavigate(capability: string): boolean {
   return api?.capabilities === undefined || api.capabilities.includes(capability);
 }
 
 function canNavigateV2(capability: string): boolean {
   return inventoryApi?.capabilities === undefined || inventoryApi.capabilities.includes(capability);
+}
+
+function requireSessionRuntime(runtime: SessionRuntime | undefined): SessionRuntime {
+  if (runtime === undefined) throw new Error('Session runtime provider is missing.');
+  return runtime;
+}
+
+function inventoryFixtureScenario(): Exclude<FixtureScenario, 'reference-pages'> {
+  const value = new URLSearchParams(globalThis.location.search).get('fixture');
+  return ['ready', 'empty', 'empty-group', 'forbidden', 'offline', 'error', 'conflict', 'precondition'].includes(value ?? '')
+    ? value as Exclude<FixtureScenario, 'reference-pages'>
+    : 'ready';
 }
 </script>
 

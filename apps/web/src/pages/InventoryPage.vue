@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import { INVENTORY_API_KEY, type InventoryReceivablesApi, type V2ListOptions } from '../core/inventory-api';
+import { inventoryListQueryKey, type InventoryListTab } from '../core/v2-cache';
 import { toDomainApiError } from '../core/domain-api';
 import { asDecimalString } from '../core/formatters';
 import { inject } from 'vue';
@@ -16,11 +17,10 @@ const api = inject<InventoryReceivablesApi>(INVENTORY_API_KEY);
 if (api === undefined) throw new Error('Inventory API provider is missing.');
 const route = useRoute();
 const router = useRouter();
-type InventoryTab = 'balances' | 'movements' | 'reservations' | 'observations';
-const tabs: readonly { key: InventoryTab; label: string }[] = [
+const tabs: readonly { key: InventoryListTab; label: string }[] = [
   { key: 'balances', label: '余额' }, { key: 'movements', label: '流水' }, { key: 'reservations', label: '预留' }, { key: 'observations', label: '观察' },
 ];
-const tab = computed<InventoryTab>(() => {
+const tab = computed<InventoryListTab>(() => {
   const value = route.query.tab;
   return value === 'movements' || value === 'reservations' || value === 'observations' ? value : 'balances';
 });
@@ -39,7 +39,7 @@ const options = computed<V2ListOptions>(() => ({
   ...(cursor.value ? { cursor: cursor.value } : {}),
 }));
 const inventoryQuery = useQuery({
-  queryKey: computed(() => ['v2', 'inventory', tab.value, options.value]),
+  queryKey: computed(() => inventoryListQueryKey(tab.value, options.value)),
   queryFn: () => tab.value === 'balances'
     ? api.listBalances(options.value)
     : tab.value === 'movements'
@@ -64,7 +64,7 @@ function changeQuery(values: Record<string, string | undefined>): void {
   const next = Object.fromEntries(Object.entries({ ...route.query, tab: tab.value, ...values }).filter(([, value]) => typeof value === 'string' && value !== ''));
   void router.replace({ path: '/inventory', query: next });
 }
-function selectTab(next: InventoryTab): void {
+function selectTab(next: InventoryListTab): void {
   void router.replace({ path: '/inventory', query: { tab: next } });
 }
 function retry(): void { void inventoryQuery.refetch(); }

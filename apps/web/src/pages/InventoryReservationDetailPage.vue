@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { INVENTORY_API_KEY, resolveV2Mutation, type InventoryReceivablesApi } from '../core/inventory-api';
+import { invalidateV2Queries, reservationMutationInvalidations, reservationQueryKey } from '../core/v2-cache';
 import { isConflictError, toDomainApiError } from '../core/domain-api';
 import { asDecimalString } from '../core/formatters';
 import ConflictDialog from '../ui/ConflictDialog.vue';
@@ -18,7 +19,7 @@ if (!api) throw new Error('Inventory API provider is missing.');
 const route = useRoute();
 const queryClient = useQueryClient();
 const reservationId = computed(() => String(route.params.reservationId));
-const reservationQuery = useQuery({ queryKey: computed(() => ['v2', 'inventory', 'reservation', reservationId.value]), queryFn: () => api.getReservation(reservationId.value) });
+const reservationQuery = useQuery({ queryKey: computed(() => reservationQueryKey(reservationId.value)), queryFn: () => api.getReservation(reservationId.value) });
 const action = ref<'RELEASE' | 'ISSUE'>('RELEASE');
 const reasonCode = ref<'USER_RELEASE' | 'DATA_CORRECTION'>('USER_RELEASE');
 const note = ref('');
@@ -46,7 +47,12 @@ async function submit(): Promise<void> {
       : await api.issueReservation(reservationId.value, { action: 'ISSUE', lines: [line] }, etag.value);
     const resolved = await resolveV2Mutation(result);
     success.value = `操作已完成，最新预留状态：${resolved.data.reservation.status}`;
-    await queryClient.invalidateQueries({ queryKey: ['v2', 'inventory'] });
+    await invalidateV2Queries(queryClient, reservationMutationInvalidations({
+      reservationId: resolved.data.reservation.id,
+      operationId: resolved.data.operation.id,
+      orderId: resolved.data.reservation.orderId,
+      paymentId: resolved.data.reservation.paymentId,
+    }));
     await reservationQuery.refetch();
   } catch (error) {
     if (isConflictError(error)) conflictOpen.value = true;

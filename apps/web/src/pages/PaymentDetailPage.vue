@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { INVENTORY_API_KEY, resolveV2Mutation, type InventoryReceivablesApi, type PaymentReviewRequest } from '../core/inventory-api';
+import { invalidateV2Queries, paymentMutationInvalidations, paymentQueryKey } from '../core/v2-cache';
 import { isConflictError, toDomainApiError } from '../core/domain-api';
 import { asDecimalString } from '../core/formatters';
 import ConflictDialog from '../ui/ConflictDialog.vue';
@@ -17,7 +18,7 @@ if (!api) throw new Error('Inventory API provider is missing.');
 const route = useRoute();
 const queryClient = useQueryClient();
 const id = computed(() => String(route.params.paymentId));
-const query = useQuery({ queryKey: computed(() => ['v2', 'payments', 'detail', id.value]), queryFn: () => api.getPayment(id.value) });
+const query = useQuery({ queryKey: computed(() => paymentQueryKey(id.value)), queryFn: () => api.getPayment(id.value) });
 const action = ref<'APPROVE' | 'REJECT'>('APPROVE');
 const proofFileId = ref('');
 const reviewNote = ref('');
@@ -38,7 +39,12 @@ function can(capability: string): boolean { return api.capabilities === undefine
 async function run(command: () => ReturnType<InventoryReceivablesApi['createPayment']>, message: string): Promise<void> {
   if (!etag.value || pending.value) return;
   pending.value = true; mutationProblem.value = undefined; success.value = '';
-  try { await resolveV2Mutation(await command()); success.value = message; await queryClient.invalidateQueries({ queryKey: ['v2', 'payments'] }); await query.refetch(); } catch (error) { mutationProblem.value = toDomainApiError(error).problem; if (isConflictError(error)) conflict.value = true; } finally { pending.value = false; }
+  try {
+    const resolved = await resolveV2Mutation(await command());
+    success.value = message;
+    await invalidateV2Queries(queryClient, paymentMutationInvalidations({ paymentId: resolved.data.id, orderId: resolved.data.orderId }));
+    await query.refetch();
+  } catch (error) { mutationProblem.value = toDomainApiError(error).problem; if (isConflictError(error)) conflict.value = true; } finally { pending.value = false; }
 }
 function attachProof(): Promise<void> { return run(() => api.attachPaymentProof(id.value, { action: 'ATTACH_PROOF', fileId: proofFileId.value.trim() }, etag.value), '凭证引用已附加。'); }
 function submitReview(): Promise<void> { return run(() => api.submitPaymentReview(id.value, { action: 'SUBMIT_REVIEW' }, etag.value), '收款已送审。'); }

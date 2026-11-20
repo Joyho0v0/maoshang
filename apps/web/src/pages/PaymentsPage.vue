@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import { INVENTORY_API_KEY, type InventoryReceivablesApi, type V2ListOptions } from '../core/inventory-api';
+import { paymentListQueryKey } from '../core/v2-cache';
 import { asDecimalString } from '../core/formatters';
 import { routeString, listState, pageStateMessage, problemRequestId } from './domain-page-helpers';
 import DataTable from '../ui/DataTable.vue';
@@ -20,7 +21,7 @@ const orderId = computed(() => routeString(route.query['filter[orderId]']));
 const cursor = computed(() => routeString(route.query.cursor));
 const sort = computed(() => routeString(route.query.sort));
 const options = computed<V2ListOptions>(() => ({ ...(status.value ? { status: status.value } : {}), ...(paymentType.value ? { paymentType: paymentType.value } : {}), ...(orderId.value ? { orderId: orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...(cursor.value ? { cursor: cursor.value } : {}) }));
-const query = useQuery({ queryKey: computed(() => ['v2', 'payments', options.value]), queryFn: () => api.listPayments(options.value) });
+const query = useQuery({ queryKey: computed(() => paymentListQueryKey(options.value)), queryFn: () => api.listPayments(options.value) });
 const state = computed(() => listState(query.isPending.value, query.data.value?.data.length, query.error.value));
 const copy = computed(() => pageStateMessage(state.value));
 const rows = computed(() => (query.data.value?.data ?? []) as readonly Record<string, unknown>[]);

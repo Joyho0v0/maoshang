@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { INVENTORY_API_KEY, resolveV2Mutation, type InventoryReceivablesApi } from '../core/inventory-api';
+import { invalidateV2Queries, operationMutationInvalidations, operationQueryKey } from '../core/v2-cache';
 import { isConflictError, toDomainApiError } from '../core/domain-api';
 import ConflictDialog from '../ui/ConflictDialog.vue';
 import PageState from '../ui/PageState.vue';
@@ -17,7 +18,7 @@ if (!api) throw new Error('Inventory API provider is missing.');
 const route = useRoute();
 const queryClient = useQueryClient();
 const id = computed(() => String(route.params.operationId));
-const query = useQuery({ queryKey: computed(() => ['v2', 'inventory', 'operation', id.value]), queryFn: () => api.getOperation(id.value) });
+const query = useQuery({ queryKey: computed(() => operationQueryKey(id.value)), queryFn: () => api.getOperation(id.value) });
 const reason = ref<'DUPLICATE_ENTRY' | 'WRONG_QUANTITY' | 'WRONG_SKU_LOCATION' | 'DATA_CORRECTION'>('DATA_CORRECTION');
 const note = ref('');
 const pending = ref(false);
@@ -31,7 +32,12 @@ async function reverse(): Promise<void> {
   const etag = query.data.value?.etag;
   if (!etag || pending.value || !note.value.trim()) return;
   pending.value = true;
-  try { await resolveV2Mutation(await api.reverseOperation(id.value, { action: 'REVERSE', reasonCode: reason.value, note: note.value.trim() }, etag)); success.value = '冲销已完成。'; await queryClient.invalidateQueries({ queryKey: ['v2', 'inventory'] }); await query.refetch(); } catch (error) { if (isConflictError(error)) conflict.value = true; } finally { pending.value = false; }
+  try {
+    const resolved = await resolveV2Mutation(await api.reverseOperation(id.value, { action: 'REVERSE', reasonCode: reason.value, note: note.value.trim() }, etag));
+    success.value = '冲销已完成。';
+    await invalidateV2Queries(queryClient, operationMutationInvalidations({ operationId: id.value, reservationId: resolved.data.reservationId ?? undefined }));
+    await query.refetch();
+  } catch (error) { if (isConflictError(error)) conflict.value = true; } finally { pending.value = false; }
 }
 </script>
 
