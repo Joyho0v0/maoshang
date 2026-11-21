@@ -31,6 +31,7 @@ const reservation = computed(() => reservationQuery.data.value?.data);
 const etag = computed(() => reservationQuery.data.value?.etag ?? '');
 const firstLine = computed(() => reservation.value?.lines[0]);
 const errors = computed(() => reservationQuery.error.value ? toDomainApiError(reservationQuery.error.value).problem : undefined);
+const mutationProblem = ref<ReturnType<typeof toDomainApiError>['problem']>();
 
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
 function retry(): void { void reservationQuery.refetch(); }
@@ -38,6 +39,7 @@ async function submit(): Promise<void> {
   if (!etag.value || !firstLine.value || pending.value) return;
   pending.value = true;
   success.value = '';
+  mutationProblem.value = undefined;
   try {
     const line = { reservationLineId: firstLine.value.id, quantity: quantity.value || firstLine.value.activeQuantity };
     const result = action.value === 'RELEASE'
@@ -53,6 +55,7 @@ async function submit(): Promise<void> {
     }));
     await reservationQuery.refetch();
   } catch (error) {
+    mutationProblem.value = toDomainApiError(error).problem;
     if (isConflictError(error)) conflictOpen.value = true;
   } finally { pending.value = false; }
 }
@@ -95,6 +98,10 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
       <ProblemSummary
         v-if="errors && !isConflictError(reservationQuery.error.value)"
         :problem="errors"
+      />
+      <ProblemSummary
+        v-if="mutationProblem"
+        :problem="mutationProblem"
       />
       <section class="detail-grid">
         <article class="detail-card">

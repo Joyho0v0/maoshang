@@ -23,6 +23,7 @@ const note = ref('');
 const pending = ref(false);
 const conflict = ref(false);
 const success = ref('');
+const mutationProblem = ref<ReturnType<typeof toDomainApiError>['problem']>();
 const state = computed(() => listState(query.isPending.value, query.data.value ? 1 : undefined, query.error.value));
 const copy = computed(() => pageStateMessage(state.value));
 const problem = computed(() => query.error.value ? toDomainApiError(query.error.value).problem : undefined);
@@ -31,6 +32,7 @@ async function reverse(): Promise<void> {
   const etag = query.data.value?.etag;
   if (!etag || pending.value || !note.value.trim()) return;
   pending.value = true;
+  mutationProblem.value = undefined;
   try {
     const resolved = await resolveV2Mutation(await api.reverseOperation(id.value, { action: 'REVERSE', reasonCode: reason.value, note: note.value.trim() }, etag));
     success.value = '冲销已完成。';
@@ -39,7 +41,10 @@ async function reverse(): Promise<void> {
       : { operationId: id.value, reservationId: resolved.data.reservationId };
     await invalidateV2Queries(queryClient, operationMutationInvalidations(context));
     await query.refetch();
-  } catch (error) { if (isConflictError(error)) conflict.value = true; } finally { pending.value = false; }
+  } catch (error) {
+    mutationProblem.value = toDomainApiError(error).problem;
+    if (isConflictError(error)) conflict.value = true;
+  } finally { pending.value = false; }
 }
 </script>
 
@@ -74,6 +79,9 @@ async function reverse(): Promise<void> {
       </p><ProblemSummary
         v-if="problem"
         :problem="problem"
+      /><ProblemSummary
+        v-if="mutationProblem"
+        :problem="mutationProblem"
       /><article class="detail-card">
         <h2>{{ query.data.value.data.operationType }} · {{ query.data.value.data.status }}</h2><dl><div><dt>ID</dt><dd>{{ query.data.value.data.id }}</dd></div><div><dt>原因</dt><dd>{{ query.data.value.data.reasonCode ?? '—' }}</dd></div><div><dt>备注</dt><dd>{{ query.data.value.data.note ?? '—' }}</dd></div><div><dt>ETag</dt><dd>{{ query.data.value.etag || '缺少版本标识' }}</dd></div></dl>
       </article><section class="table-scroll">
