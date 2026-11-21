@@ -1,0 +1,13 @@
+import { defineStore } from "/node_modules/.vite/deps/pinia.js?v=4e42ef50";
+export const useSessionStore = defineStore("session", {
+  state: () => ({
+    snapshot: { status: "anonymous", epoch: 0 }
+  }),
+  actions: {
+    setSnapshot(snapshot) {
+      this.snapshot = snapshot;
+    }
+  }
+});
+
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbInNlc3Npb24tc3RvcmUudHMiXSwic291cmNlc0NvbnRlbnQiOlsiaW1wb3J0IHsgZGVmaW5lU3RvcmUgfSBmcm9tICdwaW5pYSc7XG5cbmltcG9ydCB0eXBlIHsgU2Vzc2lvblNuYXBzaG90IH0gZnJvbSAnLi90eXBlcyc7XG5cbmV4cG9ydCBjb25zdCB1c2VTZXNzaW9uU3RvcmUgPSBkZWZpbmVTdG9yZSgnc2Vzc2lvbicsIHtcbiAgc3RhdGU6ICgpOiB7IHNuYXBzaG90OiBTZXNzaW9uU25hcHNob3QgfSA9PiAoe1xuICAgIHNuYXBzaG90OiB7IHN0YXR1czogJ2Fub255bW91cycsIGVwb2NoOiAwIH0sXG4gIH0pLFxuICBhY3Rpb25zOiB7XG4gICAgc2V0U25hcHNob3Qoc25hcHNob3Q6IFNlc3Npb25TbmFwc2hvdCk6IHZvaWQge1xuICAgICAgdGhpcy5zbmFwc2hvdCA9IHNuYXBzaG90O1xuICAgIH0sXG4gIH0sXG59KTtcbiJdLCJtYXBwaW5ncyI6IkFBQUEsU0FBUyxtQkFBbUI7QUFJckIsYUFBTSxrQkFBa0IsWUFBWSxXQUFXO0FBQUEsRUFDcEQsT0FBTyxPQUFzQztBQUFBLElBQzNDLFVBQVUsRUFBRSxRQUFRLGFBQWEsT0FBTyxFQUFFO0FBQUEsRUFDNUM7QUFBQSxFQUNBLFNBQVM7QUFBQSxJQUNQLFlBQVksVUFBaUM7QUFDM0MsV0FBSyxXQUFXO0FBQUEsSUFDbEI7QUFBQSxFQUNGO0FBQ0YsQ0FBQzsiLCJuYW1lcyI6W119

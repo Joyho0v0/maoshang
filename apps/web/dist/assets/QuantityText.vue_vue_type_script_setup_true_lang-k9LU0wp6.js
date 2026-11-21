@@ -1,0 +1,1 @@
+import{b as e}from"./formatters-D2XKnu9k.js";import{d as n,a as o,t as s,u as r,o as i}from"./index-CbX1ua_T.js";const p={class:"quantity-text"},l=n({__name:"QuantityText",props:{value:{},unit:{}},setup(a){const t=a;return(u,c)=>(i(),o("span",p,s(r(e)(t.value,t.unit)),1))}});export{l as _};

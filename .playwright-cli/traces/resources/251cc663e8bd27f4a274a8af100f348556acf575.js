@@ -1,0 +1,5 @@
+export function formErrorId(field) {
+  return `${field}-error`;
+}
+
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbImZvcm0tZXJyb3IudHMiXSwic291cmNlc0NvbnRlbnQiOlsiZXhwb3J0IGZ1bmN0aW9uIGZvcm1FcnJvcklkKGZpZWxkOiBzdHJpbmcpOiBzdHJpbmcge1xuICByZXR1cm4gYCR7ZmllbGR9LWVycm9yYDtcbn1cbiJdLCJtYXBwaW5ncyI6IkFBQU8sZ0JBQVMsWUFBWSxPQUF1QjtBQUNqRCxTQUFPLEdBQUcsS0FBSztBQUNqQjsiLCJuYW1lcyI6W119

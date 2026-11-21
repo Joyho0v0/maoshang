@@ -1,0 +1,66 @@
+- generic [ref=f12e3]:
+  - link "跳到主要内容" [ref=f12e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=f12e5]:
+    - complementary [ref=f12e6]:
+      - generic [ref=f12e7]:
+        - generic [aria-hidden] [ref=f12e8]: A
+        - generic [ref=f12e9]:
+          - strong [ref=f12e10]: Autoflow
+          - generic [ref=f12e11]: 出口业务工作台
+      - navigation "主导航" [ref=f12e12]:
+        - paragraph [ref=f12e13]: 工作区
+        - generic [ref=f12e14]:
+          - link "工作台" [ref=f12e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=f12e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=f12e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=f12e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=f12e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=f12e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=f12e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=f12e22] [cursor=pointer]:
+            - /url: /loading
+    - generic [ref=f12e23]:
+      - banner [ref=f12e24]:
+        - generic [ref=f12e25]:
+          - paragraph [ref=f12e26]: Autoflow CRM · Stage 2
+          - paragraph [ref=f12e27]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=f12e28]:
+          - generic [ref=f12e29]: 试
+          - generic: 演示工作区
+      - main [ref=f12e30]:
+        - generic [ref=f12e31]:
+          - generic [ref=f12e33]:
+            - paragraph [ref=f12e34]: 共享组件检查台
+            - heading "可访问交互基线" [level=1] [ref=f12e35]
+            - paragraph [ref=f12e36]: 仅供本地 component/browser harness 使用，不承载业务数据。
+          - generic [ref=f12e37]:
+            - button "打开对话框" [ref=f12e38] [cursor=pointer]
+            - button "打开抽屉" [ref=f12e39] [cursor=pointer]
+            - button "提交表单" [ref=f12e40] [cursor=pointer]
+          - group [disabled] [ref=f12e41]:
+            - button "禁用的客户操作" [disabled] [ref=f12e42]
+            - note [ref=f12e43]: 当前身份不能编辑客户
+          - status [ref=f12e44]: "0"
+          - generic [ref=f12e45]:
+            - text: 客户名称
+            - textbox "客户名称" [ref=f12e46]
+          - region "结果未知与 session epoch 隔离" [ref=f12e47]:
+            - generic [ref=f12e49]:
+              - paragraph [ref=f12e50]: 本地 fixture / Mock 证据
+              - heading "结果未知与 session epoch 隔离" [level=2] [ref=f12e51]
+              - paragraph [ref=f12e52]: 只驱动内存 ContractAdapter；不会连接真实 API、数据库或生产边界。
+            - text: 场景
+            - combobox "场景" [ref=f12e53]:
+              - option "502 result-unknown → status recovery"
+              - option "503 result-unknown → status recovery" [selected]
+              - option "session A → session B epoch isolation"
+            - button "运行 fixture" [ref=f12e54] [cursor=pointer]
+            - generic [ref=f12e56]: "{ \"scenario\": \"http-503\", \"state\": \"recovered\", \"initial\": { \"method\": \"POST\", \"href\": \"http://127.0.0.1:5173/api/v2/inventory/receipts\", \"apiVersion\": \"v2\", \"operationId\": \"createInventoryReceiptV2\", \"body\": \"{\\\"action\\\":\\\"RECEIPT\\\",\\\"lines\\\":[{\\\"locationId\\\":\\\"00000000-0000-4000-8000-000000000011\\\",\\\"quantity\\\":\\\"2.000000\\\",\\\"skuId\\\":\\\"00000000-0000-4000-8000-000000000012\\\"}]}\", \"idempotencyKey\": \"fixture-recovery-503\", \"headers\": { \"X-Request-Id\": \"74c5efad-fea5-4015-9754-775f9a8d3663\", \"X-CSRF-Token\": \"fixture-csrf-v2\", \"Idempotency-Key\": \"fixture-recovery-503\" }, \"responseStatus\": 503 }, \"status\": { \"method\": \"GET\", \"href\": \"http://127.0.0.1:5173/api/v2/commands/status\", \"apiVersion\": \"v2\", \"operationId\": \"getCommandStatusV2\", \"idempotencyKey\": \"fixture-recovery-503\", \"headers\": { \"X-Command-Operation\": \"createInventoryReceiptV2\", \"X-Request-Id\": \"d9911674-c4e4-4661-983f-30fa534af792\", \"Idempotency-Key\": \"fixture-recovery-503\" }, \"responseStatus\": 200, \"responseState\": \"RECOVERY_REQUIRED\" }, \"replay\": { \"method\": \"POST\", \"href\": \"http://127.0.0.1:5173/api/v2/inventory/receipts\", \"apiVersion\": \"v2\", \"operationId\": \"createInventoryReceiptV2\", \"body\": \"{\\\"action\\\":\\\"RECEIPT\\\",\\\"lines\\\":[{\\\"locationId\\\":\\\"00000000-0000-4000-8000-000000000011\\\",\\\"quantity\\\":\\\"2.000000\\\",\\\"skuId\\\":\\\"00000000-0000-4000-8000-000000000012\\\"}]}\", \"idempotencyKey\": \"fixture-recovery-503\", \"headers\": { \"X-Request-Id\": \"c084c828-7654-4459-b0c3-05373b9c8b34\", \"X-CSRF-Token\": \"fixture-csrf-v2\", \"Idempotency-Key\": \"fixture-recovery-503\" }, \"responseStatus\": 201 }, \"sameIdempotencyKey\": true, \"sameCanonicalBody\": true, \"sameEtag\": true, \"sameOperationId\": true, \"sameApiVersion\": true }"

@@ -1,0 +1,100 @@
+- generic [ref=f1e3]:
+  - link "跳到主要内容" [ref=f1e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=f1e5]:
+    - complementary [ref=f1e6]:
+      - generic [ref=f1e7]:
+        - generic [aria-hidden] [ref=f1e8]: A
+        - generic [ref=f1e9]:
+          - strong [ref=f1e10]: Autoflow
+          - generic [ref=f1e11]: 出口业务工作台
+      - navigation "主导航" [ref=f1e12]:
+        - paragraph [ref=f1e13]: 工作区
+        - generic [ref=f1e14]:
+          - link "工作台" [ref=f1e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=f1e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=f1e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=f1e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=f1e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=f1e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=f1e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=f1e22] [cursor=pointer]:
+            - /url: /loading
+      - generic [ref=f1e23]: 契约接入准备中
+    - generic [ref=f1e26]:
+      - banner [ref=f1e27]:
+        - generic [ref=f1e28]:
+          - paragraph [ref=f1e29]: Autoflow CRM · Stage 2
+          - paragraph [ref=f1e30]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=f1e31]:
+          - generic [ref=f1e32]: 试
+          - generic [ref=f1e33]: 演示工作区
+      - main [ref=f1e34]:
+        - generic [ref=f1e35]:
+          - generic [ref=f1e36]:
+            - generic [ref=f1e37]:
+              - paragraph [ref=f1e38]: 库存与现场事实
+              - heading "库存" [level=1] [ref=f1e39]
+              - paragraph [ref=f1e40]: 余额、流水、预留和现场观察各自对应冻结 v2 endpoint；数量保持六位小数字符串，不从客户端推算业务余额。
+            - generic [ref=f1e41]:
+              - link "登记入库" [ref=f1e42] [cursor=pointer]:
+                - /url: /inventory/operations/new/receipt
+              - link "新增观察" [ref=f1e43] [cursor=pointer]:
+                - /url: /inventory/observations/new
+          - tablist "库存资源类型" [ref=f1e44]:
+            - tab "余额" [ref=f1e45] [cursor=pointer]
+            - tab "流水" [ref=f1e46] [cursor=pointer]
+            - tab "预留" [ref=f1e47] [cursor=pointer]
+            - tab "观察" [active] [selected] [ref=f1e48] [cursor=pointer]
+          - region "库存列表筛选" [ref=f1e49]:
+            - generic [ref=f1e50]: SKU
+            - textbox "SKU" [ref=f1e51]:
+              - /placeholder: UUID
+            - generic [ref=f1e139]: 可用性
+            - combobox "可用性" [ref=f1e140]:
+              - option "全部" [selected]
+              - option "未知"
+              - option "可用"
+              - option "缺货"
+            - generic [ref=f1e56]: 排序
+            - combobox "排序" [ref=f1e57]:
+              - option "默认" [selected]
+              - option "最新更新"
+              - option "最早更新"
+              - option "最新发生"
+              - option "最早发生"
+            - generic [ref=f1e58]: 每页
+            - combobox "每页" [ref=f1e59]:
+              - option "20" [selected]
+              - option "50"
+              - option "100"
+          - tabpanel "观察" [ref=f1e141]:
+            - table "observations 列表" [ref=f1e143]:
+              - rowgroup [ref=f1e144]:
+                - row [ref=f1e145]:
+                  - columnheader "观察 ID" [ref=f1e146]
+                  - columnheader "SKU" [ref=f1e147]
+                  - columnheader "可用状态" [ref=f1e148]
+                  - columnheader "观察时间" [ref=f1e149]
+                  - columnheader "操作" [ref=f1e150]
+              - rowgroup [ref=f1e151]:
+                - row [ref=f1e152]:
+                  - cell [ref=f1e153]:
+                    - link "00000000-0000-4000-8000-000000001001" [ref=f1e154] [cursor=pointer]:
+                      - /url: /inventory/observations/00000000-0000-4000-8000-000000001001
+                  - cell "00000000-0000-4000-8000-000000000301" [ref=f1e155]
+                  - cell "AVAILABLE" [ref=f1e156]
+                  - cell "2026年10月30日 16:00" [ref=f1e157]
+                  - cell [ref=f1e158]:
+                    - link "查看观察" [ref=f1e159] [cursor=pointer]:
+                      - /url: /inventory/observations/00000000-0000-4000-8000-000000001001
+          - navigation "库存列表分页" [ref=f1e160]:
+            - button "上一页" [disabled] [ref=f1e161]
+            - button "下一页" [disabled] [ref=f1e162]

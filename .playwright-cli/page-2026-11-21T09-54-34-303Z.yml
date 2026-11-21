@@ -1,0 +1,98 @@
+- generic [ref=f6e3]:
+  - link "跳到主要内容" [ref=f6e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=f6e5]:
+    - complementary [ref=f6e6]:
+      - generic [ref=f6e7]:
+        - generic [aria-hidden] [ref=f6e8]: A
+        - generic [ref=f6e9]:
+          - strong [ref=f6e10]: Autoflow
+          - generic [ref=f6e11]: 出口业务工作台
+      - navigation "主导航" [ref=f6e12]:
+        - paragraph [ref=f6e13]: 工作区
+        - generic [ref=f6e14]:
+          - link "工作台" [ref=f6e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=f6e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=f6e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=f6e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=f6e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=f6e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=f6e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=f6e22] [cursor=pointer]:
+            - /url: /loading
+      - generic [ref=f6e23]: 契约接入准备中
+    - generic [ref=f6e26]:
+      - banner [ref=f6e27]:
+        - generic [ref=f6e28]:
+          - paragraph [ref=f6e29]: Autoflow CRM · Stage 2
+          - paragraph [ref=f6e30]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=f6e31]:
+          - generic [ref=f6e32]: 试
+          - generic [ref=f6e33]: 演示工作区
+      - main [ref=f6e34]:
+        - generic [ref=f6e35]:
+          - generic [ref=f6e36]:
+            - generic [ref=f6e37]:
+              - paragraph [ref=f6e38]: 应收与收款
+              - heading "收款" [level=1] [ref=f6e39]
+              - paragraph [ref=f6e40]: 收款详情保留支付类型、金额字符串、凭证引用和审核历史；审核动作遵循提交人与审核人的职责分离。
+            - link "新建收款" [ref=f6e41] [cursor=pointer]:
+              - /url: /payments/new
+          - region "收款筛选" [ref=f6e42]:
+            - generic [ref=f6e43]: 状态
+            - combobox "状态" [ref=f6e44]:
+              - option "全部状态" [selected]
+              - option "待处理"
+              - option "待审核"
+              - option "已通过"
+              - option "已驳回"
+              - option "已冲销"
+            - generic [ref=f6e45]: 类型
+            - combobox "类型" [ref=f6e46]:
+              - option "全部类型" [selected]
+              - option "定金"
+              - option "尾款"
+              - option "退款"
+            - generic [ref=f6e47]: 订单 UUID
+            - textbox "订单 UUID" [ref=f6e48]
+            - generic [ref=f6e49]: 排序
+            - combobox "排序" [ref=f6e50]:
+              - option "默认" [selected]
+              - option "最新更新"
+              - option "最早更新"
+            - generic [ref=f6e51]: 每页
+            - combobox "每页" [ref=f6e52]:
+              - option "20" [selected]
+              - option "50"
+              - option "100"
+          - table "收款列表" [ref=f6e54]:
+            - rowgroup [ref=f6e55]:
+              - row [ref=f6e56]:
+                - columnheader "收款 ID" [ref=f6e57]
+                - columnheader "订单" [ref=f6e58]
+                - columnheader "类型" [ref=f6e59]
+                - columnheader "金额" [ref=f6e60]
+                - columnheader "状态" [ref=f6e61]
+                - columnheader "操作" [ref=f6e62]
+            - rowgroup [ref=f6e63]:
+              - row [ref=f6e64]:
+                - cell [ref=f6e65]:
+                  - link "00000000-0000-4000-8000-000000000701" [ref=f6e66] [cursor=pointer]:
+                    - /url: /payments/00000000-0000-4000-8000-000000000701
+                - cell "00000000-0000-4000-8000-000000000401" [ref=f6e67]
+                - cell "DEPOSIT" [ref=f6e68]
+                - cell "CNY 1,200.0000" [ref=f6e69]
+                - cell "PENDING_REVIEW" [ref=f6e70]
+                - cell [ref=f6e71]:
+                  - link "查看详情" [ref=f6e72] [cursor=pointer]:
+                    - /url: /payments/00000000-0000-4000-8000-000000000701
+          - navigation "收款分页" [ref=f6e73]:
+            - button "上一页" [disabled] [ref=f6e74]
+            - button "下一页" [disabled] [ref=f6e75]

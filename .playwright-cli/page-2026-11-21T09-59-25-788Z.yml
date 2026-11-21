@@ -1,0 +1,52 @@
+- generic [ref=f12e3]:
+  - link "跳到主要内容" [ref=f12e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=f12e5]:
+    - complementary [ref=f12e6]:
+      - generic [ref=f12e7]:
+        - generic [aria-hidden] [ref=f12e8]: A
+        - generic [ref=f12e9]:
+          - strong [ref=f12e10]: Autoflow
+          - generic [ref=f12e11]: 出口业务工作台
+      - navigation "主导航" [ref=f12e12]:
+        - paragraph [ref=f12e13]: 工作区
+        - generic [ref=f12e14]:
+          - link "工作台" [ref=f12e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=f12e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=f12e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=f12e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=f12e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=f12e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=f12e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=f12e22] [cursor=pointer]:
+            - /url: /loading
+    - generic [ref=f12e23]:
+      - banner [ref=f12e24]:
+        - generic [ref=f12e25]:
+          - paragraph [ref=f12e26]: Autoflow CRM · Stage 2
+          - paragraph [ref=f12e27]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=f12e28]:
+          - generic [ref=f12e29]: 试
+          - generic: 演示工作区
+      - main [ref=f12e30]:
+        - generic [ref=f12e31]:
+          - link "← 返回预留" [ref=f12e32] [cursor=pointer]:
+            - /url: /inventory?tab=reservations
+          - generic [ref=f12e34]:
+            - paragraph [ref=f12e35]: 库存预留
+            - heading "预留详情" [level=1] [ref=f12e36]
+            - paragraph [ref=f12e37]: 条件写入必须携带最新 ETag；写操作成功后只按服务端返回刷新，不做乐观更新。
+          - alert [ref=f12e38]:
+            - generic [ref=f12e40]:
+              - paragraph [ref=f12e41]: 访问受限
+              - heading "当前身份无权访问" [level=2] [ref=f12e42]
+              - paragraph [ref=f12e43]: 服务端没有授予这项业务范围，页面不会通过旁路请求补齐字段。
+              - paragraph [ref=f12e44]: 请求编号：00000000-0000-4000-8000-000000000999
+              - button "重新加载" [ref=f12e45] [cursor=pointer]

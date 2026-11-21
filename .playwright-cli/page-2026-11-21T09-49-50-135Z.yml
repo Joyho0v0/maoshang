@@ -1,0 +1,67 @@
+- generic [ref=e3]:
+  - link "跳到主要内容" [ref=e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=e5]:
+    - complementary [ref=e6]:
+      - generic [ref=e7]:
+        - generic [aria-hidden] [ref=e8]: A
+        - generic [ref=e9]:
+          - strong [ref=e10]: Autoflow
+          - generic [ref=e11]: 出口业务工作台
+      - navigation "主导航" [ref=e12]:
+        - paragraph [ref=e13]: 工作区
+        - generic [ref=e14]:
+          - link "工作台" [ref=e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=e22] [cursor=pointer]:
+            - /url: /loading
+      - generic [ref=e23]: 契约接入准备中
+    - generic [ref=e26]:
+      - banner [ref=e27]:
+        - generic [ref=e28]:
+          - paragraph [ref=e29]: Autoflow CRM · Stage 2
+          - paragraph [ref=e30]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=e31]:
+          - generic [ref=e32]: 试
+          - generic [ref=e33]: 演示工作区
+      - main [ref=e34]:
+        - generic [ref=e35]:
+          - generic [ref=e37]:
+            - paragraph [ref=e38]: 共享组件检查台
+            - heading "可访问交互基线" [level=1] [ref=e39]
+            - paragraph [ref=e40]: 仅供本地 component/browser harness 使用，不承载业务数据。
+          - generic [ref=e41]:
+            - button "打开对话框" [ref=e42] [cursor=pointer]
+            - button "打开抽屉" [ref=e43] [cursor=pointer]
+            - button "提交表单" [ref=e44] [cursor=pointer]
+          - group [disabled] [ref=e45]:
+            - button "禁用的客户操作" [disabled] [ref=e46]
+            - note [ref=e47]: 当前身份不能编辑客户
+          - status [ref=e48]: "0"
+          - generic [ref=e49]:
+            - text: 客户名称
+            - textbox "客户名称" [ref=e50]
+          - region "结果未知与 session epoch 隔离" [ref=e51]:
+            - generic [ref=e53]:
+              - paragraph [ref=e54]: 本地 fixture / Mock 证据
+              - heading "结果未知与 session epoch 隔离" [level=2] [ref=e55]
+              - paragraph [ref=e56]: 只驱动内存 ContractAdapter；不会连接真实 API、数据库或生产边界。
+            - text: 场景
+            - combobox "场景" [ref=e57]:
+              - option "502 result-unknown → status recovery"
+              - option "503 result-unknown → status recovery" [selected]
+              - option "session A → session B epoch isolation"
+            - button "运行 fixture" [active] [ref=e58] [cursor=pointer]
+            - generic [ref=e62]: "{ \"scenario\": \"http-502\", \"state\": \"recovered\", \"initial\": { \"method\": \"POST\", \"href\": \"http://127.0.0.1:5173/api/v2/inventory/operations/00000000-0000-4000-8000-000000000013/reverse\", \"apiVersion\": \"v2\", \"operationId\": \"reverseInventoryOperationV2\", \"body\": \"{\\\"action\\\":\\\"REVERSE\\\",\\\"note\\\":\\\"fixture recovery replay\\\",\\\"reasonCode\\\":\\\"DATA_CORRECTION\\\"}\", \"etag\": \"\\\"fixture-v1\\\"\", \"idempotencyKey\": \"fixture-recovery-502\", \"headers\": { \"X-Request-Id\": \"635809ad-7f36-405a-ba8f-f13ab1c2fa35\", \"X-CSRF-Token\": \"fixture-csrf-v2\", \"Idempotency-Key\": \"fixture-recovery-502\", \"If-Match\": \"\\\"fixture-v1\\\"\" }, \"responseStatus\": 502 }, \"status\": { \"method\": \"GET\", \"href\": \"http://127.0.0.1:5173/api/v2/commands/status\", \"apiVersion\": \"v2\", \"operationId\": \"getCommandStatusV2\", \"idempotencyKey\": \"fixture-recovery-502\", \"headers\": { \"X-Command-Operation\": \"reverseInventoryOperationV2\", \"X-Request-Id\": \"bd2911e4-4efe-4ab1-9c1a-ac0b32358714\", \"Idempotency-Key\": \"fixture-recovery-502\" }, \"responseStatus\": 200, \"responseState\": \"RECOVERY_REQUIRED\" }, \"replay\": { \"method\": \"POST\", \"href\": \"http://127.0.0.1:5173/api/v2/inventory/operations/00000000-0000-4000-8000-000000000013/reverse\", \"apiVersion\": \"v2\", \"operationId\": \"reverseInventoryOperationV2\", \"body\": \"{\\\"action\\\":\\\"REVERSE\\\",\\\"note\\\":\\\"fixture recovery replay\\\",\\\"reasonCode\\\":\\\"DATA_CORRECTION\\\"}\", \"etag\": \"\\\"fixture-v1\\\"\", \"idempotencyKey\": \"fixture-recovery-502\", \"headers\": { \"X-Request-Id\": \"fa9351ca-392c-4844-b6ad-3e7cf044197b\", \"X-CSRF-Token\": \"fixture-csrf-v2\", \"Idempotency-Key\": \"fixture-recovery-502\", \"If-Match\": \"\\\"fixture-v1\\\"\" }, \"responseStatus\": 201 }, \"sameIdempotencyKey\": true, \"sameCanonicalBody\": true, \"sameEtag\": true, \"sameOperationId\": true, \"sameApiVersion\": true }"

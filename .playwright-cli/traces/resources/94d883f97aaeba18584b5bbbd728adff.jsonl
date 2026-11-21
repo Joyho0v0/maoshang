@@ -1,0 +1,3 @@
+{"type":"receive","time":1795255915494.085,"opcode":1,"data":"{\"type\":\"connected\"}"}
+{"type":"send","time":1795255945493.9312,"opcode":1,"data":"{\"type\":\"ping\"}"}
+{"type":"send","time":1795255975493.968,"opcode":1,"data":"{\"type\":\"ping\"}"}

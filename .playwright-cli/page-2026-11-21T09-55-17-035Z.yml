@@ -1,0 +1,76 @@
+- generic [ref=f8e3]:
+  - link "跳到主要内容" [ref=f8e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=f8e5]:
+    - complementary [ref=f8e6]:
+      - generic [ref=f8e7]:
+        - generic [aria-hidden] [ref=f8e8]: A
+        - generic [ref=f8e9]:
+          - strong [ref=f8e10]: Autoflow
+          - generic [ref=f8e11]: 出口业务工作台
+      - navigation "主导航" [ref=f8e12]:
+        - paragraph [ref=f8e13]: 工作区
+        - generic [ref=f8e14]:
+          - link "工作台" [ref=f8e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=f8e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=f8e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=f8e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=f8e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=f8e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=f8e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=f8e22] [cursor=pointer]:
+            - /url: /loading
+      - generic [ref=f8e23]: 契约接入准备中
+    - generic [ref=f8e26]:
+      - banner [ref=f8e27]:
+        - generic [ref=f8e28]:
+          - paragraph [ref=f8e29]: Autoflow CRM · Stage 2
+          - paragraph [ref=f8e30]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=f8e31]:
+          - generic [ref=f8e32]: 试
+          - generic [ref=f8e33]: 演示工作区
+      - main [ref=f8e34]:
+        - generic [ref=f8e35]:
+          - link "← 返回收款" [ref=f8e36] [cursor=pointer]:
+            - /url: /payments
+          - generic [ref=f8e38]:
+            - paragraph [ref=f8e39]: 应收与收款
+            - heading "收款详情" [level=1] [ref=f8e40]
+            - paragraph [ref=f8e41]: 凭证只展示已授权的 fileId 引用；本页面不上传、不浏览文件，也不直接打开 fileHref。
+          - generic [ref=f8e42]:
+            - article [ref=f8e43]:
+              - heading "收款信息" [level=2] [ref=f8e44]
+              - generic [ref=f8e45]:
+                - generic [ref=f8e46]:
+                  - term [ref=f8e47]: ID
+                  - definition [ref=f8e48]: 00000000-0000-4000-8000-000000000701
+                - generic [ref=f8e49]:
+                  - term [ref=f8e50]: 订单
+                  - definition [ref=f8e51]: 00000000-0000-4000-8000-000000000401
+                - generic [ref=f8e52]:
+                  - term [ref=f8e53]: 类型
+                  - definition [ref=f8e54]: DEPOSIT
+                - generic [ref=f8e55]:
+                  - term [ref=f8e56]: 金额
+                  - definition [ref=f8e57]: CNY 1,200.0000
+                - generic [ref=f8e58]:
+                  - term [ref=f8e59]: 状态
+                  - definition [ref=f8e60]: PENDING_REVIEW
+                - generic [ref=f8e61]:
+                  - term [ref=f8e62]: ETag
+                  - definition [ref=f8e63]: "\"v2\""
+                - generic [ref=f8e64]:
+                  - term [ref=f8e65]: 提交人
+                  - definition [ref=f8e66]: 00000000-0000-4000-8000-000000000002
+            - article [ref=f8e67]:
+              - heading "凭证引用" [level=2] [ref=f8e68]
+              - list [ref=f8e69]:
+                - listitem [ref=f8e70]: 00000000-0000-4000-8000-000000000712 · 附加人 00000000-0000-4000-8000-000000000002
+          - note [ref=f8e71]: 当前用户是收款提交人，审核动作已隐藏。
