@@ -36,7 +36,7 @@ const reservationPaymentId = computed(() => routeString(route.query['filter[paym
 const cursor = computed(() => routeString(route.query.cursor));
 const sort = computed(() => routeString(route.query.sort));
 const pageSize = computed(() => routeString(route.query['page[size]']) ?? '20');
-const cursorHistory = ref<string[]>([]);
+const cursorHistory = ref<Array<string | undefined>>([]);
 const options = computed<V2ListOptions>(() => ({
   ...(skuId.value ? { skuId: skuId.value } : {}),
   ...(tab.value !== 'observations' && locationId.value ? { locationId: locationId.value } : {}),
@@ -74,16 +74,30 @@ const columns = computed(() => tab.value === 'balances'
       : [{ key: 'id', label: '观察 ID' }, { key: 'skuId', label: 'SKU' }, { key: 'availabilityStatus', label: '可用状态' }, { key: 'observedAt', label: '观察时间' }]);
 
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
-function changeQuery(values: Record<string, string | undefined>): void {
-  const next = Object.fromEntries(Object.entries({ ...route.query, tab: tab.value, ...values }).filter(([, value]) => typeof value === 'string' && value.length > 0));
+function changeQuery(values: Record<string, string | undefined>, preserveCursorHistory = false): void {
+  const emptyUncommittedFilter = Object.entries(values).some(([key, value]) => key.startsWith('filter[') && value === '' && route.query[key] === undefined);
+  if (emptyUncommittedFilter) return;
+  if (!preserveCursorHistory && values.cursor === undefined) cursorHistory.value = [];
+  const activeTab = routeString(route.query.tab) ?? 'balances';
+  const allowedFilters = activeTab === 'balances'
+    ? ['filter[skuId]', 'filter[locationId]', 'filter[belowThreshold]']
+    : activeTab === 'movements'
+      ? ['filter[skuId]', 'filter[locationId]', 'filter[operationId]', 'filter[reservationId]', 'filter[movementType]']
+      : activeTab === 'reservations'
+        ? ['filter[skuId]', 'filter[locationId]', 'filter[status]', 'filter[orderId]', 'filter[paymentId]']
+        : ['filter[skuId]', 'filter[availabilityStatus]'];
+  const allowed = new Set(['tab', 'sort', 'cursor', 'page[size]', ...allowedFilters]);
+  const next = Object.fromEntries(Object.entries({ ...route.query, tab: activeTab, ...values })
+    .filter(([key, value]) => allowed.has(key) && typeof value === 'string' && value.length > 0));
   void router.replace({ path: '/inventory', query: next });
 }
 function selectTab(next: InventoryListTab): void {
+  cursorHistory.value = [];
   void router.replace({ path: '/inventory', query: { tab: next } });
 }
 function retry(): void { void inventoryQuery.refetch(); }
-function nextPage(): void { const next = inventoryQuery.data.value?.page.nextCursor; if (next) { if (cursor.value) cursorHistory.value.push(cursor.value); changeQuery({ cursor: next }); } }
-function previousPage(): void { const previous = cursorHistory.value.pop(); changeQuery({ cursor: previous }); }
+function nextPage(): void { const next = inventoryQuery.data.value?.page.nextCursor; if (next) { cursorHistory.value.push(cursor.value); changeQuery({ cursor: next }, true); } }
+function previousPage(): void { if (cursorHistory.value.length === 0) return; const previous = cursorHistory.value.pop(); changeQuery({ cursor: previous }, true); }
 function resetCursor(): void { cursorHistory.value = []; if (cursor.value) changeQuery({ cursor: undefined }); }
 function onTabKeydown(event: globalThis.KeyboardEvent): void {
   const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
@@ -97,6 +111,11 @@ function onTabKeydown(event: globalThis.KeyboardEvent): void {
 }
 function quantity(value: unknown, unit: unknown = '件'): string { return typeof value === 'string' ? `${asDecimalString(value)} ${String(unit)}` : '—'; }
 function problemMessage(error: unknown): string { return toDomainApiError(error).problem.title; }
+const sortOptions = computed(() => tab.value === 'movements'
+  ? [{ value: '-occurredAt,-id', label: '最新发生' }, { value: 'occurredAt,id', label: '最早发生' }]
+  : tab.value === 'observations'
+    ? [{ value: '-observedAt,-id', label: '最新观察' }, { value: 'observedAt,id', label: '最早观察' }]
+    : [{ value: '-updatedAt,-id', label: '最新更新' }, { value: 'updatedAt,id', label: '最早更新' }]);
 </script>
 
 <template>
@@ -286,14 +305,12 @@ function problemMessage(error: unknown): string { return toDomainApiError(error)
       >
         <option value="">
           默认
-        </option><option value="-updatedAt,-id">
-          最新更新
-        </option><option value="updatedAt,id">
-          最早更新
-        </option><option value="-occurredAt,-id">
-          最新发生
-        </option><option value="occurredAt,id">
-          最早发生
+        </option><option
+          v-for="option in sortOptions"
+          :key="option.value"
+          :value="option.value"
+        >
+          {{ option.label }}
         </option>
       </select>
       <label for="inventory-page-size">每页</label>
@@ -320,120 +337,125 @@ function problemMessage(error: unknown): string { return toDomainApiError(error)
       </button>
     </section>
     <section
-      :id="`inventory-panel-${tab}`"
+      v-for="item in tabs"
+      :id="`inventory-panel-${item.key}`"
+      :key="item.key"
       role="tabpanel"
-      :aria-labelledby="`inventory-tab-${tab}`"
+      :aria-labelledby="`inventory-tab-${item.key}`"
+      :hidden="tab !== item.key"
       tabindex="0"
     >
-      <p
-        v-if="inventoryQuery.error.value"
-        class="scope-notice"
-        role="status"
-      >
-        {{ problemMessage(inventoryQuery.error.value) }}
-      </p>
-      <PageState
-        v-if="state !== 'ready' && state !== 'empty'"
-        :state="state"
-        :heading="copy.heading"
-        :message="copy.message"
-        :request-id="problemRequestId(inventoryQuery.error.value)"
-        action-label="重新加载"
-        @action="retry"
-      />
-      <DataTable
-        v-else
-        :rows="rows"
-        :columns="columns"
-        row-key="id"
-        :aria-label="`${tab} 列表`"
-        :state="state === 'empty' ? 'empty' : 'ready'"
-        @retry="retry"
-      >
-        <template #cell-skuId="{ row }">
-          <RouterLink
-            v-if="can('sku.read')"
-            :to="`/catalog/skus/${row.skuId}`"
-          >
-            {{ row.skuId }}
-          </RouterLink><span v-else>{{ row.skuId }}</span>
-        </template>
-        <template #cell-onHand="{ row }">
-          <QuantityText
-            v-if="typeof row.onHand === 'string'"
-            :value="asDecimalString(row.onHand)"
-            unit="件"
-          />
-        </template>
-        <template #cell-reserved="{ row }">
-          <QuantityText
-            v-if="typeof row.reserved === 'string'"
-            :value="asDecimalString(row.reserved)"
-            unit="件"
-          />
-        </template>
-        <template #cell-available="{ row }">
-          <QuantityText
-            v-if="typeof row.available === 'string'"
-            :value="asDecimalString(row.available)"
-            unit="件"
-          />
-        </template>
-        <template #cell-quantity="{ row }">
-          {{ quantity(row.quantity, row.unit) }}
-        </template>
-        <template #cell-status="{ row }">
-          {{ row.status }}
-        </template>
-        <template #cell-occurredAt="{ row }">
-          {{ typeof row.occurredAt === 'string' ? formatDateTime(row.occurredAt) : '—' }}
-        </template>
-        <template #cell-updatedAt="{ row }">
-          {{ typeof row.updatedAt === 'string' ? formatDateTime(row.updatedAt) : '—' }}
-        </template>
-        <template #cell-observedAt="{ row }">
-          {{ typeof row.observedAt === 'string' ? formatDateTime(row.observedAt) : '—' }}
-        </template>
-        <template #cell-id="{ row }">
-          <RouterLink
-            v-if="tab === 'reservations'"
-            :to="`/inventory/reservations/${row.id}`"
-          >
-            {{ row.id }}
-          </RouterLink><RouterLink
-            v-else-if="tab === 'observations'"
-            :to="`/inventory/observations/${row.id}`"
-          >
-            {{ row.id }}
-          </RouterLink><RouterLink
-            v-else-if="tab === 'movements'"
-            :to="`/inventory/operations/${row.operationId}`"
-          >
-            {{ row.id }}
-          </RouterLink><span v-else>{{ row.id }}</span>
-        </template>
-        <template #actions="{ row }">
-          <RouterLink
-            v-if="tab === 'reservations'"
-            class="button button--quiet button--compact"
-            :to="`/inventory/reservations/${row.id}`"
-          >
-            查看预留
-          </RouterLink><RouterLink
-            v-else-if="tab === 'observations'"
-            class="button button--quiet button--compact"
-            :to="`/inventory/observations/${row.id}`"
-          >
-            查看观察
-          </RouterLink><RouterLink
-            v-else-if="tab === 'movements'"
-            class="button button--quiet button--compact"
-            :to="`/inventory/operations/${row.operationId}`"
-          >
-            查看操作
-          </RouterLink>
-        </template>
-      </DataTable>
+      <template v-if="tab === item.key">
+        <p
+          v-if="inventoryQuery.error.value"
+          class="scope-notice"
+          role="status"
+        >
+          {{ problemMessage(inventoryQuery.error.value) }}
+        </p>
+        <PageState
+          v-if="state !== 'ready' && state !== 'empty'"
+          :state="state"
+          :heading="copy.heading"
+          :message="copy.message"
+          :request-id="problemRequestId(inventoryQuery.error.value)"
+          action-label="重新加载"
+          @action="retry"
+        />
+        <DataTable
+          v-else
+          :rows="rows"
+          :columns="columns"
+          row-key="id"
+          :aria-label="`${tab} 列表`"
+          :state="state === 'empty' ? 'empty' : 'ready'"
+          @retry="retry"
+        >
+          <template #cell-skuId="{ row }">
+            <RouterLink
+              v-if="can('sku.read')"
+              :to="`/catalog/skus/${row.skuId}`"
+            >
+              {{ row.skuId }}
+            </RouterLink><span v-else>{{ row.skuId }}</span>
+          </template>
+          <template #cell-onHand="{ row }">
+            <QuantityText
+              v-if="typeof row.onHand === 'string'"
+              :value="asDecimalString(row.onHand)"
+              unit="件"
+            />
+          </template>
+          <template #cell-reserved="{ row }">
+            <QuantityText
+              v-if="typeof row.reserved === 'string'"
+              :value="asDecimalString(row.reserved)"
+              unit="件"
+            />
+          </template>
+          <template #cell-available="{ row }">
+            <QuantityText
+              v-if="typeof row.available === 'string'"
+              :value="asDecimalString(row.available)"
+              unit="件"
+            />
+          </template>
+          <template #cell-quantity="{ row }">
+            {{ quantity(row.quantity, row.unit) }}
+          </template>
+          <template #cell-status="{ row }">
+            {{ row.status }}
+          </template>
+          <template #cell-occurredAt="{ row }">
+            {{ typeof row.occurredAt === 'string' ? formatDateTime(row.occurredAt) : '—' }}
+          </template>
+          <template #cell-updatedAt="{ row }">
+            {{ typeof row.updatedAt === 'string' ? formatDateTime(row.updatedAt) : '—' }}
+          </template>
+          <template #cell-observedAt="{ row }">
+            {{ typeof row.observedAt === 'string' ? formatDateTime(row.observedAt) : '—' }}
+          </template>
+          <template #cell-id="{ row }">
+            <RouterLink
+              v-if="tab === 'reservations'"
+              :to="`/inventory/reservations/${row.id}`"
+            >
+              {{ row.id }}
+            </RouterLink><RouterLink
+              v-else-if="tab === 'observations'"
+              :to="`/inventory/observations/${row.id}`"
+            >
+              {{ row.id }}
+            </RouterLink><RouterLink
+              v-else-if="tab === 'movements'"
+              :to="`/inventory/operations/${row.operationId}`"
+            >
+              {{ row.id }}
+            </RouterLink><span v-else>{{ row.id }}</span>
+          </template>
+          <template #actions="{ row }">
+            <RouterLink
+              v-if="tab === 'reservations'"
+              class="button button--quiet button--compact"
+              :to="`/inventory/reservations/${row.id}`"
+            >
+              查看预留
+            </RouterLink><RouterLink
+              v-else-if="tab === 'observations'"
+              class="button button--quiet button--compact"
+              :to="`/inventory/observations/${row.id}`"
+            >
+              查看观察
+            </RouterLink><RouterLink
+              v-else-if="tab === 'movements'"
+              class="button button--quiet button--compact"
+              :to="`/inventory/operations/${row.operationId}`"
+            >
+              查看操作
+            </RouterLink>
+          </template>
+        </DataTable>
+      </template>
     </section>
     <nav
       v-if="state === 'ready'"
@@ -443,7 +465,7 @@ function problemMessage(error: unknown): string { return toDomainApiError(error)
       <button
         class="button button--quiet"
         type="button"
-        :disabled="cursorHistory.length === 0"
+        :disabled="cursor === undefined || cursorHistory.length === 0"
         @click="previousPage"
       >
         上一页

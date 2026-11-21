@@ -17,6 +17,7 @@ import type {
   PaymentReviewRequest,
   V2MutationResult,
   V2ResourceResult,
+  V2ListOptions,
 } from './inventory-api';
 
 export interface FixtureInventoryApiOptions {
@@ -86,7 +87,10 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
   };
   let lastReservationCommand: unknown;
 
-  const page = <T>(data: readonly T[]) => ({ data: [...data], page: { nextCursor: null, hasNext: false } });
+  const page = <T>(data: readonly T[], options?: V2ListOptions) => {
+    const nextCursor = options?.cursor === undefined ? 'fixture-cursor-2' : options.cursor === 'fixture-cursor-2' ? 'fixture-cursor-3' : null;
+    return { data: [...data], page: { nextCursor, hasNext: nextCursor !== null } };
+  };
   const resource = <T>(data: T): V2ResourceResult<T> => ({
     kind: 'resource',
     data,
@@ -109,13 +113,13 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
   const api: InventoryReceivablesApi = {
     userId: actorUserId,
     capabilities: options.capabilities ?? capabilities,
-    listBalances: async (): Promise<InventoryBalancePage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [balance]); },
-    listMovements: async (): Promise<InventoryMovementPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [movement]); },
-    listReservations: async (): Promise<InventoryReservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [reservation]); },
+    listBalances: async (options): Promise<InventoryBalancePage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [balance], options); },
+    listMovements: async (options): Promise<InventoryMovementPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [movement], options); },
+    listReservations: async (options): Promise<InventoryReservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [reservation], options); },
     getReservation: async (id) => { before(); if (id !== RESERVATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(reservation); },
     releaseReservation: async (...args: [string, InventoryReservationReleaseRequest, string]) => { lastReservationCommand = args[1]; return mutation<InventoryReservationCommandResult>({ reservation, operation }); },
     issueReservation: async (...args: [string, InventoryReservationIssueRequest, string]) => { lastReservationCommand = args[1]; return mutation<InventoryReservationCommandResult>({ reservation, operation }); },
-    listObservations: async (): Promise<InventoryObservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [observation]); },
+    listObservations: async (options): Promise<InventoryObservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [observation], options); },
     createObservation: async () => mutation(observation),
     getObservation: async (id) => { before(); if (id !== OBSERVATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(observation); },
     getOperation: async (id) => { before(); if (id !== OPERATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(operation); },
@@ -123,7 +127,7 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     createReceipt: async () => mutation(operation),
     createAdjustment: async () => mutation(operation),
     reverseOperation: async () => mutation(operation),
-    listPayments: async (): Promise<PaymentPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [payment]); },
+    listPayments: async (options): Promise<PaymentPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [payment], options); },
     createPayment: async () => mutation(payment),
     getPayment: async (id) => { before(); if (id !== PAYMENT_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(payment); },
     attachPaymentProof: async () => mutation(payment),

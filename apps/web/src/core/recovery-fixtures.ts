@@ -1,8 +1,6 @@
-import { ApiProblemError } from './web-contract-runtime';
+import { createGeneratedContractAdapter } from './contract-adapter';
 import { SessionEpochChangedError, SessionRuntime } from './session-runtime';
 import { createV2Request } from './v2-contract';
-import { createV2RuntimeValidator } from './web-contract-runtime';
-import v2Document from '../../../../packages/contracts/openapi/v2/document.json';
 import type {
   ApiRequest,
   ContractAdapter,
@@ -63,8 +61,61 @@ const RECOVERY_REVERSE_BODY = {
   note: 'fixture recovery replay',
 };
 const RECOVERY_OPERATION_ID = '00000000-0000-4000-8000-000000000013';
-const RECOVERY_ETAG = '"fixture-v1"';
+const RECOVERY_ETAG = '"v1"';
 const RECOVERY_KEY_PREFIX = 'fixture-recovery-';
+
+function generatedJsonResponse(status: number, body: unknown, headers: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+function generatedProblemResponse(status: 502 | 503, operationId: string): Response {
+  const requestId = '00000000-0000-4000-8000-000000000999';
+  const problem = status === 502
+    ? { type: 'urn:autoflow:problem:dependency-failure', title: 'Fixture dependency failure', status, code: 'DEPENDENCY_FAILURE', requestId, retryable: true }
+    : { type: 'urn:autoflow:problem:dependency-unavailable', title: 'Fixture dependency unavailable', status, code: 'DEPENDENCY_UNAVAILABLE', requestId, retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } };
+  return new Response(JSON.stringify(problem), {
+    status,
+    headers: {
+      'content-type': 'application/problem+json',
+      'X-Request-ID': requestId,
+      'Cache-Control': 'no-store',
+      ...(status === 503 ? { 'Retry-After': '1', 'Content-Location': '/api/v2/commands/status' } : {}),
+    },
+  });
+}
+
+function generatedRequestEvidence(href: string, init: RequestInit | undefined, responseStatus: number, responseState?: string): RecoveryRequestEvidence {
+  const headers = Object.fromEntries(new Headers(init?.headers).entries());
+  const operationId = href.endsWith('/commands/status')
+    ? 'getCommandStatusV2'
+    : href.includes('/inventory/operations/') && href.endsWith('/reverse')
+      ? 'reverseInventoryOperationV2'
+      : 'createInventoryReceiptV2';
+  return {
+    method: init?.method ?? 'GET', href, apiVersion: 'v2', operationId,
+    ...(typeof init?.body === 'string' ? { body: init.body } : {}),
+    ...(headers['if-match'] === undefined ? {} : { etag: headers['if-match'] }),
+    ...(headers['idempotency-key'] === undefined ? {} : { idempotencyKey: headers['idempotency-key'] }),
+    headers, responseStatus, ...(responseState === undefined ? {} : { responseState }),
+  };
+}
+
+function recoveredOperation(status: 502 | 503): Record<string, unknown> {
+  if (status === 502) {
+    return {
+      id: '00000000-0000-4000-8000-000000000901', organizationId: '00000000-0000-4000-8000-000000000001', version: 2,
+      operationType: 'REVERSAL', status: 'POSTED', reasonCode: 'DATA_CORRECTION', note: 'fixture recovery replay', reservationId: null, reversalOfOperationId: '00000000-0000-4000-8000-000000000902',
+      createdAt: '2030-01-01T00:00:00.000Z', updatedAt: '2030-01-01T00:00:00.000Z',
+      lines: [{ id: '00000000-0000-4000-8000-000000000903', skuId: '00000000-0000-4000-8000-000000000012', locationId: '00000000-0000-4000-8000-000000000011', unit: '件', movementType: 'REVERSAL', quantity: '2.000000', reservationLineId: null, onHandDelta: '-2.000000', reservedDelta: '0.000000' }],
+    };
+  }
+  return {
+    id: '00000000-0000-4000-8000-000000000901', organizationId: '00000000-0000-4000-8000-000000000001', version: 2,
+    operationType: 'RECEIPT', status: 'POSTED', reasonCode: null, note: null, reservationId: null, reversalOfOperationId: null,
+    createdAt: '2030-01-01T00:00:00.000Z', updatedAt: '2030-01-01T00:00:00.000Z',
+    lines: [{ id: '00000000-0000-4000-8000-000000000902', skuId: '00000000-0000-4000-8000-000000000012', locationId: '00000000-0000-4000-8000-000000000011', unit: '件', movementType: 'RECEIPT', quantity: '2.000000', reservationLineId: null, onHandDelta: '2.000000', reservedDelta: '0.000000' }],
+  };
+}
 
 export async function runRecoveryFixture(scenario: RecoveryFixtureScenario): Promise<RecoveryFixtureEvidence> {
   if (scenario === 'session-epoch') return runSessionEpochFixture();
@@ -75,55 +126,31 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
   const records: RecoveryRequestEvidence[] = [];
   const recoveryOperationId = status === 502 ? 'reverseInventoryOperationV2' : 'createInventoryReceiptV2';
   let resultUnknownDelivered = false;
-  const adapter = createSessionAdapter({
-    request: async (request) => {
-      if (request.href.includes('/commands/status')) {
-        records.push(recordRequest(request, 200, 'RECOVERY_REQUIRED'));
-        return {
-          status: 200,
-          data: {
-            commandId: 'fixture-command',
-            operationId: recoveryOperationId,
-            state: 'RECOVERY_REQUIRED',
-            startedAt: '2030-01-01T00:00:00.000Z',
-            completedAt: null,
-            expiresAt: '2030-01-01T00:05:00.000Z',
-            retryAfterMs: 0,
-            httpStatus: null,
-            resource: null,
-            resultHref: null,
-            problem: null,
-          },
-          headers: { 'X-Request-ID': 'fixture-status-request' },
-        } satisfies HttpResponse<unknown>;
-      }
-
-      if (!resultUnknownDelivered) {
-        resultUnknownDelivered = true;
-        records.push(recordRequest(request, status));
-        throw new ApiProblemError(
-          status,
-          {
-            type: `urn:fixture:upstream-${status}`,
-            title: status === 502 ? 'Fixture upstream unavailable' : 'Fixture service unavailable',
-            status,
-            code: status === 502 ? 'BAD_GATEWAY' : 'SERVICE_UNAVAILABLE',
-            retryable: true,
-          },
-          { 'X-Request-ID': `fixture-${status}-request` },
-        );
-      }
-
-      records.push(recordRequest(request, 201));
-      return {
-        status: 201,
-        data: { id: 'fixture-receipt', status: 'POSTED' },
-        headers: { ETag: '"fixture-v2"', 'X-Request-ID': 'fixture-replay-request' },
-      } satisfies HttpResponse<unknown>;
-    },
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    const href = String(url);
+    if (href.endsWith('/api/v2/auth/csrf')) return generatedJsonResponse(200, { csrfToken: 'f'.repeat(32), expiresAt: '2030-01-01T00:05:00.000Z' }, { 'X-Request-ID': '00000000-0000-4000-8000-000000000999', 'Cache-Control': 'no-store' });
+    if (href.endsWith('/api/v2/commands/status')) {
+      const request = generatedRequestEvidence(href, init, 200, 'RECOVERY_REQUIRED');
+      records.push(request);
+      return generatedJsonResponse(200, {
+        commandId: '00000000-0000-4000-8000-000000000014', operationId: recoveryOperationId, state: 'RECOVERY_REQUIRED',
+        startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: null,
+        resource: null, resultHref: null, problem: null,
+      }, { 'X-Request-ID': '00000000-0000-4000-8000-000000000999', 'Content-Location': '/api/v2/commands/status', 'Cache-Control': 'no-store', 'Retry-After': '1' });
+    }
+    if (!resultUnknownDelivered) {
+      resultUnknownDelivered = true;
+      records.push(generatedRequestEvidence(href, init, status));
+      return generatedProblemResponse(status, recoveryOperationId);
+    }
+    records.push(generatedRequestEvidence(href, init, 201));
+    return generatedJsonResponse(201, recoveredOperation(status), {
+      'X-Request-ID': '00000000-0000-4000-8000-000000000999', ETag: '"v2"', Location: '/api/v2/inventory/operations/00000000-0000-4000-8000-000000000901', 'Cache-Control': 'no-store',
+    });
   });
+  const adapter = createGeneratedContractAdapter({ fetch: fetcher });
   const runtime = new SessionRuntime(adapter, { sleep: async () => undefined });
-  await runtime.login({ email: 'fixture-a@example.test', password: 'fixture-password' });
+  runtime.observeIdentity({ userId: 'fixture-session-a', organizationId: 'fixture-org', capabilities: ['inventory.adjust'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
   const request = status === 502
     ? createV2Request('reverseInventoryOperationV2', {
       pathParams: { operationId: RECOVERY_OPERATION_ID },
@@ -135,16 +162,14 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
       body: RECOVERY_RECEIPT_BODY,
       idempotencyKey: `${RECOVERY_KEY_PREFIX}${status}`,
     });
-  assertLegalRecoveryRequest(request, status === 502 ? 'InventoryOperationReverseRequestV2' : 'InventoryReceiptCreateRequestV2');
-
   await expectRejected(runtime.executeCommand(request));
   const pending = runtime.pendingCommands.list()[0];
   if (pending === undefined) throw new Error('Recovery fixture did not record a pending command.');
   await runtime.recoverPendingCommand(pending.id);
 
-  const initial = records[0];
-  const statusRecord = records[1];
-  const replay = records[2];
+  const initial = records.find((record) => record.operationId === recoveryOperationId && record.responseStatus === status);
+  const statusRecord = records.find((record) => record.operationId === 'getCommandStatusV2');
+  const replay = records.find((record) => record.operationId === recoveryOperationId && record.responseStatus === 201);
   if (initial === undefined || statusRecord === undefined || replay === undefined) {
     throw new Error('Recovery fixture did not capture initial, status, and replay requests.');
   }
@@ -160,22 +185,6 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
     sameOperationId: initial.operationId === replay.operationId,
     sameApiVersion: initial.apiVersion === replay.apiVersion,
   };
-}
-
-function assertLegalRecoveryRequest(request: ApiRequest, schemaName: string): void {
-  const validator = createV2RuntimeValidator(v2Document as Record<string, unknown>);
-  if (request.body === undefined || !validator.validate(schemaName, request.body)) {
-    throw new Error(`Recovery fixture body failed generated v2 runtime validation: ${schemaName}`);
-  }
-  if (request.apiVersion !== 'v2' || request.operationId === undefined || request.requiresCsrf !== true) {
-    throw new Error('Recovery fixture request is missing generated v2 mutation metadata.');
-  }
-  if (schemaName === 'InventoryReceiptCreateRequestV2' && request.etag !== undefined) {
-    throw new Error('Receipt create recovery fixture must not send If-Match.');
-  }
-  if (schemaName === 'InventoryOperationReverseRequestV2' && request.etag !== RECOVERY_ETAG) {
-    throw new Error('Reverse recovery fixture must preserve its conditional ETag.');
-  }
 }
 
 async function runSessionEpochFixture(): Promise<RecoveryFixtureEvidence> {

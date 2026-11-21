@@ -1,9 +1,7 @@
 import type { components } from '../../../../packages/contracts/openapi/v2/types.js';
 
 import type { SessionRuntime } from './session-runtime';
-import { createIdempotencyKey, stableStringify } from './security';
-import { createV2Request, type V2RequestOptions } from './v2-contract';
-import type { ApiRequest, CommandExecutionResponse, HttpResponse } from './types';
+import type { V2RequestOptions } from './v2-contract';
 
 type Schema = components['schemas'];
 export type InventoryBalance = Schema['InventoryBalanceV2'];
@@ -92,25 +90,11 @@ export function requireInventoryApi(api: InventoryReceivablesApi | undefined): I
 }
 
 export function createProductionInventoryApi(runtime: SessionRuntime): InventoryReceivablesApi {
-  const read = async <T>(request: ApiRequest): Promise<V2ResourceResult<T>> => responseWithMetadata(await runtime.request<T>(request));
-  const readPage = async <T>(request: ApiRequest): Promise<T> => (await runtime.request<T>(request)).data;
-  const command = async <T>(request: ApiRequest): Promise<V2MutationResult<T>> => {
-    const idempotencyKey = request.idempotencyKey ?? createIdempotencyKey();
-    try {
-      const response = await runtime.executeCommand({ ...request, apiVersion: 'v2', idempotencyKey }) as CommandExecutionResponse<T>;
-      return response.status === 202
-        ? pendingMutation(runtime, response.commandId, idempotencyKey, request, 'IN_PROGRESS')
-        : responseWithMetadata(response);
-    } catch (error) {
-      const pending = runtime.pendingCommands.findByIdempotencyKey(idempotencyKey);
-      if (pending?.status === 'in-flight' && (pending.state === 'result-unknown' || pending.state === 'querying-status')) {
-        return pendingMutation(runtime, pending.id, idempotencyKey, request, 'RESULT_UNKNOWN');
-      }
-      throw error;
-    }
+  let implementation: Promise<InventoryReceivablesApi> | undefined;
+  const load = (): Promise<InventoryReceivablesApi> => {
+    implementation ??= import('./inventory-api-production').then(({ createProductionInventoryApi: createRuntimeApi }) => createRuntimeApi(runtime));
+    return implementation;
   };
-
-  const request = (operationId: Parameters<typeof createV2Request>[0], options: V2RequestOptions = {}): ApiRequest => createV2Request(operationId, options);
   return {
     get userId(): string | undefined {
       return runtime.snapshot.user?.id;
@@ -118,27 +102,27 @@ export function createProductionInventoryApi(runtime: SessionRuntime): Inventory
     get capabilities(): readonly string[] | undefined {
       return runtime.snapshot.identity?.capabilities;
     },
-    listBalances: (options) => readPage<InventoryBalancePage>(request('listInventoryBalancesV2', options)),
-    listMovements: (options) => readPage<InventoryMovementPage>(request('listInventoryMovementsV2', options)),
-    listReservations: (options) => readPage<InventoryReservationPage>(request('listInventoryReservationsV2', options)),
-    getReservation: (id) => read<InventoryReservation>(request('getInventoryReservationV2', { pathParams: { reservationId: id } })),
-    releaseReservation: (id, input, etag) => command<InventoryReservationCommandResult>(request('releaseInventoryReservationV2', { pathParams: { reservationId: id }, body: input, etag })),
-    issueReservation: (id, input, etag) => command<InventoryReservationCommandResult>(request('issueInventoryReservationV2', { pathParams: { reservationId: id }, body: input, etag })),
-    listObservations: (options) => readPage<InventoryObservationPage>(request('listSimpleInventoryObservationsV2', options)),
-    createObservation: (input) => command<InventoryObservation>(request('createSimpleInventoryObservationV2', { body: input })),
-    getObservation: (id) => read<InventoryObservation>(request('getSimpleInventoryObservationV2', { pathParams: { observationId: id } })),
-    getOperation: (id) => read<InventoryOperation>(request('getInventoryOperationV2', { pathParams: { operationId: id } })),
-    createInitialReceipt: (input) => command<InventoryOperation>(request('createInitialReceiptV2', { body: input })),
-    createReceipt: (input) => command<InventoryOperation>(request('createInventoryReceiptV2', { body: input })),
-    createAdjustment: (input) => command<InventoryOperation>(request('createInventoryAdjustmentV2', { body: input })),
-    reverseOperation: (id, input, etag) => command<InventoryOperation>(request('reverseInventoryOperationV2', { pathParams: { operationId: id }, body: input, etag })),
-    listPayments: (options) => readPage<PaymentPage>(request('listPaymentsV2', options)),
-    createPayment: (input) => command<PaymentDetail>(request('createPaymentV2', { body: input })),
-    getPayment: (id) => read<PaymentDetail>(request('getPaymentV2', { pathParams: { paymentId: id } })),
-    attachPaymentProof: (id, input, etag) => command<PaymentDetail>(request('attachPaymentProofV2', { pathParams: { paymentId: id }, body: input, etag })),
-    submitPaymentReview: (id, input, etag) => command<PaymentDetail>(request('submitPaymentReviewV2', { pathParams: { paymentId: id }, body: input, etag })),
-    reviewPayment: (id, input, etag) => command<PaymentDetail>(request('reviewPaymentV2', { pathParams: { paymentId: id }, body: input, etag })),
-    reversePayment: (id, input, etag) => command<PaymentDetail>(request('reversePaymentV2', { pathParams: { paymentId: id }, body: input, etag })),
+    listBalances: (options) => load().then((api) => api.listBalances(options)),
+    listMovements: (options) => load().then((api) => api.listMovements(options)),
+    listReservations: (options) => load().then((api) => api.listReservations(options)),
+    getReservation: (id) => load().then((api) => api.getReservation(id)),
+    releaseReservation: (id, input, etag) => load().then((api) => api.releaseReservation(id, input, etag)),
+    issueReservation: (id, input, etag) => load().then((api) => api.issueReservation(id, input, etag)),
+    listObservations: (options) => load().then((api) => api.listObservations(options)),
+    createObservation: (input) => load().then((api) => api.createObservation(input)),
+    getObservation: (id) => load().then((api) => api.getObservation(id)),
+    getOperation: (id) => load().then((api) => api.getOperation(id)),
+    createInitialReceipt: (input) => load().then((api) => api.createInitialReceipt(input)),
+    createReceipt: (input) => load().then((api) => api.createReceipt(input)),
+    createAdjustment: (input) => load().then((api) => api.createAdjustment(input)),
+    reverseOperation: (id, input, etag) => load().then((api) => api.reverseOperation(id, input, etag)),
+    listPayments: (options) => load().then((api) => api.listPayments(options)),
+    createPayment: (input) => load().then((api) => api.createPayment(input)),
+    getPayment: (id) => load().then((api) => api.getPayment(id)),
+    attachPaymentProof: (id, input, etag) => load().then((api) => api.attachPaymentProof(id, input, etag)),
+    submitPaymentReview: (id, input, etag) => load().then((api) => api.submitPaymentReview(id, input, etag)),
+    reviewPayment: (id, input, etag) => load().then((api) => api.reviewPayment(id, input, etag)),
+    reversePayment: (id, input, etag) => load().then((api) => api.reversePayment(id, input, etag)),
   };
 }
 
@@ -150,32 +134,4 @@ export async function resolveV2Mutation<T>(result: V2MutationResult<T>): Promise
   let current = result;
   while (isV2PendingMutation(current)) current = await current.recover();
   return current;
-}
-
-function pendingMutation<T>(runtime: SessionRuntime, commandId: string, idempotencyKey: string, request: ApiRequest, state: V2PendingMutation<T>['state']): V2PendingMutation<T> {
-  const pending = runtime.pendingCommands.get(commandId);
-  return {
-    kind: 'pending',
-    commandId,
-    operationId: request.operationId ?? pending?.operationId ?? '',
-    idempotencyKey,
-    ...(request.body === undefined ? {} : { canonicalBody: stableStringify(request.body) }),
-    ...(request.etag === undefined ? {} : { etag: request.etag }),
-    state,
-    recover: async () => {
-      const response = await runtime.recoverPendingCommand(commandId);
-      if (response.status === 202) {
-        const current = runtime.pendingCommands.get(commandId);
-        if (current === undefined) throw new Error('The pending v2 command disappeared during recovery.');
-        return pendingMutation<T>(runtime, commandId, idempotencyKey, request, 'IN_PROGRESS');
-      }
-      return responseWithMetadata(response as HttpResponse<T>);
-    },
-  };
-}
-
-function responseWithMetadata<T>(response: HttpResponse<T>): V2ResourceResult<T> {
-  const etag = response.headers.ETag ?? response.headers.etag;
-  const requestId = response.headers['X-Request-ID'] ?? response.headers['X-Request-Id'];
-  return { kind: 'resource', data: response.data, ...(etag === undefined ? {} : { etag }), ...(requestId === undefined ? {} : { requestId }) };
 }

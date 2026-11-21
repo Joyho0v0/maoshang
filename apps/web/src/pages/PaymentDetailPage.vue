@@ -8,6 +8,7 @@ import { invalidateV2Queries, paymentMutationInvalidations, paymentQueryKey } fr
 import { isConflictError, toDomainApiError } from '../core/domain-api';
 import { asDecimalString } from '../core/formatters';
 import ConflictDialog from '../ui/ConflictDialog.vue';
+import FormErrorSummary from '../ui/FormErrorSummary.vue';
 import MoneyText from '../ui/MoneyText.vue';
 import PageState from '../ui/PageState.vue';
 import ProblemSummary from '../ui/ProblemSummary.vue';
@@ -27,6 +28,8 @@ const pending = ref(false);
 const conflict = ref(false);
 const mutationProblem = ref<ReturnType<typeof toDomainApiError>['problem']>();
 const success = ref('');
+const proofAttempt = ref(0);
+const proofAttempted = ref(false);
 const payment = computed(() => query.data.value?.data);
 const etag = computed(() => query.data.value?.etag ?? '');
 const state = computed(() => listState(query.isPending.value, payment.value ? 1 : undefined, query.error.value));
@@ -38,6 +41,9 @@ const canAttachProof = computed(() => payment.value?.status === 'PENDING' && can
 const canSubmitReview = computed(() => payment.value?.status === 'PENDING' && canCreate.value);
 const canReviewPayment = computed(() => payment.value?.status === 'PENDING_REVIEW' && canReview.value && !isSubmitter.value);
 const canReversePayment = computed(() => payment.value?.status === 'APPROVED' && canReview.value);
+const proofErrors = computed(() => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(proofFileId.value.trim())
+  ? []
+  : [{ field: 'proof-file', message: '请填写有效的 File UUID。' }]);
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
 async function run(command: () => ReturnType<InventoryReceivablesApi['createPayment']>, message: string): Promise<void> {
   if (!etag.value || pending.value) return;
@@ -49,7 +55,12 @@ async function run(command: () => ReturnType<InventoryReceivablesApi['createPaym
     await query.refetch();
   } catch (error) { mutationProblem.value = toDomainApiError(error).problem; if (isConflictError(error)) conflict.value = true; } finally { pending.value = false; }
 }
-function attachProof(): Promise<void> { return run(() => api.attachPaymentProof(id.value, { action: 'ATTACH_PROOF', fileId: proofFileId.value.trim() }, etag.value), '凭证引用已附加。'); }
+function attachProof(): Promise<void> {
+  proofAttempted.value = true;
+  proofAttempt.value += 1;
+  if (proofErrors.value.length > 0) return Promise.resolve();
+  return run(() => api.attachPaymentProof(id.value, { action: 'ATTACH_PROOF', fileId: proofFileId.value.trim() }, etag.value), '凭证引用已附加。');
+}
 function submitReview(): Promise<void> { return run(() => api.submitPaymentReview(id.value, { action: 'SUBMIT_REVIEW' }, etag.value), '收款已送审。'); }
 function review(): Promise<void> {
   const input: PaymentReviewRequest = action.value === 'APPROVE'
@@ -133,6 +144,9 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
           <label for="proof-file">已有 File UUID</label><input
             id="proof-file"
             v-model="proofFileId"
+            name="fileId"
+            autocomplete="off"
+            :aria-describedby="proofAttempted && proofErrors.length > 0 ? 'proof-file-error' : undefined"
           ><button
             class="button button--quiet button--compact"
             type="button"
@@ -148,7 +162,10 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
           >
             送审
           </button>
-        </div>
+        </div><FormErrorSummary
+          :errors="proofAttempted ? proofErrors : []"
+          :focus-token="proofAttempt"
+        />
       </section><section
         v-if="canReviewPayment"
         class="command-panel"
@@ -159,6 +176,8 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
           <label for="review-action">动作</label><select
             id="review-action"
             v-model="action"
+            name="action"
+            autocomplete="off"
           >
             <option value="APPROVE">
               通过
@@ -172,6 +191,8 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
             v-if="action === 'APPROVE'"
             id="review-note"
             v-model="reviewNote"
+            name="note"
+            autocomplete="off"
           ><label
             v-if="action === 'REJECT'"
             for="reject-reason"
@@ -179,6 +200,8 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
             v-if="action === 'REJECT'"
             id="reject-reason"
             v-model="rejectReason"
+            name="reason"
+            autocomplete="off"
           >
         </div><button
           class="button"
@@ -201,6 +224,8 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
         <h2>冲销</h2><label for="reverse-payment-reason">冲销原因</label><input
           id="reverse-payment-reason"
           v-model="reverseReason"
+          name="reason"
+          autocomplete="off"
         ><button
           class="button"
           type="button"

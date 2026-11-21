@@ -15,13 +15,19 @@ const note = ref('');
 const observedAt = ref(new Date().toISOString().slice(0, 16));
 const submitting = ref(false);
 const receiptId = ref('');
+const submitAttempt = ref(0);
+const submitAttempted = ref(false);
 const problem = ref<ReturnType<typeof toDomainApiError>['problem']>();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const errors = computed(() => [
   ...(uuidPattern.test(skuId.value.trim()) ? [] : [{ field: 'observation-sku', message: '请填写有效的 SKU UUID。' }]),
   ...(note.value.trim() ? [] : [{ field: 'observation-note', message: '请填写现场备注。' }]),
+  ...(Number.isFinite(Date.parse(observedAt.value)) ? [] : [{ field: 'observation-time', message: '请填写有效的观察时间。' }]),
 ]);
+const visibleErrors = computed(() => submitAttempted.value ? errors.value : []);
 async function submit(): Promise<void> {
+  submitAttempted.value = true;
+  submitAttempt.value += 1;
   if (errors.value.length > 0 || submitting.value) return;
   submitting.value = true; problem.value = undefined;
   try {
@@ -54,7 +60,10 @@ async function submit(): Promise<void> {
     </p><ProblemSummary
       v-if="problem"
       :problem="problem"
-    /><FormErrorSummary :errors="errors" /><form
+    /><FormErrorSummary
+      :errors="visibleErrors"
+      :focus-token="submitAttempt"
+    /><form
       class="domain-form"
       @submit.prevent="submit"
     >
@@ -66,6 +75,8 @@ async function submit(): Promise<void> {
       ><label for="observation-status">可用状态</label><select
         id="observation-status"
         v-model="availabilityStatus"
+        name="availabilityStatus"
+        autocomplete="off"
       >
         <option value="UNKNOWN">
           未知
@@ -77,10 +88,14 @@ async function submit(): Promise<void> {
       </select><label for="observation-note">现场备注</label><textarea
         id="observation-note"
         v-model="note"
+        name="note"
+        autocomplete="off"
       /><label for="observation-time">观察时间</label><input
         id="observation-time"
         v-model="observedAt"
         type="datetime-local"
+        name="observedAt"
+        autocomplete="off"
       ><div class="form-actions">
         <button
           class="button"

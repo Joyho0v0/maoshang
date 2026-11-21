@@ -1,4 +1,4 @@
-import { resolveV2AuthoritativeRequest } from './v2-authoritative-descriptors';
+import { resolveV2AuthoritativeRequest, resolveV2AuthoritativeRequests } from './v2-authoritative-descriptors';
 
 describe('versioned v2 authoritative href descriptors', () => {
   it.each([
@@ -14,5 +14,14 @@ describe('versioned v2 authoritative href descriptors', () => {
     expect(() => resolveV2AuthoritativeRequest('/api/v1/payments/00000000-0000-4000-8000-000000000701')).toThrow('Unsupported v2 authoritative href');
     expect(() => resolveV2AuthoritativeRequest('/api/v2/payments')).toThrow('Unsupported v2 authoritative href');
     expect(() => resolveV2AuthoritativeRequest('https://evil.example/api/v2/payments/00000000-0000-4000-8000-000000000701')).toThrow('Unsafe v2 authoritative href');
+  });
+
+  it.each(['issueInventoryReservationV2', 'releaseInventoryReservationV2'] as const)('maps %s to both authoritative v2 GETs', (operationId) => {
+    const requests = resolveV2AuthoritativeRequests(operationId, {
+      resourceHref: '/api/v2/inventory/reservations/00000000-0000-4000-8000-000000000801',
+      resultHref: '/api/v2/inventory/operations/00000000-0000-4000-8000-000000000901',
+    });
+    expect(requests.map((request) => request.operationId)).toEqual(['getInventoryReservationV2', 'getInventoryOperationV2']);
+    expect(requests.every((request) => request.apiVersion === 'v2' && request.requiresCsrf === false)).toBe(true);
   });
 });

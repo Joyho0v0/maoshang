@@ -25,6 +25,11 @@ export interface V2AuthoritativeRequest {
   readonly requiresCsrf: false;
 }
 
+export interface V2CommandStatusReferences {
+  readonly resourceHref: string | null;
+  readonly resultHref: string | null;
+}
+
 /**
  * Resolves only the four frozen v2 authoritative resource references. A
  * command result must never turn an arbitrary href into a v1 request.
@@ -45,4 +50,34 @@ export function resolveV2AuthoritativeRequest(href: string): V2AuthoritativeRequ
     operationId: descriptor.operationId,
     requiresCsrf: false,
   };
+}
+
+/**
+ * Reservation commands return two authoritative resources.  Keep this
+ * mapping explicit so a terminal command status can never turn an href into
+ * an unversioned or v1 request, and so ISSUE/RELEASE retain their original
+ * operation identity while rebuilding the command result.
+ */
+export function resolveV2AuthoritativeRequests(
+  operationId: string,
+  references: V2CommandStatusReferences,
+): readonly V2AuthoritativeRequest[] {
+  if (operationId !== 'issueInventoryReservationV2' && operationId !== 'releaseInventoryReservationV2') {
+    const href = references.resourceHref ?? references.resultHref;
+    if (href === null) throw new Error('Command succeeded without an authoritative resource reference.');
+    return [resolveV2AuthoritativeRequest(href)];
+  }
+
+  if (references.resourceHref === null || references.resultHref === null) {
+    throw new Error('Reservation command succeeded without both authoritative resource references.');
+  }
+  const reservation = resolveV2AuthoritativeRequest(references.resourceHref);
+  const operation = resolveV2AuthoritativeRequest(references.resultHref);
+  if (reservation.operationId !== 'getInventoryReservationV2') {
+    throw new Error(`Reservation command resource href is not a reservation: ${references.resourceHref}`);
+  }
+  if (operation.operationId !== 'getInventoryOperationV2') {
+    throw new Error(`Reservation command result href is not an operation: ${references.resultHref}`);
+  }
+  return [reservation, operation];
 }

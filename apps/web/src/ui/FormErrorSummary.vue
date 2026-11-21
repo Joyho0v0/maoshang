@@ -11,14 +11,15 @@ interface FormError {
 interface Props {
   errors: readonly FormError[];
   heading?: string;
+  focusToken?: number;
 }
 
-const props = withDefaults(defineProps<Props>(), { heading: '请检查以下内容' });
+const props = withDefaults(defineProps<Props>(), { heading: '请检查以下内容', focusToken: 0 });
 type HtmlElement = InstanceType<typeof globalThis.HTMLElement>;
 const summary = ref<HtmlElement>();
 
-watch(() => props.errors.length, (length, previousLength) => {
-  if (previousLength === 0 && length > 0) {
+watch([() => props.errors.length, () => props.focusToken], ([length, focusToken], [previousLength, previousFocusToken]) => {
+  if (length > 0 && (previousLength === 0 || focusToken !== previousFocusToken)) {
     void nextTick(() => summary.value?.focus());
   }
 });

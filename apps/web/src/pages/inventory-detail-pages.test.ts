@@ -8,7 +8,7 @@ import { createFixtureInventoryApi } from '../core/inventory-fixtures';
 import InventoryOperationDetailPage from './InventoryOperationDetailPage.vue';
 import InventoryReservationDetailPage from './InventoryReservationDetailPage.vue';
 
-async function mountInventoryPage(component: Component, path: string, scenario: 'ready' | 'precondition' | 'conflict' = 'precondition', multiLine = false, partialConsumption = false) {
+async function mountInventoryPage(component: Component, path: string, scenario: 'ready' | 'precondition' | 'conflict' = 'precondition', multiLine = false, partialConsumption = false, api = createFixtureInventoryApi({ scenario, multiLine, partialConsumption }), attachToDocument = false) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -25,8 +25,9 @@ async function mountInventoryPage(component: Component, path: string, scenario: 
   const wrapper = mount(component, {
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
-      provide: { [INVENTORY_API_KEY as symbol]: createFixtureInventoryApi({ scenario, multiLine, partialConsumption }) },
+      provide: { [INVENTORY_API_KEY as symbol]: api },
     },
+    ...(attachToDocument ? { attachTo: document.body } : {}),
   });
   await flushPromises();
   return wrapper;
@@ -122,5 +123,28 @@ describe('inventory detail mutation errors', () => {
     await flushPromises();
 
     expect(wrapper.get('[role="status"]').text()).toContain('操作已完成');
+  });
+
+  it.each(['RELEASE', 'ISSUE'] as const)('rejects an invalid selected line atomically before %s', async (action) => {
+    const api = createFixtureInventoryApi({ scenario: 'ready', multiLine: true });
+    const command = action === 'RELEASE' ? vi.spyOn(api, 'releaseReservation') : vi.spyOn(api, 'issueReservation');
+    const wrapper = await mountInventoryPage(
+      InventoryReservationDetailPage,
+      '/inventory/reservations/00000000-0000-4000-8000-000000000801',
+      'ready',
+      true,
+      false,
+      api,
+      true,
+    );
+    if (action === 'ISSUE') await wrapper.get('#reservation-action').setValue('ISSUE');
+    const quantities = wrapper.findAll('input[aria-label="本次数量"]');
+    await quantities[1]?.setValue('1.2345678');
+    await wrapper.get('button.button').trigger('click');
+    await flushPromises();
+
+    expect(command).not.toHaveBeenCalled();
+    expect(wrapper.get('[role="alert"]').text()).toContain('六位小数字符串');
+    expect(document.activeElement).toBe(wrapper.get('.form-error-summary').element);
   });
 });

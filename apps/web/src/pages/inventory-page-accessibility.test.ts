@@ -31,6 +31,9 @@ describe('Inventory list navigation semantics', () => {
     await flushPromises();
     expect(router.currentRoute.value.query.tab).toBe('movements');
     expect(wrapper.get('[role="tab"][aria-selected="true"]').attributes('id')).toBe('inventory-tab-movements');
+    expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(4);
+    expect(wrapper.get('#inventory-panel-balances').attributes('hidden')).toBeDefined();
+    expect(wrapper.get('#inventory-panel-movements').attributes('hidden')).toBeUndefined();
   });
 
   it('clears the cursor when an endpoint filter changes', async () => {
@@ -40,6 +43,16 @@ describe('Inventory list navigation semantics', () => {
     await flushPromises();
 
     expect(router.currentRoute.value.query['filter[movementType]']).toBe('ISSUE');
+    expect(router.currentRoute.value.query.cursor).toBeUndefined();
+  });
+
+  it('keeps an opaque cursor back-stack including the first-page sentinel', async () => {
+    const { wrapper, router } = await mountInventory('/inventory?tab=balances');
+    await wrapper.get('nav[aria-label="库存列表分页"] button:last-child').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.query.cursor).toBe('fixture-cursor-2');
+    await wrapper.get('nav[aria-label="库存列表分页"] button:first-child').trigger('click');
+    await flushPromises();
     expect(router.currentRoute.value.query.cursor).toBeUndefined();
   });
 });

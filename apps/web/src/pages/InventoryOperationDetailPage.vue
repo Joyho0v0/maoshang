@@ -108,6 +108,8 @@ async function reverse(): Promise<void> {
           <label for="reverse-reason">原因</label><select
             id="reverse-reason"
             v-model="reason"
+            name="reasonCode"
+            autocomplete="off"
           >
             <option value="DUPLICATE_ENTRY">
               重复录入
@@ -121,6 +123,8 @@ async function reverse(): Promise<void> {
           </select><label for="reverse-note">说明</label><input
             id="reverse-note"
             v-model="note"
+            name="note"
+            autocomplete="off"
           >
         </div><div class="command-actions">
           <button

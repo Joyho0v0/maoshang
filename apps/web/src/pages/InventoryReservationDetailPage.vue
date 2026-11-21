@@ -8,6 +8,7 @@ import { invalidateV2Queries, reservationMutationInvalidations, reservationQuery
 import { isConflictError, toDomainApiError } from '../core/domain-api';
 import { asDecimalString } from '../core/formatters';
 import ConflictDialog from '../ui/ConflictDialog.vue';
+import FormErrorSummary from '../ui/FormErrorSummary.vue';
 import PageState from '../ui/PageState.vue';
 import QuantityText from '../ui/QuantityText.vue';
 import ProblemSummary from '../ui/ProblemSummary.vue';
@@ -38,6 +39,28 @@ const selectedLines = computed(() => executableLines.value
 const actionAllowed = computed(() => reservation.value?.status === 'ACTIVE' || reservation.value?.status === 'PARTIALLY_CONSUMED');
 const errors = computed(() => reservationQuery.error.value ? toDomainApiError(reservationQuery.error.value).problem : undefined);
 const mutationProblem = ref<ReturnType<typeof toDomainApiError>['problem']>();
+const submitAttempt = ref(0);
+const submitAttempted = ref(false);
+const validationErrors = computed(() => {
+  const next: Array<{ field: string; message: string }> = [];
+  const selectedExecutableLines = executableLines.value.filter((line) => selected.value[line.id] === true);
+  if (selectedExecutableLines.length === 0) next.push({ field: 'reservation-action', message: '至少选择一条可执行预留行。' });
+  for (const line of selectedExecutableLines) {
+    const value = lineQuantities.value[line.id] ?? '';
+    const field = `reservation-quantity-${line.id}`;
+    if (!/^(?=.*[1-9])(?:0|[1-9]\d{0,11})\.\d{6}$/.test(value)) {
+      next.push({ field, message: `${line.skuId} 的数量必须是正的六位小数字符串。` });
+      continue;
+    }
+    const requested = quantityUnits(value);
+    const active = quantityUnits(String(line.activeQuantity));
+    if (requested === undefined || active === undefined || requested > active) {
+      next.push({ field, message: `${line.skuId} 的数量不能超过当前可执行数量。` });
+    }
+  }
+  return next;
+});
+const visibleValidationErrors = computed(() => submitAttempted.value ? validationErrors.value : []);
 
 watch(reservation, (value) => {
   if (value === undefined) return;
@@ -55,7 +78,9 @@ watch(reservation, (value) => {
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
 function retry(): void { void reservationQuery.refetch(); }
 async function submit(): Promise<void> {
-  if (!etag.value || pending.value || !actionAllowed.value || selectedLines.value.length === 0) return;
+  submitAttempted.value = true;
+  submitAttempt.value += 1;
+  if (!etag.value || pending.value || !actionAllowed.value || validationErrors.value.length > 0) return;
   pending.value = true;
   success.value = '';
   mutationProblem.value = undefined;
@@ -78,6 +103,10 @@ async function submit(): Promise<void> {
   } finally { pending.value = false; }
 }
 async function refreshAndClose(): Promise<void> { conflictOpen.value = false; await reservationQuery.refetch(); }
+function quantityUnits(value: string): bigint | undefined {
+  if (!/^\d+\.\d{6}$/.test(value)) return undefined;
+  try { return BigInt(value.replace('.', '')); } catch { return undefined; }
+}
 </script>
 
 <template>
@@ -120,6 +149,10 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
       <ProblemSummary
         v-if="mutationProblem"
         :problem="mutationProblem"
+      />
+      <FormErrorSummary
+        :errors="visibleValidationErrors"
+        :focus-token="submitAttempt"
       />
       <section class="detail-grid">
         <article class="detail-card">
@@ -198,7 +231,16 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
                     inputmode="decimal"
                     placeholder="0.000000"
                     aria-label="本次数量"
+                    :aria-describedby="validationErrors.some((error) => error.field === `reservation-quantity-${line.id}`) ? `reservation-quantity-${line.id}-error` : undefined"
                   >
+                  <p
+                    v-if="submitAttempted && validationErrors.some((error) => error.field === `reservation-quantity-${line.id}`)"
+                    :id="`reservation-quantity-${line.id}-error`"
+                    class="field-error"
+                    role="alert"
+                  >
+                    {{ validationErrors.find((error) => error.field === `reservation-quantity-${line.id}`)?.message }}
+                  </p>
                 </td>
               </tr>
             </tbody>
@@ -207,6 +249,8 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
           <label for="reservation-action">动作</label><select
             id="reservation-action"
             v-model="action"
+            name="action"
+            autocomplete="off"
           >
             <option value="RELEASE">
               释放
@@ -217,6 +261,8 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
             <label for="reservation-reason">原因</label><select
               id="reservation-reason"
               v-model="reasonCode"
+              name="reasonCode"
+              autocomplete="off"
             >
               <option value="USER_RELEASE">
                 用户释放
@@ -226,13 +272,15 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
             </select><label for="reservation-note">备注</label><input
               id="reservation-note"
               v-model="note"
+              name="note"
+              autocomplete="off"
             >
           </template>
         </div><div class="command-actions">
           <button
             class="button"
             type="button"
-            :disabled="pending || !etag || selectedLines.length === 0"
+            :disabled="pending || !etag"
             @click="submit"
           >
             {{ pending ? '提交中…' : action === 'RELEASE' ? '释放预留' : '执行出库' }}

@@ -20,7 +20,7 @@ const orderId = computed(() => routeString(route.query['filter[orderId]']));
 const cursor = computed(() => routeString(route.query.cursor));
 const sort = computed(() => routeString(route.query.sort));
 const pageSize = computed(() => routeString(route.query['page[size]']) ?? '20');
-const cursorHistory = ref<string[]>([]);
+const cursorHistory = ref<Array<string | undefined>>([]);
 const options = computed<V2ListOptions>(() => ({ ...(status.value ? { status: status.value } : {}), ...(paymentType.value ? { paymentType: paymentType.value } : {}), ...(orderId.value ? { orderId: orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...(cursor.value ? { cursor: cursor.value } : {}), pageSize: Number(pageSize.value) }));
 const query = useQuery({ queryKey: computed(() => paymentListQueryKey(options.value)), queryFn: () => api.listPayments(options.value) });
 const state = computed(() => listState(query.isPending.value, query.data.value?.data.length, query.error.value));
@@ -30,9 +30,12 @@ const columns = [
   { key: 'id', label: '收款 ID' }, { key: 'orderId', label: '订单' }, { key: 'paymentType', label: '类型' }, { key: 'amount', label: '金额' }, { key: 'status', label: '状态' },
 ] as const;
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
-function replaceQuery(values: Record<string, string | undefined>): void { void router.replace({ path: '/payments', query: Object.fromEntries(Object.entries({ ...(status.value ? { 'filter[status]': status.value } : {}), ...(paymentType.value ? { 'filter[paymentType]': paymentType.value } : {}), ...(orderId.value ? { 'filter[orderId]': orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...(pageSize.value !== '20' ? { 'page[size]': pageSize.value } : {}), ...values }).filter(([, value]) => value !== undefined && value !== '')) }); }
-function nextPage(): void { const next = query.data.value?.page.nextCursor; if (next) { if (cursor.value) cursorHistory.value.push(cursor.value); replaceQuery({ cursor: next }); } }
-function previousPage(): void { replaceQuery({ cursor: cursorHistory.value.pop() }); }
+function replaceQuery(values: Record<string, string | undefined>, preserveCursorHistory = false): void {
+  if (!preserveCursorHistory && values.cursor === undefined) cursorHistory.value = [];
+  void router.replace({ path: '/payments', query: Object.fromEntries(Object.entries({ ...(status.value ? { 'filter[status]': status.value } : {}), ...(paymentType.value ? { 'filter[paymentType]': paymentType.value } : {}), ...(orderId.value ? { 'filter[orderId]': orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...(pageSize.value !== '20' ? { 'page[size]': pageSize.value } : {}), ...values }).filter(([, value]) => value !== undefined && value !== '')) });
+}
+function nextPage(): void { const next = query.data.value?.page.nextCursor; if (next) { cursorHistory.value.push(cursor.value); replaceQuery({ cursor: next }, true); } }
+function previousPage(): void { if (cursorHistory.value.length === 0) return; replaceQuery({ cursor: cursorHistory.value.pop() }, true); }
 function retry(): void { void query.refetch(); }
 function decimal(value: string): ReturnType<typeof asDecimalString> { return asDecimalString(value); }
 </script>
@@ -167,7 +170,7 @@ function decimal(value: string): ReturnType<typeof asDecimalString> { return asD
       <button
         class="button button--quiet"
         type="button"
-        :disabled="cursorHistory.length === 0"
+        :disabled="cursor === undefined || cursorHistory.length === 0"
         @click="previousPage"
       >
         上一页

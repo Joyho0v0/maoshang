@@ -1,5 +1,5 @@
 import { ApiProblemError } from './web-contract-runtime';
-import { resolveV2AuthoritativeRequest } from './v2-authoritative-descriptors';
+import { resolveV2AuthoritativeRequests } from './v2-authoritative-descriptors';
 import { QueryClient } from '@tanstack/vue-query';
 import { assertSafeApiHref, createIdempotencyKey, createRequestHeaders, createRequestId, stableStringify } from './security';
 import type {
@@ -418,14 +418,31 @@ export class SessionRuntime {
           this.pendingCommands.update(commandId, { status: 'failed', state: 'failed-stable', problem });
           throw new PendingCommandFailedError(problem);
         }
-        const href = status.resource?.href ?? status.resultHref;
-        if (href === null || href === undefined) {
-          throw new PendingCommandRecoveryError('The command succeeded without an authoritative resource reference.');
+        const references = {
+          resourceHref: status.resource?.href ?? null,
+          resultHref: status.resultHref,
+        };
+        if (stored.apiVersion === 'v2') {
+          const authoritativeRequests = resolveV2AuthoritativeRequests(stored.operationId, references);
+          const responses: HttpResponse<unknown>[] = [];
+          for (const authoritativeRequest of authoritativeRequests) responses.push(await this.request(authoritativeRequest));
+          const firstResponse = responses[0];
+          if (firstResponse === undefined) throw new PendingCommandRecoveryError('The command has no authoritative response.');
+          const authoritative = responses.length === 1
+            ? firstResponse
+            : {
+                ...firstResponse,
+                data: {
+                  reservation: firstResponse.data,
+                  operation: responses[1]?.data,
+                },
+              };
+          this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+          return authoritative;
         }
-        const authoritativeRequest = stored.apiVersion === 'v2'
-          ? resolveV2AuthoritativeRequest(href)
-          : { method: 'GET', apiVersion: 'v1' as const, href, requiresCsrf: false };
-        const authoritative = await this.request(authoritativeRequest);
+        const href = status.resource?.href ?? status.resultHref;
+        if (href === null) throw new PendingCommandRecoveryError('The command succeeded without an authoritative resource reference.');
+        const authoritative = await this.request({ method: 'GET', apiVersion: 'v1', href, requiresCsrf: false });
         this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
         return authoritative;
       }

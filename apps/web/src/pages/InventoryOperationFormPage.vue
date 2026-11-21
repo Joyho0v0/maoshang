@@ -18,6 +18,8 @@ const note = ref('');
 const reasonCode = ref<'STOCK_COUNT_CORRECTION' | 'DAMAGE' | 'LOSS' | 'FOUND' | 'DATA_CORRECTION'>('STOCK_COUNT_CORRECTION');
 const submitting = ref(false);
 const receiptId = ref('');
+const submitAttempt = ref(0);
+const submitAttempted = ref(false);
 const problem = ref<ReturnType<typeof toDomainApiError>['problem']>();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const positiveQuantityPattern = /^(?=.*[1-9])(?:0|[1-9]\d{0,11})\.\d{6}$/;
@@ -28,7 +30,10 @@ const errors = computed(() => [
   ...((kind.value === 'adjustment' ? signedQuantityPattern : positiveQuantityPattern).test(quantity.value) ? [] : [{ field: 'operation-quantity', message: kind.value === 'adjustment' ? '调整必须是非零的有符号六位小数字符串。' : '数量必须是正的六位小数字符串。' }]),
   ...(kind.value === 'adjustment' && note.value.trim() ? [] : kind.value === 'adjustment' ? [{ field: 'operation-note', message: '调整必须填写原因说明。' }] : []),
 ]);
+const visibleErrors = computed(() => submitAttempted.value ? errors.value : []);
 async function submit(): Promise<void> {
+  submitAttempted.value = true;
+  submitAttempt.value += 1;
   if (errors.value.length > 0 || submitting.value) return;
   submitting.value = true; problem.value = undefined;
   try {
@@ -65,7 +70,10 @@ async function submit(): Promise<void> {
     </p><ProblemSummary
       v-if="problem"
       :problem="problem"
-    /><FormErrorSummary :errors="errors" /><form
+    /><FormErrorSummary
+      :errors="visibleErrors"
+      :focus-token="submitAttempt"
+    /><form
       class="domain-form"
       @submit.prevent="submit"
     >
@@ -89,6 +97,8 @@ async function submit(): Promise<void> {
         <label for="operation-reason">调整原因</label><select
           id="operation-reason"
           v-model="reasonCode"
+          name="reasonCode"
+          autocomplete="off"
         >
           <option value="STOCK_COUNT_CORRECTION">
             盘点修正
@@ -104,6 +114,8 @@ async function submit(): Promise<void> {
         </select><label for="operation-note">说明</label><textarea
           id="operation-note"
           v-model="note"
+          name="note"
+          autocomplete="off"
         />
       </template><div class="form-actions">
         <button
