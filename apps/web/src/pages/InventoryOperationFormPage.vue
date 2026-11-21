@@ -2,17 +2,16 @@
 import { computed, inject, ref } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
-import { INVENTORY_API_KEY, resolveV2Mutation, type InventoryReceivablesApi } from '../core/inventory-api';
+import { INVENTORY_API_KEY, requireInventoryApi, resolveV2Mutation } from '../core/inventory-api';
 import { toDomainApiError } from '../core/domain-api';
 import FormErrorSummary from '../ui/FormErrorSummary.vue';
 import ProblemSummary from '../ui/ProblemSummary.vue';
 
-const api = inject<InventoryReceivablesApi>(INVENTORY_API_KEY);
-if (!api) throw new Error('Inventory API provider is missing.');
+const api = requireInventoryApi(inject(INVENTORY_API_KEY));
 const route = useRoute();
 const router = useRouter();
 const kind = computed<'initial' | 'receipt' | 'adjustment'>(() => route.path.endsWith('initial-receipt') ? 'initial' : route.path.endsWith('adjustment') ? 'adjustment' : 'receipt');
-const skuId = ref('00000000-0000-4000-8000-000000000301');
+const skuId = ref('');
 const locationId = ref('00000000-0000-4000-8000-000000000601');
 const quantity = ref(kind.value === 'adjustment' ? '-1.000000' : '1.000000');
 const note = ref('');
@@ -42,5 +41,67 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <div class="page form-page"><RouterLink class="back-link" to="/inventory?tab=balances">← 返回库存</RouterLink><p class="eyebrow">库存操作</p><h1>{{ kind === 'initial' ? '初始入库' : kind === 'receipt' ? '常规入库' : '库存调整' }}</h1><p class="form-intro">操作请求使用冻结 v2 schema；数量保持六位小数字符串，提交成功后只接受服务端返回的 operation。</p><ProblemSummary v-if="problem" :problem="problem" /><FormErrorSummary :errors="errors" /><form class="domain-form" @submit.prevent="submit"><label for="operation-sku">SKU UUID</label><input id="operation-sku" v-model="skuId"><label for="operation-location">地点 UUID</label><input id="operation-location" v-model="locationId"><label for="operation-quantity">{{ kind === 'adjustment' ? '调整数量（有符号）' : '数量（正数）' }}</label><input id="operation-quantity" v-model="quantity" inputmode="decimal"><template v-if="kind === 'adjustment'"><label for="operation-reason">调整原因</label><select id="operation-reason" v-model="reasonCode"><option value="STOCK_COUNT_CORRECTION">盘点修正</option><option value="DAMAGE">损坏</option><option value="LOSS">损失</option><option value="FOUND">盘盈</option><option value="DATA_CORRECTION">数据修正</option></select><label for="operation-note">说明</label><textarea id="operation-note" v-model="note" /></template><div class="form-actions"><button class="button" type="submit" :disabled="submitting">{{ submitting ? '提交中…' : '提交操作' }}</button><RouterLink class="button button--quiet" to="/inventory?tab=balances">取消</RouterLink></div></form></div>
+  <div class="page form-page">
+    <RouterLink
+      class="back-link"
+      to="/inventory?tab=balances"
+    >
+      ← 返回库存
+    </RouterLink><p class="eyebrow">
+      库存操作
+    </p><h1>{{ kind === 'initial' ? '初始入库' : kind === 'receipt' ? '常规入库' : '库存调整' }}</h1><p class="form-intro">
+      操作请求使用冻结 v2 schema；数量保持六位小数字符串，提交成功后只接受服务端返回的 operation。
+    </p><ProblemSummary
+      v-if="problem"
+      :problem="problem"
+    /><FormErrorSummary :errors="errors" /><form
+      class="domain-form"
+      @submit.prevent="submit"
+    >
+      <label for="operation-sku">SKU UUID</label><input
+        id="operation-sku"
+        v-model="skuId"
+      ><label for="operation-location">地点 UUID</label><input
+        id="operation-location"
+        v-model="locationId"
+      ><label for="operation-quantity">{{ kind === 'adjustment' ? '调整数量（有符号）' : '数量（正数）' }}</label><input
+        id="operation-quantity"
+        v-model="quantity"
+        inputmode="decimal"
+      ><template v-if="kind === 'adjustment'">
+        <label for="operation-reason">调整原因</label><select
+          id="operation-reason"
+          v-model="reasonCode"
+        >
+          <option value="STOCK_COUNT_CORRECTION">
+            盘点修正
+          </option><option value="DAMAGE">
+            损坏
+          </option><option value="LOSS">
+            损失
+          </option><option value="FOUND">
+            盘盈
+          </option><option value="DATA_CORRECTION">
+            数据修正
+          </option>
+        </select><label for="operation-note">说明</label><textarea
+          id="operation-note"
+          v-model="note"
+        />
+      </template><div class="form-actions">
+        <button
+          class="button"
+          type="submit"
+          :disabled="submitting"
+        >
+          {{ submitting ? '提交中…' : '提交操作' }}
+        </button><RouterLink
+          class="button button--quiet"
+          to="/inventory?tab=balances"
+        >
+          取消
+        </RouterLink>
+      </div>
+    </form>
+  </div>
 </template>

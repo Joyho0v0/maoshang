@@ -1,27 +1,13 @@
 import {
-  ApiProblemError,
-  type ClientCallInput,
-} from '../../../../packages/contracts/openapi/client.js';
-import {
-  GeneratedApiClient,
   operations,
-  TransferExecutor,
+  WebGeneratedApiClient,
+  type ClientCallInput,
   type OperationId,
-  type OperationInputMap,
-  type OperationResponseMap,
-  type TransferExecutorOptions,
-} from '../../../../packages/contracts/openapi/generated-client.js';
-import type { OperationParameterContract } from '../../../../packages/contracts/openapi/client.js';
-import { createContractValidator } from '../../../../packages/contracts/openapi/runtime-validator.js';
+  type OperationParameterContract,
+} from './web-v1-client';
+import { ApiProblemError, createContractValidator, createV2RuntimeValidator, TransferExecutor, type TransferExecutorOptions } from './web-contract-runtime';
+import { WebGeneratedV2Client, operations as v2Operations, type V2OperationId } from './web-v2-client';
 import type { components } from '../../../../packages/contracts/openapi/generated.js';
-import {
-  GeneratedV2Client,
-  operations as v2Operations,
-  type OperationId as V2OperationId,
-  type OperationInputMap as V2OperationInputMap,
-  type OperationResponseMap as V2OperationResponseMap,
-} from '../../../../packages/contracts/openapi/v2/client.js';
-import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import v2Document from '../../../../packages/contracts/openapi/v2/document.json';
 import { frozenOpenApiDocument } from './contract-document';
 import type {
@@ -55,12 +41,12 @@ export function createGeneratedContractAdapter(
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   let csrfToken: string | undefined;
 
-  async function call<Id extends OperationId>(
-    operationId: Id,
-    input: OperationInputMap[Id],
+  async function call<T>(
+    operationId: OperationId,
+    input: ClientCallInput,
     signal?: AbortSignal,
-  ): Promise<OperationResponseMap[Id]> {
-    const client = new GeneratedApiClient({
+  ): Promise<HttpResponse<T>> {
+    const client = new WebGeneratedApiClient({
       baseUrl: options.baseUrl ?? API_PREFIX,
       validator: contractValidator,
       fetch: async (inputUrl, init) => {
@@ -69,18 +55,18 @@ export function createGeneratedContractAdapter(
         return fetchImpl(inputUrl, requestInit);
       },
     });
-    return client.call(operationId, input as never) as Promise<OperationResponseMap[Id]>;
+    return client.call<T>(operationId, input);
   }
 
-  async function callV2<Id extends V2OperationId>(
-    operationId: Id,
-    input: V2OperationInputMap[Id],
+  async function callV2<T>(
+    operationId: V2OperationId,
+    input: ClientCallInput,
     signal?: AbortSignal,
-  ): Promise<V2OperationResponseMap[Id]> {
+  ): Promise<HttpResponse<T>> {
     const v2BaseUrl = options.baseUrl === undefined
       ? V2_API_PREFIX
       : options.baseUrl.replace(/\/api\/v1\/?$/, V2_API_PREFIX);
-    const client = new GeneratedV2Client({
+    const client = new WebGeneratedV2Client({
       baseUrl: v2BaseUrl,
       validator: v2ContractValidator,
       fetch: async (inputUrl, init) => {
@@ -89,15 +75,15 @@ export function createGeneratedContractAdapter(
         return fetchImpl(inputUrl, requestInit);
       },
     });
-    return client.call(operationId, input);
+    return client.call<T>(operationId, input);
   }
 
   return {
     async bootstrap(signal): Promise<SessionBootstrapResponse> {
-      const csrf = await call('getCsrfToken', {}, signal);
+      const csrf = await call<components['schemas']['CsrfToken']>('getCsrfToken', {}, signal);
       csrfToken = csrf.data.csrfToken;
       try {
-        const session = await call('getCurrentSession', {}, signal);
+        const session = await call<components['schemas']['Session']>('getCurrentSession', {}, signal);
         csrfToken = session.data.csrfToken;
         return {
           authenticated: true,
@@ -114,9 +100,9 @@ export function createGeneratedContractAdapter(
     },
 
     async login(input: LoginInput, signal): Promise<SessionCredentials> {
-      const csrf = await call('getCsrfToken', {}, signal);
+      const csrf = await call<components['schemas']['CsrfToken']>('getCsrfToken', {}, signal);
       csrfToken = csrf.data.csrfToken;
-      const session = await call('createSession', {
+      const session = await call<components['schemas']['Session']>('createSession', {
         headers: { 'X-CSRF-Token': csrfToken },
         body: {
           provider: 'LOCAL_PASSWORD',
@@ -142,13 +128,13 @@ export function createGeneratedContractAdapter(
     },
 
     async rotateCsrf(signal): Promise<{ csrfToken: string }> {
-      const response = await call('getCsrfToken', {}, signal);
+      const response = await call<components['schemas']['CsrfToken']>('getCsrfToken', {}, signal);
       csrfToken = response.data.csrfToken;
       return { csrfToken: response.data.csrfToken };
     },
 
     async rotateCsrfV2(signal): Promise<{ csrfToken: string }> {
-      const response = await callV2('getCsrfTokenV2', {}, signal);
+      const response = await callV2<{ csrfToken: string }>('getCsrfTokenV2', {}, signal);
       return { csrfToken: response.data.csrfToken };
     },
 
@@ -253,7 +239,7 @@ function resolveOperation(request: ApiRequest): ResolvedRequest {
 
 interface ResolvedV2Request {
   readonly operationId: V2OperationId;
-  readonly input: V2OperationInputMap[V2OperationId];
+  readonly input: ClientCallInput;
 }
 
 function resolveV2Operation(request: ApiRequest): ResolvedV2Request {
@@ -267,6 +253,7 @@ function resolveV2Operation(request: ApiRequest): ResolvedV2Request {
     throw new Error(`Unsafe v2 API href: ${request.href}`);
   }
   const operation = v2Operations[operationId];
+  if (operation === undefined) throw new Error(`Unknown v2 generated operationId: ${operationId}.`);
   const path = url.pathname.slice(V2_API_PREFIX.length) || '/';
   const pathParams = matchPath(operation.path, path);
   if (pathParams === undefined || operation.method.toLowerCase() !== request.method.toLowerCase()) {
@@ -283,13 +270,13 @@ function resolveV2Operation(request: ApiRequest): ResolvedV2Request {
     ...(Object.keys(query).length > 0 ? { query } : {}),
     headers: request.headers ?? {},
     ...(body === undefined ? {} : { body }),
-  } as V2OperationInputMap[V2OperationId];
+  } as ClientCallInput;
   return { operationId, input };
 }
 
 function collectV2Query(
   searchParams: URLSearchParams,
-  parameters: readonly { readonly name: string; readonly in: string; readonly schema?: { readonly type?: string } }[],
+  parameters: readonly { readonly name: string; readonly in: string; readonly schema?: Readonly<Record<string, unknown>> }[],
 ): Record<string, string | number | boolean> {
   const allowed = new Map(parameters.filter((parameter) => parameter.in === 'query').map((parameter) => [parameter.name, parameter]));
   const query: Record<string, string | number | boolean> = {};
@@ -297,7 +284,7 @@ function collectV2Query(
     const parameter = allowed.get(name);
     if (parameter === undefined) throw new Error(`Unknown v2 query parameter: ${name}`);
     if (name in query) throw new Error(`Repeated v2 query parameter: ${name}`);
-    const type = parameter.schema?.type;
+    const type = typeof parameter.schema?.type === 'string' ? parameter.schema.type : undefined;
     if (type === 'integer' || type === 'number') {
       const numeric = Number(value);
       if (!Number.isFinite(numeric) || !Number.isInteger(numeric)) throw new Error(`Invalid v2 numeric query parameter: ${name}`);

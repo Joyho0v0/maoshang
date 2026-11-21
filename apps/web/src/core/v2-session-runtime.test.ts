@@ -28,6 +28,6 @@ describe('v2 session runtime isolation', () => {
 
     expect(requests[0]?.apiVersion).toBe('v2');
     expect(requests[0]?.headers).toMatchObject({ 'X-CSRF-Token': 'v2-token' });
-    expect(requests[0]?.href).toBe('/api/v2/payments');
+    expect(requests[0]?.href).toBe('http://localhost:3000/api/v2/payments');
   });
 });

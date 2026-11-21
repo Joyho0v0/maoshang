@@ -1,4 +1,4 @@
-import { ApiProblemError } from '../../../../packages/contracts/openapi/client.js';
+import { ApiProblemError } from './web-contract-runtime';
 import { QueryClient } from '@tanstack/vue-query';
 import { assertSafeApiHref, createIdempotencyKey, createRequestHeaders, createRequestId, stableStringify } from './security';
 import type {

@@ -1,4 +1,4 @@
-import { operations, type OperationId } from '../../../../packages/contracts/openapi/v2/client.js';
+import { operations, type V2OperationId as OperationId } from './web-v2-client';
 
 export type V2OperationId = OperationId;
 
@@ -53,6 +53,7 @@ export function createV2Request(operationId: V2OperationId, options: V2RequestOp
   idempotencyKey?: string;
 } {
   const operation = operations[operationId];
+  if (operation === undefined) throw new Error(`Unknown v2 generated operationId: ${operationId}.`);
   const pathParams = options.pathParams ?? {};
   const path = operation.path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams[name] ?? options[name];

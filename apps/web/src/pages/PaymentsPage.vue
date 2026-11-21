@@ -3,7 +3,7 @@ import { computed, inject } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
-import { INVENTORY_API_KEY, type InventoryReceivablesApi, type V2ListOptions } from '../core/inventory-api';
+import { INVENTORY_API_KEY, requireInventoryApi, type V2ListOptions } from '../core/inventory-api';
 import { paymentListQueryKey } from '../core/v2-cache';
 import { asDecimalString } from '../core/formatters';
 import { routeString, listState, pageStateMessage, problemRequestId } from './domain-page-helpers';
@@ -11,8 +11,7 @@ import DataTable from '../ui/DataTable.vue';
 import MoneyText from '../ui/MoneyText.vue';
 import PageState from '../ui/PageState.vue';
 
-const api = inject<InventoryReceivablesApi>(INVENTORY_API_KEY);
-if (!api) throw new Error('Inventory API provider is missing.');
+const api = requireInventoryApi(inject(INVENTORY_API_KEY));
 const route = useRoute();
 const router = useRouter();
 const status = computed(() => routeString(route.query['filter[status]']));
@@ -35,5 +34,122 @@ function decimal(value: string): ReturnType<typeof asDecimalString> { return asD
 </script>
 
 <template>
-  <div class="page domain-page payments-page"><section class="page-intro domain-page__intro"><div><p class="eyebrow">应收与收款</p><h1>收款</h1><p>收款详情保留支付类型、金额字符串、凭证引用和审核历史；审核动作遵循提交人与审核人的职责分离。</p></div><RouterLink v-if="can('payment.create')" class="button" to="/payments/new">新建收款</RouterLink></section><section class="list-toolbar" aria-label="收款筛选"><label for="payment-status">状态</label><select id="payment-status" :value="status ?? ''" @change="replaceQuery({ 'filter[status]': ($event.target as HTMLSelectElement).value, cursor: undefined })"><option value="">全部状态</option><option value="PENDING">待处理</option><option value="PENDING_REVIEW">待审核</option><option value="APPROVED">已通过</option><option value="REJECTED">已驳回</option><option value="REVERSED">已冲销</option></select><label for="payment-type">类型</label><select id="payment-type" :value="paymentType ?? ''" @change="replaceQuery({ 'filter[paymentType]': ($event.target as HTMLSelectElement).value, cursor: undefined })"><option value="">全部类型</option><option value="DEPOSIT">定金</option><option value="BALANCE">尾款</option><option value="REFUND">退款</option></select><label for="payment-order">订单 UUID</label><input id="payment-order" class="filter-input" :value="orderId ?? ''" @change="replaceQuery({ 'filter[orderId]': ($event.target as HTMLInputElement).value, cursor: undefined })"></section><PageState v-if="state !== 'ready' && state !== 'empty'" :state="state" :heading="copy.heading" :message="copy.message" :request-id="problemRequestId(query.error.value)" action-label="重新加载" @action="retry" /><DataTable v-else :rows="rows" :columns="columns" row-key="id" aria-label="收款列表" :state="state === 'empty' ? 'empty' : 'ready'" @retry="retry"><template #cell-id="{ row }"><RouterLink :to="`/payments/${row.id}`">{{ row.id }}</RouterLink></template><template #cell-orderId="{ row }"><RouterLink v-if="can('order.read')" :to="`/orders/${row.orderId}`">{{ row.orderId }}</RouterLink><span v-else>{{ row.orderId }}</span></template><template #cell-amount="{ row }"><MoneyText v-if="typeof row.amount === 'string'" :value="decimal(row.amount)" :currency="String(row.currency)"></MoneyText></template><template #actions="{ row }"><RouterLink class="button button--quiet button--compact" :to="`/payments/${row.id}`">查看详情</RouterLink></template></DataTable><nav v-if="state === 'ready'" class="cursor-pager" aria-label="收款分页"><button class="button button--quiet" type="button" disabled>上一页</button><button class="button button--quiet" type="button" :disabled="!query.data.value?.page.nextCursor" @click="replaceQuery({ cursor: query.data.value?.page.nextCursor ?? undefined })">下一页</button></nav></div>
+  <div class="page domain-page payments-page">
+    <section class="page-intro domain-page__intro">
+      <div>
+        <p class="eyebrow">
+          应收与收款
+        </p><h1>收款</h1><p>收款详情保留支付类型、金额字符串、凭证引用和审核历史；审核动作遵循提交人与审核人的职责分离。</p>
+      </div><RouterLink
+        v-if="can('payment.create')"
+        class="button"
+        to="/payments/new"
+      >
+        新建收款
+      </RouterLink>
+    </section><section
+      class="list-toolbar"
+      aria-label="收款筛选"
+    >
+      <label for="payment-status">状态</label><select
+        id="payment-status"
+        :value="status ?? ''"
+        @change="replaceQuery({ 'filter[status]': ($event.target as HTMLSelectElement).value, cursor: undefined })"
+      >
+        <option value="">
+          全部状态
+        </option><option value="PENDING">
+          待处理
+        </option><option value="PENDING_REVIEW">
+          待审核
+        </option><option value="APPROVED">
+          已通过
+        </option><option value="REJECTED">
+          已驳回
+        </option><option value="REVERSED">
+          已冲销
+        </option>
+      </select><label for="payment-type">类型</label><select
+        id="payment-type"
+        :value="paymentType ?? ''"
+        @change="replaceQuery({ 'filter[paymentType]': ($event.target as HTMLSelectElement).value, cursor: undefined })"
+      >
+        <option value="">
+          全部类型
+        </option><option value="DEPOSIT">
+          定金
+        </option><option value="BALANCE">
+          尾款
+        </option><option value="REFUND">
+          退款
+        </option>
+      </select><label for="payment-order">订单 UUID</label><input
+        id="payment-order"
+        class="filter-input"
+        :value="orderId ?? ''"
+        @change="replaceQuery({ 'filter[orderId]': ($event.target as HTMLInputElement).value, cursor: undefined })"
+      >
+    </section><PageState
+      v-if="state !== 'ready' && state !== 'empty'"
+      :state="state"
+      :heading="copy.heading"
+      :message="copy.message"
+      :request-id="problemRequestId(query.error.value)"
+      action-label="重新加载"
+      @action="retry"
+    /><DataTable
+      v-else
+      :rows="rows"
+      :columns="columns"
+      row-key="id"
+      aria-label="收款列表"
+      :state="state === 'empty' ? 'empty' : 'ready'"
+      @retry="retry"
+    >
+      <template #cell-id="{ row }">
+        <RouterLink :to="`/payments/${row.id}`">
+          {{ row.id }}
+        </RouterLink>
+      </template><template #cell-orderId="{ row }">
+        <RouterLink
+          v-if="can('order.read')"
+          :to="`/orders/${row.orderId}`"
+        >
+          {{ row.orderId }}
+        </RouterLink><span v-else>{{ row.orderId }}</span>
+      </template><template #cell-amount="{ row }">
+        <MoneyText
+          v-if="typeof row.amount === 'string'"
+          :value="decimal(row.amount)"
+          :currency="String(row.currency)"
+        />
+      </template><template #actions="{ row }">
+        <RouterLink
+          class="button button--quiet button--compact"
+          :to="`/payments/${row.id}`"
+        >
+          查看详情
+        </RouterLink>
+      </template>
+    </DataTable><nav
+      v-if="state === 'ready'"
+      class="cursor-pager"
+      aria-label="收款分页"
+    >
+      <button
+        class="button button--quiet"
+        type="button"
+        disabled
+      >
+        上一页
+      </button><button
+        class="button button--quiet"
+        type="button"
+        :disabled="!query.data.value?.page.nextCursor"
+        @click="replaceQuery({ cursor: query.data.value?.page.nextCursor ?? undefined })"
+      >
+        下一页
+      </button>
+    </nav>
+  </div>
 </template>

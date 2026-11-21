@@ -3,16 +3,16 @@ import { inject, provide } from 'vue';
 import { RouterLink, RouterView } from 'vue-router';
 
 import { DOMAIN_API_KEY, type DomainApi } from '../core/domain-api';
-import { createFixtureInventoryApi } from '../core/inventory-fixtures';
+import { createFixtureInventoryApi, type InventoryFixtureScenario } from '../core/inventory-fixtures';
 import { createProductionInventoryApi, INVENTORY_API_KEY, type InventoryReceivablesApi } from '../core/inventory-api';
-import type { FixtureScenario } from '../core/domain-fixtures';
 import type { SessionRuntime } from '../core/session-runtime';
 
 const api = inject<DomainApi>(DOMAIN_API_KEY);
 const sessionRuntime = inject<SessionRuntime>('session-runtime');
+const fixtureActor = inventoryFixtureActor();
 const inventoryApi = import.meta.env.MODE === 'production'
   ? createProductionInventoryApi(requireSessionRuntime(sessionRuntime))
-  : createFixtureInventoryApi({ scenario: inventoryFixtureScenario() });
+  : createFixtureInventoryApi({ scenario: inventoryFixtureScenario(), ...(fixtureActor === undefined ? {} : { actor: fixtureActor }) });
 provide<InventoryReceivablesApi>(INVENTORY_API_KEY, inventoryApi);
 function canNavigate(capability: string): boolean {
   return api?.capabilities === undefined || api.capabilities.includes(capability);
@@ -27,11 +27,17 @@ function requireSessionRuntime(runtime: SessionRuntime | undefined): SessionRunt
   return runtime;
 }
 
-function inventoryFixtureScenario(): Exclude<FixtureScenario, 'reference-pages'> {
-  const value = new URLSearchParams(globalThis.location.search).get('fixture');
-  return ['ready', 'empty', 'empty-group', 'forbidden', 'offline', 'error', 'conflict', 'precondition'].includes(value ?? '')
-    ? value as Exclude<FixtureScenario, 'reference-pages'>
+function inventoryFixtureScenario(): InventoryFixtureScenario {
+  const value = new globalThis.URLSearchParams(globalThis.location.search).get('fixture');
+  return ['ready', 'empty', 'empty-group', 'forbidden', 'offline', 'error', 'conflict', 'precondition', 'missing-etag'].includes(value ?? '')
+    ? value as InventoryFixtureScenario
     : 'ready';
+}
+
+function inventoryFixtureActor(): 'submitter' | undefined {
+  return new globalThis.URLSearchParams(globalThis.location.search).get('actor') === 'submitter'
+    ? 'submitter'
+    : undefined;
 }
 </script>
 

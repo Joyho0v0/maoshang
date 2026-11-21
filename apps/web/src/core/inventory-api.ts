@@ -59,8 +59,8 @@ export interface V2PendingMutation<T> {
 export type V2MutationResult<T> = V2ResourceResult<T> | V2PendingMutation<T>;
 
 export interface InventoryReceivablesApi {
-  readonly userId?: string;
-  readonly capabilities?: readonly string[];
+  readonly userId: string | undefined;
+  readonly capabilities: readonly string[] | undefined;
   listBalances(options?: V2ListOptions): Promise<InventoryBalancePage>;
   listMovements(options?: V2ListOptions): Promise<InventoryMovementPage>;
   listReservations(options?: V2ListOptions): Promise<InventoryReservationPage>;
@@ -86,8 +86,14 @@ export interface InventoryReceivablesApi {
 
 export const INVENTORY_API_KEY = Symbol('inventory-receivables-api');
 
+export function requireInventoryApi(api: InventoryReceivablesApi | undefined): InventoryReceivablesApi {
+  if (api === undefined) throw new Error('Inventory API provider is missing.');
+  return api;
+}
+
 export function createProductionInventoryApi(runtime: SessionRuntime): InventoryReceivablesApi {
   const read = async <T>(request: ApiRequest): Promise<V2ResourceResult<T>> => responseWithMetadata(await runtime.request<T>(request));
+  const readPage = async <T>(request: ApiRequest): Promise<T> => (await runtime.request<T>(request)).data;
   const command = async <T>(request: ApiRequest): Promise<V2MutationResult<T>> => {
     const idempotencyKey = request.idempotencyKey ?? createIdempotencyKey();
     try {
@@ -112,13 +118,13 @@ export function createProductionInventoryApi(runtime: SessionRuntime): Inventory
     get capabilities(): readonly string[] | undefined {
       return runtime.snapshot.identity?.capabilities;
     },
-    listBalances: (options) => read<InventoryBalancePage>(request('listInventoryBalancesV2', options)),
-    listMovements: (options) => read<InventoryMovementPage>(request('listInventoryMovementsV2', options)),
-    listReservations: (options) => read<InventoryReservationPage>(request('listInventoryReservationsV2', options)),
+    listBalances: (options) => readPage<InventoryBalancePage>(request('listInventoryBalancesV2', options)),
+    listMovements: (options) => readPage<InventoryMovementPage>(request('listInventoryMovementsV2', options)),
+    listReservations: (options) => readPage<InventoryReservationPage>(request('listInventoryReservationsV2', options)),
     getReservation: (id) => read<InventoryReservation>(request('getInventoryReservationV2', { pathParams: { reservationId: id } })),
     releaseReservation: (id, input, etag) => command<InventoryReservationCommandResult>(request('releaseInventoryReservationV2', { pathParams: { reservationId: id }, body: input, etag })),
     issueReservation: (id, input, etag) => command<InventoryReservationCommandResult>(request('issueInventoryReservationV2', { pathParams: { reservationId: id }, body: input, etag })),
-    listObservations: (options) => read<InventoryObservationPage>(request('listSimpleInventoryObservationsV2', options)),
+    listObservations: (options) => readPage<InventoryObservationPage>(request('listSimpleInventoryObservationsV2', options)),
     createObservation: (input) => command<InventoryObservation>(request('createSimpleInventoryObservationV2', { body: input })),
     getObservation: (id) => read<InventoryObservation>(request('getSimpleInventoryObservationV2', { pathParams: { observationId: id } })),
     getOperation: (id) => read<InventoryOperation>(request('getInventoryOperationV2', { pathParams: { operationId: id } })),
@@ -126,7 +132,7 @@ export function createProductionInventoryApi(runtime: SessionRuntime): Inventory
     createReceipt: (input) => command<InventoryOperation>(request('createInventoryReceiptV2', { body: input })),
     createAdjustment: (input) => command<InventoryOperation>(request('createInventoryAdjustmentV2', { body: input })),
     reverseOperation: (id, input, etag) => command<InventoryOperation>(request('reverseInventoryOperationV2', { pathParams: { operationId: id }, body: input, etag })),
-    listPayments: (options) => read<PaymentPage>(request('listPaymentsV2', options)),
+    listPayments: (options) => readPage<PaymentPage>(request('listPaymentsV2', options)),
     createPayment: (input) => command<PaymentDetail>(request('createPaymentV2', { body: input })),
     getPayment: (id) => read<PaymentDetail>(request('getPaymentV2', { pathParams: { paymentId: id } })),
     attachPaymentProof: (id, input, etag) => command<PaymentDetail>(request('attachPaymentProofV2', { pathParams: { paymentId: id }, body: input, etag })),

@@ -1,38 +1,29 @@
 import { DomainApiError } from './domain-api';
 import type {
-  InventoryAdjustmentCreateRequest,
   InventoryBalancePage,
-  InventoryInitialReceiptCreateRequest,
   InventoryObservation,
-  InventoryObservationCreateRequest,
   InventoryObservationPage,
   InventoryOperation,
-  InventoryOperationReverseRequest,
   InventoryReceivablesApi,
-  InventoryReceiptCreateRequest,
   InventoryReservation,
   InventoryReservationCommandResult,
-  InventoryReservationIssueRequest,
   InventoryReservationPage,
-  InventoryReservationReleaseRequest,
   InventoryBalance,
   InventoryMovementPage,
-  PaymentCreateRequest,
   PaymentDetail,
   PaymentPage,
-  PaymentProofCreateRequest,
   PaymentReviewRequest,
-  PaymentReverseRequest,
-  PaymentSubmitReviewRequest,
-  V2ListOptions,
   V2MutationResult,
   V2ResourceResult,
 } from './inventory-api';
 
 export interface FixtureInventoryApiOptions {
-  readonly scenario?: 'ready' | 'empty' | 'empty-group' | 'forbidden' | 'offline' | 'error' | 'conflict' | 'precondition';
+  readonly scenario?: InventoryFixtureScenario;
   readonly actorUserId?: string;
+  readonly actor?: 'submitter';
 }
+
+export type InventoryFixtureScenario = 'ready' | 'empty' | 'empty-group' | 'forbidden' | 'offline' | 'error' | 'conflict' | 'precondition' | 'missing-etag';
 
 const ORG_ID = '00000000-0000-4000-8000-000000000001';
 const SKU_ID = '00000000-0000-4000-8000-000000000301';
@@ -52,7 +43,7 @@ const capabilities = [
 
 export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = {}): InventoryReceivablesApi {
   let scenario = options.scenario ?? 'ready';
-  const actorUserId = options.actorUserId ?? APPROVER_ID;
+  const actorUserId = options.actor === 'submitter' ? OWNER_ID : options.actorUserId ?? APPROVER_ID;
   let version = 2;
   let balance: InventoryBalance = {
     id: '00000000-0000-4000-8000-000000000501', organizationId: ORG_ID, version,
@@ -60,7 +51,7 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     onHand: '120.000000', reserved: '20.000000', available: '100.000000', belowThreshold: false,
     createdAt: now, updatedAt: now,
   };
-  let reservation: InventoryReservation = {
+  const reservation: InventoryReservation = {
     id: RESERVATION_ID, organizationId: ORG_ID, orderId: ORDER_ID, paymentId: PAYMENT_ID, version,
     status: 'ACTIVE', expiresAt: null, createdAt: now, updatedAt: now,
     lines: [{ id: '00000000-0000-4000-8000-000000000811', skuId: SKU_ID, locationId: LOCATION_ID, quantity: '20.000000', activeQuantity: '20.000000', consumedQuantity: '0.000000', releasedQuantity: '0.000000', unit: '件' }],
@@ -70,6 +61,7 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     proofCount: 1, reviewCount: 1, createdBy: OWNER_ID, submittedBy: OWNER_ID, submittedAt: now, createdAt: now, updatedAt: now,
     proofs: [{ id: '00000000-0000-4000-8000-000000000711', fileId: '00000000-0000-4000-8000-000000000712', fileHref: '/api/v2/files/00000000-0000-4000-8000-000000000712', attachedBy: OWNER_ID, attachedAt: now }],
     reviewHistory: [{ id: '00000000-0000-4000-8000-000000000713', action: 'SUBMIT_REVIEW', fromStatus: 'PENDING', toStatus: 'PENDING_REVIEW', reason: null, note: null, actorUserId: OWNER_ID, occurredAt: now }],
+    summary: { currency: 'CNY', approvedDepositAmount: '0.0000', approvedBalanceAmount: '0.0000', approvedRefundAmount: '0.0000', netApprovedAmount: '0.0000', proofCount: 1, reviewCount: 1 },
   };
   const movement = {
     id: '00000000-0000-4000-8000-000000000902', organizationId: ORG_ID, operationId: OPERATION_ID, reservationId: null, reservationLineId: null,
@@ -83,8 +75,13 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     lines: [{ id: '00000000-0000-4000-8000-000000000903', skuId: SKU_ID, locationId: LOCATION_ID, unit: '件', movementType: 'RECEIPT', quantity: '120.000000', reservationLineId: null, onHandDelta: '120.000000', reservedDelta: '0.000000' }],
   };
 
-  const page = <T>(data: readonly T[]) => ({ data, page: { nextCursor: null, hasNext: false } });
-  const resource = <T>(data: T): V2ResourceResult<T> => ({ kind: 'resource', data, etag: `"v${(data as { version?: number }).version ?? version}"`, requestId: '00000000-0000-4000-8000-000000000999' });
+  const page = <T>(data: readonly T[]) => ({ data: [...data], page: { nextCursor: null, hasNext: false } });
+  const resource = <T>(data: T): V2ResourceResult<T> => ({
+    kind: 'resource',
+    data,
+    ...(scenario === 'missing-etag' ? {} : { etag: `"v${(data as { version?: number }).version ?? version}"` }),
+    requestId: '00000000-0000-4000-8000-000000000999',
+  });
   const before = (mutation = false): void => {
     if (scenario === 'empty' || scenario === 'empty-group') {
       if (mutation) throw problemError(403, 'CAPABILITY_REQUIRED', '当前身份不能执行此操作。');
@@ -101,26 +98,27 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
   const api: InventoryReceivablesApi = {
     userId: actorUserId,
     capabilities,
-    listBalances: async (_options?: V2ListOptions): Promise<InventoryBalancePage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [balance]); },
-    listMovements: async (_options?: V2ListOptions): Promise<InventoryMovementPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [movement]); },
-    listReservations: async (_options?: V2ListOptions): Promise<InventoryReservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [reservation]); },
+    listBalances: async (): Promise<InventoryBalancePage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [balance]); },
+    listMovements: async (): Promise<InventoryMovementPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [movement]); },
+    listReservations: async (): Promise<InventoryReservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [reservation]); },
     getReservation: async (id) => { before(); if (id !== RESERVATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(reservation); },
-    releaseReservation: async (_id, _input: InventoryReservationReleaseRequest, _etag) => mutation<InventoryReservationCommandResult>({ reservation, operation }),
-    issueReservation: async (_id, _input: InventoryReservationIssueRequest, _etag) => mutation<InventoryReservationCommandResult>({ reservation, operation }),
-    listObservations: async (_options?: V2ListOptions): Promise<InventoryObservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [observation]); },
-    createObservation: async (_input: InventoryObservationCreateRequest) => mutation(observation),
+    releaseReservation: async () => mutation<InventoryReservationCommandResult>({ reservation, operation }),
+    issueReservation: async () => mutation<InventoryReservationCommandResult>({ reservation, operation }),
+    listObservations: async (): Promise<InventoryObservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [observation]); },
+    createObservation: async () => mutation(observation),
     getObservation: async (id) => { before(); if (id !== OBSERVATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(observation); },
     getOperation: async (id) => { before(); if (id !== OPERATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(operation); },
-    createInitialReceipt: async (_input: InventoryInitialReceiptCreateRequest) => mutation(operation),
-    createReceipt: async (_input: InventoryReceiptCreateRequest) => mutation(operation),
-    createAdjustment: async (_input: InventoryAdjustmentCreateRequest) => mutation(operation),
-    reverseOperation: async (_id, _input: InventoryOperationReverseRequest, _etag) => mutation(operation),
-    listPayments: async (_options?: V2ListOptions): Promise<PaymentPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [payment]); },
-    createPayment: async (_input: PaymentCreateRequest) => mutation(payment),
+    createInitialReceipt: async () => mutation(operation),
+    createReceipt: async () => mutation(operation),
+    createAdjustment: async () => mutation(operation),
+    reverseOperation: async () => mutation(operation),
+    listPayments: async (): Promise<PaymentPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [payment]); },
+    createPayment: async () => mutation(payment),
     getPayment: async (id) => { before(); if (id !== PAYMENT_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(payment); },
-    attachPaymentProof: async (_id, _input: PaymentProofCreateRequest, _etag) => mutation(payment),
-    submitPaymentReview: async (_id, _input: PaymentSubmitReviewRequest, _etag) => mutation(payment),
-    reviewPayment: async (_id, input: PaymentReviewRequest, _etag) => {
+    attachPaymentProof: async () => mutation(payment),
+    submitPaymentReview: async () => mutation(payment),
+    reviewPayment: async (...args: [string, PaymentReviewRequest, string]) => {
+      const [, input] = args;
       before(true);
       if (payment.submittedBy === actorUserId) throw problemError(403, 'SELF_REVIEW_NOT_ALLOWED', '提交者不能审核自己的收款。');
       payment = { ...payment, status: input.action === 'APPROVE' ? 'APPROVED' : 'REJECTED', version: payment.version + 1 };
@@ -128,7 +126,7 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
       balance = { ...balance, version, updatedAt: now };
       return resource(payment);
     },
-    reversePayment: async (_id, _input: PaymentReverseRequest, _etag) => mutation(payment),
+    reversePayment: async () => mutation(payment),
   };
   Object.defineProperty(api, 'setScenario', { value: (next: FixtureInventoryApiOptions['scenario']) => { scenario = next ?? 'ready'; } });
   return api;

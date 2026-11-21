@@ -1,7 +1,29 @@
 import { toDomainApiError } from './domain-api';
 import { createFixtureInventoryApi } from './inventory-fixtures';
+import { createProductionInventoryApi, requireInventoryApi } from './inventory-api';
+import type { SessionRuntime } from './session-runtime';
 
 describe('Inventory / Receivables fixture boundaries', () => {
+  it('returns list pages directly while preserving resource metadata for details', async () => {
+    const page = { data: [], page: { nextCursor: null, hasNext: false } };
+    const runtime = {
+      snapshot: { user: undefined, identity: undefined },
+      request: vi.fn(async () => ({ status: 200, data: page, headers: { 'X-Request-ID': 'request-1' } })),
+    } as unknown as SessionRuntime;
+    const api = createProductionInventoryApi(runtime);
+
+    await expect(api.listBalances()).resolves.toEqual(page);
+    expect(runtime.request).toHaveBeenCalledWith(expect.objectContaining({
+      apiVersion: 'v2', operationId: 'listInventoryBalancesV2', method: 'GET',
+    }));
+  });
+
+  it('fails explicitly when a page has no Inventory API provider', () => {
+    expect(() => requireInventoryApi(undefined)).toThrow('Inventory API provider is missing.');
+    const api = createFixtureInventoryApi();
+    expect(requireInventoryApi(api)).toBe(api);
+  });
+
   it('uses hidden-resource semantics for forbidden reads', async () => {
     const api = createFixtureInventoryApi({ scenario: 'forbidden' });
 
@@ -26,5 +48,12 @@ describe('Inventory / Receivables fixture boundaries', () => {
       paymentType: 'DEPOSIT', amount: '1.0000', currency: 'CNY', method: 'CASH',
     }).catch((value: unknown) => value);
     expect(toDomainApiError(error).problem.status).toBe(409);
+  });
+
+  it('exposes a missing-ETag fixture without weakening the write boundary', async () => {
+    const api = createFixtureInventoryApi({ scenario: 'missing-etag' });
+    const payment = await api.getPayment('00000000-0000-4000-8000-000000000701');
+
+    expect(payment.etag).toBeUndefined();
   });
 });

@@ -2,15 +2,14 @@
 import { computed, inject, ref } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 
-import { INVENTORY_API_KEY, resolveV2Mutation, type InventoryObservationCreateRequest, type InventoryReceivablesApi } from '../core/inventory-api';
+import { INVENTORY_API_KEY, requireInventoryApi, resolveV2Mutation, type InventoryObservationCreateRequest } from '../core/inventory-api';
 import { toDomainApiError } from '../core/domain-api';
 import FormErrorSummary from '../ui/FormErrorSummary.vue';
 import ProblemSummary from '../ui/ProblemSummary.vue';
 
-const api = inject<InventoryReceivablesApi>(INVENTORY_API_KEY);
-if (!api) throw new Error('Inventory API provider is missing.');
+const api = requireInventoryApi(inject(INVENTORY_API_KEY));
 const router = useRouter();
-const skuId = ref('00000000-0000-4000-8000-000000000301');
+const skuId = ref('');
 const availabilityStatus = ref<InventoryObservationCreateRequest['availabilityStatus']>('AVAILABLE');
 const note = ref('');
 const observedAt = ref(new Date().toISOString().slice(0, 16));
@@ -33,5 +32,59 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <div class="page form-page"><RouterLink class="back-link" to="/inventory?tab=observations">← 返回库存</RouterLink><p class="eyebrow">库存观察</p><h1>新增观察</h1><p class="form-intro">记录现场看到的可用性，不把观察直接当作库存余额或流水。</p><ProblemSummary v-if="problem" :problem="problem" /><FormErrorSummary :errors="errors" /><form class="domain-form" @submit.prevent="submit"><label for="observation-sku">SKU UUID</label><input id="observation-sku" v-model="skuId" autocomplete="off"><label for="observation-status">可用状态</label><select id="observation-status" v-model="availabilityStatus"><option value="UNKNOWN">未知</option><option value="AVAILABLE">可用</option><option value="OUT_OF_STOCK">缺货</option></select><label for="observation-note">现场备注</label><textarea id="observation-note" v-model="note" /><label for="observation-time">观察时间</label><input id="observation-time" v-model="observedAt" type="datetime-local"><div class="form-actions"><button class="button" type="submit" :disabled="submitting">{{ submitting ? '保存中…' : '保存观察' }}</button><RouterLink class="button button--quiet" to="/inventory?tab=observations">取消</RouterLink></div></form></div>
+  <div class="page form-page">
+    <RouterLink
+      class="back-link"
+      to="/inventory?tab=observations"
+    >
+      ← 返回库存
+    </RouterLink><p class="eyebrow">
+      库存观察
+    </p><h1>新增观察</h1><p class="form-intro">
+      记录现场看到的可用性，不把观察直接当作库存余额或流水。
+    </p><ProblemSummary
+      v-if="problem"
+      :problem="problem"
+    /><FormErrorSummary :errors="errors" /><form
+      class="domain-form"
+      @submit.prevent="submit"
+    >
+      <label for="observation-sku">SKU UUID</label><input
+        id="observation-sku"
+        v-model="skuId"
+        autocomplete="off"
+      ><label for="observation-status">可用状态</label><select
+        id="observation-status"
+        v-model="availabilityStatus"
+      >
+        <option value="UNKNOWN">
+          未知
+        </option><option value="AVAILABLE">
+          可用
+        </option><option value="OUT_OF_STOCK">
+          缺货
+        </option>
+      </select><label for="observation-note">现场备注</label><textarea
+        id="observation-note"
+        v-model="note"
+      /><label for="observation-time">观察时间</label><input
+        id="observation-time"
+        v-model="observedAt"
+        type="datetime-local"
+      ><div class="form-actions">
+        <button
+          class="button"
+          type="submit"
+          :disabled="submitting"
+        >
+          {{ submitting ? '保存中…' : '保存观察' }}
+        </button><RouterLink
+          class="button button--quiet"
+          to="/inventory?tab=observations"
+        >
+          取消
+        </RouterLink>
+      </div>
+    </form>
+  </div>
 </template>
