@@ -1,0 +1,974 @@
+{
+  "readOnly": true,
+  "candidateVersion": "2.2.0-review",
+  "sourceSha256": "a4ac0dc256d45ad37d09f74b48d7d9059b8f2f361290fc03f44e16b3d82529f0",
+  "fixtureMarker": "FIXTURE",
+  "routing": {
+    "identityManagementWrites": "/api/v1",
+    "auditReads": "/api/v1/audit-events",
+    "v2IdentityReads": [
+      "/api/v2/organizations/current/tree",
+      "/api/v2/organizations/{organizationId}/users",
+      "/api/v2/organizations/{organizationId}/grantable-access"
+    ],
+    "fallback": "FORBIDDEN"
+  },
+  "commandRecovery": {
+    "statusHref": "/api/v2/commands/status",
+    "operationHeader": "X-Command-Operation",
+    "successRefetchFailureDoesNotChangeCommandOutcome": true
+  },
+  "operations": {
+    "listDocumentsV2": {
+      "method": "GET",
+      "path": "/documents",
+      "requiredPermission": "document.read",
+      "resourceCapability": null,
+      "responseSchema": "DocumentPageV2"
+    },
+    "listOrderDocumentsV2": {
+      "method": "GET",
+      "path": "/orders/{orderId}/documents",
+      "requiredPermission": "document.read",
+      "resourceCapability": null,
+      "responseSchema": "DocumentPageV2"
+    },
+    "createOrderDocumentV2": {
+      "method": "POST",
+      "path": "/orders/{orderId}/documents",
+      "requiredPermission": "document.create",
+      "resourceCapability": "document.create",
+      "responseSchema": "DocumentV2"
+    },
+    "getDocumentV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}",
+      "requiredPermission": "document.read",
+      "resourceCapability": null,
+      "responseSchema": "DocumentV2"
+    },
+    "updateDocumentDraftV2": {
+      "method": "PATCH",
+      "path": "/documents/{documentId}",
+      "requiredPermission": "document.update",
+      "resourceCapability": "document.update",
+      "responseSchema": "DocumentV2"
+    },
+    "listDocumentVersionsV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}/versions",
+      "requiredPermission": "document.read",
+      "resourceCapability": null,
+      "responseSchema": "DocumentVersionPageV2"
+    },
+    "createDocumentVersionV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/versions",
+      "requiredPermission": "document.update",
+      "resourceCapability": "document.createVersion",
+      "responseSchema": "DocumentVersionV2"
+    },
+    "getDocumentVersionV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}/versions/{versionId}",
+      "requiredPermission": "document.read",
+      "resourceCapability": null,
+      "responseSchema": "DocumentVersionV2"
+    },
+    "listDocumentActivityV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}/activity",
+      "requiredPermission": "document.read",
+      "resourceCapability": "document.readActivity",
+      "responseSchema": "ActivityPageV2"
+    },
+    "attachDocumentRelationV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/relations",
+      "requiredPermission": "document.update",
+      "resourceCapability": "document.attachRelation",
+      "responseSchema": "DocumentV2"
+    },
+    "detachDocumentRelationV2": {
+      "method": "DELETE",
+      "path": "/documents/{documentId}/relations/{relationId}",
+      "requiredPermission": "document.update",
+      "resourceCapability": "document.detachRelation",
+      "responseSchema": "DocumentV2"
+    },
+    "submitDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/submit",
+      "requiredPermission": "document.submit",
+      "resourceCapability": "document.submit",
+      "responseSchema": "DocumentV2"
+    },
+    "approveDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/approve",
+      "requiredPermission": "document.review",
+      "resourceCapability": "document.approve",
+      "responseSchema": "DocumentV2"
+    },
+    "rejectDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/reject",
+      "requiredPermission": "document.review",
+      "resourceCapability": "document.reject",
+      "responseSchema": "DocumentV2"
+    },
+    "finalizeDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/finalize",
+      "requiredPermission": "document.finalize",
+      "resourceCapability": "document.finalize",
+      "responseSchema": "DocumentV2"
+    },
+    "retryDocumentRenderV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/render/retry",
+      "requiredPermission": "document.finalize",
+      "resourceCapability": "document.retryRender",
+      "responseSchema": "DocumentV2"
+    },
+    "issueDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/issue",
+      "requiredPermission": "document.issue",
+      "resourceCapability": "document.issue",
+      "responseSchema": "DocumentV2"
+    },
+    "voidDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/void",
+      "requiredPermission": "document.void",
+      "resourceCapability": "document.void",
+      "responseSchema": "DocumentV2"
+    },
+    "listDeliveriesV2": {
+      "method": "GET",
+      "path": "/deliveries",
+      "requiredPermission": "delivery.read",
+      "resourceCapability": null,
+      "responseSchema": "DeliveryPageV2"
+    },
+    "getOrderDeliveryV2": {
+      "method": "GET",
+      "path": "/orders/{orderId}/delivery",
+      "requiredPermission": "delivery.read",
+      "resourceCapability": null,
+      "responseSchema": "DeliveryV2"
+    },
+    "getDeliveryV2": {
+      "method": "GET",
+      "path": "/deliveries/{deliveryId}",
+      "requiredPermission": "delivery.read",
+      "resourceCapability": null,
+      "responseSchema": "DeliveryV2"
+    },
+    "createOrderDeliveryV2": {
+      "method": "POST",
+      "path": "/orders/{orderId}/delivery",
+      "requiredPermission": "delivery.create",
+      "resourceCapability": "delivery.create",
+      "responseSchema": "DeliveryV2"
+    },
+    "updateDeliveryV2": {
+      "method": "PATCH",
+      "path": "/deliveries/{deliveryId}",
+      "requiredPermission": "delivery.update",
+      "resourceCapability": "delivery.update",
+      "responseSchema": "DeliveryV2"
+    },
+    "listDeliveryActivityV2": {
+      "method": "GET",
+      "path": "/deliveries/{deliveryId}/activity",
+      "requiredPermission": "delivery.read",
+      "resourceCapability": "delivery.readActivity",
+      "responseSchema": "ActivityPageV2"
+    },
+    "reassignDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/reassign",
+      "requiredPermission": "delivery.reassign",
+      "resourceCapability": "delivery.reassign",
+      "responseSchema": "DeliveryV2"
+    },
+    "startDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/start",
+      "requiredPermission": "delivery.update",
+      "resourceCapability": "delivery.start",
+      "responseSchema": "DeliveryV2"
+    },
+    "completeDeliveryMilestoneV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/milestones/{milestoneCode}/complete",
+      "requiredPermission": "delivery.update",
+      "resourceCapability": "delivery.completeMilestone",
+      "responseSchema": "DeliveryV2"
+    },
+    "skipDeliveryMilestoneV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/milestones/{milestoneCode}/skip",
+      "requiredPermission": "delivery.update",
+      "resourceCapability": "delivery.skipMilestone",
+      "responseSchema": "DeliveryV2"
+    },
+    "reportDeliveryExceptionV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/exceptions",
+      "requiredPermission": "delivery.exception",
+      "resourceCapability": "delivery.reportException",
+      "responseSchema": "DeliveryV2"
+    },
+    "resolveDeliveryExceptionV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/exceptions/{exceptionId}/resolve",
+      "requiredPermission": "delivery.exception",
+      "resourceCapability": "delivery.resolveException",
+      "responseSchema": "DeliveryV2"
+    },
+    "correctDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/correct",
+      "requiredPermission": "delivery.correct",
+      "resourceCapability": "delivery.correct",
+      "responseSchema": "DeliveryV2"
+    },
+    "reopenDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/reopen",
+      "requiredPermission": "delivery.reopen",
+      "resourceCapability": "delivery.reopen",
+      "responseSchema": "DeliveryV2"
+    },
+    "cancelDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/cancel",
+      "requiredPermission": "delivery.cancel",
+      "resourceCapability": "delivery.cancel",
+      "responseSchema": "DeliveryV2"
+    },
+    "attachDeliveryEvidenceV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/evidence",
+      "requiredPermission": "delivery.update",
+      "resourceCapability": "delivery.attachEvidence",
+      "responseSchema": "DeliveryV2"
+    },
+    "detachDeliveryEvidenceV2": {
+      "method": "DELETE",
+      "path": "/deliveries/{deliveryId}/evidence/{evidenceId}",
+      "requiredPermission": "delivery.update",
+      "resourceCapability": "delivery.detachEvidence",
+      "responseSchema": "DeliveryV2"
+    },
+    "listTasksV2": {
+      "method": "GET",
+      "path": "/tasks",
+      "requiredPermission": "task.read",
+      "resourceCapability": null,
+      "responseSchema": "TaskPageV2"
+    },
+    "createTaskV2": {
+      "method": "POST",
+      "path": "/tasks",
+      "requiredPermission": "task.create",
+      "resourceCapability": "task.create",
+      "responseSchema": "TaskV2"
+    },
+    "getTaskV2": {
+      "method": "GET",
+      "path": "/tasks/{taskId}",
+      "requiredPermission": "task.read",
+      "resourceCapability": null,
+      "responseSchema": "TaskV2"
+    },
+    "updateTaskV2": {
+      "method": "PATCH",
+      "path": "/tasks/{taskId}",
+      "requiredPermission": "task.update",
+      "resourceCapability": "task.update",
+      "responseSchema": "TaskV2"
+    },
+    "listTaskActivityV2": {
+      "method": "GET",
+      "path": "/tasks/{taskId}/activity",
+      "requiredPermission": "task.read",
+      "resourceCapability": "task.readActivity",
+      "responseSchema": "ActivityPageV2"
+    },
+    "listTaskCommentsV2": {
+      "method": "GET",
+      "path": "/tasks/{taskId}/comments",
+      "requiredPermission": "task.read",
+      "resourceCapability": null,
+      "responseSchema": "TaskCommentPageV2"
+    },
+    "createTaskCommentV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/comments",
+      "requiredPermission": "task.comment",
+      "resourceCapability": "task.comment",
+      "responseSchema": "TaskCommentV2"
+    },
+    "startTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/start",
+      "requiredPermission": "task.update",
+      "resourceCapability": "task.start",
+      "responseSchema": "TaskV2"
+    },
+    "completeTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/complete",
+      "requiredPermission": "task.complete",
+      "resourceCapability": "task.complete",
+      "responseSchema": "TaskV2"
+    },
+    "cancelTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/cancel",
+      "requiredPermission": "task.cancel",
+      "resourceCapability": "task.cancel",
+      "responseSchema": "TaskV2"
+    },
+    "reopenTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/reopen",
+      "requiredPermission": "task.reopen",
+      "resourceCapability": "task.reopen",
+      "responseSchema": "TaskV2"
+    },
+    "reassignTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/reassign",
+      "requiredPermission": "task.reassign",
+      "resourceCapability": "task.reassign",
+      "responseSchema": "TaskV2"
+    },
+    "addTaskDependencyV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/dependencies",
+      "requiredPermission": "task.update",
+      "resourceCapability": "task.addDependency",
+      "responseSchema": "TaskV2"
+    },
+    "removeTaskDependencyV2": {
+      "method": "DELETE",
+      "path": "/tasks/{taskId}/dependencies/{dependsOnTaskId}",
+      "requiredPermission": "task.update",
+      "resourceCapability": "task.removeDependency",
+      "responseSchema": "TaskV2"
+    },
+    "detachTaskCommentAttachmentV2": {
+      "method": "DELETE",
+      "path": "/tasks/{taskId}/comments/{commentId}/attachments/{fileId}",
+      "requiredPermission": "task.comment",
+      "resourceCapability": "task.detachCommentAttachment",
+      "responseSchema": "TaskV2"
+    },
+    "getWorkbenchSummaryV2": {
+      "method": "GET",
+      "path": "/workbench/summary",
+      "requiredPermission": "workbench.read",
+      "resourceCapability": null,
+      "responseSchema": "WorkbenchSummaryV2"
+    },
+    "getCurrentOrganizationTreeV2": {
+      "method": "GET",
+      "path": "/organizations/current/tree",
+      "requiredPermission": "identity.user.read",
+      "resourceCapability": null,
+      "responseSchema": "OrganizationTreeV2"
+    },
+    "listOrganizationUsersV2": {
+      "method": "GET",
+      "path": "/organizations/{organizationId}/users",
+      "requiredPermission": "identity.user.read",
+      "resourceCapability": null,
+      "responseSchema": "IdentityUserPageV2"
+    },
+    "getGrantableAccessCatalogV2": {
+      "method": "GET",
+      "path": "/organizations/{organizationId}/grantable-access",
+      "requiredPermission": "identity.role.read",
+      "resourceCapability": null,
+      "responseSchema": "GrantableAccessCatalogV2"
+    }
+  },
+  "mutationEffects": {
+    "createOrderDocumentV2": {
+      "authoritativeStatus": 201,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:list",
+        "orders:documents",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "updateDocumentDraftV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:activity",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "createDocumentVersionV2": {
+      "authoritativeStatus": 201,
+      "authoritativeSchema": "DocumentVersionV2",
+      "resultResourceType": "DOCUMENT_VERSION",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}/versions/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:versions",
+        "documents:activity",
+        "documents:list",
+        "orders:documents",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "attachDocumentRelationV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:activity",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "detachDocumentRelationV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:activity",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "submitDocumentV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:versions",
+        "documents:activity",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "approveDocumentV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:versions",
+        "documents:activity",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "rejectDocumentV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:versions",
+        "documents:activity",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "finalizeDocumentV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:versions",
+        "documents:activity",
+        "files:links",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "retryDocumentRenderV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "documents:versions",
+        "documents:activity",
+        "files:links",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "issueDocumentV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:versions",
+        "documents:activity",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "voidDocumentV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DocumentV2",
+      "resultResourceType": "DOCUMENT",
+      "resultHrefPattern": "^/api/v2/documents/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "documents:detail",
+        "documents:list",
+        "orders:documents",
+        "documents:versions",
+        "documents:activity",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "createOrderDeliveryV2": {
+      "authoritativeStatus": 201,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "documents:related",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "updateDeliveryV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "reassignDeliveryV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "files:authorization",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "startDeliveryV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "completeDeliveryMilestoneV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "documents:related",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "skipDeliveryMilestoneV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "documents:related",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "reportDeliveryExceptionV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "documents:related",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "resolveDeliveryExceptionV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "correctDeliveryV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "documents:related",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "reopenDeliveryV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "documents:related",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "cancelDeliveryV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:list",
+        "orders:delivery",
+        "deliveries:activity",
+        "documents:related",
+        "tasks:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "attachDeliveryEvidenceV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:activity",
+        "files:links",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "detachDeliveryEvidenceV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "DeliveryV2",
+      "resultResourceType": "DELIVERY",
+      "resultHrefPattern": "^/api/v2/deliveries/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "deliveries:detail",
+        "deliveries:activity",
+        "files:links",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "createTaskV2": {
+      "authoritativeStatus": 201,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:comments",
+        "tasks:activity",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "updateTaskV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "createTaskCommentV2": {
+      "authoritativeStatus": 201,
+      "authoritativeSchema": "TaskCommentV2",
+      "resultResourceType": "TASK_COMMENT",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}/comments/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:comments",
+        "tasks:activity",
+        "files:links",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "startTaskV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "completeTaskV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "tasks:dependents",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "cancelTaskV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "tasks:dependents",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "reopenTaskV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "tasks:dependents",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "reassignTaskV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "files:authorization",
+        "source:related",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "addTaskDependencyV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "tasks:dependents",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "removeTaskDependencyV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:list",
+        "tasks:activity",
+        "tasks:dependents",
+        "workbench:summary",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    },
+    "detachTaskCommentAttachmentV2": {
+      "authoritativeStatus": 200,
+      "authoritativeSchema": "TaskV2",
+      "resultResourceType": "TASK",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "invalidateFamilies": [
+        "tasks:detail",
+        "tasks:comments",
+        "tasks:activity",
+        "files:links",
+        "audit:events"
+      ],
+      "refetchFailurePolicy": "COMMAND_REMAINS_SUCCEEDED"
+    }
+  }
+}

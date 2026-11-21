@@ -1,6 +1,6 @@
 # Documents、Delivery、Tasks Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Execution boundary:** 本文件是后续实现任务包，不代表已派发或已实现。执行者必须遵守当时 runtime/Agent 协作规则，按 task 顺序提交真实代码与测试证据。当前开发激活数为 0。
 
 **Goal:** 在不改变既有模块化单体、数据所有权和 v1 字节级契约的前提下，实现 Documents、Delivery、Tasks、Workbench 与必要的 Identity v2 消费契约。
 
@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- 起始 revision、最终联合契约 digest 和 migration 序号必须在任务启动时重新记录。
+- 起始 revision、最终联合契约 digest 必须在任务启动时重新记录；migration 编号只从当时 integration HEAD 连续领取，不预占固定编号。
 - 不修改 `packages/contracts/openapi/openapi.yaml` 或其 v1 baseline；v1 Documents/Tasks 只能做 transport adapter。
-- 不修改历史 migration 001–016；候选 017/018 若已占用，顺延而不是覆盖。
+- 不修改任何历史 migration；Documents/Operations 只新增本域两个连续 migration，Files schema 不属于本任务。
 - 不修改 `apps/web`；前端工作由前端架构/开发链路负责。
 - 不直接写其他模块的表；Documents/Operations 只能调用 Orders、CRM、Catalog、Receivables、Files、Identity 的公开 port 或批准的只读 projection。
 - mutation 统一复用现有认证、CSRF、If-Match、Idempotency-Key、command recovery、Problem Details 与 request/trace 管线。
@@ -27,7 +27,23 @@
 - organization/data scope 必须进入 SQL；空 GROUP_SET 为零行，详情跨范围返回 hidden 404。
 - 所有外键有索引，cursor 是稳定 keyset，锁序固定，事务内无外部 I/O。
 - outbox/Worker/幂等必须证明重复事件不产生重复外部副作用。
-- Files 关联只能经过 Files application port，直到共享关联所有权得到系统裁决。
+- Files 关联只能经过 Files application port；所有权已裁决为复用 `files.file_link`，禁止第二套关联表和调用方直写。每次 link/unlink/download 都必须做 live authorization。
+
+## C-01～C-11 实施门禁映射
+
+| 门禁 | 实施位置 | 必须提交的证据 |
+| --- | --- | --- |
+| C-01 version/boundary | Task 1、12 | `2.2.0-review` 同 digest artifact；v1 三个 SHA-256 字节不变；不宣称 Stage 8 accepted |
+| C-02 list/query | Task 1、4、6、8、10 | closed repeated filters/sorts；cursor scope fingerprint；默认/最大 page size；负向 query tests |
+| C-03 operation/recovery | Task 1、4、6、8、12 | 所有新增 operationId 以 `V2` 结尾；mutation 全入 `CommandOperationIdV2`；exact success/failure recovery 分支 |
+| C-04 DTO/nullability | Task 1 与各 transport task | closed DTO、显式 nullable/visibility discriminator、`"v{version}"` ETag、typed violations |
+| C-05 capability/action | Task 3、4、6、8、10 | functional permission 与 resource capability 分离；closed transitions/readonlyFields；服务端重新校验 |
+| C-06 Documents | Task 3～5 | versions/activity/relations/render/file intent；无人工 document attachment；状态机与 v1 adapter tests |
+| C-07 Delivery | Task 6、7 | reassign/activity/evidence、exception/milestone、correct/reopen、Files race/rollback tests |
+| C-08 Tasks | Task 8、9 | completionMode、完整且最多 100 条 dependencies、visibility、comments/activity/attachment detach |
+| C-09 Workbench | Task 10 | 单一原子 summary；页面级 failure；capability 省略 section 与授权空 section 的反例 |
+| C-10 Identity/Audit | Task 10 | v2 仅三个 read；管理写与 Audit 精确继续 v1；grantable catalog 与 no-fallback tests |
+| C-11 Files/cross-cutting | Task 4～6、8、11、12 | closed resourceType/purpose、hidden 404/FILE_NOT_READY、重新申请 intent、unlink 审计、mutation effect inventory |
 
 ---
 
@@ -35,21 +51,29 @@
 
 **Files:**
 
-- Modify: `packages/contracts/openapi/v2/openapi.yaml`
-- Modify: `packages/contracts/openapi/v2/document.json`
-- Modify: `packages/contracts/openapi/v2/header-matrix.json`
-- Modify: `packages/contracts/openapi/v2/manifest.json`
-- Modify: `packages/contracts/openapi/v2/consumer-inventory.json`
-- Modify: `packages/contracts/openapi/v2/approved-diff.json`
-- Modify/Generate: `packages/contracts/openapi/v2/types.ts`
-- Modify/Generate: `packages/contracts/openapi/v2/client.ts`
-- Modify/Generate: `packages/contracts/openapi/v2/client.mjs`
-- Modify/Generate: `packages/contracts/openapi/v2/runtime-validator.ts`
-- Modify/Generate: `packages/contracts/openapi/v2/runtime-validator.mjs`
+- Review candidate: `packages/contracts/openapi/v2/review/2.2.0-review/{openapi.yaml,document.json,header-matrix.json,manifest.json,consumer-inventory.json,approved-diff.json}`
+- Review candidate generated: `packages/contracts/openapi/v2/review/2.2.0-review/{types.ts,client.ts,client.mjs,runtime-validator.ts,runtime-validator.mjs}`
+- Source: `packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-components.yaml`
+- Source: `packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-operations.json`
+- Build: `packages/contracts/openapi/v2/review/2.2.0-review/build-joyho-40-review.mjs`
+- Validate: `packages/contracts/openapi/v2/review/2.2.0-review/validate-joyho-40-review.mjs`
+- Preserve unchanged: `packages/contracts/openapi/v2/openapi.yaml` and all formal `2.1.1-review` generated artifacts
 - Test: `tests/contract/documents-operations-v2.contract.test.ts`
 - Test: `tests/contract/v1-content-identity.contract.test.ts`
 
-- [ ] **Step 1: Add failing contract tests**
+- [x] **Step 0: Generate architecture-review candidate**
+
+  The design revision already supplies a deterministic 54-operation additive catalog (93 total v2 operations), components, examples/fixtures, client/types/runtime validator, header matrix, consumer/mutation-effect inventory, approved diff and manifest. Rebuild with pinned Node 22:
+
+  `node packages/contracts/openapi/v2/review/2.2.0-review/build-joyho-40-review.mjs`
+
+  Validate with:
+
+  `node packages/contracts/openapi/v2/review/2.2.0-review/validate-joyho-40-review.mjs`
+
+  This is `REVIEW_CANDIDATE`, not joint `FROZEN` and not runtime implementation.
+
+- [ ] **Step 1: Add failing runtime/adapter contract tests**
 
   Assert every operationId/path/schema from spec sections 7–10, closed request/response schemas, Problem codes, ETag/header matrix, 202 recovery, and unchanged v1 content digest.
 
@@ -75,7 +99,7 @@
 
   Run: `npm run test:contract -- --run tests/contract/documents-operations-v2.contract.test.ts tests/contract/v1-content-identity.contract.test.ts`
 
-  Expected: PASS; any accepted breaking classification must be present in `approved-diff.json`; v1 digest remains identical.
+  Expected: candidate exact validator PASS; root v1 lint/breaking PASS; any accepted additive union classification present in `approved-diff.json`; v1 digest remains identical. The repository generic v2 comparator may remain `NOT VERIFIED` if it cannot prove exact operationId-discriminated `oneOf` additions; do not relabel that limitation as PASS or a proven breaking change.
 
 - [ ] **Step 6: Commit**
 
@@ -85,21 +109,21 @@
 
 **Files:**
 
-- Create: `packages/database/migrations/017_documents_operations_expand.sql`
-- Create: `packages/database/migrations/017_documents_operations_expand.down.sql`
-- Create: `packages/database/migrations/018_documents_operations_integrity.sql`
-- Create: `packages/database/migrations/018_documents_operations_integrity.down.sql`
+- Create: `packages/database/migrations/<N>_documents_operations_expand.sql`
+- Create: `packages/database/migrations/<N>_documents_operations_expand.down.sql`
+- Create: `packages/database/migrations/<N+1>_documents_operations_integrity.sql`
+- Create: `packages/database/migrations/<N+1>_documents_operations_integrity.down.sql`
 - Modify: `packages/database/migrations/validate.ts`
 - Test: `tests/migration/documents-operations.migration.test.ts`
 - Test: `tests/migration/documents-operations-concurrency.test.ts`
 
 - [ ] **Step 1: Recheck and reserve migration numbers**
 
-  Verify 017/018 are still free. If not, rename both forward/down files consistently and update this task record; never renumber history.
+  Read integration HEAD immediately before implementation and allocate its next two consecutive numbers. Record the resolved names in the implementation issue; never infer availability from this design revision, never renumber history, and never add a Files migration.
 
 - [ ] **Step 2: Add failing migration assertions**
 
-  Cover fresh 001→latest, upgrade 016→latest, N-1 compatibility, all tables/constraints/indexes, FK-index coverage, invalid states, cross-organization references, auto-task dedupe and pre-data down completeness.
+  Cover fresh 001→implementation HEAD, upgrade from the immediately preceding integration revision, N-1 compatibility, all tables/constraints/indexes, FK-index coverage, invalid states, cross-organization references, auto-task dedupe and pre-data down completeness.
 
 - [ ] **Step 3: Add failing concurrency harnesses**
 
@@ -262,7 +286,7 @@
 
 - [ ] **Step 1: Add failing domain tests**
 
-  Cover PLANNED/IN_PROGRESS/BLOCKED/COMPLETED/CANCELLED, standard milestone order, open exception blocking, skip policy, correction/reopen guards and downstream fact conflicts.
+  Cover PLANNED/IN_PROGRESS/BLOCKED/COMPLETED/CANCELLED, standard milestone order, open exception blocking, skip policy, explicit reassign, correction/reopen guards and downstream fact conflicts.
 
 - [ ] **Step 2: Implement the aggregate/application service**
 
@@ -270,11 +294,11 @@
 
 - [ ] **Step 3: Add failing integration tests**
 
-  Cover all spec 8.3 endpoints, If-Match/idempotency, cursor/scope, file authorization, concurrent completion and append-only event history.
+  Cover all spec 8.3 endpoints including activity/reassign/evidence attach+detach, If-Match/idempotency, cursor/scope, concurrent completion and append-only event history. For Files, cover closed `DELIVERY/MILESTONE_EVIDENCE|EXCEPTION_EVIDENCE`, hidden 404, `FILE_NOT_READY`, link/download racing reassignment, reason-bearing unlink audit and rollback with resolver retained.
 
 - [ ] **Step 4: Implement Store/Controller**
 
-  Lock `delivery` before milestone/exception rows. Use unique source-event and order constraints for ensure semantics.
+  Lock `delivery` before milestone/exception rows. Use unique source-event and order constraints for ensure semantics. Route all evidence changes through Files `linkFile/unlinkFile`; never write `files.file_link` directly.
 
 - [ ] **Step 5: Run focused tests**
 
@@ -329,7 +353,7 @@
 
 - [ ] **Step 1: Add failing domain tests**
 
-  Cover status/progress invariants, SYSTEM readonly fields, manual vs source-event completion, reassign, cancel/reopen and dependency blocking.
+  Cover TODO/progress invariants, required `completionMode`, SYSTEM readonly fields, manual vs source-event completion, reassign, cancel/reopen and dependency blocking. Assert the response returns the complete dependency list up to 100 entries with `VISIBLE|REDACTED` discrimination.
 
 - [ ] **Step 2: Add failing dependency concurrency tests**
 
@@ -337,11 +361,11 @@
 
 - [ ] **Step 3: Implement domain/application/store**
 
-  Use stable UUID advisory-lock order plus recursive CTE for cycle detection. Keep comments/activity append-only and every mutation in one short transaction.
+  Use stable UUID advisory-lock order plus recursive CTE for cycle detection. Keep comments/activity append-only, support reason-bearing comment-attachment detach through Files port, and keep every mutation in one short transaction.
 
 - [ ] **Step 4: Implement v2 controller and v1 adapter**
 
-  Return `readonlyFields`, capabilities and transitions. v1 only exposes its four historical operations and declared fields.
+  Return `completionMode`, full dependencies, `readonlyFields`, closed capabilities and transitions. v1 only exposes its four historical operations and declared fields.
 
 - [ ] **Step 5: Run focused tests**
 
@@ -405,15 +429,15 @@
 
 - [ ] **Step 1: Add failing scope/query tests**
 
-  Cover OWN/GROUP_SET/ALL_ORG, empty group set, organization isolation, stable cursor, summary buckets in requested timezone and no sensitive user/audit leakage.
+  Cover OWN/GROUP_SET/ALL_ORG, empty group set, organization isolation, stable cursor, summary buckets in requested timezone and no sensitive user leakage. Assert any included Workbench dependency failure produces a page-level Problem, no partial section error; unauthorized sections are omitted while authorized empty sections remain present.
 
 - [ ] **Step 2: Implement Workbench read model**
 
-  Use bounded CTE/projection queries with shared authorization predicates. Do not persist duplicated business facts or add cache without measured need.
+  Use a single database snapshot with bounded CTE/projection queries and shared authorization predicates. Do not persist duplicated business facts, return partial success, or add cache without measured need.
 
-- [ ] **Step 3: Implement organization tree and user list**
+- [ ] **Step 3: Implement the three v2 Identity reads only**
 
-  Add scope-pruned tree and cursor user list. Reuse existing Identity commands for any jointly approved v2 write wrappers.
+  Add scope-pruned, topologically ordered flat organization nodes; cursor user list; and grantable access catalog with exact v1 management routes. Identity management writes and Audit remain at the existing v1 paths. Do not add v2 write/Audit wrappers or fallback probing.
 
 - [ ] **Step 4: Capture query plans**
 
@@ -442,11 +466,11 @@
 
 - [ ] **Step 1: Add failing security matrix tests**
 
-  Assert 401, functional 403, scoped hidden 404, stale 412, state/dependency 409, business 422, missing-precondition 428, cross-org Files references and masked Problem/log output.
+  Assert 401, functional 403, scoped hidden 404, stale 412, state/dependency/`FILE_NOT_READY` 409, business 422, missing-precondition 428, cross-org/empty-scope Files references, upload-does-not-grant, fresh download intent, reassign race and masked Problem/log output.
 
 - [ ] **Step 2: Add failing observability tests**
 
-  Assert request/trace propagation, high-value audit, operation metrics, queue age/dead-letter signals and redaction.
+  Assert request/trace propagation, high-value audit including Files unlink tuple/reason/result, audit fail-closed, operation metrics, queue age/dead-letter signals and redaction.
 
 - [ ] **Step 3: Wire modules and production-safe config**
 
@@ -486,11 +510,11 @@
 
   Run: `npm run contract:breaking`
 
-  Expected: all PASS under the repository-pinned Node/npm and PostgreSQL 16 environment.
+  Expected: all implemented gates PASS under the repository-pinned Node/npm and PostgreSQL 16 environment. If a gate/tool is absent or conservative, report `NOT VERIFIED` with the exact command/output; never fabricate PASS.
 
 - [ ] **Step 3: Recheck invariants**
 
-  Record v1/v2 artifact digests, migration object manifest, exact revision, query-plan evidence, configuration-disabled capabilities and every unexecuted production action.
+  Rebuild and validate the candidate from source; record v1/v2 artifact digests, exact `2.2.0-review` bundle digest, mutation-effect inventory, migration object manifest, exact revision, query-plan evidence, configuration-disabled capabilities and every unexecuted production action. Any source/artifact drift invalidates the prior frontend review.
 
 - [ ] **Step 4: Request backend architecture review**
 
