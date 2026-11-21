@@ -1,1 +1,0 @@
-import{c as t}from"./formatters-D2XKnu9k.js";import{d as n,a as r,t as s,u as a,o as c}from"./index-CbX1ua_T.js";const p={class:"money-text"},l=n({__name:"MoneyText",props:{value:{},currency:{}},setup(o){const e=o;return(m,u)=>(c(),r("span",p,s(a(t)(e.value,e.currency)),1))}});export{l as _};

@@ -1,5 +1,0 @@
-import { parse } from "/node_modules/.vite/deps/yaml.js?v=a0347960";
-import source from "/@fs/home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-35-49bb8f21901b/worktree/packages/contracts/openapi/openapi.yaml?import&raw";
-export const frozenOpenApiDocument = parse(source);
-
-//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbImNvbnRyYWN0LWRvY3VtZW50LnRzIl0sInNvdXJjZXNDb250ZW50IjpbImltcG9ydCB7IHBhcnNlIH0gZnJvbSAneWFtbCc7XG5cbmltcG9ydCBzb3VyY2UgZnJvbSAnLi4vLi4vLi4vLi4vcGFja2FnZXMvY29udHJhY3RzL29wZW5hcGkvb3BlbmFwaS55YW1sP3Jhdyc7XG5cbmV4cG9ydCBjb25zdCBmcm96ZW5PcGVuQXBpRG9jdW1lbnQgPSBwYXJzZShzb3VyY2UpIGFzIFJlY29yZDxzdHJpbmcsIHVua25vd24+O1xuIl0sIm1hcHBpbmdzIjoiQUFBQSxTQUFTLGFBQWE7QUFFdEIsT0FBTyxZQUFZO0FBRVosYUFBTSx3QkFBd0IsTUFBTSxNQUFNOyIsIm5hbWVzIjpbXX0=

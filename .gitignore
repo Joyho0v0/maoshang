@@ -9,3 +9,5 @@
 /ppt-build/
 /shape_test.pptx
 /shape_test.pptx.inspect.ndjson
+/.playwright-cli/
+/apps/web/dist/
