@@ -1,7 +1,7 @@
 {
   "readOnly": true,
   "candidateVersion": "2.2.0-review",
-  "sourceSha256": "a4ac0dc256d45ad37d09f74b48d7d9059b8f2f361290fc03f44e16b3d82529f0",
+  "sourceSha256": "1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3",
   "fixtureMarker": "FIXTURE",
   "routing": {
     "identityManagementWrites": "/api/v1",
@@ -17,6 +17,251 @@
     "statusHref": "/api/v2/commands/status",
     "operationHeader": "X-Command-Operation",
     "successRefetchFailureDoesNotChangeCommandOutcome": true
+  },
+  "contractSelections": {
+    "files": {
+      "documentResponseTuple": [
+        "DOCUMENT",
+        "RENDERED_OUTPUT"
+      ],
+      "deliveryResponseTuples": {
+        "MILESTONE": "MILESTONE_EVIDENCE",
+        "EXCEPTION": "EXCEPTION_EVIDENCE"
+      },
+      "taskCommentResponseTuple": [
+        "TASK",
+        "COMMENT_ATTACHMENT"
+      ]
+    },
+    "tasks": {
+      "completionModes": [
+        "MANUAL_ACTION",
+        "SOURCE_EVENT"
+      ],
+      "createCompletionMode": "MANUAL_ACTION",
+      "createDependencyIds": "FORBIDDEN_USE_addTaskDependencyV2",
+      "dueFilter": {
+        "name": "filter[dueBucket]",
+        "values": [
+          "OVERDUE",
+          "TODAY",
+          "UPCOMING",
+          "NO_DUE"
+        ]
+      },
+      "dependencyVisibility": [
+        "VISIBLE",
+        "REDACTED"
+      ],
+      "redactedDependencyFields": [
+        "visibility",
+        "blocking"
+      ],
+      "detachCommentResponse": {
+        "schema": "TaskCommentV2",
+        "resourceType": "TASK_COMMENT"
+      },
+      "activityPageSchema": "ActivityPageV2"
+    },
+    "workbench": {
+      "topLevelRequired": [
+        "generatedAt",
+        "asOf",
+        "timeZone",
+        "appliedScope"
+      ],
+      "optionalSections": [
+        "documents",
+        "deliveries",
+        "tasks"
+      ],
+      "documentBuckets": [
+        "reviewPending",
+        "renderFailed",
+        "recentlyIssued"
+      ],
+      "deliveryBuckets": [
+        "blocked",
+        "milestonesDue",
+        "openExceptions"
+      ],
+      "taskBuckets": [
+        "today",
+        "upcoming",
+        "overdue",
+        "unassigned"
+      ],
+      "bucketItemLimit": 20,
+      "failureMode": "ATOMIC_PAGE",
+      "sectionOmission": "CAPABILITY_ONLY"
+    },
+    "grantableCatalog": {
+      "collections": [
+        "roles",
+        "groups",
+        "dataScopes"
+      ],
+      "allowedInvariant": {
+        "grantable": true,
+        "denialReason": null
+      },
+      "deniedInvariant": {
+        "grantable": false,
+        "denialReasonRequired": true
+      },
+      "catalogReadPermission": "access.grantable.read",
+      "roleGrantPermission": "identity.role.grant",
+      "scopeGrantPermission": "identity.scope.grant",
+      "rolePermissionSubsetRequired": true,
+      "scopeContainmentRequired": true,
+      "writeReauthorizationRequired": true
+    },
+    "authorization": {
+      "finePermissions": [
+        "delivery.progress",
+        "delivery.evidence",
+        "task.start",
+        "task.dependency",
+        "organization.tree.read",
+        "user.list",
+        "access.grantable.read"
+      ],
+      "forbiddenCoarseAliases": [
+        "delivery.update",
+        "task.update",
+        "identity.user.read",
+        "identity.role.read"
+      ],
+      "deliveryScope": {
+        "OWN": "owner_user_id",
+        "GROUP_SET": "owner_group_id",
+        "emptyGroupSet": "NO_ROWS",
+        "ALL_ORG": "CURRENT_ORGANIZATION_ONLY"
+      },
+      "taskScope": {
+        "OWN": "assignee_user_id",
+        "unassignedOwnVisible": false,
+        "GROUP_SET": "owner_group_id",
+        "emptyGroupSet": "NO_ROWS",
+        "ALL_ORG": "CURRENT_ORGANIZATION_ONLY"
+      },
+      "defaultRoleGrants": {
+        "SUPER_ADMIN": [
+          "delivery.progress",
+          "delivery.evidence",
+          "task.start",
+          "task.dependency",
+          "organization.tree.read",
+          "user.list",
+          "access.grantable.read"
+        ],
+        "GROUP_LEADER": [
+          "organization.tree.read",
+          "user.list"
+        ],
+        "SALES": [
+          "organization.tree.read",
+          "user.list"
+        ],
+        "CUSTOM_ROLE_DEFAULT": []
+      }
+    }
+  },
+  "correlation": {
+    "operationIds": [
+      "listDocumentsV2",
+      "listOrderDocumentsV2",
+      "createOrderDocumentV2",
+      "getDocumentV2",
+      "updateDocumentDraftV2",
+      "listDocumentVersionsV2",
+      "createDocumentVersionV2",
+      "getDocumentVersionV2",
+      "listDocumentActivityV2",
+      "attachDocumentRelationV2",
+      "detachDocumentRelationV2",
+      "submitDocumentV2",
+      "approveDocumentV2",
+      "rejectDocumentV2",
+      "finalizeDocumentV2",
+      "retryDocumentRenderV2",
+      "issueDocumentV2",
+      "voidDocumentV2",
+      "listDeliveriesV2",
+      "getOrderDeliveryV2",
+      "getDeliveryV2",
+      "createOrderDeliveryV2",
+      "updateDeliveryV2",
+      "listDeliveryActivityV2",
+      "reassignDeliveryV2",
+      "startDeliveryV2",
+      "completeDeliveryMilestoneV2",
+      "skipDeliveryMilestoneV2",
+      "reportDeliveryExceptionV2",
+      "resolveDeliveryExceptionV2",
+      "correctDeliveryV2",
+      "reopenDeliveryV2",
+      "cancelDeliveryV2",
+      "attachDeliveryEvidenceV2",
+      "detachDeliveryEvidenceV2",
+      "listTasksV2",
+      "createTaskV2",
+      "getTaskV2",
+      "updateTaskV2",
+      "listTaskActivityV2",
+      "listTaskCommentsV2",
+      "createTaskCommentV2",
+      "startTaskV2",
+      "completeTaskV2",
+      "cancelTaskV2",
+      "reopenTaskV2",
+      "reassignTaskV2",
+      "addTaskDependencyV2",
+      "removeTaskDependencyV2",
+      "detachTaskCommentAttachmentV2",
+      "getWorkbenchSummaryV2",
+      "getCurrentOrganizationTreeV2",
+      "listOrganizationUsersV2",
+      "getGrantableAccessCatalogV2"
+    ],
+    "mutationOperationIds": [
+      "createOrderDocumentV2",
+      "updateDocumentDraftV2",
+      "createDocumentVersionV2",
+      "attachDocumentRelationV2",
+      "detachDocumentRelationV2",
+      "submitDocumentV2",
+      "approveDocumentV2",
+      "rejectDocumentV2",
+      "finalizeDocumentV2",
+      "retryDocumentRenderV2",
+      "issueDocumentV2",
+      "voidDocumentV2",
+      "createOrderDeliveryV2",
+      "updateDeliveryV2",
+      "reassignDeliveryV2",
+      "startDeliveryV2",
+      "completeDeliveryMilestoneV2",
+      "skipDeliveryMilestoneV2",
+      "reportDeliveryExceptionV2",
+      "resolveDeliveryExceptionV2",
+      "correctDeliveryV2",
+      "reopenDeliveryV2",
+      "cancelDeliveryV2",
+      "attachDeliveryEvidenceV2",
+      "detachDeliveryEvidenceV2",
+      "createTaskV2",
+      "updateTaskV2",
+      "createTaskCommentV2",
+      "startTaskV2",
+      "completeTaskV2",
+      "cancelTaskV2",
+      "reopenTaskV2",
+      "reassignTaskV2",
+      "addTaskDependencyV2",
+      "removeTaskDependencyV2",
+      "detachTaskCommentAttachmentV2"
+    ]
   },
   "operations": {
     "listDocumentsV2": {
@@ -197,21 +442,21 @@
     "startDeliveryV2": {
       "method": "POST",
       "path": "/deliveries/{deliveryId}/start",
-      "requiredPermission": "delivery.update",
+      "requiredPermission": "delivery.progress",
       "resourceCapability": "delivery.start",
       "responseSchema": "DeliveryV2"
     },
     "completeDeliveryMilestoneV2": {
       "method": "POST",
       "path": "/deliveries/{deliveryId}/milestones/{milestoneCode}/complete",
-      "requiredPermission": "delivery.update",
+      "requiredPermission": "delivery.progress",
       "resourceCapability": "delivery.completeMilestone",
       "responseSchema": "DeliveryV2"
     },
     "skipDeliveryMilestoneV2": {
       "method": "POST",
       "path": "/deliveries/{deliveryId}/milestones/{milestoneCode}/skip",
-      "requiredPermission": "delivery.update",
+      "requiredPermission": "delivery.progress",
       "resourceCapability": "delivery.skipMilestone",
       "responseSchema": "DeliveryV2"
     },
@@ -253,14 +498,14 @@
     "attachDeliveryEvidenceV2": {
       "method": "POST",
       "path": "/deliveries/{deliveryId}/evidence",
-      "requiredPermission": "delivery.update",
+      "requiredPermission": "delivery.evidence",
       "resourceCapability": "delivery.attachEvidence",
       "responseSchema": "DeliveryV2"
     },
     "detachDeliveryEvidenceV2": {
       "method": "DELETE",
       "path": "/deliveries/{deliveryId}/evidence/{evidenceId}",
-      "requiredPermission": "delivery.update",
+      "requiredPermission": "delivery.evidence",
       "resourceCapability": "delivery.detachEvidence",
       "responseSchema": "DeliveryV2"
     },
@@ -316,7 +561,7 @@
     "startTaskV2": {
       "method": "POST",
       "path": "/tasks/{taskId}/start",
-      "requiredPermission": "task.update",
+      "requiredPermission": "task.start",
       "resourceCapability": "task.start",
       "responseSchema": "TaskV2"
     },
@@ -351,14 +596,14 @@
     "addTaskDependencyV2": {
       "method": "POST",
       "path": "/tasks/{taskId}/dependencies",
-      "requiredPermission": "task.update",
+      "requiredPermission": "task.dependency",
       "resourceCapability": "task.addDependency",
       "responseSchema": "TaskV2"
     },
     "removeTaskDependencyV2": {
       "method": "DELETE",
       "path": "/tasks/{taskId}/dependencies/{dependsOnTaskId}",
-      "requiredPermission": "task.update",
+      "requiredPermission": "task.dependency",
       "resourceCapability": "task.removeDependency",
       "responseSchema": "TaskV2"
     },
@@ -367,7 +612,7 @@
       "path": "/tasks/{taskId}/comments/{commentId}/attachments/{fileId}",
       "requiredPermission": "task.comment",
       "resourceCapability": "task.detachCommentAttachment",
-      "responseSchema": "TaskV2"
+      "responseSchema": "TaskCommentV2"
     },
     "getWorkbenchSummaryV2": {
       "method": "GET",
@@ -379,21 +624,21 @@
     "getCurrentOrganizationTreeV2": {
       "method": "GET",
       "path": "/organizations/current/tree",
-      "requiredPermission": "identity.user.read",
+      "requiredPermission": "organization.tree.read",
       "resourceCapability": null,
       "responseSchema": "OrganizationTreeV2"
     },
     "listOrganizationUsersV2": {
       "method": "GET",
       "path": "/organizations/{organizationId}/users",
-      "requiredPermission": "identity.user.read",
+      "requiredPermission": "user.list",
       "resourceCapability": null,
       "responseSchema": "IdentityUserPageV2"
     },
     "getGrantableAccessCatalogV2": {
       "method": "GET",
       "path": "/organizations/{organizationId}/grantable-access",
-      "requiredPermission": "identity.role.read",
+      "requiredPermission": "access.grantable.read",
       "resourceCapability": null,
       "responseSchema": "GrantableAccessCatalogV2"
     }
@@ -958,9 +1203,9 @@
     },
     "detachTaskCommentAttachmentV2": {
       "authoritativeStatus": 200,
-      "authoritativeSchema": "TaskV2",
-      "resultResourceType": "TASK",
-      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}$",
+      "authoritativeSchema": "TaskCommentV2",
+      "resultResourceType": "TASK_COMMENT",
+      "resultHrefPattern": "^/api/v2/tasks/[0-9a-f-]{36}/comments/[0-9a-f-]{36}$",
       "invalidateFamilies": [
         "tasks:detail",
         "tasks:comments",

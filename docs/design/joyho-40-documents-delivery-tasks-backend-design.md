@@ -58,17 +58,17 @@
 
 | 门禁 | 状态 | 设计处理 | Machine-readable 证据 |
 | --- | --- | --- | --- |
-| C-01 ETag | `CLOSED IN CANDIDATE` | 全部新资源使用 `"v{version}"` | `IfMatchHeader`、`ETag`、`header-matrix.json` |
-| C-02 Problem | `CLOSED IN CANDIDATE` | 400/422 使用 typed `meta.violations[]`；stale If-Match 仅 412；新域 409 排除版本冲突 | `ValidationMeta`、`BusinessValidationMetaV2`、`Problem409/412/422Joyho40V2` |
-| C-03 operation/recovery | `CLOSED IN CANDIDATE` | 54 个新增 operation 全部 `*V2`；所有 mutation 进入 `CommandOperationIdV2` 并以 operationId const 绑定 result | `joyho-40-operations.json`、`CommandStatusSucceeded/FailedJoyho40V2` |
-| C-04 capability/transition | `CLOSED IN CANDIDATE` | 功能 permission 位于 operation extension；资源 capability、discriminated transition、requirements 与 Task readonly enum 分离且封闭 | `joyho-40-components.yaml` |
-| C-05 list contract | `CLOSED IN CANDIDATE` | `filter[...]`、repeated arrays、UTC range、closed sort、page/cursor/envelope 与 cursor security binding 固化 | OpenAPI parameters 与 `x-cursor-binding` |
-| C-06 Documents | `CLOSED IN CANDIDATE` | activity、version/currentVersion/render/relation/owner/file DTO 封闭；Document 不开放人工附件，只有 render worker 可 link `RENDERED_OUTPUT` | 7.4、`DocumentV2`、`FileReferenceV2` |
-| C-07 Delivery | `CLOSED IN CANDIDATE` | activity、reason-bearing reassign、evidence attach/detach、correct/reopen 固化；不提供业务 retry/rollback | 8.3、Delivery request/transition schemas |
-| C-08 Tasks | `CLOSED IN CANDIDATE` | completionMode、readonlyFields、完整且最多 100 条 dependencies、授权可见性 discriminator、独立 comments/activity cursor 固化 | 9.2、`TaskV2`、`TaskCommentPageV2` |
-| C-09 Workbench | `CLOSED IN CANDIDATE` | 选择单一原子 summary；失败为页面级，成功仅因 capability 省略整个 section；每 section 最多 20 条 | `WorkbenchSummaryV2`、10.1 |
-| C-10 Identity/Audit | `CLOSED IN CANDIDATE` | v2 仅新增组织树、用户列表、grantable catalog 读取；用户管理写与 Audit 显式继续 v1，禁止 fallback | `GrantableAccessCatalogV2.managementRoutes`、10.2 |
-| C-11 cache/联调 | `CLOSED IN CANDIDATE` | 每个 mutation 固化权威响应/resultHref/失效 families；成功后 refetch 失败不改变 command outcome；fixture 标记 `FIXTURE` | `consumer-inventory.json`、`fixtures.json`、`manifest.json` |
+| C-01 — ETag 格式破坏现行 v2 | `CLOSED IN CANDIDATE` | 全部新资源使用 `"v{version}"` | `IfMatchHeader`、`ETag`、`header-matrix.json` |
+| C-02 — Problem 字段不兼容 | `CLOSED IN CANDIDATE` | 400/422 使用 typed `meta.violations[]`；stale If-Match 仅 412；新域 409 排除版本冲突 | `ValidationMeta`、`BusinessValidationMetaV2`、`Problem409/412/422Joyho40V2` |
+| C-03 — v2 operationId 未遵循现有命名及 recovery 绑定 | `CLOSED IN CANDIDATE` | 54 个新增 operation 全部 `*V2`；所有 mutation 进入 `CommandOperationIdV2` 并以 operationId const 绑定 result | `joyho-40-operations.json`、`CommandStatusSucceeded/FailedJoyho40V2` |
+| C-04 — capability/allowedTransitions 仍不是可生成 schema | `CLOSED IN CANDIDATE` | 功能 permission 位于 operation extension；资源 capability、discriminated transition、requirements 与 Task readonly enum 分离且封闭 | `joyho-40-components.yaml` |
+| C-05 — 列表契约仍是自然语言 | `CLOSED IN CANDIDATE` | `filter[...]`、repeated arrays、UTC range/closed bucket、closed sort、page/cursor/envelope 与 cursor security binding 固化 | OpenAPI parameters 与 `x-cursor-binding` |
+| C-06 — Documents 缺普通业务用户可消费的 activity 与关系/文件契约 | `CLOSED IN CANDIDATE` | activity、version/currentVersion/render/relation/owner/file DTO 封闭；Document 不开放人工附件，响应固定 `DOCUMENT/RENDERED_OUTPUT` | 7.4、`DocumentV2`、`DocumentRenderedFileReferenceV2` |
+| C-07 — Delivery 缺 activity、reassign 与 reference 命令面 | `CLOSED IN CANDIDATE` | activity、reason-bearing reassign、evidence attach/detach、correct/reopen 固化；MILESTONE/EXCEPTION 与 evidence purpose 一一关联；不提供业务 retry/rollback | 8.3、`DeliveryEvidenceV2` discriminated union |
+| C-08 — Tasks response 与 UI 所需权威字段不闭合 | `CLOSED IN CANDIDATE` | `MANUAL_ACTION\|SOURCE_EVENT`、readonlyFields、最多 100 条 VISIBLE/REDACTED dependencies、独立 comments/`ActivityPageV2` 固化 | 9.2、`TaskV2`、`TaskCommentPageV2` |
+| C-09 — Workbench 原子摘要与局部失败需明确选择 | `CLOSED IN CANDIDATE` | 选择单一原子 summary；失败为页面级，成功仅因 capability 省略整个 section；每 bucket 最多 20 条 | `WorkbenchSummaryV2`、三类 section/bucket schema、10.1 |
+| C-10 — Users/Organization 管理页仍不可开发 | `CLOSED IN CANDIDATE` | v2 仅新增组织树、用户列表、roles/groups/dataScopes grantable catalog；管理写与 Audit 显式继续 v1，禁止 fallback | `GrantableAccessCatalogV2.managementRoutes`、10.2 |
+| C-11 — Cache/联调 缺 mutation effect inventory | `CLOSED IN CANDIDATE` | 每个 mutation 固化权威响应/resultHref/失效 families；成功后 refetch 失败不改变 command outcome；fixture 标记 `FIXTURE` | `consumer-inventory.json` correlation/mutationEffects、`fixtures.json`、`manifest.json` |
 
 ## 3. 范围、目标与排除项
 
@@ -274,7 +274,7 @@ DRAFT / REVIEW_PENDING / APPROVED / FINALIZED / ISSUED --void(reason)--> VOIDED
 
 `DocumentV2` 对 number/owner/render file/failure 使用显式 null，不用缺字段表达“未知”；actor label 以 `visibility=VISIBLE|REDACTED` discriminator 表达授权省略。`capabilities[]` 和 `allowedTransitions[]` 均为 closed enum/discriminated schema，后者给出 `action/operationId/targetStatus/requirements(reason,note,evidence)`。前端不得根据角色名推导按钮。
 
-Documents **不开放人工 file attach/detach**。只有 render worker 可通过 Files port 以 `resourceType=DOCUMENT,purpose=RENDERED_OUTPUT` 建立 link；Issued/Finalized 的渲染结果不可撤销。详情仅返回 `FileReferenceV2`（status/statusHref/downloadIntentHref），下载必须重新申请 intent，不返回 object key、永久 URL 或旧签名。
+Documents **不开放人工 file attach/detach**。只有 render worker 可通过 Files port 以 `resourceType=DOCUMENT,purpose=RENDERED_OUTPUT` 建立 link；Issued/Finalized 的渲染结果不可撤销。详情仅返回 closed `DocumentRenderedFileReferenceV2`（tuple 固定为 `DOCUMENT/RENDERED_OUTPUT`，并含 status/statusHref/downloadIntentHref），下载必须重新申请 intent，不返回 object key、永久 URL 或旧签名。
 
 ### 7.5 Documents 事务与锁
 
@@ -331,7 +331,7 @@ COMPLETED/CANCELLED --reopen/correct with permission and guard--> IN_PROGRESS/PL
 
 `DeliveryV2` 固定包含：`id/organizationId/order/owner/ownerGroup/status/currentMilestone/milestones/openExceptions/evidence/capabilities/allowedTransitions/audit/version`。order/owner/group 使用显式 visibility discriminator；transitions 为 closed `action/operationId/targetStatus/targetMilestone/requirements`。功能 permission 与 resource capability 分离，`delivery.manage` 不允许前端自行推导所有按钮。
 
-Evidence request 只接受已属于同 organization、状态 `AVAILABLE` 且 actor 同时满足 FILE scope、Delivery live scope 和 mutation permission 的 `fileId`。`targetType=MILESTONE` 只能用 `MILESTONE_EVIDENCE`；`targetType=EXCEPTION` 只能用 `EXCEPTION_EVIDENCE`。Files port 写 `files.file_link(resource_type=DELIVERY)`；禁止对象 key、客户端 URL 或调用方直写关联表。
+Evidence request 与 response 都使用 closed discriminated tuple：`targetType=MILESTONE` 只能用 `resourceType=DELIVERY,purpose=MILESTONE_EVIDENCE`；`targetType=EXCEPTION` 只能用 `resourceType=DELIVERY,purpose=EXCEPTION_EVIDENCE`。请求 fileId 必须已属于同 organization、状态 `AVAILABLE`，且 actor 同时满足 FILE scope、Delivery live scope 和 mutation permission。Files port 写 `files.file_link(resource_type=DELIVERY)`；禁止对象 key、客户端 URL 或调用方直写关联表。
 
 ### 8.4 Delivery 事务和并发
 
@@ -364,9 +364,9 @@ Task 来源：`MANUAL | SYSTEM`；状态：`TODO | IN_PROGRESS | COMPLETED | CAN
 
 | operationId | 方法与路径 | 语义 | 成功 |
 | --- | --- | --- | --- |
-| `listTasksV2` | `GET /api/v2/tasks` | closed filter: status/priority/taskType/origin/assigneeId/groupId/sourceType/sourceId/dueAt range；closed sort | 200 `TaskPageV2` |
+| `listTasksV2` | `GET /api/v2/tasks` | closed filter: status/priority/taskType/origin/assigneeId/groupId/sourceType/sourceId/`dueBucket=OVERDUE\|TODAY\|UPCOMING\|NO_DUE`；closed sort | 200 `TaskPageV2` |
 | `getTaskV2` | `GET /api/v2/tasks/{taskId}` | 详情、完整依赖、comments 摘要、capabilities | 200 + ETag |
-| `createTaskV2` | `POST /api/v2/tasks` | 仅 MANUAL；可带最多 100 个 dependencyIds | 201/202 `TaskV2` |
+| `createTaskV2` | `POST /api/v2/tasks` | `completionMode` 固定 `MANUAL_ACTION`；schema 禁止 `dependencyIds`，依赖边只能经独立 dependency command 创建 | 201/202 `TaskV2` |
 | `updateTaskV2` | `PATCH /api/v2/tasks/{taskId}` | 仅 `readonlyFields` 之外的 title/description/dueAt/priority/progress 子集 | 200/202 `TaskV2` |
 | `startTaskV2` | `POST /api/v2/tasks/{taskId}/start` | TODO→IN_PROGRESS | 200/202 `TaskV2` |
 | `completeTaskV2` | `POST /api/v2/tasks/{taskId}/complete` | 仅 `completionMode=MANUAL_ACTION`；SOURCE_EVENT 由来源事件完成 | 200/202 `TaskV2` |
@@ -378,9 +378,9 @@ Task 来源：`MANUAL | SYSTEM`；状态：`TODO | IN_PROGRESS | COMPLETED | CAN
 | `listTaskCommentsV2` | `GET /api/v2/tasks/{taskId}/comments` | append-only 评论 cursor 列表 | 200 `TaskCommentPageV2` |
 | `createTaskCommentV2` | `POST /api/v2/tasks/{taskId}/comments` | 新增评论，可带授权附件引用 | 201/202 `TaskCommentV2` |
 | `detachTaskCommentAttachmentV2` | `DELETE /api/v2/tasks/{taskId}/comments/{commentId}/attachments/{fileId}` | reason 必填；解除 link，不删除评论或文件 | 200/202 `TaskCommentV2` |
-| `listTaskActivityV2` | `GET /api/v2/tasks/{taskId}/activity` | 状态、分配、规则和评论活动 cursor 时间线 | 200 `TaskActivityPageV2` |
+| `listTaskActivityV2` | `GET /api/v2/tasks/{taskId}/activity` | 状态、分配、规则和评论活动 cursor 时间线 | 200 `ActivityPageV2` |
 
-`TaskV2` 固定包含 `completionMode=MANUAL_ACTION|SOURCE_EVENT`、最多 100 条完整 `dependencies[]`、`readonlyFields[]`、closed `capabilities[]`、closed `allowedTransitions[]`、显式 nullable 的 assignee/source/dueAt、audit/version。`TaskDependencyV2` 的目标可见时为 `VISIBLE` 并含 id/title/status；目标仍存在但当前 actor 无权读取时为 `REDACTED`，不得泄露 ID；不存在或跨组织引用在 mutation 中 hidden 404。前端不得猜测 SYSTEM task 可编辑字段，也不得把缺失依赖当作已完成。
+`TaskV2` 固定包含 `completionMode=MANUAL_ACTION|SOURCE_EVENT`、最多 100 条完整 `dependencies[]`、`readonlyFields[]`、closed `capabilities[]`、closed `allowedTransitions[]`、显式 nullable 的 assignee/source/dueAt、audit/version。`TaskDependencyV2` 是 closed `VISIBLE|REDACTED` union：VISIBLE 必须含 `taskId/title/status/blocking`；REDACTED 只允许 `visibility/blocking`，不得出现 id/title/status。不存在或跨组织引用在 mutation 中 hidden 404。Task comment 附件响应 tuple 固定 `TASK/COMMENT_ATTACHMENT`；detach 权威响应是带 owning Task aggregate `version` 的 `TaskCommentV2`。前端不得猜测 SYSTEM task 可编辑字段，也不得把 REDACTED 依赖当作已完成或不存在。
 
 ### 9.3 Scheduler 与来源事件
 
@@ -395,13 +395,13 @@ Task 来源：`MANUAL | SYSTEM`；状态：`TODO | IN_PROGRESS | COMPLETED | CAN
 
 `GET /api/v2/workbench/summary?asOf=<date-time>&timeZone=<IANA>`，operationId `getWorkbenchSummaryV2`。
 
-返回：
+`WorkbenchSummaryV2` 顶层必填且仅含 `generatedAt/asOf/timeZone/appliedScope` 与三个 capability-optional section：
 
-- `tasks.today/upcoming/overdue/unassigned` 数量及每组最多 20 条导航摘要；
+- `tasks.today/upcoming/overdue/unassigned`；
 - `documents.reviewPending/renderFailed/recentlyIssued`；
-- `deliveries.blocked/milestonesDue/openExceptions`；
-- 允许复用的 Orders/Receivables 摘要引用，但不复制其计算逻辑；
-- `generatedAt`、`asOf`、`timeZone`、`appliedScope`。
+- `deliveries.blocked/milestonesDue/openExceptions`。
+
+每个 bucket 固定 `{count,items}`，`items` 最多 20 条对应 closed navigation card；section 一旦出现就必须包含其全部 bucket。当前 schema 不包含 Orders/Receivables section，也不允许客户端自行拼接或猜测。
 
 Query Service 使用同一 authorization scope predicate，在一次数据库快照中用 CTE/有限并行查询生成原子摘要。任何已授权 section 的依赖失败都使整个请求返回页面级 Problem；不返回 partial success，也不在 section 内嵌 error。actor 缺对应 section 的 functional capability 时省略整个 section；有 capability 但结果为空时必须返回该 section 及 `count=0,items=[]`。不在首版增加缓存；若测量后需要缓存，key 必须包含 organization、actor scope version、timezone 和过滤条件，且不能跨权限共享。
 
@@ -413,30 +413,52 @@ Query Service 使用同一 authorization scope predicate，在一次数据库快
 | --- | --- | --- |
 | `getCurrentOrganizationTreeV2` | `GET /api/v2/organizations/current/tree` | 新增受范围裁剪、拓扑排序的 flat `nodes[]`；节点含 id/name/parentId/path/depth/status/capabilities |
 | `listOrganizationUsersV2` | `GET /api/v2/organizations/{organizationId}/users` | 新增 cursor 列表；closed status/role/group/search 过滤与 `displayName,id` 排序 |
-| `getGrantableAccessCatalogV2` | `GET /api/v2/organizations/{organizationId}/grantable-access` | 返回当前 actor 可授予的 role/permission/data-scope closed catalog，以及精确 v1 `managementRoutes` |
+| `getGrantableAccessCatalogV2` | `GET /api/v2/organizations/{organizationId}/grantable-access` | 返回当前 actor 可授予的 `roles/groups/dataScopes` closed catalog，以及精确 v1 `managementRoutes`；不增加 permissions collection |
 
-v1 管理与审计路由固定为：`GET /api/v1/users/{id}`、`POST /api/v1/organizations/{id}/users`、`PUT /api/v1/users/{id}/role-bindings`、`PUT /api/v1/users/{id}/data-scope-grants`、`POST /api/v1/users/{id}/disable`、`GET /api/v1/audit-events`。本期不新增对应 v2 wrapper；任何未来迁移必须另开版本化契约评审，不能静默改路由。
+v1 管理与审计路由固定为：`GET /api/v1/users/{id}`、`POST /api/v1/organizations/{id}/users`、`PUT /api/v1/users/{id}/role-bindings`、`PUT /api/v1/users/{id}/data-scope-grants`、`POST /api/v1/users/{id}/disable`、`GET /api/v1/audit-events`。本期不新增对应 v2 wrapper；任何未来迁移必须另开版本化契约评审，不能静默改路由。每个 grantable item 是 closed union：`grantable=true` 时 `denialReason` 必须为 null；`grantable=false` 时必须携带 `OUTSIDE_ACTOR_SCOPE|SYSTEM_MANAGED|INACTIVE` 之一。
 
 ## 11. 权限、范围与 capability
 
-### 11.1 权限候选
+### 11.1 已裁决权限 taxonomy
 
-在现有 permission seed 上追加最小权限：
+沿用既有权限并在后续经授权的 additive migration 中新增七项：`delivery.progress`、`delivery.evidence`、`task.start`、`task.dependency`、`organization.tree.read`、`user.list`、`access.grantable.read`。这是系统级唯一口径，不允许 `delivery.update`、`task.update`、`identity.user.read`、`identity.role.read` 作为 alias、OR guard 或 fallback。`delivery.update`/`task.update` 只保留普通字段更新；`identity.user.read` 只保留既有 v1 读取；本期不 seed `identity.role.read`。
 
-- Documents：`document.read/create/update/submit/review/finalize/issue/void`
-- Delivery：`delivery.read/create/update/reassign/progress/exception/correct/reopen/cancel/evidence`
-- Tasks：`task.read/create/update/start/complete/cancel/reopen/reassign/dependency/comment/manage`
-- Workbench：`workbench.read`
-- Identity v2 reads：`organization.tree.read`、`user.list`、`access.grantable.read`
+| operationId | functional permission | resource capability |
+| --- | --- | --- |
+| `startDeliveryV2` | `delivery.progress` | `delivery.start` |
+| `completeDeliveryMilestoneV2` | `delivery.progress` | `delivery.completeMilestone` |
+| `skipDeliveryMilestoneV2` | `delivery.progress` | `delivery.skipMilestone` |
+| `attachDeliveryEvidenceV2` | `delivery.evidence` | `delivery.attachEvidence` |
+| `detachDeliveryEvidenceV2` | `delivery.evidence` | `delivery.detachEvidence` |
+| `startTaskV2` | `task.start` | `task.start` |
+| `addTaskDependencyV2` | `task.dependency` | `task.addDependency` |
+| `removeTaskDependencyV2` | `task.dependency` | `task.removeDependency` |
+| `getCurrentOrganizationTreeV2` | `organization.tree.read` | 无 mutation capability |
+| `listOrganizationUsersV2` | `user.list` | 无 mutation capability |
+| `getGrantableAccessCatalogV2` | `access.grantable.read` | 无 mutation capability |
 
-其中 `manage` 不能绕过 organization/data scope/state guard；它只代表功能权限集合。角色到权限的最终 seed 映射必须由批准的业务矩阵确认，不能由 migration 作者凭角色名称推断。
+`createTaskV2` 继续只要求 `task.create` 且请求 schema 禁止 dependencyIds；否则会绕过 `task.dependency`。catalog 读取也不授权任何写：v1 role/scope 写路由仍分别重新校验 `identity.role.grant` / `identity.scope.grant`。
+
+后续 additive seed/默认角色矩阵固定如下；本设计不创建或执行 migration：
+
+| 角色 | 新增七项权限的默认授予 |
+| --- | --- |
+| `SUPER_ADMIN` | 七项全部；并为 active SUPER_ADMIN 补 `DELIVERY/ALL_ORG` |
+| `GROUP_LEADER` | 仅 `organization.tree.read`、`user.list`，沿用既有 USER/ORGANIZATION scope |
+| `SALES` | 仅 `organization.tree.read`、`user.list`，沿用既有 USER/ORGANIZATION scope |
+| 其他自定义角色 | 默认不授予；仅按后续批准矩阵追加 |
+
+rollout 固定为：permission/scope additive migration 与默认角色映射 → bump `authzVersion`/刷新 session capability → 部署 guard/capability 计算 → 启用 v2 routes。任何阶段不得使用 coarse/fine 双授权。回退关闭新 routes 并以 forward-fix 撤销新增 role grants；additive permission/scope 与审计历史保留。
 
 ### 11.2 数据范围
 
-- `OWN`：资源 owner/assignee 是当前用户；对未分派任务只在显式 `task.manage` 且组范围内可见。
+- Delivery `OWN` 匹配 `owner_user_id`；Task `OWN` 匹配当前 `assignee_user_id`，未分派 Task 不因 OWN 可见。
 - `GROUP_SET`：资源 `owner_group_id` 在 grant 集合；空集合返回零行。
 - `ALL_ORG`：当前 organization 内全部；仍不能跨 organization。
 - 详情访问把不可见资源统一映射 404；列表 SQL 必须直接带范围谓词。
+- dependency 写入时，源 Task 需满足 TASK 写 scope；目标 Task 还需同组织、`task.read` 和 live TASK scope，越界统一 hidden 404，且继续做自依赖/重复/无环校验。
+- 组织树只允许非空 GROUP_SET 或 ALL_ORG（空 GROUP_SET 返回空 nodes）；裁剪祖先的 id/path/name 不泄露。用户列表 OWN 仅本人，GROUP_SET 仅授权组，ALL_ORG 仅本组织，scope 进入 SQL 和 cursor fingerprint。
+- grantable catalog 的 `access.grantable.read` 只允许读取。role 仅在 actor 有 `identity.role.grant`、role permissions 是 actor 有效 permissions 子集、目标用户在 USER scope 内时可授予；group/dataScope 仅在 actor 有 `identity.scope.grant` 且目标 scope 被当前 scope 完整包含时可授予。超可见范围项直接省略，不能为展示 denial 而泄露。
 - 跨端响应的 `capabilities[]` 是服务端根据当前 actor、资源状态和 scope 计算的可执行 action；`allowedTransitions[]` 是状态机允许且 actor 有权限的交集。
 
 resource capability 为 closed action enum，与 functional permission 分开；例如 `document.update`、`document.submit`、`delivery.completeMilestone`、`delivery.attachEvidence`、`task.reassign`、`task.addDependency`。响应只返回当前 actor、当前资源状态、live data scope 与下游 guard 交集；服务端执行 command 时必须重新计算，不能信任客户端回传 capability。
@@ -535,7 +557,7 @@ Files 所有权已经裁决：复用 Files-owned `files.file_link`，**不新增
 
 1. `<N>_documents_operations_expand.sql`
    - 创建 `documents`、`operations` schema 和表、基础 FK、check、唯一键、索引；
-   - 追加 permission 定义，但角色映射仅按已批准矩阵；
+   - additive 新增七项已裁决 permission、把 `iam.user_data_scope.resource_type` closed set 扩展 `DELIVERY`，并按 §11.1 精确写入默认角色映射与 active SUPER_ADMIN `DELIVERY/ALL_ORG` backfill；不得修改历史 `002_identity_authorization.sql`，不得给自定义角色推测授权；
    - 新表为空，不修改旧表语义；应用 N-1 可安全忽略。
 2. `<N+1>_documents_operations_integrity.sql`
    - 增加需要阶段验证的组合 FK/不可变保护/一致性 trigger；
@@ -604,12 +626,13 @@ Files 所有权已经裁决：复用 Files-owned `files.file_link`，**不新增
 - 依赖：高级 Web 前端架构师接受同 revision/digest artifact；Files 关联按已裁决 port 与 live resolver 实现。
 - 交付：契约 diff、operationId、generated client、breaking inventory、contract tests、v1 content digest。
 - 验收：所有新路径 closed schema；错误/header/202 recovery 一致；v1 digest 不变；没有静默 fallback。
+- 权限验收：11 个受影响 operation 的 catalog/OpenAPI/inventory permission 完全一致；四个 coarse code 不得出现在这些 operation；generated gate 覆盖 `createTaskV2` dependency bypass 反例。
 
 ### BE-IMP-DT-02：数据库 expand/integrity
 
 - 范围：在 integration HEAD 连续分配的两个 migration、自有 down（仅 pre-data）、forward-fix 说明、migration/constraint/concurrency tests；不得创建或修改 Files migration。
-- 排除：生产执行、历史 migration 改写、业务角色矩阵猜测。
-- 验收：fresh/upgrade/dual-version 通过；FK 有索引；跨组织/重复/非法状态失败；并发 finalize/dedupe/无环有证据。
+- 排除：生产执行、历史 migration 改写、超出 §11.1 已裁决矩阵的角色授权猜测。
+- 验收：fresh/upgrade/dual-version 通过；七项 permission、DELIVERY scope closed-set、默认角色精确映射、SUPER_ADMIN backfill、重复执行幂等与 authzVersion rollout 有断言；旧 v1 role matrix 不漂移；FK 有索引；跨组织/重复/非法状态失败；并发 finalize/dedupe/无环有证据。
 
 ### BE-IMP-DT-03：Documents API 与 Worker
 
@@ -619,17 +642,17 @@ Files 所有权已经裁决：复用 Files-owned `files.file_link`，**不新增
 ### BE-IMP-DT-04：Delivery API 与来源事件
 
 - 范围：聚合、里程碑、异常、显式 reassign/reopen/correction、activity、订单 FOB 事件 consumer、Delivery evidence Files port。
-- 验收：事件幂等、顺序/阻塞/下游冲突、append-only history、跨组织隐藏、并发完成不重复；link/unlink/download 与 reassign race 按 live resolver fail closed。
+- 验收：`delivery.progress` 与 `delivery.evidence` 分门 guard/capability；只有 coarse `delivery.update` 时相关命令 403；OWN/GROUP_SET/ALL_ORG/空组/cross-org 全覆盖；事件幂等、顺序/阻塞/下游冲突、append-only history、并发完成不重复；evidence 还需 FILE scope + live resolver，link/unlink/download 与 reassign race fail closed。
 
 ### BE-IMP-DT-05：Tasks、规则与 Scheduler
 
 - 范围：人工/系统 task、最多 100 条完整依赖、comments/activity/attachment detach、来源事件、scheduled job Worker。
-- 验收：completionMode/readonly/progress/依赖可见性与无环、rule dedupe、时区、lease/retry/dead-letter、source-event completion。
+- 验收：`task.start` 与 `task.dependency` 独立 guard/capability；`task.update` 不得替代；create 不接受 dependencyIds；源/目标 TASK scope、目标 hidden 404、completionMode/readonly/progress/依赖可见性与无环、rule dedupe、时区、lease/retry/dead-letter、source-event completion。
 
 ### BE-IMP-DT-06：Workbench 与 Identity v2 读取
 
 - 范围：原子 summary、组织树、组织用户 cursor 列表、grantable catalog；不实现 Identity 管理写或 Audit v2 wrapper。
-- 验收：已授权 section 失败则页面级失败；无 capability 省略 section、有 capability 空结果返回空 section；scope SQL、空 GROUP_SET、隐藏 404、无 N+1、稳定 cursor、查询计划；v1 managementRoutes 精确返回且禁止 fallback。
+- 验收：三个 read 分别只接受 `organization.tree.read`、`user.list`、`access.grantable.read`；coarse read code 403；已授权 section 失败则页面级失败；无 capability 省略 section、有 capability 空结果返回空 section；scope SQL、树裁剪、OWN/空 GROUP_SET、隐藏 404、无 N+1、稳定 cursor、查询计划；grantable role-permission subset/scope containment 与写时重新授权；v1 managementRoutes 精确返回且禁止 fallback。
 
 ### BE-IMP-DT-07：集成、回归与测试就绪
 

@@ -2111,13 +2111,14 @@
   "_review": {
     "marker": "FIXTURE",
     "candidateVersion": "2.2.0-review",
-    "sourceSha256": "a4ac0dc256d45ad37d09f74b48d7d9059b8f2f361290fc03f44e16b3d82529f0",
+    "sourceSha256": "1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3",
     "generatedFrom": "components.examples + closed schemas",
     "productionData": false
   },
   "joyho40": {
     "positive": [
       {
+        "id": "document-response",
         "marker": "FIXTURE",
         "schema": "DocumentV2",
         "value": {
@@ -2177,6 +2178,7 @@
         }
       },
       {
+        "id": "reassign-request",
         "marker": "FIXTURE",
         "schema": "ReassignRequestV2",
         "value": {
@@ -2185,15 +2187,227 @@
         }
       },
       {
+        "id": "task-dependency-add-request",
         "marker": "FIXTURE",
         "schema": "TaskDependencyAddRequestV2",
         "value": {
           "dependsOnTaskId": "55555555-5555-4555-8555-555555555555"
         }
+      },
+      {
+        "id": "document-rendered-file-tuple",
+        "marker": "FIXTURE",
+        "schema": "DocumentRenderedFileReferenceV2",
+        "value": {
+          "fileId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "resourceType": "DOCUMENT",
+          "purpose": "RENDERED_OUTPUT",
+          "status": "AVAILABLE",
+          "statusHref": "/api/v2/files/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "downloadIntentHref": "/api/v2/files/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/download-intents",
+          "authorizationMode": "LIVE_RESOURCE_RESOLVER"
+        }
+      },
+      {
+        "id": "delivery-milestone-file-tuple",
+        "marker": "FIXTURE",
+        "schema": "DeliveryEvidenceV2",
+        "value": {
+          "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "targetType": "MILESTONE",
+          "targetId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          "file": {
+            "fileId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "resourceType": "DELIVERY",
+            "purpose": "MILESTONE_EVIDENCE",
+            "status": "AVAILABLE",
+            "statusHref": "/api/v2/files/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "downloadIntentHref": "/api/v2/files/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/download-intents",
+            "authorizationMode": "LIVE_RESOURCE_RESOLVER"
+          }
+        }
+      },
+      {
+        "id": "task-comment-file-tuple",
+        "marker": "FIXTURE",
+        "schema": "TaskCommentFileReferenceV2",
+        "value": {
+          "fileId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          "resourceType": "TASK",
+          "purpose": "COMMENT_ATTACHMENT",
+          "status": "AVAILABLE",
+          "statusHref": "/api/v2/files/cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          "downloadIntentHref": "/api/v2/files/cccccccc-cccc-4ccc-8ccc-cccccccccccc/download-intents",
+          "authorizationMode": "LIVE_RESOURCE_RESOLVER"
+        }
+      },
+      {
+        "id": "task-dependency-visible",
+        "marker": "FIXTURE",
+        "schema": "TaskDependencyV2",
+        "value": {
+          "visibility": "VISIBLE",
+          "taskId": "55555555-5555-4555-8555-555555555555",
+          "title": "Visible prerequisite",
+          "status": "TODO",
+          "blocking": true
+        }
+      },
+      {
+        "id": "task-dependency-redacted",
+        "marker": "FIXTURE",
+        "schema": "TaskDependencyV2",
+        "value": {
+          "visibility": "REDACTED",
+          "blocking": true
+        }
+      },
+      {
+        "id": "task-create-manual-action",
+        "marker": "FIXTURE",
+        "schema": "TaskCreateRequestV2",
+        "value": {
+          "taskType": "FOLLOW_UP",
+          "title": "Manual fixture task",
+          "priority": "MEDIUM",
+          "ownerGroupId": "66666666-6666-4666-8666-666666666666",
+          "completionMode": "MANUAL_ACTION"
+        }
+      },
+      {
+        "id": "task-activity-empty-page",
+        "marker": "FIXTURE",
+        "schema": "ActivityPageV2",
+        "value": {
+          "data": [],
+          "page": {
+            "nextCursor": null,
+            "hasNext": false
+          }
+        }
+      },
+      {
+        "id": "task-comment-authoritative-response",
+        "marker": "FIXTURE",
+        "schema": "TaskCommentV2",
+        "value": {
+          "id": "77777777-7777-4777-8777-777777777777",
+          "taskId": "55555555-5555-4555-8555-555555555555",
+          "body": "Fixture comment",
+          "author": {
+            "visibility": "REDACTED",
+            "id": null,
+            "label": null
+          },
+          "attachments": [
+            {
+              "fileId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              "resourceType": "TASK",
+              "purpose": "COMMENT_ATTACHMENT",
+              "status": "AVAILABLE",
+              "statusHref": "/api/v2/files/cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              "downloadIntentHref": "/api/v2/files/cccccccc-cccc-4ccc-8ccc-cccccccccccc/download-intents",
+              "authorizationMode": "LIVE_RESOURCE_RESOLVER"
+            }
+          ],
+          "createdAt": "2026-11-21T08:00:00Z",
+          "version": 2
+        }
+      },
+      {
+        "id": "workbench-capability-omission",
+        "marker": "FIXTURE",
+        "schema": "WorkbenchSummaryV2",
+        "value": {
+          "generatedAt": "2026-11-21T08:00:01Z",
+          "asOf": "2026-11-21T08:00:00Z",
+          "timeZone": "Asia/Shanghai",
+          "appliedScope": "GROUP_SET"
+        }
+      },
+      {
+        "id": "workbench-authorized-empty-sections",
+        "marker": "FIXTURE",
+        "schema": "WorkbenchSummaryV2",
+        "value": {
+          "generatedAt": "2026-11-21T08:00:01Z",
+          "asOf": "2026-11-21T08:00:00Z",
+          "timeZone": "Asia/Shanghai",
+          "appliedScope": "GROUP_SET",
+          "documents": {
+            "reviewPending": {
+              "count": 0,
+              "items": []
+            },
+            "renderFailed": {
+              "count": 0,
+              "items": []
+            },
+            "recentlyIssued": {
+              "count": 0,
+              "items": []
+            }
+          },
+          "deliveries": {
+            "blocked": {
+              "count": 0,
+              "items": []
+            },
+            "milestonesDue": {
+              "count": 0,
+              "items": []
+            },
+            "openExceptions": {
+              "count": 0,
+              "items": []
+            }
+          },
+          "tasks": {
+            "today": {
+              "count": 0,
+              "items": []
+            },
+            "upcoming": {
+              "count": 0,
+              "items": []
+            },
+            "overdue": {
+              "count": 0,
+              "items": []
+            },
+            "unassigned": {
+              "count": 0,
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "id": "grantable-catalog-item-allowed",
+        "marker": "FIXTURE",
+        "schema": "GrantableCatalogItemV2",
+        "value": {
+          "id": "sales-manager",
+          "label": "Sales manager",
+          "grantable": true,
+          "denialReason": null
+        }
+      },
+      {
+        "id": "grantable-catalog-item-denied",
+        "marker": "FIXTURE",
+        "schema": "GrantableCatalogItemV2",
+        "value": {
+          "id": "system-admin",
+          "label": "System administrator",
+          "grantable": false,
+          "denialReason": "SYSTEM_MANAGED"
+        }
       }
     ],
     "negative": [
       {
+        "id": "document-unknown-property",
         "marker": "FIXTURE",
         "schema": "DocumentV2",
         "value": {
@@ -2255,12 +2469,114 @@
         "reason": "closed DTO rejects unknown properties"
       },
       {
+        "id": "reassign-missing-reason",
         "marker": "FIXTURE",
         "schema": "ReassignRequestV2",
         "value": {
           "assigneeUserId": null
         },
         "reason": "reason is required"
+      },
+      {
+        "id": "document-file-purpose-mismatch",
+        "marker": "FIXTURE",
+        "schema": "DocumentRenderedFileReferenceV2",
+        "value": {
+          "fileId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "resourceType": "DOCUMENT",
+          "purpose": "COMMENT_ATTACHMENT",
+          "status": "AVAILABLE",
+          "statusHref": "/api/v2/files/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "downloadIntentHref": "/api/v2/files/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/download-intents",
+          "authorizationMode": "LIVE_RESOURCE_RESOLVER"
+        },
+        "reason": "Document response fixes DOCUMENT/RENDERED_OUTPUT"
+      },
+      {
+        "id": "delivery-target-purpose-mismatch",
+        "marker": "FIXTURE",
+        "schema": "DeliveryEvidenceV2",
+        "value": {
+          "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "targetType": "MILESTONE",
+          "targetId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          "file": {
+            "fileId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "resourceType": "DELIVERY",
+            "purpose": "EXCEPTION_EVIDENCE",
+            "status": "AVAILABLE",
+            "statusHref": "/api/v2/files/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "downloadIntentHref": "/api/v2/files/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/download-intents",
+            "authorizationMode": "LIVE_RESOURCE_RESOLVER"
+          }
+        },
+        "reason": "MILESTONE target fixes MILESTONE_EVIDENCE purpose"
+      },
+      {
+        "id": "task-comment-file-tuple-mismatch",
+        "marker": "FIXTURE",
+        "schema": "TaskCommentFileReferenceV2",
+        "value": {
+          "fileId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          "resourceType": "DOCUMENT",
+          "purpose": "RENDERED_OUTPUT",
+          "status": "AVAILABLE",
+          "statusHref": "/api/v2/files/cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          "downloadIntentHref": "/api/v2/files/cccccccc-cccc-4ccc-8ccc-cccccccccccc/download-intents",
+          "authorizationMode": "LIVE_RESOURCE_RESOLVER"
+        },
+        "reason": "Task comment response fixes TASK/COMMENT_ATTACHMENT"
+      },
+      {
+        "id": "task-dependency-redacted-leaks-id",
+        "marker": "FIXTURE",
+        "schema": "TaskDependencyV2",
+        "value": {
+          "visibility": "REDACTED",
+          "blocking": true,
+          "taskId": "55555555-5555-4555-8555-555555555555"
+        },
+        "reason": "REDACTED dependency forbids task identity and state fields"
+      },
+      {
+        "id": "task-create-dependency-bypass",
+        "marker": "FIXTURE",
+        "schema": "TaskCreateRequestV2",
+        "value": {
+          "taskType": "FOLLOW_UP",
+          "title": "Bypass attempt",
+          "priority": "MEDIUM",
+          "ownerGroupId": "66666666-6666-4666-8666-666666666666",
+          "completionMode": "MANUAL_ACTION",
+          "dependencyIds": [
+            "55555555-5555-4555-8555-555555555555"
+          ]
+        },
+        "reason": "dependency edges require task.dependency through addTaskDependencyV2"
+      },
+      {
+        "id": "grantable-true-with-denial",
+        "marker": "FIXTURE",
+        "schema": "GrantableCatalogItemV2",
+        "value": {
+          "id": "sales-manager",
+          "label": "Sales manager",
+          "grantable": true,
+          "denialReason": "OUTSIDE_ACTOR_SCOPE"
+        },
+        "reason": "grantable=true requires denialReason=null"
+      },
+      {
+        "id": "grantable-false-without-denial",
+        "marker": "FIXTURE",
+        "schema": "GrantableCatalogItemV2",
+        "value": {
+          "id": "system-admin",
+          "label": "System administrator",
+          "grantable": false,
+          "denialReason": null
+        },
+        "reason": "grantable=false requires a closed denialReason"
       }
     ]
   }

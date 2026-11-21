@@ -32322,7 +32322,7 @@ export const operations = {
     ],
     "responses": {
       "200": {
-        "schema": "TaskV2",
+        "schema": "TaskCommentV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {

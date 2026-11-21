@@ -31,19 +31,40 @@
 
 ## C-01～C-11 实施门禁映射
 
-| 门禁 | 实施位置 | 必须提交的证据 |
+| 门禁（原编号/标题） | 真实实施 Task | Machine assertion / 必须提交的证据 |
 | --- | --- | --- |
-| C-01 version/boundary | Task 1、12 | `2.2.0-review` 同 digest artifact；v1 三个 SHA-256 字节不变；不宣称 Stage 8 accepted |
-| C-02 list/query | Task 1、4、6、8、10 | closed repeated filters/sorts；cursor scope fingerprint；默认/最大 page size；负向 query tests |
-| C-03 operation/recovery | Task 1、4、6、8、12 | 所有新增 operationId 以 `V2` 结尾；mutation 全入 `CommandOperationIdV2`；exact success/failure recovery 分支 |
-| C-04 DTO/nullability | Task 1 与各 transport task | closed DTO、显式 nullable/visibility discriminator、`"v{version}"` ETag、typed violations |
-| C-05 capability/action | Task 3、4、6、8、10 | functional permission 与 resource capability 分离；closed transitions/readonlyFields；服务端重新校验 |
-| C-06 Documents | Task 3～5 | versions/activity/relations/render/file intent；无人工 document attachment；状态机与 v1 adapter tests |
-| C-07 Delivery | Task 6、7 | reassign/activity/evidence、exception/milestone、correct/reopen、Files race/rollback tests |
-| C-08 Tasks | Task 8、9 | completionMode、完整且最多 100 条 dependencies、visibility、comments/activity/attachment detach |
-| C-09 Workbench | Task 10 | 单一原子 summary；页面级 failure；capability 省略 section 与授权空 section 的反例 |
-| C-10 Identity/Audit | Task 10 | v2 仅三个 read；管理写与 Audit 精确继续 v1；grantable catalog 与 no-fallback tests |
-| C-11 Files/cross-cutting | Task 4～6、8、11、12 | closed resourceType/purpose、hidden 404/FILE_NOT_READY、重新申请 intent、unlink 审计、mutation effect inventory |
+| C-01 — ETag 格式破坏现行 v2 | Task 1、12 | `IfMatchHeader`/`ETag` regex 精确为 `^"v[1-9][0-9]*"$`；header matrix exact gate；v1 三个 SHA-256 字节不变 |
+| C-02 — Problem 字段不兼容 | Task 1、11、12 | `ValidationMeta` 与 `BusinessValidationMetaV2` typed `violations[]`；stale 仅 412；candidate gate exact 检查 400/409/412/422 |
+| C-03 — v2 operationId 未遵循现有命名及 recovery 绑定 | Task 1、4、6、8、12 | 所有新增 operationId 以 `V2` 结尾；每个 mutation 与 `CommandOperationIdV2`、success/failure branch、`X-Command-Operation` exact correlation |
+| C-04 — capability/allowedTransitions 仍不是可生成 schema | Task 1、3、4、6、8、10、12 | generated types/client/runtime validator；closed capability/transition/readonly schema；服务端重新校验测试 |
+| C-05 — 列表契约仍是自然语言 | Task 1、4、6、8、10、12 | closed repeated filters/sorts、page envelope、cursor binding；Task dueBucket 固定四值；未知/重复 query 负测 |
+| C-06 — Documents 缺普通业务用户可消费的 activity 与关系/文件契约 | Task 1、3～5、11、12 | versions/activity/relations/render；`DocumentRenderedFileReferenceV2` 固定 `DOCUMENT/RENDERED_OUTPUT`；tuple 反例；v1 adapter tests |
+| C-07 — Delivery 缺 activity、reassign 与 reference 命令面 | Task 1、6、7、11、12 | reassign/activity/evidence/correct/reopen；MILESTONE/EXCEPTION file tuple discriminator；race/rollback tests |
+| C-08 — Tasks response 与 UI 所需权威字段不闭合 | Task 1、8、9、11、12 | `MANUAL_ACTION\|SOURCE_EVENT`、create 禁止 dependencyIds、VISIBLE/REDACTED dependency union、`ActivityPageV2`、detach `TaskCommentV2` 与 runtime反例 |
+| C-09 — Workbench 原子摘要与局部失败需明确选择 | Task 1、10、12 | `WorkbenchSummaryV2` exact top/section/bucket fields；单一原子页面级失败；capability omission、全空 section fixtures；每 bucket N=20 |
+| C-10 — Users/Organization 管理页仍不可开发 | Task 1、10、12 | v2 三个 read；管理写/Audit 精确 v1；roles/groups/dataScopes catalog；grantable/denialReason union；no-fallback tests |
+| C-11 — Cache/联调 缺 mutation effect inventory | Task 1、3、4、6、8、10～12 | `consumer-inventory.json` operation/mutation correlation 与每 mutation 权威响应/resultHref/失效 family；成功后 refetch failure 不改 command outcome |
+
+### F-05 已裁决权限与 seed-role 实施矩阵
+
+| operation | 唯一 functional permission | 实施 Task |
+| --- | --- | --- |
+| start/completeMilestone/skip Delivery | `delivery.progress` | Task 1、6、11、12 |
+| attach/detach Delivery evidence | `delivery.evidence` | Task 1、6、11、12 |
+| start Task | `task.start` | Task 1、8、11、12 |
+| add/remove Task dependency | `task.dependency` | Task 1、8、11、12 |
+| organization tree | `organization.tree.read` | Task 1、10～12 |
+| organization users | `user.list` | Task 1、10～12 |
+| grantable catalog | `access.grantable.read` | Task 1、10～12 |
+
+四个 coarse code `delivery.update`、`task.update`、`identity.user.read`、`identity.role.read` 不得成为上述 operation 的 alias、OR guard 或 fallback。Task 2 未来实现 additive seed 时使用以下精确矩阵；本设计任务不创建或执行 migration：
+
+| 角色 | 新增七项默认 grant | scope/backfill |
+| --- | --- | --- |
+| `SUPER_ADMIN` | 七项全部 | active 主体补 `DELIVERY/ALL_ORG` |
+| `GROUP_LEADER` | `organization.tree.read`、`user.list` | 沿用既有 USER/ORGANIZATION scope |
+| `SALES` | `organization.tree.read`、`user.list` | 沿用既有 USER/ORGANIZATION scope |
+| 自定义角色 | 无 | 不按角色名推断；只接受后续批准的 additive grant |
 
 ---
 
@@ -75,7 +96,7 @@
 
 - [ ] **Step 1: Add failing runtime/adapter contract tests**
 
-  Assert every operationId/path/schema from spec sections 7–10, closed request/response schemas, Problem codes, ETag/header matrix, 202 recovery, and unchanged v1 content digest.
+  Assert every operationId/path/schema from spec sections 7–10, closed request/response schemas, Problem codes, ETag/header matrix, 202 recovery, and unchanged v1 content digest. Candidate-specific exact gate must also reject the three illegal Files response tuples, reject a REDACTED dependency that leaks taskId/title/status, reject createTask dependency bypass, validate capability-omitted and authorized-empty Workbench responses, enforce grantable/denialReason branches, prove inventory keys correlate one-to-one with the operation catalog, and match all 11 F-05 operation permissions across catalog/OpenAPI/inventory with no coarse alias.
 
 - [ ] **Step 2: Run the targeted tests and confirm failure**
 
@@ -131,7 +152,7 @@
 
 - [ ] **Step 4: Implement expand migration**
 
-  Create lowercase schemas/tables, UUID keys, `timestamptz`, fixed precision numeric fields, text+check status constraints, unique keys, indexed foreign keys and partial/keyset indexes. Add permissions without guessing role grants.
+  Create lowercase schemas/tables, UUID keys, `timestamptz`, fixed precision numeric fields, text+check status constraints, unique keys, indexed foreign keys and partial/keyset indexes. Add exactly seven permissions (`delivery.progress`, `delivery.evidence`, `task.start`, `task.dependency`, `organization.tree.read`, `user.list`, `access.grantable.read`), add DELIVERY to the data-scope resource closed set, map SUPER_ADMIN/GROUP_LEADER/SALES exactly per design §11.1, backfill active SUPER_ADMIN DELIVERY/ALL_ORG and bump authzVersion. Do not edit historical `002_identity_authorization.sql`, infer custom-role grants, or use coarse/fine dual authorization.
 
 - [ ] **Step 5: Implement integrity migration**
 
@@ -294,7 +315,7 @@
 
 - [ ] **Step 3: Add failing integration tests**
 
-  Cover all spec 8.3 endpoints including activity/reassign/evidence attach+detach, If-Match/idempotency, cursor/scope, concurrent completion and append-only event history. For Files, cover closed `DELIVERY/MILESTONE_EVIDENCE|EXCEPTION_EVIDENCE`, hidden 404, `FILE_NOT_READY`, link/download racing reassignment, reason-bearing unlink audit and rollback with resolver retained.
+  Cover all spec 8.3 endpoints including activity/reassign/evidence attach+detach, If-Match/idempotency, cursor/scope, concurrent completion and append-only event history. Prove start/complete/skip require only `delivery.progress`, evidence attach/detach require only `delivery.evidence`, and `delivery.update` alone returns 403 and suppresses those capabilities. Cover Delivery OWN/GROUP_SET/empty GROUP_SET/ALL_ORG/cross-org. For Files, cover closed `DELIVERY/MILESTONE_EVIDENCE|EXCEPTION_EVIDENCE`, FILE scope plus live resolver, hidden 404, `FILE_NOT_READY`, link/download racing reassignment, reason-bearing unlink audit and rollback with resolver retained.
 
 - [ ] **Step 4: Implement Store/Controller**
 
@@ -353,11 +374,11 @@
 
 - [ ] **Step 1: Add failing domain tests**
 
-  Cover TODO/progress invariants, required `completionMode`, SYSTEM readonly fields, manual vs source-event completion, reassign, cancel/reopen and dependency blocking. Assert the response returns the complete dependency list up to 100 entries with `VISIBLE|REDACTED` discrimination.
+  Cover TODO/progress invariants, required `completionMode=MANUAL_ACTION|SOURCE_EVENT`, SYSTEM readonly fields, manual vs source-event completion, reassign, cancel/reopen and dependency blocking. Prove start requires `task.start`; add/remove dependency require `task.dependency`; `task.update` alone returns 403 and suppresses those capabilities. Assert create rejects `dependencyIds`; dependency edges only change through the separately authorized commands. The response returns the complete dependency list up to 100 entries as a closed union where VISIBLE carries taskId/title/status/blocking and REDACTED carries only visibility/blocking.
 
 - [ ] **Step 2: Add failing dependency concurrency tests**
 
-  Prove self/duplicate/cross-org/cyclic edges fail, including two concurrent inserts that would form a cycle. Prove reopening a consumed prerequisite fails.
+  Prove self/duplicate/cross-org/cyclic edges fail, including two concurrent inserts that would form a cycle. Prove target Task additionally requires same organization, `task.read` and live TASK scope; out-of-scope targets are hidden 404 without identity leakage. Prove reopening a consumed prerequisite fails.
 
 - [ ] **Step 3: Implement domain/application/store**
 
@@ -365,7 +386,7 @@
 
 - [ ] **Step 4: Implement v2 controller and v1 adapter**
 
-  Return `completionMode`, full dependencies, `readonlyFields`, closed capabilities and transitions. v1 only exposes its four historical operations and declared fields.
+  Return `completionMode`, full dependencies, `readonlyFields`, closed capabilities and transitions. `listTaskActivityV2` returns shared `ActivityPageV2`; attachment detach returns authoritative `TaskCommentV2` with the owning Task aggregate version, and task-comment file tuples are fixed to `TASK/COMMENT_ATTACHMENT`. v1 only exposes its four historical operations and declared fields.
 
 - [ ] **Step 5: Run focused tests**
 
@@ -429,7 +450,7 @@
 
 - [ ] **Step 1: Add failing scope/query tests**
 
-  Cover OWN/GROUP_SET/ALL_ORG, empty group set, organization isolation, stable cursor, summary buckets in requested timezone and no sensitive user leakage. Assert any included Workbench dependency failure produces a page-level Problem, no partial section error; unauthorized sections are omitted while authorized empty sections remain present.
+  Cover OWN/GROUP_SET/ALL_ORG, empty group set, organization isolation, stable cursor, summary buckets in requested timezone and no sensitive user leakage. Prove the three Identity reads require only `organization.tree.read`, `user.list`, `access.grantable.read` respectively; the former coarse read codes return 403. Assert exact top-level `generatedAt/asOf/timeZone/appliedScope`; exact documents `reviewPending/renderFailed/recentlyIssued`, deliveries `blocked/milestonesDue/openExceptions`, and tasks `today/upcoming/overdue/unassigned` sections; every bucket is `{count,items<=20}`. Any included Workbench dependency failure produces a page-level Problem, no partial section error; unauthorized sections are omitted while authorized empty sections include every bucket with count 0/items [].
 
 - [ ] **Step 2: Implement Workbench read model**
 
@@ -437,7 +458,7 @@
 
 - [ ] **Step 3: Implement the three v2 Identity reads only**
 
-  Add scope-pruned, topologically ordered flat organization nodes; cursor user list; and grantable access catalog with exact v1 management routes. Identity management writes and Audit remain at the existing v1 paths. Do not add v2 write/Audit wrappers or fallback probing.
+  Add scope-pruned, topologically ordered flat organization nodes; cursor user list; and a `roles/groups/dataScopes` grantable access catalog with exact v1 management routes. Enforce `grantable=true => denialReason=null` and `grantable=false => denialReason required from the closed enum`. A role is grantable only with `identity.role.grant`, actor-effective permission subset and target USER scope; group/dataScope is grantable only with `identity.scope.grant` and full scope containment. `access.grantable.read` alone must never authorize a write, and v1 writes reauthorize on submission. Identity management writes and Audit remain at the existing v1 paths. Do not add a permissions collection, v2 write/Audit wrappers or fallback probing.
 
 - [ ] **Step 4: Capture query plans**
 

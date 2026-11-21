@@ -1,6 +1,6 @@
 {
   "candidateVersion": "2.2.0-review",
-  "sourceSha256": "a4ac0dc256d45ad37d09f74b48d7d9059b8f2f361290fc03f44e16b3d82529f0",
+  "sourceSha256": "1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3",
   "etagPattern": "^\"v[1-9][0-9]*\"$",
   "rules": {
     "staleIfMatch": "412_PRECONDITION_FAILED_ONLY",
