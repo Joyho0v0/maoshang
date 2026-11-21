@@ -884,7 +884,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission delivery.progress; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         post: operations["startDeliveryV2"];
         delete?: never;
         options?: never;
@@ -901,7 +901,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission delivery.progress; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         post: operations["completeDeliveryMilestoneV2"];
         delete?: never;
         options?: never;
@@ -918,7 +918,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission delivery.progress; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         post: operations["skipDeliveryMilestoneV2"];
         delete?: never;
         options?: never;
@@ -1020,7 +1020,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission delivery.evidence; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         post: operations["attachDeliveryEvidenceV2"];
         delete?: never;
         options?: never;
@@ -1038,7 +1038,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission delivery.evidence; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         delete: operations["detachDeliveryEvidenceV2"];
         options?: never;
         head?: never;
@@ -1125,7 +1125,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Mutation requires functional permission task.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission task.start; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         post: operations["startTaskV2"];
         delete?: never;
         options?: never;
@@ -1210,7 +1210,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Mutation requires functional permission task.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission task.dependency; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         post: operations["addTaskDependencyV2"];
         delete?: never;
         options?: never;
@@ -1228,7 +1228,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Mutation requires functional permission task.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
+        /** @description Mutation requires functional permission task.dependency; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails. */
         delete: operations["removeTaskDependencyV2"];
         options?: never;
         head?: never;
@@ -42896,7 +42896,7 @@ export interface components {
             httpStatus: 200;
             resource: {
                 /** @constant */
-                resourceType: "TASK";
+                resourceType: "TASK_COMMENT";
                 /** Format: uuid */
                 resourceId: string;
                 href: string;
@@ -78445,7 +78445,7 @@ export interface components {
         /** @enum {string} */
         TaskPriorityV2: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
         /** @enum {string} */
-        TaskCompletionModeV2: "MANUAL" | "SOURCE_EVENT";
+        TaskCompletionModeV2: "MANUAL_ACTION" | "SOURCE_EVENT";
         /** @enum {string} */
         TaskSourceTypeV2: "DOCUMENT" | "DELIVERY" | "ORDER" | "INVENTORY" | "PAYMENT" | "CUSTOMER" | "SYSTEM";
         /**
@@ -78563,13 +78563,55 @@ export interface components {
             note: boolean;
             evidence: boolean;
         };
-        FileReferenceV2: {
+        DocumentRenderedFileReferenceV2: {
             /** Format: uuid */
             fileId: string;
+            /** @constant */
+            resourceType: "DOCUMENT";
+            /** @constant */
+            purpose: "RENDERED_OUTPUT";
             /** @enum {string} */
-            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
+            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+            statusHref: string;
+            downloadIntentHref: string;
+            /** @constant */
+            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+        };
+        DeliveryMilestoneFileReferenceV2: {
+            /** Format: uuid */
+            fileId: string;
+            /** @constant */
+            resourceType: "DELIVERY";
+            /** @constant */
+            purpose: "MILESTONE_EVIDENCE";
             /** @enum {string} */
-            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+            statusHref: string;
+            downloadIntentHref: string;
+            /** @constant */
+            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+        };
+        DeliveryExceptionFileReferenceV2: {
+            /** Format: uuid */
+            fileId: string;
+            /** @constant */
+            resourceType: "DELIVERY";
+            /** @constant */
+            purpose: "EXCEPTION_EVIDENCE";
+            /** @enum {string} */
+            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+            statusHref: string;
+            downloadIntentHref: string;
+            /** @constant */
+            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+        };
+        TaskCommentFileReferenceV2: {
+            /** Format: uuid */
+            fileId: string;
+            /** @constant */
+            resourceType: "TASK";
+            /** @constant */
+            purpose: "COMMENT_ATTACHMENT";
             /** @enum {string} */
             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
             statusHref: string;
@@ -78598,10 +78640,10 @@ export interface components {
             file: {
                 /** Format: uuid */
                 fileId: string;
-                /** @enum {string} */
-                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                /** @enum {string} */
-                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                /** @constant */
+                resourceType: "DOCUMENT";
+                /** @constant */
+                purpose: "RENDERED_OUTPUT";
                 /** @enum {string} */
                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                 statusHref: string;
@@ -78713,10 +78755,10 @@ export interface components {
                 file: {
                     /** Format: uuid */
                     fileId: string;
-                    /** @enum {string} */
-                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                    /** @enum {string} */
-                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                    /** @constant */
+                    resourceType: "DOCUMENT";
+                    /** @constant */
+                    purpose: "RENDERED_OUTPUT";
                     /** @enum {string} */
                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                     statusHref: string;
@@ -78784,10 +78826,10 @@ export interface components {
                     file: {
                         /** Format: uuid */
                         fileId: string;
-                        /** @enum {string} */
-                        resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                        /** @enum {string} */
-                        purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                        /** @constant */
+                        resourceType: "DOCUMENT";
+                        /** @constant */
+                        purpose: "RENDERED_OUTPUT";
                         /** @enum {string} */
                         status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                         statusHref: string;
@@ -78820,10 +78862,10 @@ export interface components {
                 file: {
                     /** Format: uuid */
                     fileId: string;
-                    /** @enum {string} */
-                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                    /** @enum {string} */
-                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                    /** @constant */
+                    resourceType: "DOCUMENT";
+                    /** @constant */
+                    purpose: "RENDERED_OUTPUT";
                     /** @enum {string} */
                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                     statusHref: string;
@@ -79006,10 +79048,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -79042,10 +79084,10 @@ export interface components {
                     file: {
                         /** Format: uuid */
                         fileId: string;
-                        /** @enum {string} */
-                        resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                        /** @enum {string} */
-                        purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                        /** @constant */
+                        resourceType: "DOCUMENT";
+                        /** @constant */
+                        purpose: "RENDERED_OUTPUT";
                         /** @enum {string} */
                         status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                         statusHref: string;
@@ -79208,10 +79250,10 @@ export interface components {
                     file: {
                         /** Format: uuid */
                         fileId: string;
-                        /** @enum {string} */
-                        resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                        /** @enum {string} */
-                        purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                        /** @constant */
+                        resourceType: "DOCUMENT";
+                        /** @constant */
+                        purpose: "RENDERED_OUTPUT";
                         /** @enum {string} */
                         status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                         statusHref: string;
@@ -79322,20 +79364,85 @@ export interface components {
             openedAt: string;
             resolvedAt: string | null;
         };
-        DeliveryEvidenceV2: {
+        DeliveryMilestoneEvidenceV2: {
             /** Format: uuid */
             id: string;
-            /** @enum {string} */
-            targetType: "MILESTONE" | "EXCEPTION";
+            /** @constant */
+            targetType: "MILESTONE";
             /** Format: uuid */
             targetId: string;
             file: {
                 /** Format: uuid */
                 fileId: string;
+                /** @constant */
+                resourceType: "DELIVERY";
+                /** @constant */
+                purpose: "MILESTONE_EVIDENCE";
                 /** @enum {string} */
-                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
+                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                statusHref: string;
+                downloadIntentHref: string;
+                /** @constant */
+                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+            };
+        };
+        DeliveryExceptionEvidenceV2: {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            targetType: "EXCEPTION";
+            /** Format: uuid */
+            targetId: string;
+            file: {
+                /** Format: uuid */
+                fileId: string;
+                /** @constant */
+                resourceType: "DELIVERY";
+                /** @constant */
+                purpose: "EXCEPTION_EVIDENCE";
                 /** @enum {string} */
-                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                statusHref: string;
+                downloadIntentHref: string;
+                /** @constant */
+                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+            };
+        };
+        DeliveryEvidenceV2: {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            targetType: "MILESTONE";
+            /** Format: uuid */
+            targetId: string;
+            file: {
+                /** Format: uuid */
+                fileId: string;
+                /** @constant */
+                resourceType: "DELIVERY";
+                /** @constant */
+                purpose: "MILESTONE_EVIDENCE";
+                /** @enum {string} */
+                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                statusHref: string;
+                downloadIntentHref: string;
+                /** @constant */
+                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+            };
+        } | {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            targetType: "EXCEPTION";
+            /** Format: uuid */
+            targetId: string;
+            file: {
+                /** Format: uuid */
+                fileId: string;
+                /** @constant */
+                resourceType: "DELIVERY";
+                /** @constant */
+                purpose: "EXCEPTION_EVIDENCE";
                 /** @enum {string} */
                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                 statusHref: string;
@@ -79526,20 +79633,20 @@ export interface components {
                 openedAt: string;
                 resolvedAt: string | null;
             }[];
-            evidence: {
+            evidence: ({
                 /** Format: uuid */
                 id: string;
-                /** @enum {string} */
-                targetType: "MILESTONE" | "EXCEPTION";
+                /** @constant */
+                targetType: "MILESTONE";
                 /** Format: uuid */
                 targetId: string;
                 file: {
                     /** Format: uuid */
                     fileId: string;
-                    /** @enum {string} */
-                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                    /** @enum {string} */
-                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                    /** @constant */
+                    resourceType: "DELIVERY";
+                    /** @constant */
+                    purpose: "MILESTONE_EVIDENCE";
                     /** @enum {string} */
                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                     statusHref: string;
@@ -79547,7 +79654,28 @@ export interface components {
                     /** @constant */
                     authorizationMode: "LIVE_RESOURCE_RESOLVER";
                 };
-            }[];
+            } | {
+                /** Format: uuid */
+                id: string;
+                /** @constant */
+                targetType: "EXCEPTION";
+                /** Format: uuid */
+                targetId: string;
+                file: {
+                    /** Format: uuid */
+                    fileId: string;
+                    /** @constant */
+                    resourceType: "DELIVERY";
+                    /** @constant */
+                    purpose: "EXCEPTION_EVIDENCE";
+                    /** @enum {string} */
+                    status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                    statusHref: string;
+                    downloadIntentHref: string;
+                    /** @constant */
+                    authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                };
+            })[];
             capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
             allowedTransitions: ({
                 /** @constant */
@@ -79764,20 +79892,20 @@ export interface components {
                     openedAt: string;
                     resolvedAt: string | null;
                 }[];
-                evidence: {
+                evidence: ({
                     /** Format: uuid */
                     id: string;
-                    /** @enum {string} */
-                    targetType: "MILESTONE" | "EXCEPTION";
+                    /** @constant */
+                    targetType: "MILESTONE";
                     /** Format: uuid */
                     targetId: string;
                     file: {
                         /** Format: uuid */
                         fileId: string;
-                        /** @enum {string} */
-                        resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                        /** @enum {string} */
-                        purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                        /** @constant */
+                        resourceType: "DELIVERY";
+                        /** @constant */
+                        purpose: "MILESTONE_EVIDENCE";
                         /** @enum {string} */
                         status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                         statusHref: string;
@@ -79785,7 +79913,28 @@ export interface components {
                         /** @constant */
                         authorizationMode: "LIVE_RESOURCE_RESOLVER";
                     };
-                }[];
+                } | {
+                    /** Format: uuid */
+                    id: string;
+                    /** @constant */
+                    targetType: "EXCEPTION";
+                    /** Format: uuid */
+                    targetId: string;
+                    file: {
+                        /** Format: uuid */
+                        fileId: string;
+                        /** @constant */
+                        resourceType: "DELIVERY";
+                        /** @constant */
+                        purpose: "EXCEPTION_EVIDENCE";
+                        /** @enum {string} */
+                        status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                        statusHref: string;
+                        downloadIntentHref: string;
+                        /** @constant */
+                        authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                    };
+                })[];
                 capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                 allowedTransitions: ({
                     /** @constant */
@@ -79933,12 +80082,34 @@ export interface components {
         TaskCapabilityV2: "task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity";
         /** @enum {string} */
         TaskReadonlyFieldV2: "title" | "description" | "taskType" | "source" | "ownerGroup" | "dueAt" | "priority" | "assignee" | "dependencies" | "progress";
-        TaskDependencyV2: {
+        TaskDependencyVisibleV2: {
+            /** @constant */
+            visibility: "VISIBLE";
             /** Format: uuid */
             taskId: string;
             title: string;
             /** @enum {string} */
             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            blocking: boolean;
+        };
+        /** @description Scope-redacted dependency. Identity and task state fields are forbidden rather than nullable. */
+        TaskDependencyRedactedV2: {
+            /** @constant */
+            visibility: "REDACTED";
+            blocking: boolean;
+        };
+        TaskDependencyV2: {
+            /** @constant */
+            visibility: "VISIBLE";
+            /** Format: uuid */
+            taskId: string;
+            title: string;
+            /** @enum {string} */
+            status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            blocking: boolean;
+        } | {
+            /** @constant */
+            visibility: "REDACTED";
             blocking: boolean;
         };
         TaskTransitionV2: {
@@ -80024,7 +80195,7 @@ export interface components {
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             progress: number;
             /** @enum {string} */
-            completionMode: "MANUAL" | "SOURCE_EVENT";
+            completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
             assignee: ({
                 /** @constant */
                 visibility: "VISIBLE";
@@ -80051,15 +80222,21 @@ export interface components {
             };
             dueAt: string | null;
             timeZone: string;
-            /** @description Complete authoritative dependency set for this task. */
-            dependencies: {
+            /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+            dependencies: ({
+                /** @constant */
+                visibility: "VISIBLE";
                 /** Format: uuid */
                 taskId: string;
                 title: string;
                 /** @enum {string} */
                 status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                 blocking: boolean;
-            }[];
+            } | {
+                /** @constant */
+                visibility: "REDACTED";
+                blocking: boolean;
+            })[];
             commentsCount: number;
             capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
             allowedTransitions: ({
@@ -80179,7 +80356,7 @@ export interface components {
                 priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                 progress: number;
                 /** @enum {string} */
-                completionMode: "MANUAL" | "SOURCE_EVENT";
+                completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                 assignee: ({
                     /** @constant */
                     visibility: "VISIBLE";
@@ -80206,15 +80383,21 @@ export interface components {
                 };
                 dueAt: string | null;
                 timeZone: string;
-                /** @description Complete authoritative dependency set for this task. */
-                dependencies: {
+                /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                dependencies: ({
+                    /** @constant */
+                    visibility: "VISIBLE";
                     /** Format: uuid */
                     taskId: string;
                     title: string;
                     /** @enum {string} */
                     status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                     blocking: boolean;
-                }[];
+                } | {
+                    /** @constant */
+                    visibility: "REDACTED";
+                    blocking: boolean;
+                })[];
                 commentsCount: number;
                 capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                 allowedTransitions: ({
@@ -80325,10 +80508,10 @@ export interface components {
             attachments: {
                 /** Format: uuid */
                 fileId: string;
-                /** @enum {string} */
-                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                /** @enum {string} */
-                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                /** @constant */
+                resourceType: "TASK";
+                /** @constant */
+                purpose: "COMMENT_ATTACHMENT";
                 /** @enum {string} */
                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                 statusHref: string;
@@ -80338,6 +80521,8 @@ export interface components {
             }[];
             /** Format: date-time */
             createdAt: string;
+            /** @description Current owning Task aggregate version used by the response ETag. */
+            version: number;
         };
         TaskCommentPageV2: {
             data: {
@@ -80361,10 +80546,10 @@ export interface components {
                 attachments: {
                     /** Format: uuid */
                     fileId: string;
-                    /** @enum {string} */
-                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                    /** @enum {string} */
-                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                    /** @constant */
+                    resourceType: "TASK";
+                    /** @constant */
+                    purpose: "COMMENT_ATTACHMENT";
                     /** @enum {string} */
                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                     statusHref: string;
@@ -80374,6 +80559,8 @@ export interface components {
                 }[];
                 /** Format: date-time */
                 createdAt: string;
+                /** @description Current owning Task aggregate version used by the response ETag. */
+                version: number;
             }[];
             page: {
                 nextCursor: string | null;
@@ -80413,14 +80600,51 @@ export interface components {
             dueAt: string | null;
             href: string;
         };
-        /** @description Atomic response. A failed section fails the whole request. On success, an unauthorized section is omitted; an authorized empty section is present with empty items and zero counts. */
-        WorkbenchSummaryV2: {
-            /** Format: date-time */
-            asOf: string;
-            timeZone: string;
-            documents?: {
-                pendingReview: number;
-                renderFailures: number;
+        WorkbenchDocumentBucketV2: {
+            count: number;
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                type: "QT" | "PI" | "SC" | "CI";
+                /** @enum {string} */
+                status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                title: string;
+                /** Format: date-time */
+                updatedAt: string;
+                href: string;
+            }[];
+        };
+        WorkbenchDeliveryBucketV2: {
+            count: number;
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                /** @enum {string} */
+                milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                plannedAt: string | null;
+                href: string;
+            }[];
+        };
+        WorkbenchTaskBucketV2: {
+            count: number;
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                /** @enum {string} */
+                priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                title: string;
+                dueAt: string | null;
+                href: string;
+            }[];
+        };
+        WorkbenchDocumentsSectionV2: {
+            reviewPending: {
+                count: number;
                 items: {
                     /** Format: uuid */
                     id: string;
@@ -80434,9 +80658,40 @@ export interface components {
                     href: string;
                 }[];
             };
-            deliveries?: {
-                blocked: number;
-                overdue: number;
+            renderFailed: {
+                count: number;
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    type: "QT" | "PI" | "SC" | "CI";
+                    /** @enum {string} */
+                    status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                    title: string;
+                    /** Format: date-time */
+                    updatedAt: string;
+                    href: string;
+                }[];
+            };
+            recentlyIssued: {
+                count: number;
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    type: "QT" | "PI" | "SC" | "CI";
+                    /** @enum {string} */
+                    status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                    title: string;
+                    /** Format: date-time */
+                    updatedAt: string;
+                    href: string;
+                }[];
+            };
+        };
+        WorkbenchDeliveriesSectionV2: {
+            blocked: {
+                count: number;
                 items: {
                     /** Format: uuid */
                     id: string;
@@ -80448,10 +80703,36 @@ export interface components {
                     href: string;
                 }[];
             };
-            tasks?: {
-                overdue: number;
-                dueToday: number;
-                unassigned: number;
+            milestonesDue: {
+                count: number;
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                    /** @enum {string} */
+                    milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                    plannedAt: string | null;
+                    href: string;
+                }[];
+            };
+            openExceptions: {
+                count: number;
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                    /** @enum {string} */
+                    milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                    plannedAt: string | null;
+                    href: string;
+                }[];
+            };
+        };
+        WorkbenchTasksSectionV2: {
+            today: {
+                count: number;
                 items: {
                     /** Format: uuid */
                     id: string;
@@ -80463,6 +80744,204 @@ export interface components {
                     dueAt: string | null;
                     href: string;
                 }[];
+            };
+            upcoming: {
+                count: number;
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                    /** @enum {string} */
+                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                    title: string;
+                    dueAt: string | null;
+                    href: string;
+                }[];
+            };
+            overdue: {
+                count: number;
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                    /** @enum {string} */
+                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                    title: string;
+                    dueAt: string | null;
+                    href: string;
+                }[];
+            };
+            unassigned: {
+                count: number;
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                    /** @enum {string} */
+                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                    title: string;
+                    dueAt: string | null;
+                    href: string;
+                }[];
+            };
+        };
+        /** @description Atomic response. A failed authorized section fails the whole request. On success, a section is omitted only when its capability is absent; an authorized empty section includes every bucket with count zero and empty items. Every bucket is capped at 20 cards. */
+        WorkbenchSummaryV2: {
+            /** Format: date-time */
+            generatedAt: string;
+            /** Format: date-time */
+            asOf: string;
+            timeZone: string;
+            /** @enum {string} */
+            appliedScope: "OWN" | "GROUP_SET" | "ALL_ORG";
+            documents?: {
+                reviewPending: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        type: "QT" | "PI" | "SC" | "CI";
+                        /** @enum {string} */
+                        status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                        title: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        href: string;
+                    }[];
+                };
+                renderFailed: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        type: "QT" | "PI" | "SC" | "CI";
+                        /** @enum {string} */
+                        status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                        title: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        href: string;
+                    }[];
+                };
+                recentlyIssued: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        type: "QT" | "PI" | "SC" | "CI";
+                        /** @enum {string} */
+                        status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                        title: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        href: string;
+                    }[];
+                };
+            };
+            deliveries?: {
+                blocked: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                        /** @enum {string} */
+                        milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                        plannedAt: string | null;
+                        href: string;
+                    }[];
+                };
+                milestonesDue: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                        /** @enum {string} */
+                        milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                        plannedAt: string | null;
+                        href: string;
+                    }[];
+                };
+                openExceptions: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                        /** @enum {string} */
+                        milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                        plannedAt: string | null;
+                        href: string;
+                    }[];
+                };
+            };
+            tasks?: {
+                today: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                        /** @enum {string} */
+                        priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                        title: string;
+                        dueAt: string | null;
+                        href: string;
+                    }[];
+                };
+                upcoming: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                        /** @enum {string} */
+                        priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                        title: string;
+                        dueAt: string | null;
+                        href: string;
+                    }[];
+                };
+                overdue: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                        /** @enum {string} */
+                        priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                        title: string;
+                        dueAt: string | null;
+                        href: string;
+                    }[];
+                };
+                unassigned: {
+                    count: number;
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                        /** @enum {string} */
+                        priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                        title: string;
+                        dueAt: string | null;
+                        href: string;
+                    }[];
+                };
             };
         };
         /** @description Nodes are returned in parent-before-child, path, id order. The client groups by parentId; it does not infer authorization or omitted ancestors. */
@@ -80575,31 +81054,78 @@ export interface components {
                 hasNext: boolean;
             };
         };
+        GrantableCatalogAllowedItemV2: {
+            id: string;
+            label: string;
+            /** @constant */
+            grantable: true;
+            denialReason: null;
+        };
+        GrantableCatalogDeniedItemV2: {
+            id: string;
+            label: string;
+            /** @constant */
+            grantable: false;
+            /** @enum {string} */
+            denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+        };
         GrantableCatalogItemV2: {
             id: string;
             label: string;
-            grantable: boolean;
-            denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
+            /** @constant */
+            grantable: true;
+            denialReason: null;
+        } | {
+            id: string;
+            label: string;
+            /** @constant */
+            grantable: false;
+            /** @enum {string} */
+            denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
         };
         GrantableAccessCatalogV2: {
-            roles: {
+            roles: ({
                 id: string;
                 label: string;
-                grantable: boolean;
-                denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-            }[];
-            groups: {
+                /** @constant */
+                grantable: true;
+                denialReason: null;
+            } | {
                 id: string;
                 label: string;
-                grantable: boolean;
-                denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-            }[];
-            dataScopes: {
+                /** @constant */
+                grantable: false;
+                /** @enum {string} */
+                denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+            })[];
+            groups: ({
                 id: string;
                 label: string;
-                grantable: boolean;
-                denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-            }[];
+                /** @constant */
+                grantable: true;
+                denialReason: null;
+            } | {
+                id: string;
+                label: string;
+                /** @constant */
+                grantable: false;
+                /** @enum {string} */
+                denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+            })[];
+            dataScopes: ({
+                id: string;
+                label: string;
+                /** @constant */
+                grantable: true;
+                denialReason: null;
+            } | {
+                id: string;
+                label: string;
+                /** @constant */
+                grantable: false;
+                /** @enum {string} */
+                denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+            })[];
             managementRoutes: {
                 /** @constant */
                 getUser: "GET /api/v1/users/{id}";
@@ -80718,6 +81244,7 @@ export interface components {
             /** Format: uuid */
             fileId: string;
         };
+        /** @description Dependency edges are forbidden here and must use addTaskDependencyV2 under task.dependency. */
         TaskCreateRequestV2: {
             taskType: string;
             title: string;
@@ -80729,7 +81256,7 @@ export interface components {
             assigneeUserId?: string | null;
             dueAt?: string | null;
             /** @constant */
-            completionMode: "MANUAL";
+            completionMode: "MANUAL_ACTION";
         };
         TaskUpdateRequestV2: {
             title?: string;
@@ -101556,7 +102083,7 @@ export interface components {
             httpStatus: 200;
             resource: {
                 /** @constant */
-                resourceType: "TASK";
+                resourceType: "TASK_COMMENT";
                 /** Format: uuid */
                 resourceId: string;
                 href: string;
@@ -164247,7 +164774,7 @@ export interface components {
                     httpStatus: 200;
                     resource: {
                         /** @constant */
-                        resourceType: "TASK";
+                        resourceType: "TASK_COMMENT";
                         /** Format: uuid */
                         resourceId: string;
                         href: string;
@@ -201737,10 +202264,10 @@ export interface components {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -201773,10 +202300,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -201974,10 +202501,10 @@ export interface components {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -202010,10 +202537,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -202213,10 +202740,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -202249,10 +202776,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -202445,10 +202972,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -202481,10 +203008,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -202678,10 +203205,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -202714,10 +203241,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -202885,10 +203412,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -202949,10 +203476,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -203006,10 +203533,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -203128,10 +203655,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -203164,10 +203691,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -203361,10 +203888,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -203397,10 +203924,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -203594,10 +204121,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -203630,10 +204157,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -203827,10 +204354,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -203863,10 +204390,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -204060,10 +204587,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -204096,10 +204623,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -204293,10 +204820,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -204329,10 +204856,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -204526,10 +205053,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -204562,10 +205089,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -204759,10 +205286,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -204795,10 +205322,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -204992,10 +205519,10 @@ export interface components {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -205028,10 +205555,10 @@ export interface components {
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DOCUMENT";
+                            /** @constant */
+                            purpose: "RENDERED_OUTPUT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -205259,20 +205786,20 @@ export interface components {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -205280,7 +205807,28 @@ export interface components {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -205512,20 +206060,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -205533,7 +206081,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -205760,20 +206329,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -205781,7 +206350,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -206010,20 +206600,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -206031,7 +206621,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -206259,20 +206870,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -206280,7 +206891,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -206547,20 +207179,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -206568,7 +207200,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -206796,20 +207449,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -206817,7 +207470,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -207045,20 +207719,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -207066,7 +207740,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -207294,20 +207989,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -207315,7 +208010,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -207543,20 +208259,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -207564,7 +208280,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -207792,20 +208529,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -207813,7 +208550,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -208041,20 +208799,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -208062,7 +208820,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -208290,20 +209069,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -208311,7 +209090,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -208539,20 +209339,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -208560,7 +209360,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -208788,20 +209609,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -208809,7 +209630,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -209037,20 +209879,20 @@ export interface components {
                         openedAt: string;
                         resolvedAt: string | null;
                     }[];
-                    evidence: {
+                    evidence: ({
                         /** Format: uuid */
                         id: string;
-                        /** @enum {string} */
-                        targetType: "MILESTONE" | "EXCEPTION";
+                        /** @constant */
+                        targetType: "MILESTONE";
                         /** Format: uuid */
                         targetId: string;
                         file: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "MILESTONE_EVIDENCE";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -209058,7 +209900,28 @@ export interface components {
                             /** @constant */
                             authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         };
-                    }[];
+                    } | {
+                        /** Format: uuid */
+                        id: string;
+                        /** @constant */
+                        targetType: "EXCEPTION";
+                        /** Format: uuid */
+                        targetId: string;
+                        file: {
+                            /** Format: uuid */
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "DELIVERY";
+                            /** @constant */
+                            purpose: "EXCEPTION_EVIDENCE";
+                            /** @enum {string} */
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                        };
+                    })[];
                     capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                     allowedTransitions: ({
                         /** @constant */
@@ -209242,7 +210105,7 @@ export interface components {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -209269,15 +210132,21 @@ export interface components {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -209414,7 +210283,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -209441,15 +210310,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -209579,7 +210454,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -209606,15 +210481,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -209745,7 +210626,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -209772,15 +210653,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -209936,10 +210823,10 @@ export interface components {
                         attachments: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "TASK";
+                            /** @constant */
+                            purpose: "COMMENT_ATTACHMENT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -209949,6 +210836,8 @@ export interface components {
                         }[];
                         /** Format: date-time */
                         createdAt: string;
+                        /** @description Current owning Task aggregate version used by the response ETag. */
+                        version: number;
                     }[];
                     page: {
                         nextCursor: string | null;
@@ -209989,10 +210878,10 @@ export interface components {
                     attachments: {
                         /** Format: uuid */
                         fileId: string;
-                        /** @enum {string} */
-                        resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                        /** @enum {string} */
-                        purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                        /** @constant */
+                        resourceType: "TASK";
+                        /** @constant */
+                        purpose: "COMMENT_ATTACHMENT";
                         /** @enum {string} */
                         status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                         statusHref: string;
@@ -210002,6 +210891,8 @@ export interface components {
                     }[];
                     /** Format: date-time */
                     createdAt: string;
+                    /** @description Current owning Task aggregate version used by the response ETag. */
+                    version: number;
                 };
             };
         };
@@ -210049,7 +210940,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -210076,15 +210967,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -210215,7 +211112,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -210242,15 +211139,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -210381,7 +211284,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -210408,15 +211311,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -210547,7 +211456,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -210574,15 +211483,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -210713,7 +211628,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -210740,15 +211655,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -210879,7 +211800,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -210906,15 +211827,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -211045,7 +211972,7 @@ export interface components {
                     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                     progress: number;
                     /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
+                    completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                     assignee: ({
                         /** @constant */
                         visibility: "VISIBLE";
@@ -211072,15 +211999,21 @@ export interface components {
                     };
                     dueAt: string | null;
                     timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                    dependencies: ({
+                        /** @constant */
+                        visibility: "VISIBLE";
                         /** Format: uuid */
                         taskId: string;
                         title: string;
                         /** @enum {string} */
                         status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                         blocking: boolean;
-                    }[];
+                    } | {
+                        /** @constant */
+                        visibility: "REDACTED";
+                        blocking: boolean;
+                    })[];
                     commentsCount: number;
                     capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                     allowedTransitions: ({
@@ -211181,50 +212114,9 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     /** Format: uuid */
-                    organizationId: string;
-                    /** @enum {string} */
-                    origin: "MANUAL" | "SYSTEM";
-                    taskType: string;
-                    source: ({
-                        /** @constant */
-                        visibility: "VISIBLE";
-                        /** @enum {string} */
-                        type: "DOCUMENT" | "DELIVERY" | "ORDER" | "INVENTORY" | "PAYMENT" | "CUSTOMER" | "SYSTEM";
-                        /** Format: uuid */
-                        id: string;
-                        label: string;
-                        href: string;
-                    } | {
-                        /** @constant */
-                        visibility: "REDACTED";
-                        /** @enum {string} */
-                        type: "DOCUMENT" | "DELIVERY" | "ORDER" | "INVENTORY" | "PAYMENT" | "CUSTOMER" | "SYSTEM";
-                        id: null;
-                        label: null;
-                        href: null;
-                    }) | null;
-                    title: string;
-                    description: string | null;
-                    /** @enum {string} */
-                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-                    /** @enum {string} */
-                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
-                    progress: number;
-                    /** @enum {string} */
-                    completionMode: "MANUAL" | "SOURCE_EVENT";
-                    assignee: ({
-                        /** @constant */
-                        visibility: "VISIBLE";
-                        /** Format: uuid */
-                        id: string;
-                        label: string;
-                    } | {
-                        /** @constant */
-                        visibility: "REDACTED";
-                        id: null;
-                        label: null;
-                    }) | null;
-                    ownerGroup: {
+                    taskId: string;
+                    body: string;
+                    author: {
                         /** @constant */
                         visibility: "VISIBLE";
                         /** Format: uuid */
@@ -211236,99 +212128,23 @@ export interface components {
                         id: null;
                         label: null;
                     };
-                    dueAt: string | null;
-                    timeZone: string;
-                    /** @description Complete authoritative dependency set for this task. */
-                    dependencies: {
+                    attachments: {
                         /** Format: uuid */
-                        taskId: string;
-                        title: string;
+                        fileId: string;
+                        /** @constant */
+                        resourceType: "TASK";
+                        /** @constant */
+                        purpose: "COMMENT_ATTACHMENT";
                         /** @enum {string} */
-                        status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-                        blocking: boolean;
+                        status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                        statusHref: string;
+                        downloadIntentHref: string;
+                        /** @constant */
+                        authorizationMode: "LIVE_RESOURCE_RESOLVER";
                     }[];
-                    commentsCount: number;
-                    capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
-                    allowedTransitions: ({
-                        /** @constant */
-                        action: "START";
-                        /** @constant */
-                        operationId: "startTaskV2";
-                        /** @constant */
-                        targetStatus: "IN_PROGRESS";
-                        requirements: {
-                            reason: boolean;
-                            note: boolean;
-                            evidence: boolean;
-                        };
-                    } | {
-                        /** @constant */
-                        action: "COMPLETE";
-                        /** @constant */
-                        operationId: "completeTaskV2";
-                        /** @constant */
-                        targetStatus: "COMPLETED";
-                        requirements: {
-                            reason: boolean;
-                            note: boolean;
-                            evidence: boolean;
-                        };
-                    } | {
-                        /** @constant */
-                        action: "CANCEL";
-                        /** @constant */
-                        operationId: "cancelTaskV2";
-                        /** @constant */
-                        targetStatus: "CANCELLED";
-                        requirements: {
-                            reason: boolean;
-                            note: boolean;
-                            evidence: boolean;
-                        };
-                    } | {
-                        /** @constant */
-                        action: "REOPEN";
-                        /** @constant */
-                        operationId: "reopenTaskV2";
-                        /** @constant */
-                        targetStatus: "TODO";
-                        requirements: {
-                            reason: boolean;
-                            note: boolean;
-                            evidence: boolean;
-                        };
-                    })[];
-                    readonlyFields: ("title" | "description" | "taskType" | "source" | "ownerGroup" | "dueAt" | "priority" | "assignee" | "dependencies" | "progress")[];
-                    audit: {
-                        createdBy: {
-                            /** @constant */
-                            visibility: "VISIBLE";
-                            /** Format: uuid */
-                            id: string;
-                            label: string;
-                        } | {
-                            /** @constant */
-                            visibility: "REDACTED";
-                            id: null;
-                            label: null;
-                        };
-                        /** Format: date-time */
-                        createdAt: string;
-                        updatedBy: {
-                            /** @constant */
-                            visibility: "VISIBLE";
-                            /** Format: uuid */
-                            id: string;
-                            label: string;
-                        } | {
-                            /** @constant */
-                            visibility: "REDACTED";
-                            id: null;
-                            label: null;
-                        };
-                        /** Format: date-time */
-                        updatedAt: string;
-                    };
+                    /** Format: date-time */
+                    createdAt: string;
+                    /** @description Current owning Task aggregate version used by the response ETag. */
                     version: number;
                 };
             };
@@ -211343,53 +212159,157 @@ export interface components {
             content: {
                 "application/json": {
                     /** Format: date-time */
+                    generatedAt: string;
+                    /** Format: date-time */
                     asOf: string;
                     timeZone: string;
+                    /** @enum {string} */
+                    appliedScope: "OWN" | "GROUP_SET" | "ALL_ORG";
                     documents?: {
-                        pendingReview: number;
-                        renderFailures: number;
-                        items: {
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            type: "QT" | "PI" | "SC" | "CI";
-                            /** @enum {string} */
-                            status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
-                            title: string;
-                            /** Format: date-time */
-                            updatedAt: string;
-                            href: string;
-                        }[];
+                        reviewPending: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                type: "QT" | "PI" | "SC" | "CI";
+                                /** @enum {string} */
+                                status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                                title: string;
+                                /** Format: date-time */
+                                updatedAt: string;
+                                href: string;
+                            }[];
+                        };
+                        renderFailed: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                type: "QT" | "PI" | "SC" | "CI";
+                                /** @enum {string} */
+                                status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                                title: string;
+                                /** Format: date-time */
+                                updatedAt: string;
+                                href: string;
+                            }[];
+                        };
+                        recentlyIssued: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                type: "QT" | "PI" | "SC" | "CI";
+                                /** @enum {string} */
+                                status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                                title: string;
+                                /** Format: date-time */
+                                updatedAt: string;
+                                href: string;
+                            }[];
+                        };
                     };
                     deliveries?: {
-                        blocked: number;
-                        overdue: number;
-                        items: {
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
-                            /** @enum {string} */
-                            milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
-                            plannedAt: string | null;
-                            href: string;
-                        }[];
+                        blocked: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                                /** @enum {string} */
+                                milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                                plannedAt: string | null;
+                                href: string;
+                            }[];
+                        };
+                        milestonesDue: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                                /** @enum {string} */
+                                milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                                plannedAt: string | null;
+                                href: string;
+                            }[];
+                        };
+                        openExceptions: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                                /** @enum {string} */
+                                milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                                plannedAt: string | null;
+                                href: string;
+                            }[];
+                        };
                     };
                     tasks?: {
-                        overdue: number;
-                        dueToday: number;
-                        unassigned: number;
-                        items: {
-                            /** Format: uuid */
-                            id: string;
-                            /** @enum {string} */
-                            status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-                            /** @enum {string} */
-                            priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
-                            title: string;
-                            dueAt: string | null;
-                            href: string;
-                        }[];
+                        today: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                /** @enum {string} */
+                                priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                title: string;
+                                dueAt: string | null;
+                                href: string;
+                            }[];
+                        };
+                        upcoming: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                /** @enum {string} */
+                                priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                title: string;
+                                dueAt: string | null;
+                                href: string;
+                            }[];
+                        };
+                        overdue: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                /** @enum {string} */
+                                priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                title: string;
+                                dueAt: string | null;
+                                href: string;
+                            }[];
+                        };
+                        unassigned: {
+                            count: number;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                /** @enum {string} */
+                                priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                title: string;
+                                dueAt: string | null;
+                                href: string;
+                            }[];
+                        };
                     };
                 };
             };
@@ -211482,24 +212402,48 @@ export interface components {
             };
             content: {
                 "application/json": {
-                    roles: {
+                    roles: ({
                         id: string;
                         label: string;
-                        grantable: boolean;
-                        denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-                    }[];
-                    groups: {
+                        /** @constant */
+                        grantable: true;
+                        denialReason: null;
+                    } | {
                         id: string;
                         label: string;
-                        grantable: boolean;
-                        denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-                    }[];
-                    dataScopes: {
+                        /** @constant */
+                        grantable: false;
+                        /** @enum {string} */
+                        denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+                    })[];
+                    groups: ({
                         id: string;
                         label: string;
-                        grantable: boolean;
-                        denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-                    }[];
+                        /** @constant */
+                        grantable: true;
+                        denialReason: null;
+                    } | {
+                        id: string;
+                        label: string;
+                        /** @constant */
+                        grantable: false;
+                        /** @enum {string} */
+                        denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+                    })[];
+                    dataScopes: ({
+                        id: string;
+                        label: string;
+                        /** @constant */
+                        grantable: true;
+                        denialReason: null;
+                    } | {
+                        id: string;
+                        label: string;
+                        /** @constant */
+                        grantable: false;
+                        /** @enum {string} */
+                        denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+                    })[];
                     managementRoutes: {
                         /** @constant */
                         getUser: "GET /api/v1/users/{id}";
@@ -212181,7 +213125,7 @@ export interface components {
                     assigneeUserId?: string | null;
                     dueAt?: string | null;
                     /** @constant */
-                    completionMode: "MANUAL";
+                    completionMode: "MANUAL_ACTION";
                 };
             };
         };
@@ -241307,7 +242251,7 @@ export interface operations {
                         httpStatus: 200;
                         resource: {
                             /** @constant */
-                            resourceType: "TASK";
+                            resourceType: "TASK_COMMENT";
                             /** Format: uuid */
                             resourceId: string;
                             href: string;
@@ -305773,10 +306717,10 @@ export interface operations {
                                     file: {
                                         /** Format: uuid */
                                         fileId: string;
-                                        /** @enum {string} */
-                                        resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                        /** @enum {string} */
-                                        purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                        /** @constant */
+                                        resourceType: "DOCUMENT";
+                                        /** @constant */
+                                        purpose: "RENDERED_OUTPUT";
                                         /** @enum {string} */
                                         status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                         statusHref: string;
@@ -305809,10 +306753,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -306298,10 +307242,10 @@ export interface operations {
                                     file: {
                                         /** Format: uuid */
                                         fileId: string;
-                                        /** @enum {string} */
-                                        resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                        /** @enum {string} */
-                                        purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                        /** @constant */
+                                        resourceType: "DOCUMENT";
+                                        /** @constant */
+                                        purpose: "RENDERED_OUTPUT";
                                         /** @enum {string} */
                                         status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                         statusHref: string;
@@ -306334,10 +307278,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -306874,10 +307818,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -306910,10 +307854,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -308174,10 +309118,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -308210,10 +309154,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -308743,10 +309687,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -308779,10 +309723,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -310058,10 +311002,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -310458,10 +311402,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -311620,10 +312564,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -312404,10 +313348,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -312440,10 +313384,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -313751,10 +314695,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -313787,10 +314731,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -315097,10 +316041,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -315133,10 +316077,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -316443,10 +317387,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -316479,10 +317423,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -317789,10 +318733,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -317825,10 +318769,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -319135,10 +320079,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -319171,10 +320115,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -320481,10 +321425,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -320517,10 +321461,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -321830,10 +322774,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -321866,10 +322810,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -323176,10 +324120,10 @@ export interface operations {
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DOCUMENT";
+                                    /** @constant */
+                                    purpose: "RENDERED_OUTPUT";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -323212,10 +324156,10 @@ export interface operations {
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DOCUMENT";
+                                /** @constant */
+                                purpose: "RENDERED_OUTPUT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -324557,20 +325501,20 @@ export interface operations {
                                 openedAt: string;
                                 resolvedAt: string | null;
                             }[];
-                            evidence: {
+                            evidence: ({
                                 /** Format: uuid */
                                 id: string;
-                                /** @enum {string} */
-                                targetType: "MILESTONE" | "EXCEPTION";
+                                /** @constant */
+                                targetType: "MILESTONE";
                                 /** Format: uuid */
                                 targetId: string;
                                 file: {
                                     /** Format: uuid */
                                     fileId: string;
-                                    /** @enum {string} */
-                                    resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                    /** @enum {string} */
-                                    purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                    /** @constant */
+                                    resourceType: "DELIVERY";
+                                    /** @constant */
+                                    purpose: "MILESTONE_EVIDENCE";
                                     /** @enum {string} */
                                     status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                     statusHref: string;
@@ -324578,7 +325522,28 @@ export interface operations {
                                     /** @constant */
                                     authorizationMode: "LIVE_RESOURCE_RESOLVER";
                                 };
-                            }[];
+                            } | {
+                                /** Format: uuid */
+                                id: string;
+                                /** @constant */
+                                targetType: "EXCEPTION";
+                                /** Format: uuid */
+                                targetId: string;
+                                file: {
+                                    /** Format: uuid */
+                                    fileId: string;
+                                    /** @constant */
+                                    resourceType: "DELIVERY";
+                                    /** @constant */
+                                    purpose: "EXCEPTION_EVIDENCE";
+                                    /** @enum {string} */
+                                    status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                    statusHref: string;
+                                    downloadIntentHref: string;
+                                    /** @constant */
+                                    authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                                };
+                            })[];
                             capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                             allowedTransitions: ({
                                 /** @constant */
@@ -325088,20 +326053,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -325109,7 +326074,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -325674,20 +326660,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -325695,7 +326681,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -326990,20 +327997,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -327011,7 +328018,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -327573,20 +328601,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -327594,7 +328622,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -329302,20 +330351,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -329323,7 +330372,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -330664,20 +331734,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -330685,7 +331755,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -332030,20 +333121,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -332051,7 +333142,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -333393,20 +334505,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -333414,7 +334526,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -334760,20 +335893,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -334781,7 +335914,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -336123,20 +337277,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -336144,7 +337298,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -337491,20 +338666,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -337512,7 +338687,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -338853,20 +340049,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -338874,7 +340070,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -340215,20 +341432,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -340236,7 +341453,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -341593,20 +342831,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -341614,7 +342852,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -342956,20 +344215,20 @@ export interface operations {
                             openedAt: string;
                             resolvedAt: string | null;
                         }[];
-                        evidence: {
+                        evidence: ({
                             /** Format: uuid */
                             id: string;
-                            /** @enum {string} */
-                            targetType: "MILESTONE" | "EXCEPTION";
+                            /** @constant */
+                            targetType: "MILESTONE";
                             /** Format: uuid */
                             targetId: string;
                             file: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "MILESTONE_EVIDENCE";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -342977,7 +344236,28 @@ export interface operations {
                                 /** @constant */
                                 authorizationMode: "LIVE_RESOURCE_RESOLVER";
                             };
-                        }[];
+                        } | {
+                            /** Format: uuid */
+                            id: string;
+                            /** @constant */
+                            targetType: "EXCEPTION";
+                            /** Format: uuid */
+                            targetId: string;
+                            file: {
+                                /** Format: uuid */
+                                fileId: string;
+                                /** @constant */
+                                resourceType: "DELIVERY";
+                                /** @constant */
+                                purpose: "EXCEPTION_EVIDENCE";
+                                /** @enum {string} */
+                                status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                                statusHref: string;
+                                downloadIntentHref: string;
+                                /** @constant */
+                                authorizationMode: "LIVE_RESOURCE_RESOLVER";
+                            };
+                        })[];
                         capabilities: ("delivery.update" | "delivery.reassign" | "delivery.start" | "delivery.completeMilestone" | "delivery.skipMilestone" | "delivery.reportException" | "delivery.resolveException" | "delivery.correct" | "delivery.reopen" | "delivery.cancel" | "delivery.attachEvidence" | "delivery.detachEvidence" | "delivery.readActivity")[];
                         allowedTransitions: ({
                             /** @constant */
@@ -344276,7 +345556,7 @@ export interface operations {
                             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                             progress: number;
                             /** @enum {string} */
-                            completionMode: "MANUAL" | "SOURCE_EVENT";
+                            completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                             assignee: ({
                                 /** @constant */
                                 visibility: "VISIBLE";
@@ -344303,15 +345583,21 @@ export interface operations {
                             };
                             dueAt: string | null;
                             timeZone: string;
-                            /** @description Complete authoritative dependency set for this task. */
-                            dependencies: {
+                            /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                            dependencies: ({
+                                /** @constant */
+                                visibility: "VISIBLE";
                                 /** Format: uuid */
                                 taskId: string;
                                 title: string;
                                 /** @enum {string} */
                                 status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                                 blocking: boolean;
-                            }[];
+                            } | {
+                                /** @constant */
+                                visibility: "REDACTED";
+                                blocking: boolean;
+                            })[];
                             commentsCount: number;
                             capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                             allowedTransitions: ({
@@ -344692,7 +345978,7 @@ export interface operations {
                     assigneeUserId?: string | null;
                     dueAt?: string | null;
                     /** @constant */
-                    completionMode: "MANUAL";
+                    completionMode: "MANUAL_ACTION";
                 };
             };
         };
@@ -344742,7 +346028,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -344769,15 +346055,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -345929,7 +347221,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -345956,15 +347248,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -346432,7 +347730,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -346459,15 +347757,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -348058,10 +349362,10 @@ export interface operations {
                             attachments: {
                                 /** Format: uuid */
                                 fileId: string;
-                                /** @enum {string} */
-                                resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                                /** @enum {string} */
-                                purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                                /** @constant */
+                                resourceType: "TASK";
+                                /** @constant */
+                                purpose: "COMMENT_ATTACHMENT";
                                 /** @enum {string} */
                                 status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                                 statusHref: string;
@@ -348071,6 +349375,8 @@ export interface operations {
                             }[];
                             /** Format: date-time */
                             createdAt: string;
+                            /** @description Current owning Task aggregate version used by the response ETag. */
+                            version: number;
                         }[];
                         page: {
                             nextCursor: string | null;
@@ -348444,10 +349750,10 @@ export interface operations {
                         attachments: {
                             /** Format: uuid */
                             fileId: string;
-                            /** @enum {string} */
-                            resourceType: "DOCUMENT" | "DELIVERY" | "TASK";
-                            /** @enum {string} */
-                            purpose: "RENDERED_OUTPUT" | "MILESTONE_EVIDENCE" | "EXCEPTION_EVIDENCE" | "COMMENT_ATTACHMENT";
+                            /** @constant */
+                            resourceType: "TASK";
+                            /** @constant */
+                            purpose: "COMMENT_ATTACHMENT";
                             /** @enum {string} */
                             status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
                             statusHref: string;
@@ -348457,6 +349763,8 @@ export interface operations {
                         }[];
                         /** Format: date-time */
                         createdAt: string;
+                        /** @description Current owning Task aggregate version used by the response ETag. */
+                        version: number;
                     };
                 };
             };
@@ -349617,7 +350925,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -349644,15 +350952,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -350896,7 +352210,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -350923,15 +352237,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -352175,7 +353495,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -352202,15 +353522,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -353454,7 +354780,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -353481,15 +354807,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -354734,7 +356066,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -354761,15 +356093,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -356014,7 +357352,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -356041,15 +357379,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -357294,7 +358638,7 @@ export interface operations {
                         priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                         progress: number;
                         /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
+                        completionMode: "MANUAL_ACTION" | "SOURCE_EVENT";
                         assignee: ({
                             /** @constant */
                             visibility: "VISIBLE";
@@ -357321,15 +358665,21 @@ export interface operations {
                         };
                         dueAt: string | null;
                         timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        /** @description Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking. */
+                        dependencies: ({
+                            /** @constant */
+                            visibility: "VISIBLE";
                             /** Format: uuid */
                             taskId: string;
                             title: string;
                             /** @enum {string} */
                             status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                             blocking: boolean;
-                        }[];
+                        } | {
+                            /** @constant */
+                            visibility: "REDACTED";
+                            blocking: boolean;
+                        })[];
                         commentsCount: number;
                         capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
                         allowedTransitions: ({
@@ -358545,50 +359895,9 @@ export interface operations {
                         /** Format: uuid */
                         id: string;
                         /** Format: uuid */
-                        organizationId: string;
-                        /** @enum {string} */
-                        origin: "MANUAL" | "SYSTEM";
-                        taskType: string;
-                        source: ({
-                            /** @constant */
-                            visibility: "VISIBLE";
-                            /** @enum {string} */
-                            type: "DOCUMENT" | "DELIVERY" | "ORDER" | "INVENTORY" | "PAYMENT" | "CUSTOMER" | "SYSTEM";
-                            /** Format: uuid */
-                            id: string;
-                            label: string;
-                            href: string;
-                        } | {
-                            /** @constant */
-                            visibility: "REDACTED";
-                            /** @enum {string} */
-                            type: "DOCUMENT" | "DELIVERY" | "ORDER" | "INVENTORY" | "PAYMENT" | "CUSTOMER" | "SYSTEM";
-                            id: null;
-                            label: null;
-                            href: null;
-                        }) | null;
-                        title: string;
-                        description: string | null;
-                        /** @enum {string} */
-                        status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-                        /** @enum {string} */
-                        priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
-                        progress: number;
-                        /** @enum {string} */
-                        completionMode: "MANUAL" | "SOURCE_EVENT";
-                        assignee: ({
-                            /** @constant */
-                            visibility: "VISIBLE";
-                            /** Format: uuid */
-                            id: string;
-                            label: string;
-                        } | {
-                            /** @constant */
-                            visibility: "REDACTED";
-                            id: null;
-                            label: null;
-                        }) | null;
-                        ownerGroup: {
+                        taskId: string;
+                        body: string;
+                        author: {
                             /** @constant */
                             visibility: "VISIBLE";
                             /** Format: uuid */
@@ -358600,99 +359909,23 @@ export interface operations {
                             id: null;
                             label: null;
                         };
-                        dueAt: string | null;
-                        timeZone: string;
-                        /** @description Complete authoritative dependency set for this task. */
-                        dependencies: {
+                        attachments: {
                             /** Format: uuid */
-                            taskId: string;
-                            title: string;
+                            fileId: string;
+                            /** @constant */
+                            resourceType: "TASK";
+                            /** @constant */
+                            purpose: "COMMENT_ATTACHMENT";
                             /** @enum {string} */
-                            status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-                            blocking: boolean;
+                            status: "PENDING_UPLOAD" | "UPLOADED" | "SCANNING" | "AVAILABLE" | "REJECTED" | "QUARANTINED";
+                            statusHref: string;
+                            downloadIntentHref: string;
+                            /** @constant */
+                            authorizationMode: "LIVE_RESOURCE_RESOLVER";
                         }[];
-                        commentsCount: number;
-                        capabilities: ("task.update" | "task.start" | "task.complete" | "task.cancel" | "task.reopen" | "task.reassign" | "task.addDependency" | "task.removeDependency" | "task.comment" | "task.detachCommentAttachment" | "task.readActivity")[];
-                        allowedTransitions: ({
-                            /** @constant */
-                            action: "START";
-                            /** @constant */
-                            operationId: "startTaskV2";
-                            /** @constant */
-                            targetStatus: "IN_PROGRESS";
-                            requirements: {
-                                reason: boolean;
-                                note: boolean;
-                                evidence: boolean;
-                            };
-                        } | {
-                            /** @constant */
-                            action: "COMPLETE";
-                            /** @constant */
-                            operationId: "completeTaskV2";
-                            /** @constant */
-                            targetStatus: "COMPLETED";
-                            requirements: {
-                                reason: boolean;
-                                note: boolean;
-                                evidence: boolean;
-                            };
-                        } | {
-                            /** @constant */
-                            action: "CANCEL";
-                            /** @constant */
-                            operationId: "cancelTaskV2";
-                            /** @constant */
-                            targetStatus: "CANCELLED";
-                            requirements: {
-                                reason: boolean;
-                                note: boolean;
-                                evidence: boolean;
-                            };
-                        } | {
-                            /** @constant */
-                            action: "REOPEN";
-                            /** @constant */
-                            operationId: "reopenTaskV2";
-                            /** @constant */
-                            targetStatus: "TODO";
-                            requirements: {
-                                reason: boolean;
-                                note: boolean;
-                                evidence: boolean;
-                            };
-                        })[];
-                        readonlyFields: ("title" | "description" | "taskType" | "source" | "ownerGroup" | "dueAt" | "priority" | "assignee" | "dependencies" | "progress")[];
-                        audit: {
-                            createdBy: {
-                                /** @constant */
-                                visibility: "VISIBLE";
-                                /** Format: uuid */
-                                id: string;
-                                label: string;
-                            } | {
-                                /** @constant */
-                                visibility: "REDACTED";
-                                id: null;
-                                label: null;
-                            };
-                            /** Format: date-time */
-                            createdAt: string;
-                            updatedBy: {
-                                /** @constant */
-                                visibility: "VISIBLE";
-                                /** Format: uuid */
-                                id: string;
-                                label: string;
-                            } | {
-                                /** @constant */
-                                visibility: "REDACTED";
-                                id: null;
-                                label: null;
-                            };
-                            /** Format: date-time */
-                            updatedAt: string;
-                        };
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** @description Current owning Task aggregate version used by the response ETag. */
                         version: number;
                     };
                 };
@@ -359814,53 +361047,157 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** Format: date-time */
+                        generatedAt: string;
+                        /** Format: date-time */
                         asOf: string;
                         timeZone: string;
+                        /** @enum {string} */
+                        appliedScope: "OWN" | "GROUP_SET" | "ALL_ORG";
                         documents?: {
-                            pendingReview: number;
-                            renderFailures: number;
-                            items: {
-                                /** Format: uuid */
-                                id: string;
-                                /** @enum {string} */
-                                type: "QT" | "PI" | "SC" | "CI";
-                                /** @enum {string} */
-                                status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
-                                title: string;
-                                /** Format: date-time */
-                                updatedAt: string;
-                                href: string;
-                            }[];
+                            reviewPending: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    type: "QT" | "PI" | "SC" | "CI";
+                                    /** @enum {string} */
+                                    status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                                    title: string;
+                                    /** Format: date-time */
+                                    updatedAt: string;
+                                    href: string;
+                                }[];
+                            };
+                            renderFailed: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    type: "QT" | "PI" | "SC" | "CI";
+                                    /** @enum {string} */
+                                    status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                                    title: string;
+                                    /** Format: date-time */
+                                    updatedAt: string;
+                                    href: string;
+                                }[];
+                            };
+                            recentlyIssued: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    type: "QT" | "PI" | "SC" | "CI";
+                                    /** @enum {string} */
+                                    status: "DRAFT" | "REVIEW_PENDING" | "APPROVED" | "FINALIZED" | "ISSUED" | "VOIDED";
+                                    title: string;
+                                    /** Format: date-time */
+                                    updatedAt: string;
+                                    href: string;
+                                }[];
+                            };
                         };
                         deliveries?: {
-                            blocked: number;
-                            overdue: number;
-                            items: {
-                                /** Format: uuid */
-                                id: string;
-                                /** @enum {string} */
-                                status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
-                                /** @enum {string} */
-                                milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
-                                plannedAt: string | null;
-                                href: string;
-                            }[];
+                            blocked: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                                    /** @enum {string} */
+                                    milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                                    plannedAt: string | null;
+                                    href: string;
+                                }[];
+                            };
+                            milestonesDue: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                                    /** @enum {string} */
+                                    milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                                    plannedAt: string | null;
+                                    href: string;
+                                }[];
+                            };
+                            openExceptions: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "PLANNED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED";
+                                    /** @enum {string} */
+                                    milestone: "FOB_COMPLETED" | "SHIPPED" | "ARRIVED_PORT" | "RECEIVED";
+                                    plannedAt: string | null;
+                                    href: string;
+                                }[];
+                            };
                         };
                         tasks?: {
-                            overdue: number;
-                            dueToday: number;
-                            unassigned: number;
-                            items: {
-                                /** Format: uuid */
-                                id: string;
-                                /** @enum {string} */
-                                status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-                                /** @enum {string} */
-                                priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
-                                title: string;
-                                dueAt: string | null;
-                                href: string;
-                            }[];
+                            today: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                    /** @enum {string} */
+                                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                    title: string;
+                                    dueAt: string | null;
+                                    href: string;
+                                }[];
+                            };
+                            upcoming: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                    /** @enum {string} */
+                                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                    title: string;
+                                    dueAt: string | null;
+                                    href: string;
+                                }[];
+                            };
+                            overdue: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                    /** @enum {string} */
+                                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                    title: string;
+                                    dueAt: string | null;
+                                    href: string;
+                                }[];
+                            };
+                            unassigned: {
+                                count: number;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                    /** @enum {string} */
+                                    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+                                    title: string;
+                                    dueAt: string | null;
+                                    href: string;
+                                }[];
+                            };
                         };
                     };
                 };
@@ -360838,24 +362175,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        roles: {
+                        roles: ({
                             id: string;
                             label: string;
-                            grantable: boolean;
-                            denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-                        }[];
-                        groups: {
+                            /** @constant */
+                            grantable: true;
+                            denialReason: null;
+                        } | {
                             id: string;
                             label: string;
-                            grantable: boolean;
-                            denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-                        }[];
-                        dataScopes: {
+                            /** @constant */
+                            grantable: false;
+                            /** @enum {string} */
+                            denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+                        })[];
+                        groups: ({
                             id: string;
                             label: string;
-                            grantable: boolean;
-                            denialReason: ("OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE") | null;
-                        }[];
+                            /** @constant */
+                            grantable: true;
+                            denialReason: null;
+                        } | {
+                            id: string;
+                            label: string;
+                            /** @constant */
+                            grantable: false;
+                            /** @enum {string} */
+                            denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+                        })[];
+                        dataScopes: ({
+                            id: string;
+                            label: string;
+                            /** @constant */
+                            grantable: true;
+                            denialReason: null;
+                        } | {
+                            id: string;
+                            label: string;
+                            /** @constant */
+                            grantable: false;
+                            /** @enum {string} */
+                            denialReason: "OUTSIDE_ACTOR_SCOPE" | "SYSTEM_MANAGED" | "INACTIVE";
+                        })[];
                         managementRoutes: {
                             /** @constant */
                             getUser: "GET /api/v1/users/{id}";

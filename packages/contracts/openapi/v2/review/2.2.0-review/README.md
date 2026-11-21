@@ -112,26 +112,38 @@ branch is disjoint by operationId.
 
 Documents expose global and order-scoped lists, detail, versions, activity,
 relations and explicit lifecycle commands. Document files are not manually
-attached: only the render worker may link `RENDERED_OUTPUT`; the DTO exposes a
-Files-owned status href and a download-intent href, never an object key or
-permanent URL.
+attached: only the render worker may link `RENDERED_OUTPUT`; the response tuple
+is fixed to `DOCUMENT/RENDERED_OUTPUT`. The DTO exposes a Files-owned status
+href and a download-intent href, never an object key or permanent URL.
 
 Delivery exposes activity, explicit reason-bearing reassignment, milestone and
 exception commands, correction/reopen (not arbitrary business rollback), and
-evidence attach/detach for only `MILESTONE_EVIDENCE` or
-`EXCEPTION_EVIDENCE`.
+evidence attach/detach. Its response union fixes MILESTONE to
+`DELIVERY/MILESTONE_EVIDENCE` and EXCEPTION to
+`DELIVERY/EXCEPTION_EVIDENCE`.
 
-Tasks expose `completionMode`, closed `readonlyFields`, the complete dependency
-set on detail (bounded at 100), separate cursor comments/activity, and
-`COMMENT_ATTACHMENT` attach during comment creation plus explicit detach.
+Tasks expose `completionMode=MANUAL_ACTION|SOURCE_EVENT`; create forbids
+`dependencyIds`, so dependency edges can only be changed by the separately
+authorized dependency commands. They expose closed `readonlyFields` and the
+complete dependency set as a `VISIBLE|REDACTED` union. REDACTED dependencies expose only
+`visibility` and `blocking`. Activity uses shared `ActivityPageV2`; comment
+attachment detach returns authoritative `TaskCommentV2`, and attachment tuples
+are fixed to `TASK/COMMENT_ATTACHMENT`.
 
 Workbench is one atomic `getWorkbenchSummaryV2`. A dependency failure fails the
 request; a successful response omits an entire section only when the actor lacks
-its capability. Authorized empty sections are present with zero counts and an
-empty item list. Each section contains at most 20 navigation cards.
+its capability. The top level requires `generatedAt/asOf/timeZone/appliedScope`.
+Documents expose `reviewPending/renderFailed/recentlyIssued`, deliveries expose
+`blocked/milestonesDue/openExceptions`, and tasks expose
+`today/upcoming/overdue/unassigned`. Every bucket is `{count,items}` and is
+capped at 20 cards; authorized empty sections include every bucket with zero
+count and an empty item list.
 
 Identity v2 adds only organization tree projection, organization user list and
-grantable access catalog reads. The tree is a topologically ordered `nodes[]`
+a `roles/groups/dataScopes` grantable access catalog read. Grantable items are a
+closed union: allowed means `grantable=true,denialReason=null`; denied means
+`grantable=false` with a required closed denial reason. The tree is a
+topologically ordered `nodes[]`
 projection with `parentId`, `path` and `depth`, avoiding a recursive schema while
 remaining unambiguous. Existing user get/create/role/scope/disable operations
 and Audit remain explicit `/api/v1` routes in this release. Fallback is forbidden.

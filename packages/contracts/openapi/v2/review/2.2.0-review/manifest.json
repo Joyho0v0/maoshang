@@ -7,7 +7,7 @@
   "sourceBaselineRevision": "5b1a9ed838af5901404c762f539aa79a675b5974",
   "contentBinding": {
     "algorithm": "sha256",
-    "bundleSha256": "330f41d69b96a88c0702f62a86bc4a7c9041360c5ffe83d74e584d6ce6c9f236",
+    "bundleSha256": "a90018a10a447253a5ecbea635df39c05bad9274a56d1659be893a566c4b3f67",
     "manifestExcludedFromBundle": true
   },
   "operationCount": 93,
@@ -122,29 +122,29 @@
     "openapiSha256": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db"
   },
   "candidateDigests": {
-    "README.md": "5046d56e6ce62c92e1e4d0f984906ae5feb7b80ce5064cfed5d492e2233911bd",
-    "openapi.yaml": "a4ac0dc256d45ad37d09f74b48d7d9059b8f2f361290fc03f44e16b3d82529f0",
+    "README.md": "c96d87f308d231816aaba9cd7d3e6b88e08ef61d63a8cead8ea3bd26ee07aa74",
+    "openapi.yaml": "1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3",
     "openapi.2.1.1.yaml": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
     "fixtures.2.1.1.json": "e4f734069e4a7bcc9734aa5ae540e806716ccf010f03f1cf64a43dc0b3aaebfa",
-    "joyho-40-operations.json": "40f346e10e38438e33b187e862e248bf3a2ec94cc291518c806913cb35a76d2f",
-    "joyho-40-components.yaml": "ec378e26966536b954deb40d192854b7947c8178fbf088c5eb6e8f3e4523e4df",
+    "joyho-40-operations.json": "d365a3d867f344b6bcd13217e69efdf8f614328d6ebba9fe8536841eb9c322d9",
+    "joyho-40-components.yaml": "47a9d0ac3eca8e03b1b353127042623652f372e8d6a98d8d79b9fb2d2e91b0e0",
     "generate.mjs": "e73fdd2f3558ba57ee1438653f8ac0d7c007a58c4851968ee4436d9ba7aabe98",
-    "build-joyho-40-review.mjs": "bc3c07bdadf61d210fa8578d002c4ecd96c31107f2d058f3ca05ef39efcf9ad8",
-    "validate-joyho-40-review.mjs": "8712ac4377ee42b23667fde32271c54c49978a47dc7f54f05cdf56f4312113af",
-    "document.json": "b45f1f227b6d9340342d58d5229f9e97d2ab9cb59b81804519a5b56dd3c829e6",
-    "types.ts": "8330390285c716d449b92426393d0e28990f34215ad00e237203168a7363ddeb",
-    "client.ts": "caf3a217d379edb5bd3c1956e69f2d16f4881f8a674b406cc4118e1c898252dd",
-    "client.mjs": "82d96b42ffa7ff7162b5aba2eb69bb62d61a10be292f535f994b3d58fc38d403",
+    "build-joyho-40-review.mjs": "d1c1d96487128be4169c431460e68fad321181f2ff3c6d7bc7677e513842886f",
+    "validate-joyho-40-review.mjs": "30c68396b5a670a70953e86e24bf110319b7b866a6aab482446ef4a584910e62",
+    "document.json": "6d0b8e66f4dceb026f9d28f418694362111dab68a1d3ab7611018f8f93b872e7",
+    "types.ts": "60482a618b71ad486763fcab6b06e0e80d409bb1c641c0b0132395449e35ef1f",
+    "client.ts": "dec3e50baf11e69f6d444f91d4ff22985dfc249fbebd26a2b1a3031395d4487e",
+    "client.mjs": "99879b525e6db881c28a64fbb2c0cd4341cf5ada500485818a905bc95d7a97a2",
     "runtime-validator.ts": "5de58d122c4a8bfdc9bb76f11c2be3407bd6f4c8c32a638cc80976c98c429443",
     "runtime-validator.mjs": "d44c5c8b145b9bfc3b351c4c7a2399b2f6cf1b05d2e0d1b1351626c6db565292",
-    "fixtures.json": "9b4b2757c00c5d5531967e6192e152b18d62b3ff6fab260316aa587403012430",
-    "header-matrix.json": "909659f796a8e2e908454345cccf3f0afdb3a52c3f4fb8507c1473fd03a0dbca",
-    "consumer-inventory.json": "46978399b73503d956fad805f613065dd232fe08dc800204493e4ec5ae2d4822",
-    "approved-diff.json": "fde6b5d1fd8055d626a4090889d27601c2a465655101522627684cc581068cce"
+    "fixtures.json": "1896bbca0bfcf954590dd5a91c147d0668df67f31e36e0ba932790fa5f484665",
+    "header-matrix.json": "1c522c7fc91a0367a89c05da83363ea7b8452fe375283da9648ac7b1a84dc641",
+    "consumer-inventory.json": "0d97518df882f2d7023e4472701468c26897a77166bc9b3ad40815b1b6c2fb67",
+    "approved-diff.json": "0012fa259cf69c3d9af8db773b9984157a8c6ec2be8960a1db44858186175d6b"
   },
   "designDigests": {
-    "docs/design/joyho-40-documents-delivery-tasks-backend-design.md": "9e99a011fd9cfd29570cb144d84b2e64e965e761cf2dcac99e82c5c7d53a1609",
-    "docs/superpowers/plans/2026-11-21-documents-delivery-tasks.md": "465f74c4bfb8e05c770bc388653b1bb54005608bc869396e82bfb42c3c78fc6f"
+    "docs/design/joyho-40-documents-delivery-tasks-backend-design.md": "ba3f544a81a22d0998752f1c629af528b46e61e77a28c886b1095abd4ede592f",
+    "docs/superpowers/plans/2026-11-21-documents-delivery-tasks.md": "5c980769fc7041ac279f0fd86d3c1f2f57d3d0055210fabab4a3702fc4cdcbfa"
   },
   "machineReadableSources": [
     "openapi.2.1.1.yaml",

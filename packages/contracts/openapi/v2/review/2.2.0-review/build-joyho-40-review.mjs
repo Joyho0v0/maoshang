@@ -82,7 +82,7 @@ const fixtures = buildFixtures(legacyFixtures, document.components.examples.Docu
 await writeJson(resolve(here, 'fixtures.json'), fixtures);
 const headerMatrix = buildHeaderMatrix(operations, openapiSha256, catalog.candidateVersion);
 await writeJson(resolve(here, 'header-matrix.json'), headerMatrix);
-const consumerInventory = buildConsumerInventory(operations, openapiSha256, catalog.candidateVersion);
+const consumerInventory = buildConsumerInventory(operations, catalog.contractSelections, openapiSha256, catalog.candidateVersion);
 await writeJson(resolve(here, 'consumer-inventory.json'), consumerInventory);
 const approvedDiff = buildApprovedDiff(base, document, operations, catalog);
 await writeJson(resolve(here, 'approved-diff.json'), approvedDiff);
@@ -305,18 +305,56 @@ function operationDescription(definition) {
 }
 
 function buildFixtures(baseFixtures, documentFixture, sourceSha256, candidateVersion) {
+  const fileReference = (resourceType, purpose, fileId) => ({
+    fileId,
+    resourceType,
+    purpose,
+    status: 'AVAILABLE',
+    statusHref: `/api/v2/files/${fileId}`,
+    downloadIntentHref: `/api/v2/files/${fileId}/download-intents`,
+    authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+  });
+  const emptyBucket = () => ({ count: 0, items: [] });
+  const workbenchBase = {
+    generatedAt: '2026-11-21T08:00:01Z',
+    asOf: '2026-11-21T08:00:00Z',
+    timeZone: 'Asia/Shanghai',
+    appliedScope: 'GROUP_SET',
+  };
+  const documentFile = fileReference('DOCUMENT', 'RENDERED_OUTPUT', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  const deliveryMilestoneFile = fileReference('DELIVERY', 'MILESTONE_EVIDENCE', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  const taskCommentFile = fileReference('TASK', 'COMMENT_ATTACHMENT', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
   return {
     ...baseFixtures,
     _review: { marker: 'FIXTURE', candidateVersion, sourceSha256, generatedFrom: 'components.examples + closed schemas', productionData: false },
     joyho40: {
       positive: [
-        { marker: 'FIXTURE', schema: 'DocumentV2', value: documentFixture },
-        { marker: 'FIXTURE', schema: 'ReassignRequestV2', value: { assigneeUserId: null, reason: 'Fixture reassignment' } },
-        { marker: 'FIXTURE', schema: 'TaskDependencyAddRequestV2', value: { dependsOnTaskId: '55555555-5555-4555-8555-555555555555' } },
+        { id: 'document-response', marker: 'FIXTURE', schema: 'DocumentV2', value: documentFixture },
+        { id: 'reassign-request', marker: 'FIXTURE', schema: 'ReassignRequestV2', value: { assigneeUserId: null, reason: 'Fixture reassignment' } },
+        { id: 'task-dependency-add-request', marker: 'FIXTURE', schema: 'TaskDependencyAddRequestV2', value: { dependsOnTaskId: '55555555-5555-4555-8555-555555555555' } },
+        { id: 'document-rendered-file-tuple', marker: 'FIXTURE', schema: 'DocumentRenderedFileReferenceV2', value: documentFile },
+        { id: 'delivery-milestone-file-tuple', marker: 'FIXTURE', schema: 'DeliveryEvidenceV2', value: { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', targetType: 'MILESTONE', targetId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', file: deliveryMilestoneFile } },
+        { id: 'task-comment-file-tuple', marker: 'FIXTURE', schema: 'TaskCommentFileReferenceV2', value: taskCommentFile },
+        { id: 'task-dependency-visible', marker: 'FIXTURE', schema: 'TaskDependencyV2', value: { visibility: 'VISIBLE', taskId: '55555555-5555-4555-8555-555555555555', title: 'Visible prerequisite', status: 'TODO', blocking: true } },
+        { id: 'task-dependency-redacted', marker: 'FIXTURE', schema: 'TaskDependencyV2', value: { visibility: 'REDACTED', blocking: true } },
+        { id: 'task-create-manual-action', marker: 'FIXTURE', schema: 'TaskCreateRequestV2', value: { taskType: 'FOLLOW_UP', title: 'Manual fixture task', priority: 'MEDIUM', ownerGroupId: '66666666-6666-4666-8666-666666666666', completionMode: 'MANUAL_ACTION' } },
+        { id: 'task-activity-empty-page', marker: 'FIXTURE', schema: 'ActivityPageV2', value: { data: [], page: { nextCursor: null, hasNext: false } } },
+        { id: 'task-comment-authoritative-response', marker: 'FIXTURE', schema: 'TaskCommentV2', value: { id: '77777777-7777-4777-8777-777777777777', taskId: '55555555-5555-4555-8555-555555555555', body: 'Fixture comment', author: { visibility: 'REDACTED', id: null, label: null }, attachments: [taskCommentFile], createdAt: '2026-11-21T08:00:00Z', version: 2 } },
+        { id: 'workbench-capability-omission', marker: 'FIXTURE', schema: 'WorkbenchSummaryV2', value: workbenchBase },
+        { id: 'workbench-authorized-empty-sections', marker: 'FIXTURE', schema: 'WorkbenchSummaryV2', value: { ...workbenchBase, documents: { reviewPending: emptyBucket(), renderFailed: emptyBucket(), recentlyIssued: emptyBucket() }, deliveries: { blocked: emptyBucket(), milestonesDue: emptyBucket(), openExceptions: emptyBucket() }, tasks: { today: emptyBucket(), upcoming: emptyBucket(), overdue: emptyBucket(), unassigned: emptyBucket() } } },
+        { id: 'grantable-catalog-item-allowed', marker: 'FIXTURE', schema: 'GrantableCatalogItemV2', value: { id: 'sales-manager', label: 'Sales manager', grantable: true, denialReason: null } },
+        { id: 'grantable-catalog-item-denied', marker: 'FIXTURE', schema: 'GrantableCatalogItemV2', value: { id: 'system-admin', label: 'System administrator', grantable: false, denialReason: 'SYSTEM_MANAGED' } },
       ],
       negative: [
-        { marker: 'FIXTURE', schema: 'DocumentV2', value: { ...documentFixture, clientOnly: true }, reason: 'closed DTO rejects unknown properties' },
-        { marker: 'FIXTURE', schema: 'ReassignRequestV2', value: { assigneeUserId: null }, reason: 'reason is required' },
+        { id: 'document-unknown-property', marker: 'FIXTURE', schema: 'DocumentV2', value: { ...documentFixture, clientOnly: true }, reason: 'closed DTO rejects unknown properties' },
+        { id: 'reassign-missing-reason', marker: 'FIXTURE', schema: 'ReassignRequestV2', value: { assigneeUserId: null }, reason: 'reason is required' },
+        { id: 'document-file-purpose-mismatch', marker: 'FIXTURE', schema: 'DocumentRenderedFileReferenceV2', value: { ...documentFile, purpose: 'COMMENT_ATTACHMENT' }, reason: 'Document response fixes DOCUMENT/RENDERED_OUTPUT' },
+        { id: 'delivery-target-purpose-mismatch', marker: 'FIXTURE', schema: 'DeliveryEvidenceV2', value: { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', targetType: 'MILESTONE', targetId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', file: { ...deliveryMilestoneFile, purpose: 'EXCEPTION_EVIDENCE' } }, reason: 'MILESTONE target fixes MILESTONE_EVIDENCE purpose' },
+        { id: 'task-comment-file-tuple-mismatch', marker: 'FIXTURE', schema: 'TaskCommentFileReferenceV2', value: { ...taskCommentFile, resourceType: 'DOCUMENT', purpose: 'RENDERED_OUTPUT' }, reason: 'Task comment response fixes TASK/COMMENT_ATTACHMENT' },
+        { id: 'task-dependency-redacted-leaks-id', marker: 'FIXTURE', schema: 'TaskDependencyV2', value: { visibility: 'REDACTED', blocking: true, taskId: '55555555-5555-4555-8555-555555555555' }, reason: 'REDACTED dependency forbids task identity and state fields' },
+        { id: 'task-create-dependency-bypass', marker: 'FIXTURE', schema: 'TaskCreateRequestV2', value: { taskType: 'FOLLOW_UP', title: 'Bypass attempt', priority: 'MEDIUM', ownerGroupId: '66666666-6666-4666-8666-666666666666', completionMode: 'MANUAL_ACTION', dependencyIds: ['55555555-5555-4555-8555-555555555555'] }, reason: 'dependency edges require task.dependency through addTaskDependencyV2' },
+        { id: 'grantable-true-with-denial', marker: 'FIXTURE', schema: 'GrantableCatalogItemV2', value: { id: 'sales-manager', label: 'Sales manager', grantable: true, denialReason: 'OUTSIDE_ACTOR_SCOPE' }, reason: 'grantable=true requires denialReason=null' },
+        { id: 'grantable-false-without-denial', marker: 'FIXTURE', schema: 'GrantableCatalogItemV2', value: { id: 'system-admin', label: 'System administrator', grantable: false, denialReason: null }, reason: 'grantable=false requires a closed denialReason' },
       ],
     },
   };
@@ -336,13 +374,16 @@ function buildHeaderMatrix(definitions, sourceSha256, candidateVersion) {
   };
 }
 
-function buildConsumerInventory(definitions, sourceSha256, candidateVersion) {
+function buildConsumerInventory(definitions, contractSelections, sourceSha256, candidateVersion) {
+  const mutations = definitions.filter((definition) => definition.method !== 'get');
   return {
     readOnly: true, candidateVersion, sourceSha256, fixtureMarker: 'FIXTURE',
     routing: { identityManagementWrites: '/api/v1', auditReads: '/api/v1/audit-events', v2IdentityReads: ['/api/v2/organizations/current/tree', '/api/v2/organizations/{organizationId}/users', '/api/v2/organizations/{organizationId}/grantable-access'], fallback: 'FORBIDDEN' },
     commandRecovery: { statusHref: '/api/v2/commands/status', operationHeader: 'X-Command-Operation', successRefetchFailureDoesNotChangeCommandOutcome: true },
+    contractSelections,
+    correlation: { operationIds: definitions.map((definition) => definition.operationId), mutationOperationIds: mutations.map((definition) => definition.operationId) },
     operations: Object.fromEntries(definitions.map((definition) => [definition.operationId, { method: definition.method.toUpperCase(), path: definition.path, requiredPermission: definition.permission, resourceCapability: definition.capability ?? null, responseSchema: definition.success.schema }])),
-    mutationEffects: Object.fromEntries(definitions.filter((definition) => definition.method !== 'get').map((definition) => [definition.operationId, { authoritativeStatus: definition.success.status, authoritativeSchema: definition.success.schema, resultResourceType: definition.success.resourceType, resultHrefPattern: definition.success.resultHrefPattern, invalidateFamilies: definition.effects, refetchFailurePolicy: 'COMMAND_REMAINS_SUCCEEDED' }])),
+    mutationEffects: Object.fromEntries(mutations.map((definition) => [definition.operationId, { authoritativeStatus: definition.success.status, authoritativeSchema: definition.success.schema, resultResourceType: definition.success.resourceType, resultHrefPattern: definition.success.resultHrefPattern, invalidateFamilies: definition.effects, refetchFailurePolicy: 'COMMAND_REMAINS_SUCCEEDED' }])),
   };
 }
 

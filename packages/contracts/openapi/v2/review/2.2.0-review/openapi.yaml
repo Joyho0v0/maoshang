@@ -2940,8 +2940,8 @@ paths:
       tags:
         - deliveries
       operationId: startDeliveryV2
-      description: Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: delivery.update
+      description: Mutation requires functional permission delivery.progress; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: delivery.progress
       x-resource-capability: delivery.start
       x-safety:
         csrf: required
@@ -3003,8 +3003,8 @@ paths:
       tags:
         - deliveries
       operationId: completeDeliveryMilestoneV2
-      description: Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: delivery.update
+      description: Mutation requires functional permission delivery.progress; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: delivery.progress
       x-resource-capability: delivery.completeMilestone
       x-safety:
         csrf: required
@@ -3068,8 +3068,8 @@ paths:
       tags:
         - deliveries
       operationId: skipDeliveryMilestoneV2
-      description: Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: delivery.update
+      description: Mutation requires functional permission delivery.progress; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: delivery.progress
       x-resource-capability: delivery.skipMilestone
       x-safety:
         csrf: required
@@ -3453,8 +3453,8 @@ paths:
       tags:
         - deliveries
       operationId: attachDeliveryEvidenceV2
-      description: Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: delivery.update
+      description: Mutation requires functional permission delivery.evidence; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: delivery.evidence
       x-resource-capability: delivery.attachEvidence
       x-safety:
         csrf: required
@@ -3514,8 +3514,8 @@ paths:
       tags:
         - deliveries
       operationId: detachDeliveryEvidenceV2
-      description: Mutation requires functional permission delivery.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: delivery.update
+      description: Mutation requires functional permission delivery.evidence; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: delivery.evidence
       x-resource-capability: delivery.detachEvidence
       x-safety:
         csrf: required
@@ -3956,8 +3956,8 @@ paths:
       tags:
         - tasks
       operationId: startTaskV2
-      description: Mutation requires functional permission task.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: task.update
+      description: Mutation requires functional permission task.start; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: task.start
       x-resource-capability: task.start
       x-safety:
         csrf: required
@@ -4270,8 +4270,8 @@ paths:
       tags:
         - tasks
       operationId: addTaskDependencyV2
-      description: Mutation requires functional permission task.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: task.update
+      description: Mutation requires functional permission task.dependency; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: task.dependency
       x-resource-capability: task.addDependency
       x-safety:
         csrf: required
@@ -4332,8 +4332,8 @@ paths:
       tags:
         - tasks
       operationId: removeTaskDependencyV2
-      description: Mutation requires functional permission task.update; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
-      x-required-permission: task.update
+      description: Mutation requires functional permission task.dependency; resource capability is advisory only and server authorization/state are rechecked. A successful command remains successful if a later consumer refetch fails.
+      x-required-permission: task.dependency
       x-resource-capability: task.removeDependency
       x-safety:
         csrf: required
@@ -4406,8 +4406,8 @@ paths:
         operationId: detachTaskCommentAttachmentV2
         header: X-Command-Operation
         statusHref: /api/v2/commands/status
-        resultResourceType: TASK
-        resultHrefPattern: ^/api/v2/tasks/[0-9a-f-]{36}$
+        resultResourceType: TASK_COMMENT
+        resultHrefPattern: ^/api/v2/tasks/[0-9a-f-]{36}/comments/[0-9a-f-]{36}$
       x-mutation-effects:
         - tasks:detail
         - tasks:comments
@@ -4489,7 +4489,7 @@ paths:
         - identity
       operationId: getCurrentOrganizationTreeV2
       description: Scoped read. Unknown filter/sort/query names return 400 VALIDATION_FAILED; cursor binds operation, organization, scope, authzVersion, normalized filters, sort and page size.
-      x-required-permission: identity.user.read
+      x-required-permission: organization.tree.read
       parameters:
         - $ref: "#/components/parameters/RequestIdHeader"
       responses:
@@ -4515,7 +4515,7 @@ paths:
         - identity
       operationId: listOrganizationUsersV2
       description: Scoped read. Unknown filter/sort/query names return 400 VALIDATION_FAILED; cursor binds operation, organization, scope, authzVersion, normalized filters, sort and page size.
-      x-required-permission: identity.user.read
+      x-required-permission: user.list
       x-reject-unknown-query: true
       x-query-array-encoding: REPEATED_PARAMETER
       x-cursor-binding:
@@ -4575,7 +4575,7 @@ paths:
         - identity
       operationId: getGrantableAccessCatalogV2
       description: Scoped read. Unknown filter/sort/query names return 400 VALIDATION_FAILED; cursor binds operation, organization, scope, authzVersion, normalized filters, sort and page size.
-      x-required-permission: identity.role.read
+      x-required-permission: access.grantable.read
       parameters:
         - $ref: "#/components/parameters/OrganizationId"
         - $ref: "#/components/parameters/RequestIdHeader"
@@ -7003,7 +7003,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/TaskV2"
+            $ref: "#/components/schemas/TaskCommentV2"
     Joyho40GetWorkbenchSummaryV2Success:
       description: getWorkbenchSummaryV2 success.
       headers:
@@ -11307,7 +11307,7 @@ components:
     TaskCompletionModeV2:
       type: string
       enum:
-        - MANUAL
+        - MANUAL_ACTION
         - SOURCE_EVENT
     TaskSourceTypeV2:
       type: string
@@ -11482,7 +11482,7 @@ components:
         evidence:
           type: boolean
       additionalProperties: false
-    FileReferenceV2:
+    DocumentRenderedFileReferenceV2:
       type: object
       required:
         - fileId
@@ -11496,9 +11496,93 @@ components:
         fileId:
           $ref: "#/components/schemas/Uuid"
         resourceType:
-          $ref: "#/components/schemas/FileLinkResourceTypeV2"
+          const: DOCUMENT
         purpose:
-          $ref: "#/components/schemas/FileLinkPurposeV2"
+          const: RENDERED_OUTPUT
+        status:
+          $ref: "#/components/schemas/FileLinkStatusV2"
+        statusHref:
+          type: string
+          pattern: ^/api/v2/files/[0-9a-f-]{36}$
+        downloadIntentHref:
+          type: string
+          pattern: ^/api/v2/files/[0-9a-f-]{36}/download-intents$
+        authorizationMode:
+          const: LIVE_RESOURCE_RESOLVER
+      additionalProperties: false
+    DeliveryMilestoneFileReferenceV2:
+      type: object
+      required:
+        - fileId
+        - resourceType
+        - purpose
+        - status
+        - statusHref
+        - downloadIntentHref
+        - authorizationMode
+      properties:
+        fileId:
+          $ref: "#/components/schemas/Uuid"
+        resourceType:
+          const: DELIVERY
+        purpose:
+          const: MILESTONE_EVIDENCE
+        status:
+          $ref: "#/components/schemas/FileLinkStatusV2"
+        statusHref:
+          type: string
+          pattern: ^/api/v2/files/[0-9a-f-]{36}$
+        downloadIntentHref:
+          type: string
+          pattern: ^/api/v2/files/[0-9a-f-]{36}/download-intents$
+        authorizationMode:
+          const: LIVE_RESOURCE_RESOLVER
+      additionalProperties: false
+    DeliveryExceptionFileReferenceV2:
+      type: object
+      required:
+        - fileId
+        - resourceType
+        - purpose
+        - status
+        - statusHref
+        - downloadIntentHref
+        - authorizationMode
+      properties:
+        fileId:
+          $ref: "#/components/schemas/Uuid"
+        resourceType:
+          const: DELIVERY
+        purpose:
+          const: EXCEPTION_EVIDENCE
+        status:
+          $ref: "#/components/schemas/FileLinkStatusV2"
+        statusHref:
+          type: string
+          pattern: ^/api/v2/files/[0-9a-f-]{36}$
+        downloadIntentHref:
+          type: string
+          pattern: ^/api/v2/files/[0-9a-f-]{36}/download-intents$
+        authorizationMode:
+          const: LIVE_RESOURCE_RESOLVER
+      additionalProperties: false
+    TaskCommentFileReferenceV2:
+      type: object
+      required:
+        - fileId
+        - resourceType
+        - purpose
+        - status
+        - statusHref
+        - downloadIntentHref
+        - authorizationMode
+      properties:
+        fileId:
+          $ref: "#/components/schemas/Uuid"
+        resourceType:
+          const: TASK
+        purpose:
+          const: COMMENT_ATTACHMENT
         status:
           $ref: "#/components/schemas/FileLinkStatusV2"
         statusHref:
@@ -11565,7 +11649,7 @@ components:
           minimum: 0
         file:
           anyOf:
-            - $ref: "#/components/schemas/FileReferenceV2"
+            - $ref: "#/components/schemas/DocumentRenderedFileReferenceV2"
             - type: "null"
         failureCode:
           anyOf:
@@ -11984,7 +12068,7 @@ components:
             - $ref: "#/components/schemas/DateTime"
             - type: "null"
       additionalProperties: false
-    DeliveryEvidenceV2:
+    DeliveryMilestoneEvidenceV2:
       type: object
       required:
         - id
@@ -11995,15 +12079,35 @@ components:
         id:
           $ref: "#/components/schemas/Uuid"
         targetType:
-          type: string
-          enum:
-            - MILESTONE
-            - EXCEPTION
+          const: MILESTONE
         targetId:
           $ref: "#/components/schemas/Uuid"
         file:
-          $ref: "#/components/schemas/FileReferenceV2"
+          $ref: "#/components/schemas/DeliveryMilestoneFileReferenceV2"
       additionalProperties: false
+    DeliveryExceptionEvidenceV2:
+      type: object
+      required:
+        - id
+        - targetType
+        - targetId
+        - file
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        targetType:
+          const: EXCEPTION
+        targetId:
+          $ref: "#/components/schemas/Uuid"
+        file:
+          $ref: "#/components/schemas/DeliveryExceptionFileReferenceV2"
+      additionalProperties: false
+    DeliveryEvidenceV2:
+      oneOf:
+        - $ref: "#/components/schemas/DeliveryMilestoneEvidenceV2"
+        - $ref: "#/components/schemas/DeliveryExceptionEvidenceV2"
+      discriminator:
+        propertyName: targetType
     DeliveryTransitionV2:
       oneOf:
         - type: object
@@ -12274,14 +12378,17 @@ components:
         - assignee
         - dependencies
         - progress
-    TaskDependencyV2:
+    TaskDependencyVisibleV2:
       type: object
       required:
+        - visibility
         - taskId
         - title
         - status
         - blocking
       properties:
+        visibility:
+          const: VISIBLE
         taskId:
           $ref: "#/components/schemas/Uuid"
         title:
@@ -12293,6 +12400,24 @@ components:
         blocking:
           type: boolean
       additionalProperties: false
+    TaskDependencyRedactedV2:
+      type: object
+      required:
+        - visibility
+        - blocking
+      description: Scope-redacted dependency. Identity and task state fields are forbidden rather than nullable.
+      properties:
+        visibility:
+          const: REDACTED
+        blocking:
+          type: boolean
+      additionalProperties: false
+    TaskDependencyV2:
+      oneOf:
+        - $ref: "#/components/schemas/TaskDependencyVisibleV2"
+        - $ref: "#/components/schemas/TaskDependencyRedactedV2"
+      discriminator:
+        propertyName: visibility
     TaskTransitionV2:
       oneOf:
         - type: object
@@ -12439,7 +12564,7 @@ components:
         dependencies:
           type: array
           maxItems: 100
-          description: Complete authoritative dependency set for this task.
+          description: Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking.
           items:
             $ref: "#/components/schemas/TaskDependencyV2"
         commentsCount:
@@ -12488,6 +12613,7 @@ components:
         - author
         - attachments
         - createdAt
+        - version
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -12504,9 +12630,13 @@ components:
           type: array
           maxItems: 20
           items:
-            $ref: "#/components/schemas/FileReferenceV2"
+            $ref: "#/components/schemas/TaskCommentFileReferenceV2"
         createdAt:
           $ref: "#/components/schemas/DateTime"
+        version:
+          type: integer
+          minimum: 1
+          description: Current owning Task aggregate version used by the response ETag.
       additionalProperties: false
     TaskCommentPageV2:
       type: object
@@ -12598,80 +12728,125 @@ components:
           type: string
           pattern: ^/api/v2/tasks/
       additionalProperties: false
+    WorkbenchDocumentBucketV2:
+      type: object
+      required:
+        - count
+        - items
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/WorkbenchDocumentCardV2"
+      additionalProperties: false
+    WorkbenchDeliveryBucketV2:
+      type: object
+      required:
+        - count
+        - items
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/WorkbenchDeliveryCardV2"
+      additionalProperties: false
+    WorkbenchTaskBucketV2:
+      type: object
+      required:
+        - count
+        - items
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/WorkbenchTaskCardV2"
+      additionalProperties: false
+    WorkbenchDocumentsSectionV2:
+      type: object
+      required:
+        - reviewPending
+        - renderFailed
+        - recentlyIssued
+      properties:
+        reviewPending:
+          $ref: "#/components/schemas/WorkbenchDocumentBucketV2"
+        renderFailed:
+          $ref: "#/components/schemas/WorkbenchDocumentBucketV2"
+        recentlyIssued:
+          $ref: "#/components/schemas/WorkbenchDocumentBucketV2"
+      additionalProperties: false
+    WorkbenchDeliveriesSectionV2:
+      type: object
+      required:
+        - blocked
+        - milestonesDue
+        - openExceptions
+      properties:
+        blocked:
+          $ref: "#/components/schemas/WorkbenchDeliveryBucketV2"
+        milestonesDue:
+          $ref: "#/components/schemas/WorkbenchDeliveryBucketV2"
+        openExceptions:
+          $ref: "#/components/schemas/WorkbenchDeliveryBucketV2"
+      additionalProperties: false
+    WorkbenchTasksSectionV2:
+      type: object
+      required:
+        - today
+        - upcoming
+        - overdue
+        - unassigned
+      properties:
+        today:
+          $ref: "#/components/schemas/WorkbenchTaskBucketV2"
+        upcoming:
+          $ref: "#/components/schemas/WorkbenchTaskBucketV2"
+        overdue:
+          $ref: "#/components/schemas/WorkbenchTaskBucketV2"
+        unassigned:
+          $ref: "#/components/schemas/WorkbenchTaskBucketV2"
+      additionalProperties: false
     WorkbenchSummaryV2:
       type: object
       required:
+        - generatedAt
         - asOf
         - timeZone
-      description: Atomic response. A failed section fails the whole request. On success, an unauthorized section is omitted; an authorized empty section is present with empty items and zero counts.
+        - appliedScope
+      description: Atomic response. A failed authorized section fails the whole request. On success, a section is omitted only when its capability is absent; an authorized empty section includes every bucket with count zero and empty items. Every bucket is capped at 20 cards.
       properties:
+        generatedAt:
+          $ref: "#/components/schemas/DateTime"
         asOf:
           $ref: "#/components/schemas/DateTime"
         timeZone:
           type: string
           minLength: 1
           maxLength: 64
+        appliedScope:
+          type: string
+          enum:
+            - OWN
+            - GROUP_SET
+            - ALL_ORG
         documents:
-          type: object
-          required:
-            - pendingReview
-            - renderFailures
-            - items
-          properties:
-            pendingReview:
-              type: integer
-              minimum: 0
-            renderFailures:
-              type: integer
-              minimum: 0
-            items:
-              type: array
-              maxItems: 20
-              items:
-                $ref: "#/components/schemas/WorkbenchDocumentCardV2"
-          additionalProperties: false
+          $ref: "#/components/schemas/WorkbenchDocumentsSectionV2"
         deliveries:
-          type: object
-          required:
-            - blocked
-            - overdue
-            - items
-          properties:
-            blocked:
-              type: integer
-              minimum: 0
-            overdue:
-              type: integer
-              minimum: 0
-            items:
-              type: array
-              maxItems: 20
-              items:
-                $ref: "#/components/schemas/WorkbenchDeliveryCardV2"
-          additionalProperties: false
+          $ref: "#/components/schemas/WorkbenchDeliveriesSectionV2"
         tasks:
-          type: object
-          required:
-            - overdue
-            - dueToday
-            - unassigned
-            - items
-          properties:
-            overdue:
-              type: integer
-              minimum: 0
-            dueToday:
-              type: integer
-              minimum: 0
-            unassigned:
-              type: integer
-              minimum: 0
-            items:
-              type: array
-              maxItems: 20
-              items:
-                $ref: "#/components/schemas/WorkbenchTaskCardV2"
-          additionalProperties: false
+          $ref: "#/components/schemas/WorkbenchTasksSectionV2"
       additionalProperties: false
     OrganizationTreeNodeV2:
       type: object
@@ -12804,7 +12979,7 @@ components:
         page:
           $ref: "#/components/schemas/PageMeta"
       additionalProperties: false
-    GrantableCatalogItemV2:
+    GrantableCatalogAllowedItemV2:
       type: object
       required:
         - id
@@ -12821,16 +12996,39 @@ components:
           minLength: 1
           maxLength: 256
         grantable:
-          type: boolean
+          const: true
         denialReason:
-          anyOf:
-            - type: string
-              enum:
-                - OUTSIDE_ACTOR_SCOPE
-                - SYSTEM_MANAGED
-                - INACTIVE
-            - type: "null"
+          type: "null"
       additionalProperties: false
+    GrantableCatalogDeniedItemV2:
+      type: object
+      required:
+        - id
+        - label
+        - grantable
+        - denialReason
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        label:
+          type: string
+          minLength: 1
+          maxLength: 256
+        grantable:
+          const: false
+        denialReason:
+          type: string
+          enum:
+            - OUTSIDE_ACTOR_SCOPE
+            - SYSTEM_MANAGED
+            - INACTIVE
+      additionalProperties: false
+    GrantableCatalogItemV2:
+      oneOf:
+        - $ref: "#/components/schemas/GrantableCatalogAllowedItemV2"
+        - $ref: "#/components/schemas/GrantableCatalogDeniedItemV2"
     GrantableAccessCatalogV2:
       type: object
       required:
@@ -13203,6 +13401,7 @@ components:
         - priority
         - ownerGroupId
         - completionMode
+      description: Dependency edges are forbidden here and must use addTaskDependencyV2 under task.dependency.
       properties:
         taskType:
           type: string
@@ -13230,7 +13429,7 @@ components:
             - $ref: "#/components/schemas/DateTime"
             - type: "null"
         completionMode:
-          const: MANUAL
+          const: MANUAL_ACTION
       additionalProperties: false
     TaskUpdateRequestV2:
       type: object
@@ -14939,16 +15138,16 @@ components:
                     - href
                   properties:
                     resourceType:
-                      const: TASK
+                      const: TASK_COMMENT
                     resourceId:
                       $ref: "#/components/schemas/Uuid"
                     href:
                       type: string
-                      pattern: ^/api/v2/tasks/[0-9a-f-]{36}$
+                      pattern: ^/api/v2/tasks/[0-9a-f-]{36}/comments/[0-9a-f-]{36}$
                   additionalProperties: false
                 resultHref:
                   type: string
-                  pattern: ^/api/v2/tasks/[0-9a-f-]{36}$
+                  pattern: ^/api/v2/tasks/[0-9a-f-]{36}/comments/[0-9a-f-]{36}$
                 problem:
                   type: "null"
           unevaluatedProperties: false

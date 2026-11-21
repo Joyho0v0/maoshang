@@ -32326,7 +32326,7 @@ export const operations = {
     ],
     "responses": {
       "200": {
-        "schema": "TaskV2",
+        "schema": "TaskCommentV2",
         "contentType": "application/json",
         "headers": {
           "X-Request-ID": {
@@ -33926,7 +33926,7 @@ export type OperationResponseMap = {
   "reassignTaskV2": ContractResponse<components['schemas']["TaskV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
   "addTaskDependencyV2": ContractResponse<components['schemas']["TaskV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
   "removeTaskDependencyV2": ContractResponse<components['schemas']["TaskV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
-  "detachTaskCommentAttachmentV2": ContractResponse<components['schemas']["TaskV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
+  "detachTaskCommentAttachmentV2": ContractResponse<components['schemas']["TaskCommentV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "ETag": string; "Idempotent-Replay"?: "true" }> | ContractResponse<components['schemas']["CommandStatusInProgressV2"], 202, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store"; "Content-Location": "/api/v2/commands/status"; "Retry-After": string; "Idempotent-Replay"?: "true" }>;
   "getWorkbenchSummaryV2": ContractResponse<components['schemas']["WorkbenchSummaryV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store" }>;
   "getCurrentOrganizationTreeV2": ContractResponse<components['schemas']["OrganizationTreeV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store" }>;
   "listOrganizationUsersV2": ContractResponse<components['schemas']["IdentityUserPageV2"], 200, { "X-Request-ID": components['schemas']["Uuid"]; "Cache-Control": "no-store" }>;

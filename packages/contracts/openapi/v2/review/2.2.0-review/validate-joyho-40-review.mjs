@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import SwaggerParser from '@apidevtools/swagger-parser';
 import { parse } from 'yaml';
 import { createV2RuntimeValidator } from './runtime-validator.mjs';
-import { GeneratedV2Client } from './client.mjs';
+import { GeneratedV2Client, operations as generatedOperations } from './client.mjs';
 
 const execFileAsync = promisify(execFile);
 const here = resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -95,23 +95,114 @@ for (const operation of catalog.operations.filter((entry) => (entry.query ?? [])
 assert.deepEqual(source.components.schemas.FileLinkResourceTypeV2.enum, ['DOCUMENT', 'DELIVERY', 'TASK']);
 assert.deepEqual(source.components.schemas.FileLinkPurposeV2.enum, ['RENDERED_OUTPUT', 'MILESTONE_EVIDENCE', 'EXCEPTION_EVIDENCE', 'COMMENT_ATTACHMENT']);
 assert.ok(!sourceBytes.toString('utf8').includes('resource_link'));
+assert.deepEqual([source.components.schemas.DocumentRenderedFileReferenceV2.properties.resourceType.const, source.components.schemas.DocumentRenderedFileReferenceV2.properties.purpose.const], ['DOCUMENT', 'RENDERED_OUTPUT']);
+assert.deepEqual([source.components.schemas.DeliveryMilestoneFileReferenceV2.properties.resourceType.const, source.components.schemas.DeliveryMilestoneFileReferenceV2.properties.purpose.const], ['DELIVERY', 'MILESTONE_EVIDENCE']);
+assert.deepEqual([source.components.schemas.DeliveryExceptionFileReferenceV2.properties.resourceType.const, source.components.schemas.DeliveryExceptionFileReferenceV2.properties.purpose.const], ['DELIVERY', 'EXCEPTION_EVIDENCE']);
+assert.deepEqual([source.components.schemas.TaskCommentFileReferenceV2.properties.resourceType.const, source.components.schemas.TaskCommentFileReferenceV2.properties.purpose.const], ['TASK', 'COMMENT_ATTACHMENT']);
+assert.deepEqual(source.components.schemas.DeliveryEvidenceV2.oneOf.map((branch) => branch.$ref), ['#/components/schemas/DeliveryMilestoneEvidenceV2', '#/components/schemas/DeliveryExceptionEvidenceV2']);
 assert.ok(source.components.schemas.TaskV2.required.includes('completionMode'));
-assert.equal(source.components.schemas.TaskV2.properties.dependencies.description, 'Complete authoritative dependency set for this task.');
+assert.deepEqual(source.components.schemas.TaskCompletionModeV2.enum, ['MANUAL_ACTION', 'SOURCE_EVENT']);
+assert.equal(source.components.schemas.TaskCreateRequestV2.properties.completionMode.const, 'MANUAL_ACTION');
+assert.equal(Object.hasOwn(source.components.schemas.TaskCreateRequestV2.properties, 'dependencyIds'), false, 'createTaskV2 must not bypass task.dependency');
+assert.equal(catalog.operations.find((operation) => operation.operationId === 'createTaskV2').permission, 'task.create');
+assert.deepEqual(source.components.parameters.TaskDueBucketFilter.schema.items.enum, ['OVERDUE', 'TODAY', 'UPCOMING', 'NO_DUE']);
+assert.deepEqual(source.components.schemas.TaskDependencyV2.oneOf.map((branch) => branch.$ref), ['#/components/schemas/TaskDependencyVisibleV2', '#/components/schemas/TaskDependencyRedactedV2']);
+assert.deepEqual(Object.keys(source.components.schemas.TaskDependencyRedactedV2.properties), ['visibility', 'blocking']);
+assert.deepEqual(source.components.schemas.TaskDependencyRedactedV2.required, ['visibility', 'blocking']);
+assert.equal(source.components.schemas.TaskDependencyRedactedV2.additionalProperties, false);
+assert.equal(source.components.schemas.TaskV2.properties.dependencies.description, 'Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking.');
+const detachTaskComment = catalog.operations.find((operation) => operation.operationId === 'detachTaskCommentAttachmentV2');
+assert.deepEqual(detachTaskComment.success, { status: 200, schema: 'TaskCommentV2', kind: 'updated', resourceType: 'TASK_COMMENT', resultHrefPattern: '^/api/v2/tasks/[0-9a-f-]{36}/comments/[0-9a-f-]{36}$' });
+assert.equal(catalog.operations.find((operation) => operation.operationId === 'listTaskActivityV2').success.schema, 'ActivityPageV2');
+assert.equal(generatedOperations.detachTaskCommentAttachmentV2.responses['200'].schema, 'TaskCommentV2');
+assert.equal(generatedOperations.listTaskActivityV2.responses['200'].schema, 'ActivityPageV2');
+assert.deepEqual(catalog.contractSelections.tasks, {
+  completionModes: ['MANUAL_ACTION', 'SOURCE_EVENT'], createCompletionMode: 'MANUAL_ACTION', createDependencyIds: 'FORBIDDEN_USE_addTaskDependencyV2',
+  dueFilter: { name: 'filter[dueBucket]', values: ['OVERDUE', 'TODAY', 'UPCOMING', 'NO_DUE'] }, dependencyVisibility: ['VISIBLE', 'REDACTED'],
+  redactedDependencyFields: ['visibility', 'blocking'], detachCommentResponse: { schema: 'TaskCommentV2', resourceType: 'TASK_COMMENT' }, activityPageSchema: 'ActivityPageV2',
+});
 assert.equal(source.components.schemas.WorkbenchSummaryV2.required.includes('documents'), false, 'Workbench sections must be capability-omittable');
-assert.equal(source.components.schemas.WorkbenchSummaryV2.properties.documents.properties.items.maxItems, 20);
+assert.deepEqual(source.components.schemas.WorkbenchSummaryV2.required, ['generatedAt', 'asOf', 'timeZone', 'appliedScope']);
+assert.deepEqual(Object.keys(source.components.schemas.WorkbenchSummaryV2.properties), ['generatedAt', 'asOf', 'timeZone', 'appliedScope', 'documents', 'deliveries', 'tasks']);
+assert.deepEqual(source.components.schemas.WorkbenchDocumentsSectionV2.required, ['reviewPending', 'renderFailed', 'recentlyIssued']);
+assert.deepEqual(source.components.schemas.WorkbenchDeliveriesSectionV2.required, ['blocked', 'milestonesDue', 'openExceptions']);
+assert.deepEqual(source.components.schemas.WorkbenchTasksSectionV2.required, ['today', 'upcoming', 'overdue', 'unassigned']);
+for (const schemaName of ['WorkbenchDocumentBucketV2', 'WorkbenchDeliveryBucketV2', 'WorkbenchTaskBucketV2']) {
+  assert.deepEqual(source.components.schemas[schemaName].required, ['count', 'items']);
+  assert.equal(source.components.schemas[schemaName].properties.items.maxItems, 20);
+}
+assert.deepEqual(catalog.contractSelections.workbench, {
+  topLevelRequired: ['generatedAt', 'asOf', 'timeZone', 'appliedScope'], optionalSections: ['documents', 'deliveries', 'tasks'],
+  documentBuckets: ['reviewPending', 'renderFailed', 'recentlyIssued'], deliveryBuckets: ['blocked', 'milestonesDue', 'openExceptions'],
+  taskBuckets: ['today', 'upcoming', 'overdue', 'unassigned'], bucketItemLimit: 20, failureMode: 'ATOMIC_PAGE', sectionOmission: 'CAPABILITY_ONLY',
+});
+assert.deepEqual(catalog.contractSelections.files, { documentResponseTuple: ['DOCUMENT', 'RENDERED_OUTPUT'], deliveryResponseTuples: { MILESTONE: 'MILESTONE_EVIDENCE', EXCEPTION: 'EXCEPTION_EVIDENCE' }, taskCommentResponseTuple: ['TASK', 'COMMENT_ATTACHMENT'] });
+assert.deepEqual(Object.keys(source.components.schemas.GrantableAccessCatalogV2.properties).filter((key) => key !== 'managementRoutes'), ['roles', 'groups', 'dataScopes']);
+assert.deepEqual(source.components.schemas.GrantableCatalogItemV2.oneOf.map((branch) => branch.$ref), ['#/components/schemas/GrantableCatalogAllowedItemV2', '#/components/schemas/GrantableCatalogDeniedItemV2']);
+assert.equal(source.components.schemas.GrantableCatalogAllowedItemV2.properties.grantable.const, true);
+assert.deepEqual(source.components.schemas.GrantableCatalogAllowedItemV2.properties.denialReason, { type: 'null' });
+assert.equal(source.components.schemas.GrantableCatalogDeniedItemV2.properties.grantable.const, false);
+assert.ok(source.components.schemas.GrantableCatalogDeniedItemV2.required.includes('denialReason'));
 assert.equal(source.components.schemas.GrantableAccessCatalogV2.properties.managementRoutes.properties.listAuditEvents.const, 'GET /api/v1/audit-events');
+const finePermissionMatrix = {
+  startDeliveryV2: { permission: 'delivery.progress', capability: 'delivery.start' },
+  completeDeliveryMilestoneV2: { permission: 'delivery.progress', capability: 'delivery.completeMilestone' },
+  skipDeliveryMilestoneV2: { permission: 'delivery.progress', capability: 'delivery.skipMilestone' },
+  attachDeliveryEvidenceV2: { permission: 'delivery.evidence', capability: 'delivery.attachEvidence' },
+  detachDeliveryEvidenceV2: { permission: 'delivery.evidence', capability: 'delivery.detachEvidence' },
+  startTaskV2: { permission: 'task.start', capability: 'task.start' },
+  addTaskDependencyV2: { permission: 'task.dependency', capability: 'task.addDependency' },
+  removeTaskDependencyV2: { permission: 'task.dependency', capability: 'task.removeDependency' },
+  getCurrentOrganizationTreeV2: { permission: 'organization.tree.read', capability: null },
+  listOrganizationUsersV2: { permission: 'user.list', capability: null },
+  getGrantableAccessCatalogV2: { permission: 'access.grantable.read', capability: null },
+};
+const forbiddenCoarse = new Set(['delivery.update', 'task.update', 'identity.user.read', 'identity.role.read']);
+for (const [operationId, expectedAuthorization] of Object.entries(finePermissionMatrix)) {
+  const definition = catalog.operations.find((operation) => operation.operationId === operationId);
+  assert.equal(definition.permission, expectedAuthorization.permission, `${operationId} catalog permission drift`);
+  assert.equal(definition.capability ?? null, expectedAuthorization.capability, `${operationId} catalog capability drift`);
+  assert.equal(source.paths[definition.path][definition.method]['x-required-permission'], expectedAuthorization.permission, `${operationId} OpenAPI permission drift`);
+  assert.equal(source.paths[definition.path][definition.method]['x-resource-capability'] ?? null, expectedAuthorization.capability, `${operationId} OpenAPI capability drift`);
+  assert.equal(forbiddenCoarse.has(definition.permission), false, `${operationId} must not use a coarse permission alias`);
+}
+assert.deepEqual(catalog.contractSelections.authorization.finePermissions, ['delivery.progress', 'delivery.evidence', 'task.start', 'task.dependency', 'organization.tree.read', 'user.list', 'access.grantable.read']);
+assert.deepEqual(catalog.contractSelections.authorization.forbiddenCoarseAliases, ['delivery.update', 'task.update', 'identity.user.read', 'identity.role.read']);
+assert.deepEqual(catalog.contractSelections.authorization.defaultRoleGrants, {
+  SUPER_ADMIN: ['delivery.progress', 'delivery.evidence', 'task.start', 'task.dependency', 'organization.tree.read', 'user.list', 'access.grantable.read'],
+  GROUP_LEADER: ['organization.tree.read', 'user.list'], SALES: ['organization.tree.read', 'user.list'], CUSTOM_ROLE_DEFAULT: [],
+});
+assert.equal(catalog.contractSelections.grantableCatalog.roleGrantPermission, 'identity.role.grant');
+assert.equal(catalog.contractSelections.grantableCatalog.scopeGrantPermission, 'identity.scope.grant');
+assert.equal(catalog.contractSelections.grantableCatalog.writeReauthorizationRequired, true);
+assert.deepEqual(catalog.contractSelections.grantableCatalog.collections, ['roles', 'groups', 'dataScopes']);
+assert.equal(catalog.contractSelections.grantableCatalog.rolePermissionSubsetRequired, true);
+assert.equal(catalog.contractSelections.grantableCatalog.scopeContainmentRequired, true);
 
 assert.equal(headerMatrix.sourceSha256, sha256(sourceBytes));
 assert.equal(inventory.sourceSha256, sha256(sourceBytes));
 assert.equal(fixtures._review.sourceSha256, sha256(sourceBytes));
 assert.equal(inventory.routing.fallback, 'FORBIDDEN');
+assert.deepEqual(inventory.contractSelections, catalog.contractSelections);
+assert.deepEqual(inventory.correlation.operationIds, catalog.operations.map((operation) => operation.operationId));
+assert.deepEqual(inventory.correlation.mutationOperationIds, mutations.map((operation) => operation.operationId));
+assert.deepEqual(Object.keys(inventory.operations), catalog.operations.map((operation) => operation.operationId));
 assert.equal(Object.keys(inventory.mutationEffects).length, mutations.length);
+for (const operation of catalog.operations) {
+  const inventoryOperation = inventory.operations[operation.operationId];
+  assert.deepEqual(inventoryOperation, { method: operation.method.toUpperCase(), path: operation.path, requiredPermission: operation.permission, resourceCapability: operation.capability ?? null, responseSchema: operation.success.schema });
+}
+for (const [operationId, expectedAuthorization] of Object.entries(finePermissionMatrix)) {
+  assert.equal(inventory.operations[operationId].requiredPermission, expectedAuthorization.permission, `${operationId} inventory permission drift`);
+  assert.equal(inventory.operations[operationId].resourceCapability, expectedAuthorization.capability, `${operationId} inventory capability drift`);
+}
 for (const operation of mutations) {
   const effect = inventory.mutationEffects[operation.operationId];
   assert.ok(effect, `missing mutation effect ${operation.operationId}`);
   assert.deepEqual(effect.invalidateFamilies, operation.effects);
   assert.equal(effect.refetchFailurePolicy, 'COMMAND_REMAINS_SUCCEEDED');
 }
+assert.deepEqual(inventory.mutationEffects.detachTaskCommentAttachmentV2, { authoritativeStatus: 200, authoritativeSchema: 'TaskCommentV2', resultResourceType: 'TASK_COMMENT', resultHrefPattern: '^/api/v2/tasks/[0-9a-f-]{36}/comments/[0-9a-f-]{36}$', invalidateFamilies: ['tasks:detail', 'tasks:comments', 'tasks:activity', 'files:links', 'audit:events'], refetchFailurePolicy: 'COMMAND_REMAINS_SUCCEEDED' });
 assert.equal(approvedDiff.compatibilityAssertions.existingOperationDeleted, false);
 assert.equal(approvedDiff.compatibilityAssertions.existingOperationRenamed, false);
 assert.equal(approvedDiff.compatibilityAssertions.existingResponseSemanticsChanged, false);
@@ -128,8 +219,15 @@ assert.equal(manifest.reviewBoundary.stage8Status, 'NOT_ACCEPTED');
 assert.equal(manifest.reviewBoundary.runtimeRoutes, 'NOT_IMPLEMENTED');
 
 const validator = createV2RuntimeValidator(document);
+const fixtureIds = [...fixtures.joyho40.positive, ...fixtures.joyho40.negative].map((fixture) => fixture.id);
+assert.equal(new Set(fixtureIds).size, fixtureIds.length, 'JOYHO-40 fixture IDs must be unique');
+const fixtureById = Object.fromEntries([...fixtures.joyho40.positive, ...fixtures.joyho40.negative].map((fixture) => [fixture.id, fixture]));
+for (const id of ['document-file-purpose-mismatch', 'delivery-target-purpose-mismatch', 'task-comment-file-tuple-mismatch', 'task-dependency-redacted-leaks-id', 'task-create-dependency-bypass', 'workbench-capability-omission', 'workbench-authorized-empty-sections', 'grantable-true-with-denial', 'grantable-false-without-denial']) assert.ok(fixtureById[id], `missing exact fixture ${id}`);
 for (const fixture of fixtures.joyho40.positive) assert.equal(validator.validate(fixture.schema, fixture.value), true, `${fixture.schema} positive FIXTURE rejected: ${JSON.stringify(validator.errors)}`);
 for (const fixture of fixtures.joyho40.negative) assert.equal(validator.validate(fixture.schema, fixture.value), false, `${fixture.schema} negative FIXTURE accepted`);
+assert.deepEqual(fixtureById['task-dependency-redacted'].value, { visibility: 'REDACTED', blocking: true });
+assert.deepEqual(Object.keys(fixtureById['workbench-capability-omission'].value), ['generatedAt', 'asOf', 'timeZone', 'appliedScope']);
+assert.deepEqual(Object.keys(fixtureById['workbench-authorized-empty-sections'].value.tasks), ['today', 'upcoming', 'overdue', 'unassigned']);
 let fetchCount = 0;
 const client = new GeneratedV2Client({ validator, fetch: async () => { fetchCount += 1; throw new Error('fetch must not run for invalid input'); } });
 await assert.rejects(client.call('reassignTaskV2', {

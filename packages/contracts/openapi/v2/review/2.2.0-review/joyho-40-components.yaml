@@ -66,7 +66,7 @@ schemas:
   TaskOriginV2: { type: string, enum: [MANUAL, SYSTEM] }
   TaskStatusV2: { type: string, enum: [TODO, IN_PROGRESS, COMPLETED, CANCELLED] }
   TaskPriorityV2: { type: string, enum: [LOW, MEDIUM, HIGH, URGENT] }
-  TaskCompletionModeV2: { type: string, enum: [MANUAL, SOURCE_EVENT] }
+  TaskCompletionModeV2: { type: string, enum: [MANUAL_ACTION, SOURCE_EVENT] }
   TaskSourceTypeV2: { type: string, enum: [DOCUMENT, DELIVERY, ORDER, INVENTORY, PAYMENT, CUSTOMER, SYSTEM] }
   TaskSortV2: { type: string, enum: ['dueAt,id', '-dueAt,-id', '-updatedAt,-id', 'updatedAt,id', '-priority,-id', 'priority,id'], default: 'dueAt,id' }
   IdentityUserStatusV2: { type: string, enum: [ACTIVE, DISABLED, INVITED] }
@@ -111,13 +111,49 @@ schemas:
     required: [reason, note, evidence]
     properties: { reason: { type: boolean }, note: { type: boolean }, evidence: { type: boolean } }
     additionalProperties: false
-  FileReferenceV2:
+  DocumentRenderedFileReferenceV2:
     type: object
     required: [fileId, resourceType, purpose, status, statusHref, downloadIntentHref, authorizationMode]
     properties:
       fileId: { $ref: '#/components/schemas/Uuid' }
-      resourceType: { $ref: '#/components/schemas/FileLinkResourceTypeV2' }
-      purpose: { $ref: '#/components/schemas/FileLinkPurposeV2' }
+      resourceType: { const: DOCUMENT }
+      purpose: { const: RENDERED_OUTPUT }
+      status: { $ref: '#/components/schemas/FileLinkStatusV2' }
+      statusHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}$' }
+      downloadIntentHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}/download-intents$' }
+      authorizationMode: { const: LIVE_RESOURCE_RESOLVER }
+    additionalProperties: false
+  DeliveryMilestoneFileReferenceV2:
+    type: object
+    required: [fileId, resourceType, purpose, status, statusHref, downloadIntentHref, authorizationMode]
+    properties:
+      fileId: { $ref: '#/components/schemas/Uuid' }
+      resourceType: { const: DELIVERY }
+      purpose: { const: MILESTONE_EVIDENCE }
+      status: { $ref: '#/components/schemas/FileLinkStatusV2' }
+      statusHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}$' }
+      downloadIntentHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}/download-intents$' }
+      authorizationMode: { const: LIVE_RESOURCE_RESOLVER }
+    additionalProperties: false
+  DeliveryExceptionFileReferenceV2:
+    type: object
+    required: [fileId, resourceType, purpose, status, statusHref, downloadIntentHref, authorizationMode]
+    properties:
+      fileId: { $ref: '#/components/schemas/Uuid' }
+      resourceType: { const: DELIVERY }
+      purpose: { const: EXCEPTION_EVIDENCE }
+      status: { $ref: '#/components/schemas/FileLinkStatusV2' }
+      statusHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}$' }
+      downloadIntentHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}/download-intents$' }
+      authorizationMode: { const: LIVE_RESOURCE_RESOLVER }
+    additionalProperties: false
+  TaskCommentFileReferenceV2:
+    type: object
+    required: [fileId, resourceType, purpose, status, statusHref, downloadIntentHref, authorizationMode]
+    properties:
+      fileId: { $ref: '#/components/schemas/Uuid' }
+      resourceType: { const: TASK }
+      purpose: { const: COMMENT_ATTACHMENT }
       status: { $ref: '#/components/schemas/FileLinkStatusV2' }
       statusHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}$' }
       downloadIntentHref: { type: string, pattern: '^/api/v2/files/[0-9a-f-]{36}/download-intents$' }
@@ -136,7 +172,7 @@ schemas:
     properties:
       status: { $ref: '#/components/schemas/DocumentRenderStatusV2' }
       attemptNo: { type: integer, minimum: 0 }
-      file: { anyOf: [{ $ref: '#/components/schemas/FileReferenceV2' }, { type: 'null' }] }
+      file: { anyOf: [{ $ref: '#/components/schemas/DocumentRenderedFileReferenceV2' }, { type: 'null' }] }
       failureCode: { anyOf: [{ type: string, enum: [TEMPLATE_UNAVAILABLE, RENDER_FAILED, FILE_SCAN_FAILED, DEPENDENCY_UNAVAILABLE] }, { type: 'null' }] }
     additionalProperties: false
   DocumentTransitionV2:
@@ -205,11 +241,19 @@ schemas:
     required: [id, category, severity, summary, details, status, resolution, openedAt, resolvedAt]
     properties: { id: { $ref: '#/components/schemas/Uuid' }, category: { type: string, enum: [DELAY, DAMAGE, CUSTOMS, DOCUMENTATION, CARRIER, OTHER] }, severity: { $ref: '#/components/schemas/DeliveryExceptionSeverityV2' }, summary: { type: string, minLength: 1, maxLength: 256 }, details: { anyOf: [{ type: string, minLength: 1, maxLength: 4096 }, { type: 'null' }] }, status: { type: string, enum: [OPEN, RESOLVED] }, resolution: { anyOf: [{ type: string, minLength: 1, maxLength: 2048 }, { type: 'null' }] }, openedAt: { $ref: '#/components/schemas/DateTime' }, resolvedAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] } }
     additionalProperties: false
-  DeliveryEvidenceV2:
+  DeliveryMilestoneEvidenceV2:
     type: object
     required: [id, targetType, targetId, file]
-    properties: { id: { $ref: '#/components/schemas/Uuid' }, targetType: { type: string, enum: [MILESTONE, EXCEPTION] }, targetId: { $ref: '#/components/schemas/Uuid' }, file: { $ref: '#/components/schemas/FileReferenceV2' } }
+    properties: { id: { $ref: '#/components/schemas/Uuid' }, targetType: { const: MILESTONE }, targetId: { $ref: '#/components/schemas/Uuid' }, file: { $ref: '#/components/schemas/DeliveryMilestoneFileReferenceV2' } }
     additionalProperties: false
+  DeliveryExceptionEvidenceV2:
+    type: object
+    required: [id, targetType, targetId, file]
+    properties: { id: { $ref: '#/components/schemas/Uuid' }, targetType: { const: EXCEPTION }, targetId: { $ref: '#/components/schemas/Uuid' }, file: { $ref: '#/components/schemas/DeliveryExceptionFileReferenceV2' } }
+    additionalProperties: false
+  DeliveryEvidenceV2:
+    oneOf: [{ $ref: '#/components/schemas/DeliveryMilestoneEvidenceV2' }, { $ref: '#/components/schemas/DeliveryExceptionEvidenceV2' }]
+    discriminator: { propertyName: targetType }
   DeliveryTransitionV2:
     oneOf:
       - { type: object, required: [action, operationId, targetStatus, targetMilestone, requirements], properties: { action: { const: START }, operationId: { const: startDeliveryV2 }, targetStatus: { const: IN_PROGRESS }, targetMilestone: { type: 'null' }, requirements: { $ref: '#/components/schemas/TransitionRequirementsV2' } }, additionalProperties: false }
@@ -244,11 +288,20 @@ schemas:
 
   TaskCapabilityV2: { type: string, enum: [task.update, task.start, task.complete, task.cancel, task.reopen, task.reassign, task.addDependency, task.removeDependency, task.comment, task.detachCommentAttachment, task.readActivity] }
   TaskReadonlyFieldV2: { type: string, enum: [title, description, taskType, source, ownerGroup, dueAt, priority, assignee, dependencies, progress] }
-  TaskDependencyV2:
+  TaskDependencyVisibleV2:
     type: object
-    required: [taskId, title, status, blocking]
-    properties: { taskId: { $ref: '#/components/schemas/Uuid' }, title: { type: string, minLength: 1, maxLength: 256 }, status: { $ref: '#/components/schemas/TaskStatusV2' }, blocking: { type: boolean } }
+    required: [visibility, taskId, title, status, blocking]
+    properties: { visibility: { const: VISIBLE }, taskId: { $ref: '#/components/schemas/Uuid' }, title: { type: string, minLength: 1, maxLength: 256 }, status: { $ref: '#/components/schemas/TaskStatusV2' }, blocking: { type: boolean } }
     additionalProperties: false
+  TaskDependencyRedactedV2:
+    type: object
+    required: [visibility, blocking]
+    description: Scope-redacted dependency. Identity and task state fields are forbidden rather than nullable.
+    properties: { visibility: { const: REDACTED }, blocking: { type: boolean } }
+    additionalProperties: false
+  TaskDependencyV2:
+    oneOf: [{ $ref: '#/components/schemas/TaskDependencyVisibleV2' }, { $ref: '#/components/schemas/TaskDependencyRedactedV2' }]
+    discriminator: { propertyName: visibility }
   TaskTransitionV2:
     oneOf:
       - { type: object, required: [action, operationId, targetStatus, requirements], properties: { action: { const: START }, operationId: { const: startTaskV2 }, targetStatus: { const: IN_PROGRESS }, requirements: { $ref: '#/components/schemas/TransitionRequirementsV2' } }, additionalProperties: false }
@@ -275,7 +328,7 @@ schemas:
       ownerGroup: { $ref: '#/components/schemas/ScopedPrincipalV2' }
       dueAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }
       timeZone: { type: string, minLength: 1, maxLength: 64 }
-      dependencies: { type: array, maxItems: 100, description: Complete authoritative dependency set for this task., items: { $ref: '#/components/schemas/TaskDependencyV2' } }
+      dependencies: { type: array, maxItems: 100, description: Complete authoritative dependency set; out-of-scope targets remain as REDACTED placeholders that expose only visibility and blocking., items: { $ref: '#/components/schemas/TaskDependencyV2' } }
       commentsCount: { type: integer, minimum: 0 }
       capabilities: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/TaskCapabilityV2' } }
       allowedTransitions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/TaskTransitionV2' } }
@@ -286,24 +339,44 @@ schemas:
   TaskPageV2: { type: object, required: [data, page], properties: { data: { type: array, items: { $ref: '#/components/schemas/TaskV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }, additionalProperties: false }
   TaskCommentV2:
     type: object
-    required: [id, taskId, body, author, attachments, createdAt]
-    properties: { id: { $ref: '#/components/schemas/Uuid' }, taskId: { $ref: '#/components/schemas/Uuid' }, body: { type: string, minLength: 1, maxLength: 10000, pattern: '.*\S.*' }, author: { $ref: '#/components/schemas/ScopedPrincipalV2' }, attachments: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/FileReferenceV2' } }, createdAt: { $ref: '#/components/schemas/DateTime' } }
+    required: [id, taskId, body, author, attachments, createdAt, version]
+    properties: { id: { $ref: '#/components/schemas/Uuid' }, taskId: { $ref: '#/components/schemas/Uuid' }, body: { type: string, minLength: 1, maxLength: 10000, pattern: '.*\S.*' }, author: { $ref: '#/components/schemas/ScopedPrincipalV2' }, attachments: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TaskCommentFileReferenceV2' } }, createdAt: { $ref: '#/components/schemas/DateTime' }, version: { type: integer, minimum: 1, description: Current owning Task aggregate version used by the response ETag. } }
     additionalProperties: false
   TaskCommentPageV2: { type: object, required: [data, page], properties: { data: { type: array, items: { $ref: '#/components/schemas/TaskCommentV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }, additionalProperties: false }
 
   WorkbenchDocumentCardV2: { type: object, required: [id, type, status, title, updatedAt, href], properties: { id: { $ref: '#/components/schemas/Uuid' }, type: { $ref: '#/components/schemas/DocumentTypeV2' }, status: { $ref: '#/components/schemas/DocumentStatusV2' }, title: { type: string, minLength: 1, maxLength: 256 }, updatedAt: { $ref: '#/components/schemas/DateTime' }, href: { type: string, pattern: '^/api/v2/documents/' } }, additionalProperties: false }
   WorkbenchDeliveryCardV2: { type: object, required: [id, status, milestone, plannedAt, href], properties: { id: { $ref: '#/components/schemas/Uuid' }, status: { $ref: '#/components/schemas/DeliveryStatusV2' }, milestone: { $ref: '#/components/schemas/DeliveryMilestoneCodeV2' }, plannedAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, href: { type: string, pattern: '^/api/v2/deliveries/' } }, additionalProperties: false }
   WorkbenchTaskCardV2: { type: object, required: [id, status, priority, title, dueAt, href], properties: { id: { $ref: '#/components/schemas/Uuid' }, status: { $ref: '#/components/schemas/TaskStatusV2' }, priority: { $ref: '#/components/schemas/TaskPriorityV2' }, title: { type: string, minLength: 1, maxLength: 256 }, dueAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, href: { type: string, pattern: '^/api/v2/tasks/' } }, additionalProperties: false }
+  WorkbenchDocumentBucketV2: { type: object, required: [count, items], properties: { count: { type: integer, minimum: 0 }, items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WorkbenchDocumentCardV2' } } }, additionalProperties: false }
+  WorkbenchDeliveryBucketV2: { type: object, required: [count, items], properties: { count: { type: integer, minimum: 0 }, items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WorkbenchDeliveryCardV2' } } }, additionalProperties: false }
+  WorkbenchTaskBucketV2: { type: object, required: [count, items], properties: { count: { type: integer, minimum: 0 }, items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WorkbenchTaskCardV2' } } }, additionalProperties: false }
+  WorkbenchDocumentsSectionV2:
+    type: object
+    required: [reviewPending, renderFailed, recentlyIssued]
+    properties: { reviewPending: { $ref: '#/components/schemas/WorkbenchDocumentBucketV2' }, renderFailed: { $ref: '#/components/schemas/WorkbenchDocumentBucketV2' }, recentlyIssued: { $ref: '#/components/schemas/WorkbenchDocumentBucketV2' } }
+    additionalProperties: false
+  WorkbenchDeliveriesSectionV2:
+    type: object
+    required: [blocked, milestonesDue, openExceptions]
+    properties: { blocked: { $ref: '#/components/schemas/WorkbenchDeliveryBucketV2' }, milestonesDue: { $ref: '#/components/schemas/WorkbenchDeliveryBucketV2' }, openExceptions: { $ref: '#/components/schemas/WorkbenchDeliveryBucketV2' } }
+    additionalProperties: false
+  WorkbenchTasksSectionV2:
+    type: object
+    required: [today, upcoming, overdue, unassigned]
+    properties: { today: { $ref: '#/components/schemas/WorkbenchTaskBucketV2' }, upcoming: { $ref: '#/components/schemas/WorkbenchTaskBucketV2' }, overdue: { $ref: '#/components/schemas/WorkbenchTaskBucketV2' }, unassigned: { $ref: '#/components/schemas/WorkbenchTaskBucketV2' } }
+    additionalProperties: false
   WorkbenchSummaryV2:
     type: object
-    required: [asOf, timeZone]
-    description: Atomic response. A failed section fails the whole request. On success, an unauthorized section is omitted; an authorized empty section is present with empty items and zero counts.
+    required: [generatedAt, asOf, timeZone, appliedScope]
+    description: Atomic response. A failed authorized section fails the whole request. On success, a section is omitted only when its capability is absent; an authorized empty section includes every bucket with count zero and empty items. Every bucket is capped at 20 cards.
     properties:
+      generatedAt: { $ref: '#/components/schemas/DateTime' }
       asOf: { $ref: '#/components/schemas/DateTime' }
       timeZone: { type: string, minLength: 1, maxLength: 64 }
-      documents: { type: object, required: [pendingReview, renderFailures, items], properties: { pendingReview: { type: integer, minimum: 0 }, renderFailures: { type: integer, minimum: 0 }, items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WorkbenchDocumentCardV2' } } }, additionalProperties: false }
-      deliveries: { type: object, required: [blocked, overdue, items], properties: { blocked: { type: integer, minimum: 0 }, overdue: { type: integer, minimum: 0 }, items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WorkbenchDeliveryCardV2' } } }, additionalProperties: false }
-      tasks: { type: object, required: [overdue, dueToday, unassigned, items], properties: { overdue: { type: integer, minimum: 0 }, dueToday: { type: integer, minimum: 0 }, unassigned: { type: integer, minimum: 0 }, items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WorkbenchTaskCardV2' } } }, additionalProperties: false }
+      appliedScope: { type: string, enum: [OWN, GROUP_SET, ALL_ORG] }
+      documents: { $ref: '#/components/schemas/WorkbenchDocumentsSectionV2' }
+      deliveries: { $ref: '#/components/schemas/WorkbenchDeliveriesSectionV2' }
+      tasks: { $ref: '#/components/schemas/WorkbenchTasksSectionV2' }
     additionalProperties: false
 
   OrganizationTreeNodeV2:
@@ -329,11 +402,18 @@ schemas:
       updatedAt: { $ref: '#/components/schemas/DateTime' }
     additionalProperties: false
   IdentityUserPageV2: { type: object, required: [data, page], properties: { data: { type: array, items: { $ref: '#/components/schemas/IdentityUserV2' } }, page: { $ref: '#/components/schemas/PageMeta' } }, additionalProperties: false }
-  GrantableCatalogItemV2:
+  GrantableCatalogAllowedItemV2:
     type: object
     required: [id, label, grantable, denialReason]
-    properties: { id: { type: string, minLength: 1, maxLength: 128 }, label: { type: string, minLength: 1, maxLength: 256 }, grantable: { type: boolean }, denialReason: { anyOf: [{ type: string, enum: [OUTSIDE_ACTOR_SCOPE, SYSTEM_MANAGED, INACTIVE] }, { type: 'null' }] } }
+    properties: { id: { type: string, minLength: 1, maxLength: 128 }, label: { type: string, minLength: 1, maxLength: 256 }, grantable: { const: true }, denialReason: { type: 'null' } }
     additionalProperties: false
+  GrantableCatalogDeniedItemV2:
+    type: object
+    required: [id, label, grantable, denialReason]
+    properties: { id: { type: string, minLength: 1, maxLength: 128 }, label: { type: string, minLength: 1, maxLength: 256 }, grantable: { const: false }, denialReason: { type: string, enum: [OUTSIDE_ACTOR_SCOPE, SYSTEM_MANAGED, INACTIVE] } }
+    additionalProperties: false
+  GrantableCatalogItemV2:
+    oneOf: [{ $ref: '#/components/schemas/GrantableCatalogAllowedItemV2' }, { $ref: '#/components/schemas/GrantableCatalogDeniedItemV2' }]
   GrantableAccessCatalogV2:
     type: object
     required: [roles, groups, dataScopes, managementRoutes]
@@ -373,7 +453,7 @@ schemas:
       - { type: object, required: [targetType, targetId, purpose, fileId], properties: { targetType: { const: MILESTONE }, targetId: { $ref: '#/components/schemas/Uuid' }, purpose: { const: MILESTONE_EVIDENCE }, fileId: { $ref: '#/components/schemas/Uuid' } }, additionalProperties: false }
       - { type: object, required: [targetType, targetId, purpose, fileId], properties: { targetType: { const: EXCEPTION }, targetId: { $ref: '#/components/schemas/Uuid' }, purpose: { const: EXCEPTION_EVIDENCE }, fileId: { $ref: '#/components/schemas/Uuid' } }, additionalProperties: false }
     discriminator: { propertyName: targetType }
-  TaskCreateRequestV2: { type: object, required: [taskType, title, priority, ownerGroupId, completionMode], properties: { taskType: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Z][A-Z0-9_]*$' }, title: { type: string, minLength: 1, maxLength: 256 }, description: { type: string, minLength: 1, maxLength: 4096 }, priority: { $ref: '#/components/schemas/TaskPriorityV2' }, ownerGroupId: { $ref: '#/components/schemas/Uuid' }, assigneeUserId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, dueAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, completionMode: { const: MANUAL } }, additionalProperties: false }
+  TaskCreateRequestV2: { type: object, required: [taskType, title, priority, ownerGroupId, completionMode], description: Dependency edges are forbidden here and must use addTaskDependencyV2 under task.dependency., properties: { taskType: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Z][A-Z0-9_]*$' }, title: { type: string, minLength: 1, maxLength: 256 }, description: { type: string, minLength: 1, maxLength: 4096 }, priority: { $ref: '#/components/schemas/TaskPriorityV2' }, ownerGroupId: { $ref: '#/components/schemas/Uuid' }, assigneeUserId: { anyOf: [{ $ref: '#/components/schemas/Uuid' }, { type: 'null' }] }, dueAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, completionMode: { const: MANUAL_ACTION } }, additionalProperties: false }
   TaskUpdateRequestV2: { type: object, minProperties: 1, properties: { title: { type: string, minLength: 1, maxLength: 256 }, description: { anyOf: [{ type: string, minLength: 1, maxLength: 4096 }, { type: 'null' }] }, priority: { $ref: '#/components/schemas/TaskPriorityV2' }, dueAt: { anyOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }, progress: { type: integer, minimum: 0, maximum: 99 } }, additionalProperties: false }
   TaskCompleteRequestV2: { type: object, properties: { note: { type: string, minLength: 1, maxLength: 2048, pattern: '.*\S.*' } }, additionalProperties: false }
   TaskDependencyAddRequestV2: { type: object, required: [dependsOnTaskId], properties: { dependsOnTaskId: { $ref: '#/components/schemas/Uuid' } }, additionalProperties: false }
