@@ -6,13 +6,19 @@ import { DOMAIN_API_KEY, type DomainApi } from '../core/domain-api';
 import { createFixtureInventoryApi, type InventoryFixtureScenario } from '../core/inventory-fixtures';
 import { createProductionInventoryApi, INVENTORY_API_KEY, type InventoryReceivablesApi } from '../core/inventory-api';
 import type { SessionRuntime } from '../core/session-runtime';
+import { resolveFixtureCapabilities } from './fixture-capabilities';
 
 const api = inject<DomainApi>(DOMAIN_API_KEY);
 const sessionRuntime = inject<SessionRuntime>('session-runtime');
 const fixtureActor = inventoryFixtureActor();
+const fixtureCapabilities = import.meta.env.MODE === 'production' ? undefined : resolveFixtureCapabilities(globalThis.location.search);
 const inventoryApi = import.meta.env.MODE === 'production'
   ? createProductionInventoryApi(requireSessionRuntime(sessionRuntime))
-  : createFixtureInventoryApi({ scenario: inventoryFixtureScenario(), ...(fixtureActor === undefined ? {} : { actor: fixtureActor }) });
+  : createFixtureInventoryApi({
+    scenario: inventoryFixtureScenario(),
+    ...(fixtureActor === undefined ? {} : { actor: fixtureActor }),
+    ...(fixtureCapabilities === undefined ? {} : { capabilities: fixtureCapabilities }),
+  });
 provide<InventoryReceivablesApi>(INVENTORY_API_KEY, inventoryApi);
 function canNavigate(capability: string): boolean {
   return api?.capabilities === undefined || api.capabilities.includes(capability);
