@@ -1,0 +1,69 @@
+- generic [ref=f8e3]:
+  - link "跳到主要内容" [ref=f8e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=f8e5]:
+    - complementary [ref=f8e6]:
+      - generic [ref=f8e7]:
+        - generic [aria-hidden] [ref=f8e8]: A
+        - generic [ref=f8e9]:
+          - strong [ref=f8e10]: Autoflow
+          - generic [ref=f8e11]: 出口业务工作台
+      - navigation "主导航" [ref=f8e12]:
+        - paragraph [ref=f8e13]: 工作区
+        - generic [ref=f8e14]:
+          - link "工作台" [ref=f8e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=f8e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=f8e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=f8e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=f8e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=f8e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=f8e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=f8e22] [cursor=pointer]:
+            - /url: /loading
+      - generic [ref=f8e23]: 契约接入准备中
+    - generic [ref=f8e26]:
+      - banner [ref=f8e27]:
+        - generic [ref=f8e28]:
+          - paragraph [ref=f8e29]: Autoflow CRM · Stage 2
+          - paragraph [ref=f8e30]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=f8e31]:
+          - generic [ref=f8e32]: 试
+          - generic [ref=f8e33]: 演示工作区
+      - main [ref=f8e34]:
+        - generic [ref=f8e35]:
+          - generic [ref=f8e36]:
+            - generic [ref=f8e37]:
+              - paragraph [ref=f8e38]: 库存与现场事实
+              - heading "库存" [level=1] [ref=f8e39]
+              - paragraph [ref=f8e40]: 余额、流水、预留和现场观察各自对应冻结 v2 endpoint；数量保持六位小数字符串，不从客户端推算业务余额。
+            - generic [ref=f8e41]:
+              - link "登记入库" [ref=f8e42] [cursor=pointer]:
+                - /url: /inventory/operations/new/receipt
+              - link "新增观察" [ref=f8e43] [cursor=pointer]:
+                - /url: /inventory/observations/new
+          - tablist "库存资源类型" [ref=f8e44]:
+            - tab "余额" [selected] [ref=f8e45] [cursor=pointer]
+            - tab "流水" [ref=f8e46] [cursor=pointer]
+            - tab "预留" [ref=f8e47] [cursor=pointer]
+            - tab "观察" [ref=f8e48] [cursor=pointer]
+          - region "库存列表筛选" [ref=f8e49]:
+            - generic [ref=f8e50]: SKU
+            - textbox "SKU" [ref=f8e51]:
+              - /placeholder: UUID
+            - generic [ref=f8e52]: 地点
+            - textbox "地点" [ref=f8e53]:
+              - /placeholder: UUID
+          - status [ref=f8e54]: 业务服务暂时不可用。
+          - alert [ref=f8e55]:
+            - generic [ref=f8e57]:
+              - paragraph [ref=f8e58]: 连接中断
+              - heading "业务服务暂时不可用" [level=2] [ref=f8e59]
+              - paragraph [ref=f8e60]: 请确认网络连接后重试；当前页面没有把 fixture 成功当作真实联调。
+              - button "重新加载" [ref=f8e61] [cursor=pointer]

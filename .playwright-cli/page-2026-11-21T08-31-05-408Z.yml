@@ -1,0 +1,69 @@
+- generic [ref=f6e3]:
+  - link "跳到主要内容" [ref=f6e4] [cursor=pointer]:
+    - /url: "#main-content"
+  - generic [ref=f6e5]:
+    - complementary [ref=f6e6]:
+      - generic [ref=f6e7]:
+        - generic [aria-hidden] [ref=f6e8]: A
+        - generic [ref=f6e9]:
+          - strong [ref=f6e10]: Autoflow
+          - generic [ref=f6e11]: 出口业务工作台
+      - navigation "主导航" [ref=f6e12]:
+        - paragraph [ref=f6e13]: 工作区
+        - generic [ref=f6e14]:
+          - link "工作台" [ref=f6e15] [cursor=pointer]:
+            - /url: /workspace
+          - link "客户" [ref=f6e16] [cursor=pointer]:
+            - /url: /customers
+          - link "商品目录" [ref=f6e17] [cursor=pointer]:
+            - /url: /catalog
+          - link "订单" [ref=f6e18] [cursor=pointer]:
+            - /url: /orders
+          - link "库存" [ref=f6e19] [cursor=pointer]:
+            - /url: /inventory?tab=balances
+          - link "收款" [ref=f6e20] [cursor=pointer]:
+            - /url: /payments
+          - link "待办中心" [ref=f6e21] [cursor=pointer]:
+            - /url: /empty
+          - link "同步状态" [ref=f6e22] [cursor=pointer]:
+            - /url: /loading
+      - generic [ref=f6e23]: 契约接入准备中
+    - generic [ref=f6e26]:
+      - banner [ref=f6e27]:
+        - generic [ref=f6e28]:
+          - paragraph [ref=f6e29]: Autoflow CRM · Stage 2
+          - paragraph [ref=f6e30]: 把每一次跟进，留在同一条业务线上
+        - generic "当前身份" [ref=f6e31]:
+          - generic [ref=f6e32]: 试
+          - generic [ref=f6e33]: 演示工作区
+      - main [ref=f6e34]:
+        - generic [ref=f6e35]:
+          - generic [ref=f6e36]:
+            - generic [ref=f6e37]:
+              - paragraph [ref=f6e38]: 库存与现场事实
+              - heading "库存" [level=1] [ref=f6e39]
+              - paragraph [ref=f6e40]: 余额、流水、预留和现场观察各自对应冻结 v2 endpoint；数量保持六位小数字符串，不从客户端推算业务余额。
+            - generic [ref=f6e41]:
+              - link "登记入库" [ref=f6e42] [cursor=pointer]:
+                - /url: /inventory/operations/new/receipt
+              - link "新增观察" [ref=f6e43] [cursor=pointer]:
+                - /url: /inventory/observations/new
+          - tablist "库存资源类型" [ref=f6e44]:
+            - tab "余额" [selected] [ref=f6e45] [cursor=pointer]
+            - tab "流水" [ref=f6e46] [cursor=pointer]
+            - tab "预留" [ref=f6e47] [cursor=pointer]
+            - tab "观察" [ref=f6e48] [cursor=pointer]
+          - region "库存列表筛选" [ref=f6e49]:
+            - generic [ref=f6e50]: SKU
+            - textbox "SKU" [ref=f6e51]:
+              - /placeholder: UUID
+            - generic [ref=f6e52]: 地点
+            - textbox "地点" [ref=f6e53]:
+              - /placeholder: UUID
+          - status [ref=f6e54]: 资源不存在或不可见。
+          - alert [ref=f6e55]:
+            - generic [ref=f6e57]:
+              - paragraph [ref=f6e58]: 访问受限
+              - heading "当前身份无权访问" [level=2] [ref=f6e59]
+              - paragraph [ref=f6e60]: 服务端没有授予这项业务范围，页面不会通过旁路请求补齐字段。
+              - button "重新加载" [ref=f6e61] [cursor=pointer]
