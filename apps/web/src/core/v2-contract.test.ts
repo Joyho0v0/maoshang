@@ -18,6 +18,7 @@ describe('v2 request boundary', () => {
       method: 'GET',
       href: '/api/v2/inventory/balances?filter%5BskuId%5D=00000000-0000-4000-8000-000000000001&filter%5BlocationId%5D=00000000-0000-4000-8000-000000000002&filter%5BbelowThreshold%5D=true&sort=-updatedAt%2C-id&page%5Bafter%5D=opaque-cursor&page%5Bsize%5D=20',
       operationId: 'listInventoryBalancesV2',
+      requiresCsrf: false,
     });
   });
 
@@ -33,6 +34,7 @@ describe('v2 request boundary', () => {
       method: 'POST',
       href: '/api/v2/payments',
       operationId: 'createPaymentV2',
+      requiresCsrf: true,
       body: {
         orderId: '00000000-0000-4000-8000-000000000001',
         paymentType: 'DEPOSIT',

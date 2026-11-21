@@ -1,5 +1,12 @@
 import { createLazyGeneratedContractAdapter } from './lazy-adapter';
 
+const v2Boundary = vi.hoisted(() => ({ loaded: false }));
+
+vi.mock('./v2-runtime-adapter', () => {
+  v2Boundary.loaded = true;
+  return { requestV2: vi.fn() };
+});
+
 describe('lazy generated adapter', () => {
   it('loads the generated production adapter on first API use', async () => {
     const fetcher = vi.fn().mockResolvedValue(
@@ -16,5 +23,6 @@ describe('lazy generated adapter', () => {
 
     await expect(adapter.rotateCsrf()).resolves.toEqual({ csrfToken: 'c'.repeat(32) });
     expect(fetcher).toHaveBeenCalledOnce();
+    expect(v2Boundary.loaded).toBe(false);
   });
 });

@@ -17,11 +17,15 @@ const quantity = ref(kind.value === 'adjustment' ? '-1.000000' : '1.000000');
 const note = ref('');
 const reasonCode = ref<'STOCK_COUNT_CORRECTION' | 'DAMAGE' | 'LOSS' | 'FOUND' | 'DATA_CORRECTION'>('STOCK_COUNT_CORRECTION');
 const submitting = ref(false);
+const receiptId = ref('');
 const problem = ref<ReturnType<typeof toDomainApiError>['problem']>();
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const positiveQuantityPattern = /^(?=.*[1-9])(?:0|[1-9]\d{0,11})\.\d{6}$/;
+const signedQuantityPattern = /^(?=.*[1-9])-?(?:0|[1-9]\d{0,11})\.\d{6}$/;
 const errors = computed(() => [
-  ...(skuId.value.trim() ? [] : [{ field: 'operation-sku', message: '请填写 SKU UUID。' }]),
-  ...(locationId.value.trim() ? [] : [{ field: 'operation-location', message: '请填写地点 UUID。' }]),
-  ...(/^-?(?:0|[1-9]\d*)\.\d{6}$/.test(quantity.value) && quantity.value !== '0.000000' && quantity.value !== '-0.000000' ? [] : [{ field: 'operation-quantity', message: '数量必须是非零的六位小数字符串。' }]),
+  ...(uuidPattern.test(skuId.value.trim()) ? [] : [{ field: 'operation-sku', message: '请填写有效的 SKU UUID。' }]),
+  ...(uuidPattern.test(locationId.value.trim()) ? [] : [{ field: 'operation-location', message: '请填写有效的地点 UUID。' }]),
+  ...((kind.value === 'adjustment' ? signedQuantityPattern : positiveQuantityPattern).test(quantity.value) ? [] : [{ field: 'operation-quantity', message: kind.value === 'adjustment' ? '调整必须是非零的有符号六位小数字符串。' : '数量必须是正的六位小数字符串。' }]),
   ...(kind.value === 'adjustment' && note.value.trim() ? [] : kind.value === 'adjustment' ? [{ field: 'operation-note', message: '调整必须填写原因说明。' }] : []),
 ]);
 async function submit(): Promise<void> {
@@ -35,7 +39,7 @@ async function submit(): Promise<void> {
         : await api.createAdjustment({ action: 'ADJUSTMENT', reasonCode: reasonCode.value, note: note.value.trim(), lines: [{ skuId: skuId.value.trim(), locationId: locationId.value.trim(), quantityDelta: quantity.value }] });
     const resolved = await resolveV2Mutation(result);
     if (api.capabilities?.includes('inventory.read') !== false) await router.push(`/inventory/operations/${resolved.data.id}`);
-    else await router.push({ path: '/inventory', query: { receipt: resolved.data.id } });
+    else receiptId.value = resolved.data.id;
   } catch (error) { problem.value = toDomainApiError(error).problem; } finally { submitting.value = false; }
 }
 </script>
@@ -51,6 +55,13 @@ async function submit(): Promise<void> {
       库存操作
     </p><h1>{{ kind === 'initial' ? '初始入库' : kind === 'receipt' ? '常规入库' : '库存调整' }}</h1><p class="form-intro">
       操作请求使用冻结 v2 schema；数量保持六位小数字符串，提交成功后只接受服务端返回的 operation。
+    </p><p
+      v-if="receiptId"
+      class="success-notice"
+      role="status"
+      aria-live="polite"
+    >
+      操作已创建。资源 ID：<code>{{ receiptId }}</code>。当前身份没有库存读取权限，请保留该回执并让具备读取权限的成员查看详情。
     </p><ProblemSummary
       v-if="problem"
       :problem="problem"
@@ -61,12 +72,18 @@ async function submit(): Promise<void> {
       <label for="operation-sku">SKU UUID</label><input
         id="operation-sku"
         v-model="skuId"
+        name="skuId"
+        autocomplete="off"
       ><label for="operation-location">地点 UUID</label><input
         id="operation-location"
         v-model="locationId"
+        name="locationId"
+        autocomplete="off"
       ><label for="operation-quantity">{{ kind === 'adjustment' ? '调整数量（有符号）' : '数量（正数）' }}</label><input
         id="operation-quantity"
         v-model="quantity"
+        name="quantity"
+        autocomplete="off"
         inputmode="decimal"
       ><template v-if="kind === 'adjustment'">
         <label for="operation-reason">调整原因</label><select

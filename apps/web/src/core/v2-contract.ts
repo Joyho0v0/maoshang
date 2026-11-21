@@ -48,6 +48,7 @@ export function createV2Request(operationId: V2OperationId, options: V2RequestOp
   method: string;
   href: string;
   operationId: V2OperationId;
+  requiresCsrf: boolean;
   body?: unknown;
   etag?: string;
   idempotencyKey?: string;
@@ -78,11 +79,13 @@ export function createV2Request(operationId: V2OperationId, options: V2RequestOp
   const queryString = query.toString();
   const href = `/api/v2${path}${queryString.length > 0 ? `?${queryString}` : ''}`;
   const body = options.body !== undefined ? { body: options.body } : bodyFromOptions(operation.method, operationId, options);
+  const requiresCsrf = operation.parameters?.some((parameter) => parameter.in === 'header' && parameter.name.toLowerCase() === 'x-csrf-token' && parameter.required === true) ?? false;
   return {
     apiVersion: 'v2',
     method: operation.method,
     href,
     operationId,
+    requiresCsrf,
     ...body,
     ...(options.etag === undefined ? {} : { etag: options.etag }),
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),

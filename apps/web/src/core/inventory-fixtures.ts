@@ -8,6 +8,8 @@ import type {
   InventoryReservation,
   InventoryReservationCommandResult,
   InventoryReservationPage,
+  InventoryReservationReleaseRequest,
+  InventoryReservationIssueRequest,
   InventoryBalance,
   InventoryMovementPage,
   PaymentDetail,
@@ -21,6 +23,9 @@ export interface FixtureInventoryApiOptions {
   readonly scenario?: InventoryFixtureScenario;
   readonly actorUserId?: string;
   readonly actor?: 'submitter';
+  readonly multiLine?: boolean;
+  readonly partialConsumption?: boolean;
+  readonly capabilities?: readonly string[];
 }
 
 export type InventoryFixtureScenario = 'ready' | 'empty' | 'empty-group' | 'forbidden' | 'offline' | 'error' | 'conflict' | 'precondition' | 'missing-etag';
@@ -51,10 +56,15 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     onHand: '120.000000', reserved: '20.000000', available: '100.000000', belowThreshold: false,
     createdAt: now, updatedAt: now,
   };
+  const reservationLines = [
+    { id: '00000000-0000-4000-8000-000000000811', skuId: SKU_ID, locationId: LOCATION_ID, quantity: options.partialConsumption ? '20.000000' : '20.000000', activeQuantity: options.partialConsumption ? '15.000000' : '20.000000', consumedQuantity: options.partialConsumption ? '5.000000' : '0.000000', releasedQuantity: '0.000000', unit: '件' },
+    ...(options.multiLine ? [{ id: '00000000-0000-4000-8000-000000000812', skuId: '00000000-0000-4000-8000-000000000302', locationId: LOCATION_ID, quantity: options.partialConsumption ? '8.000000' : '8.000000', activeQuantity: options.partialConsumption ? '3.000000' : '8.000000', consumedQuantity: options.partialConsumption ? '5.000000' : '0.000000', releasedQuantity: '0.000000', unit: '件' }] : []),
+    ...(options.partialConsumption ? [{ id: '00000000-0000-4000-8000-000000000813', skuId: '00000000-0000-4000-8000-000000000303', locationId: LOCATION_ID, quantity: '4.000000', activeQuantity: '0.000000', consumedQuantity: '4.000000', releasedQuantity: '0.000000', unit: '件' }] : []),
+  ];
   const reservation: InventoryReservation = {
     id: RESERVATION_ID, organizationId: ORG_ID, orderId: ORDER_ID, paymentId: PAYMENT_ID, version,
-    status: 'ACTIVE', expiresAt: null, createdAt: now, updatedAt: now,
-    lines: [{ id: '00000000-0000-4000-8000-000000000811', skuId: SKU_ID, locationId: LOCATION_ID, quantity: '20.000000', activeQuantity: '20.000000', consumedQuantity: '0.000000', releasedQuantity: '0.000000', unit: '件' }],
+    status: options.partialConsumption ? 'PARTIALLY_CONSUMED' : 'ACTIVE', expiresAt: null, createdAt: now, updatedAt: now,
+    lines: reservationLines,
   };
   let payment: PaymentDetail = {
     id: PAYMENT_ID, organizationId: ORG_ID, orderId: ORDER_ID, paymentType: 'DEPOSIT', amount: '1200.0000', currency: 'CNY', method: 'BANK_TRANSFER', status: 'PENDING_REVIEW', version,
@@ -74,6 +84,7 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     id: OPERATION_ID, organizationId: ORG_ID, version, operationType: 'RECEIPT', status: 'POSTED', reasonCode: null, note: null, reservationId: null, reversalOfOperationId: null, createdAt: now, updatedAt: now,
     lines: [{ id: '00000000-0000-4000-8000-000000000903', skuId: SKU_ID, locationId: LOCATION_ID, unit: '件', movementType: 'RECEIPT', quantity: '120.000000', reservationLineId: null, onHandDelta: '120.000000', reservedDelta: '0.000000' }],
   };
+  let lastReservationCommand: unknown;
 
   const page = <T>(data: readonly T[]) => ({ data: [...data], page: { nextCursor: null, hasNext: false } });
   const resource = <T>(data: T): V2ResourceResult<T> => ({
@@ -90,20 +101,20 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     if (scenario === 'forbidden') throw problemError(403, 'PERMISSION_DENIED', '资源不存在或不可见。');
     if (scenario === 'offline') throw problemError(503, 'DEPENDENCY_UNAVAILABLE', '业务服务暂时不可用。');
     if (scenario === 'error') throw problemError(500, 'INTERNAL_ERROR', '业务服务返回了无法处理的错误。');
-    if (mutation && scenario === 'conflict') throw problemError(409, 'VERSION_CONFLICT', '内容已被其他人更新，请刷新后重做。');
+    if (mutation && scenario === 'conflict') throw problemError(409, 'VERSION_CONFLICT', '内容已被其他人更新，请刷新后重做。', { currentVersion: version + 1, currentEtag: `"v${version + 1}"` });
     if (mutation && scenario === 'precondition') throw problemError(428, 'PRECONDITION_REQUIRED', '此操作需要最新版本标识，请先刷新。');
   };
   const mutation = <T>(data: T): V2MutationResult<T> => { before(true); return resource(data); };
 
   const api: InventoryReceivablesApi = {
     userId: actorUserId,
-    capabilities,
+    capabilities: options.capabilities ?? capabilities,
     listBalances: async (): Promise<InventoryBalancePage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [balance]); },
     listMovements: async (): Promise<InventoryMovementPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [movement]); },
     listReservations: async (): Promise<InventoryReservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [reservation]); },
     getReservation: async (id) => { before(); if (id !== RESERVATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(reservation); },
-    releaseReservation: async () => mutation<InventoryReservationCommandResult>({ reservation, operation }),
-    issueReservation: async () => mutation<InventoryReservationCommandResult>({ reservation, operation }),
+    releaseReservation: async (...args: [string, InventoryReservationReleaseRequest, string]) => { lastReservationCommand = args[1]; return mutation<InventoryReservationCommandResult>({ reservation, operation }); },
+    issueReservation: async (...args: [string, InventoryReservationIssueRequest, string]) => { lastReservationCommand = args[1]; return mutation<InventoryReservationCommandResult>({ reservation, operation }); },
     listObservations: async (): Promise<InventoryObservationPage> => { before(); return page(scenario === 'empty' || scenario === 'empty-group' ? [] : [observation]); },
     createObservation: async () => mutation(observation),
     getObservation: async (id) => { before(); if (id !== OBSERVATION_ID) throw problemError(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可见。'); return resource(observation); },
@@ -129,9 +140,10 @@ export function createFixtureInventoryApi(options: FixtureInventoryApiOptions = 
     reversePayment: async () => mutation(payment),
   };
   Object.defineProperty(api, 'setScenario', { value: (next: FixtureInventoryApiOptions['scenario']) => { scenario = next ?? 'ready'; } });
+  Object.defineProperty(api, 'lastReservationCommand', { get: () => lastReservationCommand });
   return api;
 }
 
-function problemError(status: number, code: string, title: string): DomainApiError {
-  return new DomainApiError({ problem: { type: `urn:autoflow:problem:${code.toLowerCase()}`, title, status, code, retryable: status >= 500 } });
+function problemError(status: number, code: string, title: string, meta?: Record<string, unknown>): DomainApiError {
+  return new DomainApiError({ problem: { type: `urn:autoflow:problem:${code.toLowerCase()}`, title, status, code, retryable: status >= 500, requestId: '00000000-0000-4000-8000-000000000999', ...(meta === undefined ? {} : { meta }) } });
 }

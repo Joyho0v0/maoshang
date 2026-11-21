@@ -15,6 +15,7 @@ describe('browser recovery fixtures', () => {
     expect(evidence.sameIdempotencyKey).toBe(true);
     expect(evidence.sameCanonicalBody).toBe(true);
     expect(evidence.sameEtag).toBe(true);
+    if (status === 503) expect(evidence.initial?.etag).toBeUndefined();
     expect(evidence.sameOperationId).toBe(true);
     expect(evidence.sameApiVersion).toBe(true);
   });

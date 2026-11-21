@@ -34,6 +34,10 @@ const copy = computed(() => pageStateMessage(state.value));
 const canCreate = computed(() => api.capabilities === undefined || api.capabilities.includes('payment.create'));
 const canReview = computed(() => api.capabilities === undefined || api.capabilities.includes('payment.review'));
 const isSubmitter = computed(() => payment.value?.submittedBy !== null && payment.value?.submittedBy === api.userId);
+const canAttachProof = computed(() => payment.value?.status === 'PENDING' && canCreate.value);
+const canSubmitReview = computed(() => payment.value?.status === 'PENDING' && canCreate.value);
+const canReviewPayment = computed(() => payment.value?.status === 'PENDING_REVIEW' && canReview.value && !isSubmitter.value);
+const canReversePayment = computed(() => payment.value?.status === 'APPROVED' && canReview.value);
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
 async function run(command: () => ReturnType<InventoryReceivablesApi['createPayment']>, message: string): Promise<void> {
   if (!etag.value || pending.value) return;
@@ -122,7 +126,7 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
           </ul>
         </article>
       </section><section
-        v-if="canCreate"
+        v-if="canAttachProof || canSubmitReview"
         class="command-panel"
       >
         <h2>提交与凭证</h2><div class="list-toolbar">
@@ -132,21 +136,21 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
           ><button
             class="button button--quiet button--compact"
             type="button"
-            :disabled="pending || !etag || !proofFileId.trim()"
+            :disabled="pending || !etag || !canAttachProof || !proofFileId.trim()"
             @click="attachProof"
           >
             附加凭证引用
           </button><button
             class="button button--quiet button--compact"
             type="button"
-            :disabled="pending || !etag"
+            :disabled="pending || !etag || !canSubmitReview"
             @click="submitReview"
           >
             送审
           </button>
         </div>
       </section><section
-        v-if="canReview && !isSubmitter"
+        v-if="canReviewPayment"
         class="command-panel"
       >
         <h2>审核</h2><p class="muted-copy">
@@ -185,13 +189,13 @@ function reverse(): Promise<void> { return run(() => api.reversePayment(id.value
           {{ pending ? '提交中…' : action === 'APPROVE' ? '审核通过' : '驳回收款' }}
         </button>
       </section><p
-        v-else-if="canReview && isSubmitter"
+        v-else-if="canReview && isSubmitter && payment.status === 'PENDING_REVIEW'"
         class="scope-notice"
         role="note"
       >
         当前用户是收款提交人，审核动作已隐藏。
       </p><section
-        v-if="canReview && payment.status === 'APPROVED'"
+        v-if="canReversePayment"
         class="command-panel"
       >
         <h2>冲销</h2><label for="reverse-payment-reason">冲销原因</label><input

@@ -1,6 +1,8 @@
 import { ApiProblemError } from './web-contract-runtime';
 import { SessionEpochChangedError, SessionRuntime } from './session-runtime';
 import { createV2Request } from './v2-contract';
+import { createV2RuntimeValidator } from './web-contract-runtime';
+import v2Document from '../../../../packages/contracts/openapi/v2/document.json';
 import type {
   ApiRequest,
   ContractAdapter,
@@ -51,10 +53,16 @@ export interface RecoveryFixtureEvidence {
   readonly sessionB?: RecoverySessionEvidence;
 }
 
-const RECOVERY_BODY = {
-  locationId: '00000000-0000-4000-8000-000000000011',
-  lines: [{ quantity: '2.00', skuId: '00000000-0000-4000-8000-000000000012' }],
+const RECOVERY_RECEIPT_BODY = {
+  action: 'RECEIPT' as const,
+  lines: [{ quantity: '2.000000', skuId: '00000000-0000-4000-8000-000000000012', locationId: '00000000-0000-4000-8000-000000000011' }],
 };
+const RECOVERY_REVERSE_BODY = {
+  action: 'REVERSE' as const,
+  reasonCode: 'DATA_CORRECTION' as const,
+  note: 'fixture recovery replay',
+};
+const RECOVERY_OPERATION_ID = '00000000-0000-4000-8000-000000000013';
 const RECOVERY_ETAG = '"fixture-v1"';
 const RECOVERY_KEY_PREFIX = 'fixture-recovery-';
 
@@ -65,6 +73,7 @@ export async function runRecoveryFixture(scenario: RecoveryFixtureScenario): Pro
 
 async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtureEvidence> {
   const records: RecoveryRequestEvidence[] = [];
+  const recoveryOperationId = status === 502 ? 'reverseInventoryOperationV2' : 'createInventoryReceiptV2';
   let resultUnknownDelivered = false;
   const adapter = createSessionAdapter({
     request: async (request) => {
@@ -74,7 +83,7 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
           status: 200,
           data: {
             commandId: 'fixture-command',
-            operationId: 'createInventoryReceiptV2',
+            operationId: recoveryOperationId,
             state: 'RECOVERY_REQUIRED',
             startedAt: '2030-01-01T00:00:00.000Z',
             completedAt: null,
@@ -115,11 +124,18 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
   });
   const runtime = new SessionRuntime(adapter, { sleep: async () => undefined });
   await runtime.login({ email: 'fixture-a@example.test', password: 'fixture-password' });
-  const request = createV2Request('createInventoryReceiptV2', {
-    body: RECOVERY_BODY,
-    etag: RECOVERY_ETAG,
-    idempotencyKey: `${RECOVERY_KEY_PREFIX}${status}`,
-  });
+  const request = status === 502
+    ? createV2Request('reverseInventoryOperationV2', {
+      pathParams: { operationId: RECOVERY_OPERATION_ID },
+      body: RECOVERY_REVERSE_BODY,
+      etag: RECOVERY_ETAG,
+      idempotencyKey: `${RECOVERY_KEY_PREFIX}${status}`,
+    })
+    : createV2Request('createInventoryReceiptV2', {
+      body: RECOVERY_RECEIPT_BODY,
+      idempotencyKey: `${RECOVERY_KEY_PREFIX}${status}`,
+    });
+  assertLegalRecoveryRequest(request, status === 502 ? 'InventoryOperationReverseRequestV2' : 'InventoryReceiptCreateRequestV2');
 
   await expectRejected(runtime.executeCommand(request));
   const pending = runtime.pendingCommands.list()[0];
@@ -144,6 +160,22 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
     sameOperationId: initial.operationId === replay.operationId,
     sameApiVersion: initial.apiVersion === replay.apiVersion,
   };
+}
+
+function assertLegalRecoveryRequest(request: ApiRequest, schemaName: string): void {
+  const validator = createV2RuntimeValidator(v2Document as Record<string, unknown>);
+  if (request.body === undefined || !validator.validate(schemaName, request.body)) {
+    throw new Error(`Recovery fixture body failed generated v2 runtime validation: ${schemaName}`);
+  }
+  if (request.apiVersion !== 'v2' || request.operationId === undefined || request.requiresCsrf !== true) {
+    throw new Error('Recovery fixture request is missing generated v2 mutation metadata.');
+  }
+  if (schemaName === 'InventoryReceiptCreateRequestV2' && request.etag !== undefined) {
+    throw new Error('Receipt create recovery fixture must not send If-Match.');
+  }
+  if (schemaName === 'InventoryOperationReverseRequestV2' && request.etag !== RECOVERY_ETAG) {
+    throw new Error('Reverse recovery fixture must preserve its conditional ETag.');
+  }
 }
 
 async function runSessionEpochFixture(): Promise<RecoveryFixtureEvidence> {
@@ -172,8 +204,7 @@ async function runSessionEpochFixture(): Promise<RecoveryFixtureEvidence> {
   });
   const command = runtime.executeCommand({
     ...createV2Request('createInventoryReceiptV2', {
-      body: RECOVERY_BODY,
-      etag: RECOVERY_ETAG,
+      body: RECOVERY_RECEIPT_BODY,
       idempotencyKey: `${RECOVERY_KEY_PREFIX}session-epoch`,
     }),
     requiresCsrf: false,

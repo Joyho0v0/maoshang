@@ -8,7 +8,7 @@ import { createFixtureInventoryApi } from '../core/inventory-fixtures';
 import InventoryOperationDetailPage from './InventoryOperationDetailPage.vue';
 import InventoryReservationDetailPage from './InventoryReservationDetailPage.vue';
 
-async function mountInventoryPage(component: Component, path: string) {
+async function mountInventoryPage(component: Component, path: string, scenario: 'ready' | 'precondition' | 'conflict' = 'precondition', multiLine = false, partialConsumption = false) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -25,7 +25,7 @@ async function mountInventoryPage(component: Component, path: string) {
   const wrapper = mount(component, {
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
-      provide: { [INVENTORY_API_KEY as symbol]: createFixtureInventoryApi({ scenario: 'precondition' }) },
+      provide: { [INVENTORY_API_KEY as symbol]: createFixtureInventoryApi({ scenario, multiLine, partialConsumption }) },
     },
   });
   await flushPromises();
@@ -58,5 +58,69 @@ describe('inventory detail mutation errors', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('PRECONDITION_REQUIRED');
     expect(wrapper.text()).toContain('此操作需要最新版本标识，请先刷新。');
+  });
+
+  it('takes reservation conflict metadata from the mutation problem', async () => {
+    const wrapper = await mountInventoryPage(
+      InventoryReservationDetailPage,
+      '/inventory/reservations/00000000-0000-4000-8000-000000000801',
+      'conflict',
+    );
+
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('[role="dialog"]').text()).toContain('当前版本：3');
+    expect(wrapper.get('[role="dialog"]').text()).toContain('当前 ETag："v3"');
+    expect(wrapper.get('[role="dialog"]').text()).toContain('请求编号：00000000-0000-4000-8000-000000000999');
+  });
+
+  it('renders and submits every selected executable reservation line with canonical six-decimal quantities', async () => {
+    const wrapper = await mountInventoryPage(
+      InventoryReservationDetailPage,
+      '/inventory/reservations/00000000-0000-4000-8000-000000000801',
+      'ready',
+      true,
+    );
+
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(2);
+    const quantities = wrapper.findAll('input[aria-label="本次数量"]');
+    expect(quantities).toHaveLength(2);
+    await quantities[1]?.setValue('3.000000');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('[role="status"]').text()).toContain('操作已完成');
+  });
+
+  it('filters fully consumed lines while preserving executable lines in a partial reservation', async () => {
+    const wrapper = await mountInventoryPage(
+      InventoryReservationDetailPage,
+      '/inventory/reservations/00000000-0000-4000-8000-000000000801',
+      'ready',
+      true,
+      true,
+    );
+
+    expect(wrapper.text()).toContain('PARTIALLY_CONSUMED');
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(2);
+    expect(wrapper.findAll('input[aria-label="本次数量"]')).toHaveLength(2);
+  });
+
+  it('supports a single-line ISSUE selection independently from a multi-line RELEASE', async () => {
+    const wrapper = await mountInventoryPage(
+      InventoryReservationDetailPage,
+      '/inventory/reservations/00000000-0000-4000-8000-000000000801',
+      'ready',
+      true,
+    );
+
+    await wrapper.get('#reservation-action').setValue('ISSUE');
+    const checkboxes = wrapper.findAll('input[type="checkbox"]');
+    await checkboxes[1]?.setValue(false);
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('[role="status"]').text()).toContain('操作已完成');
   });
 });

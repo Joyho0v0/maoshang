@@ -14,9 +14,11 @@ const availabilityStatus = ref<InventoryObservationCreateRequest['availabilitySt
 const note = ref('');
 const observedAt = ref(new Date().toISOString().slice(0, 16));
 const submitting = ref(false);
+const receiptId = ref('');
 const problem = ref<ReturnType<typeof toDomainApiError>['problem']>();
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const errors = computed(() => [
-  ...(skuId.value.trim() ? [] : [{ field: 'observation-sku', message: '请填写 SKU UUID。' }]),
+  ...(uuidPattern.test(skuId.value.trim()) ? [] : [{ field: 'observation-sku', message: '请填写有效的 SKU UUID。' }]),
   ...(note.value.trim() ? [] : [{ field: 'observation-note', message: '请填写现场备注。' }]),
 ]);
 async function submit(): Promise<void> {
@@ -26,7 +28,7 @@ async function submit(): Promise<void> {
     const result = await api.createObservation({ skuId: skuId.value.trim(), availabilityStatus: availabilityStatus.value, note: note.value.trim(), observedAt: new Date(observedAt.value).toISOString() });
     const resolved = await resolveV2Mutation(result);
     if (api.capabilities?.includes('inventory.read') !== false) await router.push(`/inventory/observations/${resolved.data.id}`);
-    else await router.push({ path: '/inventory', query: { receipt: resolved.data.id } });
+    else receiptId.value = resolved.data.id;
   } catch (error) { problem.value = toDomainApiError(error).problem; } finally { submitting.value = false; }
 }
 </script>
@@ -42,6 +44,13 @@ async function submit(): Promise<void> {
       库存观察
     </p><h1>新增观察</h1><p class="form-intro">
       记录现场看到的可用性，不把观察直接当作库存余额或流水。
+    </p><p
+      v-if="receiptId"
+      class="success-notice"
+      role="status"
+      aria-live="polite"
+    >
+      观察已创建。资源 ID：<code>{{ receiptId }}</code>。当前身份没有库存读取权限，请保留该回执并让具备读取权限的成员查看详情。
     </p><ProblemSummary
       v-if="problem"
       :problem="problem"
@@ -52,6 +61,7 @@ async function submit(): Promise<void> {
       <label for="observation-sku">SKU UUID</label><input
         id="observation-sku"
         v-model="skuId"
+        name="skuId"
         autocomplete="off"
       ><label for="observation-status">可用状态</label><select
         id="observation-status"

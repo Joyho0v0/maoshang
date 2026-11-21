@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { INVENTORY_API_KEY, requireInventoryApi } from '../core/inventory-api';
+import { formatDateTime } from '../core/formatters';
 import PageState from '../ui/PageState.vue';
 import { listState, pageStateMessage, problemRequestId } from './domain-page-helpers';
 
@@ -38,7 +39,7 @@ const copy = computed(() => pageStateMessage(state.value));
       @action="query.refetch"
     /><template v-else-if="query.data.value">
       <article class="detail-card">
-        <h2>观察信息</h2><dl><div><dt>ID</dt><dd>{{ query.data.value.data.id }}</dd></div><div><dt>SKU</dt><dd>{{ query.data.value.data.skuId }}</dd></div><div><dt>状态</dt><dd>{{ query.data.value.data.availabilityStatus }}</dd></div><div><dt>备注</dt><dd>{{ query.data.value.data.note }}</dd></div><div><dt>观察时间</dt><dd>{{ query.data.value.data.observedAt }}</dd></div><div><dt>记录人</dt><dd>{{ query.data.value.data.observedBy }}</dd></div></dl>
+        <h2>观察信息</h2><dl><div><dt>ID</dt><dd>{{ query.data.value.data.id }}</dd></div><div><dt>SKU</dt><dd>{{ query.data.value.data.skuId }}</dd></div><div><dt>状态</dt><dd>{{ query.data.value.data.availabilityStatus }}</dd></div><div><dt>备注</dt><dd>{{ query.data.value.data.note }}</dd></div><div><dt>观察时间</dt><dd>{{ formatDateTime(query.data.value.data.observedAt) }}</dd></div><div><dt>记录人</dt><dd>{{ query.data.value.data.observedBy }}</dd></div></dl>
       </article>
     </template>
   </div>

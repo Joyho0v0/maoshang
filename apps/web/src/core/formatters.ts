@@ -25,6 +25,12 @@ export function formatQuantity(value: DecimalString, unit: string): string {
   return normalizedUnit.length === 0 ? groupDecimal(value) : `${groupDecimal(value)} ${normalizedUnit}`;
 }
 
+export function formatDateTime(value: string, locale = 'zh-CN'): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+}
+
 function groupDecimal(value: DecimalString): string {
   const negative = value.startsWith('-');
   const unsigned = negative ? value.slice(1) : value;

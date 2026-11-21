@@ -137,9 +137,9 @@ async function reverse(): Promise<void> {
         </div>
       </section><ConflictDialog
         :open="conflict"
-        :current-version="problemCurrentVersion(query.error.value)"
-        :current-etag="problemCurrentEtag(query.error.value)"
-        :request-id="problemRequestId(query.error.value)"
+        :current-version="problemCurrentVersion(mutationProblem)"
+        :current-etag="problemCurrentEtag(mutationProblem)"
+        :request-id="problemRequestId(mutationProblem)"
         @refresh="conflict = false; query.refetch()"
         @close="conflict = false"
       />

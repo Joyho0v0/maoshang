@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
@@ -19,7 +19,9 @@ const paymentType = computed(() => routeString(route.query['filter[paymentType]'
 const orderId = computed(() => routeString(route.query['filter[orderId]']));
 const cursor = computed(() => routeString(route.query.cursor));
 const sort = computed(() => routeString(route.query.sort));
-const options = computed<V2ListOptions>(() => ({ ...(status.value ? { status: status.value } : {}), ...(paymentType.value ? { paymentType: paymentType.value } : {}), ...(orderId.value ? { orderId: orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...(cursor.value ? { cursor: cursor.value } : {}) }));
+const pageSize = computed(() => routeString(route.query['page[size]']) ?? '20');
+const cursorHistory = ref<string[]>([]);
+const options = computed<V2ListOptions>(() => ({ ...(status.value ? { status: status.value } : {}), ...(paymentType.value ? { paymentType: paymentType.value } : {}), ...(orderId.value ? { orderId: orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...(cursor.value ? { cursor: cursor.value } : {}), pageSize: Number(pageSize.value) }));
 const query = useQuery({ queryKey: computed(() => paymentListQueryKey(options.value)), queryFn: () => api.listPayments(options.value) });
 const state = computed(() => listState(query.isPending.value, query.data.value?.data.length, query.error.value));
 const copy = computed(() => pageStateMessage(state.value));
@@ -28,7 +30,9 @@ const columns = [
   { key: 'id', label: '收款 ID' }, { key: 'orderId', label: '订单' }, { key: 'paymentType', label: '类型' }, { key: 'amount', label: '金额' }, { key: 'status', label: '状态' },
 ] as const;
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
-function replaceQuery(values: Record<string, string | undefined>): void { void router.replace({ path: '/payments', query: Object.fromEntries(Object.entries({ ...(status.value ? { 'filter[status]': status.value } : {}), ...(paymentType.value ? { 'filter[paymentType]': paymentType.value } : {}), ...(orderId.value ? { 'filter[orderId]': orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...values }).filter(([, value]) => value !== undefined && value !== '')) }); }
+function replaceQuery(values: Record<string, string | undefined>): void { void router.replace({ path: '/payments', query: Object.fromEntries(Object.entries({ ...(status.value ? { 'filter[status]': status.value } : {}), ...(paymentType.value ? { 'filter[paymentType]': paymentType.value } : {}), ...(orderId.value ? { 'filter[orderId]': orderId.value } : {}), ...(sort.value ? { sort: sort.value } : {}), ...(pageSize.value !== '20' ? { 'page[size]': pageSize.value } : {}), ...values }).filter(([, value]) => value !== undefined && value !== '')) }); }
+function nextPage(): void { const next = query.data.value?.page.nextCursor; if (next) { if (cursor.value) cursorHistory.value.push(cursor.value); replaceQuery({ cursor: next }); } }
+function previousPage(): void { replaceQuery({ cursor: cursorHistory.value.pop() }); }
 function retry(): void { void query.refetch(); }
 function decimal(value: string): ReturnType<typeof asDecimalString> { return asDecimalString(value); }
 </script>
@@ -88,7 +92,31 @@ function decimal(value: string): ReturnType<typeof asDecimalString> { return asD
         class="filter-input"
         :value="orderId ?? ''"
         @change="replaceQuery({ 'filter[orderId]': ($event.target as HTMLInputElement).value, cursor: undefined })"
+      ><label for="payment-sort">排序</label><select
+        id="payment-sort"
+        :value="sort ?? ''"
+        @change="replaceQuery({ sort: ($event.target as HTMLSelectElement).value, cursor: undefined })"
       >
+        <option value="">
+          默认
+        </option><option value="-updatedAt,-id">
+          最新更新
+        </option><option value="updatedAt,id">
+          最早更新
+        </option>
+      </select><label for="payment-page-size">每页</label><select
+        id="payment-page-size"
+        :value="pageSize"
+        @change="replaceQuery({ 'page[size]': ($event.target as HTMLSelectElement).value, cursor: undefined })"
+      >
+        <option value="20">
+          20
+        </option><option value="50">
+          50
+        </option><option value="100">
+          100
+        </option>
+      </select>
     </section><PageState
       v-if="state !== 'ready' && state !== 'empty'"
       :state="state"
@@ -139,14 +167,15 @@ function decimal(value: string): ReturnType<typeof asDecimalString> { return asD
       <button
         class="button button--quiet"
         type="button"
-        disabled
+        :disabled="cursorHistory.length === 0"
+        @click="previousPage"
       >
         上一页
       </button><button
         class="button button--quiet"
         type="button"
         :disabled="!query.data.value?.page.nextCursor"
-        @click="replaceQuery({ cursor: query.data.value?.page.nextCursor ?? undefined })"
+        @click="nextPage"
       >
         下一页
       </button>

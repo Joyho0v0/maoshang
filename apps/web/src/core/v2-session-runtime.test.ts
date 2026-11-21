@@ -30,4 +30,71 @@ describe('v2 session runtime isolation', () => {
     expect(requests[0]?.headers).toMatchObject({ 'X-CSRF-Token': 'v2-token' });
     expect(requests[0]?.href).toBe('http://localhost:3000/api/v2/payments');
   });
+
+  it('does not carry the v2 CSRF token onto contract-declared safe GETs after a mutation', async () => {
+    const requests: Array<{ method: string; href: string; headers?: Record<string, string>; operationId?: string }> = [];
+    const adapter: ContractAdapter = {
+      bootstrap: async () => ({ authenticated: false }),
+      login: async () => { throw new Error('not used'); },
+      logout: async () => undefined,
+      rotateCsrf: async () => ({ csrfToken: 'v1-token' }),
+      rotateCsrfV2: async () => ({ csrfToken: 'v2-token' }),
+      request: async (request) => {
+        requests.push(request);
+        return { status: 200, data: { ok: true }, headers: { 'X-Request-ID': 'request-1' } };
+      },
+    };
+    const runtime = new SessionRuntime(adapter);
+    runtime.observeIdentity({
+      userId: 'user-1', organizationId: 'org-1', capabilities: ['payment.create', 'payment.read'],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+
+    await runtime.executeCommand({
+      apiVersion: 'v2', method: 'POST', href: '/api/v2/payments', operationId: 'createPaymentV2',
+      body: { amount: '1.0000' },
+    });
+    await runtime.request({
+      apiVersion: 'v2', method: 'GET', href: '/api/v2/payments/00000000-0000-4000-8000-000000000401', operationId: 'getPaymentV2',
+    });
+
+    expect(requests[0]?.headers).toMatchObject({ 'X-CSRF-Token': 'v2-token' });
+    expect(requests[1]?.headers).not.toHaveProperty('X-CSRF-Token');
+    expect(requests[1]?.operationId).toBe('getPaymentV2');
+  });
+
+  it('uses the versioned authoritative v2 GET operation when a command status succeeds', async () => {
+    const requests: Array<{ apiVersion?: string; method: string; href: string; operationId?: string }> = [];
+    const commandId = '00000000-0000-4000-8000-000000000402';
+    const adapter: ContractAdapter = {
+      bootstrap: async () => ({ authenticated: false }),
+      login: async () => { throw new Error('not used'); },
+      logout: async () => undefined,
+      rotateCsrf: async () => ({ csrfToken: 'v1-token' }),
+      rotateCsrfV2: async () => ({ csrfToken: 'v2-token' }),
+      request: async (request) => {
+        requests.push(request);
+        if (request.operationId === 'createPaymentV2') return {
+          status: 202,
+          data: { commandId, operationId: 'createPaymentV2', state: 'IN_PROGRESS', startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: null, resource: null, resultHref: null, problem: null },
+          headers: {},
+        };
+        if (request.operationId === 'getCommandStatusV2') return {
+          status: 200,
+          data: { commandId, operationId: 'createPaymentV2', state: 'SUCCEEDED', startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 201, resource: { type: 'PAYMENT', id: '00000000-0000-4000-8000-000000000401', href: '/api/v2/payments/00000000-0000-4000-8000-000000000401' }, resultHref: null, problem: null },
+          headers: {},
+        };
+        return { status: 200, data: { id: '00000000-0000-4000-8000-000000000401' }, headers: {} };
+      },
+    };
+    const runtime = new SessionRuntime(adapter);
+    runtime.observeIdentity({ userId: 'user-1', organizationId: 'org-1', capabilities: ['payment.create', 'payment.read'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
+    await runtime.executeCommand({ apiVersion: 'v2', method: 'POST', href: '/api/v2/payments', operationId: 'createPaymentV2', body: { amount: '1.0000' }, idempotencyKey: 'idem-payment' });
+    const pending = runtime.pendingCommands.list()[0];
+    await runtime.recoverPendingCommand(pending?.id ?? '');
+
+    expect(requests.map((request) => request.operationId)).toEqual(['createPaymentV2', 'getCommandStatusV2', 'getPaymentV2']);
+    expect(requests[2]?.apiVersion).toBe('v2');
+    expect(requests[2]?.href).toContain('/api/v2/payments/');
+  });
 });

@@ -1,4 +1,5 @@
 import { ApiProblemError } from './web-contract-runtime';
+import { resolveV2AuthoritativeRequest } from './v2-authoritative-descriptors';
 import { QueryClient } from '@tanstack/vue-query';
 import { assertSafeApiHref, createIdempotencyKey, createRequestHeaders, createRequestId, stableStringify } from './security';
 import type {
@@ -421,7 +422,10 @@ export class SessionRuntime {
         if (href === null || href === undefined) {
           throw new PendingCommandRecoveryError('The command succeeded without an authoritative resource reference.');
         }
-        const authoritative = await this.request({ method: 'GET', apiVersion: stored.apiVersion ?? 'v1', href, requiresCsrf: false });
+        const authoritativeRequest = stored.apiVersion === 'v2'
+          ? resolveV2AuthoritativeRequest(href)
+          : { method: 'GET', apiVersion: 'v1' as const, href, requiresCsrf: false };
+        const authoritative = await this.request(authoritativeRequest);
         this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
         return authoritative;
       }
@@ -497,7 +501,7 @@ export class SessionRuntime {
     const requiresCsrf = request.requiresCsrf ?? MUTATING_METHODS.has(request.method.toUpperCase());
     const csrfToken = this.sensitive.get(`csrfToken:${request.apiVersion ?? 'v1'}`);
     if (requiresCsrf && !csrfToken) throw new CsrfTokenMissingError();
-    if (csrfToken) headerOptions.csrfToken = csrfToken;
+    if (requiresCsrf && csrfToken) headerOptions.csrfToken = csrfToken;
     if (request.idempotencyKey) headerOptions.idempotencyKey = request.idempotencyKey;
     if (request.etag) headerOptions.etag = request.etag;
 

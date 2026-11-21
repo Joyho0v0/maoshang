@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
 
@@ -21,7 +21,8 @@ const reservationQuery = useQuery({ queryKey: computed(() => reservationQueryKey
 const action = ref<'RELEASE' | 'ISSUE'>('RELEASE');
 const reasonCode = ref<'USER_RELEASE' | 'DATA_CORRECTION'>('USER_RELEASE');
 const note = ref('');
-const quantity = ref('');
+const selected = ref<Record<string, boolean>>({});
+const lineQuantities = ref<Record<string, string>>({});
 const pending = ref(false);
 const success = ref('');
 const conflictOpen = ref(false);
@@ -29,22 +30,39 @@ const state = computed(() => listState(reservationQuery.isPending.value, reserva
 const copy = computed(() => pageStateMessage(state.value));
 const reservation = computed(() => reservationQuery.data.value?.data);
 const etag = computed(() => reservationQuery.data.value?.etag ?? '');
-const firstLine = computed(() => reservation.value?.lines[0]);
+const executableLines = computed(() => (reservation.value?.lines ?? []).filter((line) => /^\d+(?:\.\d+)?$/.test(String(line.activeQuantity)) && String(line.activeQuantity) !== '0.000000'));
+const selectedLines = computed(() => executableLines.value
+  .filter((line) => selected.value[line.id] === true)
+  .map((line) => ({ reservationLineId: line.id, quantity: lineQuantities.value[line.id] || asDecimalString(line.activeQuantity) }))
+  .filter((line) => /^(?=.*[1-9])(?:0|[1-9]\d{0,11})\.\d{6}$/.test(line.quantity)));
+const actionAllowed = computed(() => reservation.value?.status === 'ACTIVE' || reservation.value?.status === 'PARTIALLY_CONSUMED');
 const errors = computed(() => reservationQuery.error.value ? toDomainApiError(reservationQuery.error.value).problem : undefined);
 const mutationProblem = ref<ReturnType<typeof toDomainApiError>['problem']>();
+
+watch(reservation, (value) => {
+  if (value === undefined) return;
+  const nextSelected: Record<string, boolean> = {};
+  const nextQuantities: Record<string, string> = {};
+  for (const line of value.lines) {
+    const executable = executableLines.value.some((candidate) => candidate.id === line.id);
+    nextSelected[line.id] = executable;
+    nextQuantities[line.id] = asDecimalString(line.activeQuantity);
+  }
+  selected.value = nextSelected;
+  lineQuantities.value = nextQuantities;
+}, { immediate: true });
 
 function can(capability: string): boolean { return api.capabilities === undefined || api.capabilities.includes(capability); }
 function retry(): void { void reservationQuery.refetch(); }
 async function submit(): Promise<void> {
-  if (!etag.value || !firstLine.value || pending.value) return;
+  if (!etag.value || pending.value || !actionAllowed.value || selectedLines.value.length === 0) return;
   pending.value = true;
   success.value = '';
   mutationProblem.value = undefined;
   try {
-    const line = { reservationLineId: firstLine.value.id, quantity: quantity.value || firstLine.value.activeQuantity };
     const result = action.value === 'RELEASE'
-      ? await api.releaseReservation(reservationId.value, { action: 'RELEASE', reasonCode: reasonCode.value, note: note.value, lines: [line] }, etag.value)
-      : await api.issueReservation(reservationId.value, { action: 'ISSUE', lines: [line] }, etag.value);
+      ? await api.releaseReservation(reservationId.value, { action: 'RELEASE', reasonCode: reasonCode.value, note: note.value || '按选中行释放', lines: selectedLines.value }, etag.value)
+      : await api.issueReservation(reservationId.value, { action: 'ISSUE', lines: selectedLines.value }, etag.value);
     const resolved = await resolveV2Mutation(result);
     success.value = `操作已完成，最新预留状态：${resolved.data.reservation.status}`;
     await invalidateV2Queries(queryClient, reservationMutationInvalidations({
@@ -144,12 +162,48 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
         </article>
       </section>
       <section
-        v-if="can('inventory.adjust')"
+        v-if="can('inventory.adjust') && actionAllowed"
         class="command-panel"
       >
         <h2>执行预留命令</h2><p class="muted-copy">
           当前身份只有在服务端授予 `inventory.adjust` 且页面捕获 ETag 后才能写入。
-        </p><div class="list-toolbar">
+        </p><div class="table-scroll">
+          <table aria-label="预留可执行行">
+            <thead><tr><th>选择</th><th>SKU</th><th>可执行数量</th><th>本次数量</th></tr></thead>
+            <tbody>
+              <tr
+                v-for="line in executableLines"
+                :key="line.id"
+              >
+                <td>
+                  <input
+                    :id="`reservation-line-${line.id}`"
+                    v-model="selected[line.id]"
+                    type="checkbox"
+                    :aria-label="`选择 ${line.skuId}`"
+                  >
+                </td>
+                <td><label :for="`reservation-line-${line.id}`">{{ line.skuId }}</label></td>
+                <td>
+                  <QuantityText
+                    :value="asDecimalString(line.activeQuantity)"
+                    :unit="line.unit"
+                  />
+                </td>
+                <td>
+                  <input
+                    :id="`reservation-quantity-${line.id}`"
+                    v-model="lineQuantities[line.id]"
+                    :name="`reservation-quantity-${line.id}`"
+                    inputmode="decimal"
+                    placeholder="0.000000"
+                    aria-label="本次数量"
+                  >
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div><div class="list-toolbar">
           <label for="reservation-action">动作</label><select
             id="reservation-action"
             v-model="action"
@@ -159,12 +213,7 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
             </option><option value="ISSUE">
               出库
             </option>
-          </select><label for="reservation-quantity">数量</label><input
-            id="reservation-quantity"
-            v-model="quantity"
-            inputmode="decimal"
-            placeholder="0.000000"
-          ><template v-if="action === 'RELEASE'">
+          </select><template v-if="action === 'RELEASE'">
             <label for="reservation-reason">原因</label><select
               id="reservation-reason"
               v-model="reasonCode"
@@ -183,7 +232,7 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
           <button
             class="button"
             type="button"
-            :disabled="pending || !etag || !firstLine"
+            :disabled="pending || !etag || selectedLines.length === 0"
             @click="submit"
           >
             {{ pending ? '提交中…' : action === 'RELEASE' ? '释放预留' : '执行出库' }}
@@ -195,9 +244,9 @@ async function refreshAndClose(): Promise<void> { conflictOpen.value = false; aw
       </section>
       <ConflictDialog
         :open="conflictOpen"
-        :current-version="problemCurrentVersion(reservationQuery.error.value)"
-        :current-etag="problemCurrentEtag(reservationQuery.error.value)"
-        :request-id="problemRequestId(reservationQuery.error.value)"
+        :current-version="problemCurrentVersion(mutationProblem)"
+        :current-etag="problemCurrentEtag(mutationProblem)"
+        :request-id="problemRequestId(mutationProblem)"
         @refresh="refreshAndClose"
         @close="conflictOpen = false"
       />
