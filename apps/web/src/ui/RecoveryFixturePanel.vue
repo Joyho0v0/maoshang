@@ -40,7 +40,7 @@ async function runScenario(): Promise<void> {
           结果未知与 session epoch 隔离
         </h2>
         <p>
-          只驱动内存 ContractAdapter；不会连接真实 API、数据库或生产边界。
+          通过生产 generated contract adapter 驱动本地 stub；不会连接真实 API、数据库或生产边界。
         </p>
       </div>
     </div>
@@ -58,6 +58,12 @@ async function runScenario(): Promise<void> {
       </option>
       <option value="session-epoch">
         session A → session B epoch isolation
+      </option>
+      <option value="reservation-issue">
+        reservation ISSUE terminal recovery
+      </option>
+      <option value="reservation-release">
+        reservation RELEASE terminal recovery
       </option>
     </select>
     <button

@@ -11,7 +11,7 @@ import type {
   SessionUser,
 } from './types';
 
-export type RecoveryFixtureScenario = 502 | 503 | 'session-epoch';
+export type RecoveryFixtureScenario = 502 | 503 | 'session-epoch' | 'reservation-issue' | 'reservation-release';
 
 export interface RecoveryRequestEvidence {
   readonly method: string;
@@ -47,6 +47,8 @@ export interface RecoveryFixtureEvidence {
   readonly sameEtag?: boolean;
   readonly sameOperationId?: boolean;
   readonly sameApiVersion?: boolean;
+  readonly authoritative?: readonly RecoveryRequestEvidence[];
+  readonly terminalResult?: { readonly reservationId: string; readonly operationId: string };
   readonly sessionA?: RecoverySessionEvidence;
   readonly sessionB?: RecoverySessionEvidence;
 }
@@ -86,11 +88,20 @@ function generatedProblemResponse(status: 502 | 503, operationId: string): Respo
 
 function generatedRequestEvidence(href: string, init: RequestInit | undefined, responseStatus: number, responseState?: string): RecoveryRequestEvidence {
   const headers = Object.fromEntries(new Headers(init?.headers).entries());
-  const operationId = href.endsWith('/commands/status')
+  const path = new URL(href, 'http://fixture.invalid').pathname;
+  const operationId = path.endsWith('/commands/status')
     ? 'getCommandStatusV2'
-    : href.includes('/inventory/operations/') && href.endsWith('/reverse')
+    : /\/inventory\/operations\/[^/]+\/reverse$/.test(path)
       ? 'reverseInventoryOperationV2'
-      : 'createInventoryReceiptV2';
+      : /\/inventory\/reservations\/[^/]+\/issue$/.test(path)
+        ? 'issueInventoryReservationV2'
+        : /\/inventory\/reservations\/[^/]+\/release$/.test(path)
+          ? 'releaseInventoryReservationV2'
+          : init?.method === 'GET' && /\/inventory\/reservations\/[^/]+$/.test(path)
+            ? 'getInventoryReservationV2'
+            : init?.method === 'GET' && /\/inventory\/operations\/[^/]+$/.test(path)
+              ? 'getInventoryOperationV2'
+              : 'createInventoryReceiptV2';
   return {
     method: init?.method ?? 'GET', href, apiVersion: 'v2', operationId,
     ...(typeof init?.body === 'string' ? { body: init.body } : {}),
@@ -119,6 +130,9 @@ function recoveredOperation(status: 502 | 503): Record<string, unknown> {
 
 export async function runRecoveryFixture(scenario: RecoveryFixtureScenario): Promise<RecoveryFixtureEvidence> {
   if (scenario === 'session-epoch') return runSessionEpochFixture();
+  if (scenario === 'reservation-issue' || scenario === 'reservation-release') {
+    return runReservationTerminalFixture(scenario === 'reservation-issue' ? 'ISSUE' : 'RELEASE');
+  }
   return runResultUnknownFixture(scenario);
 }
 
@@ -126,7 +140,7 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
   const records: RecoveryRequestEvidence[] = [];
   const recoveryOperationId = status === 502 ? 'reverseInventoryOperationV2' : 'createInventoryReceiptV2';
   let resultUnknownDelivered = false;
-  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+  const fetcher = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const href = String(url);
     if (href.endsWith('/api/v2/auth/csrf')) return generatedJsonResponse(200, { csrfToken: 'f'.repeat(32), expiresAt: '2030-01-01T00:05:00.000Z' }, { 'X-Request-ID': '00000000-0000-4000-8000-000000000999', 'Cache-Control': 'no-store' });
     if (href.endsWith('/api/v2/commands/status')) {
@@ -147,7 +161,7 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
     return generatedJsonResponse(201, recoveredOperation(status), {
       'X-Request-ID': '00000000-0000-4000-8000-000000000999', ETag: '"v2"', Location: '/api/v2/inventory/operations/00000000-0000-4000-8000-000000000901', 'Cache-Control': 'no-store',
     });
-  });
+  };
   const adapter = createGeneratedContractAdapter({ fetch: fetcher });
   const runtime = new SessionRuntime(adapter, { sleep: async () => undefined });
   runtime.observeIdentity({ userId: 'fixture-session-a', organizationId: 'fixture-org', capabilities: ['inventory.adjust'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
@@ -184,6 +198,143 @@ async function runResultUnknownFixture(status: 502 | 503): Promise<RecoveryFixtu
     sameEtag: initial.etag === replay.etag,
     sameOperationId: initial.operationId === replay.operationId,
     sameApiVersion: initial.apiVersion === replay.apiVersion,
+  };
+}
+
+async function runReservationTerminalFixture(action: 'ISSUE' | 'RELEASE'): Promise<RecoveryFixtureEvidence> {
+  const reservationId = '00000000-0000-4000-8000-000000000801';
+  const reservationLineId = '00000000-0000-4000-8000-000000000811';
+  const operationId = action === 'ISSUE'
+    ? '00000000-0000-4000-8000-000000000921'
+    : '00000000-0000-4000-8000-000000000922';
+  const commandOperationId = action === 'ISSUE' ? 'issueInventoryReservationV2' : 'releaseInventoryReservationV2';
+  const reservation = {
+    id: reservationId,
+    organizationId: '00000000-0000-4000-8000-000000000001',
+    orderId: '00000000-0000-4000-8000-000000000401',
+    paymentId: '00000000-0000-4000-8000-000000000701',
+    version: 3,
+    status: action === 'ISSUE' ? 'CONSUMED' : 'RELEASED',
+    expiresAt: null,
+    createdAt: '2030-01-01T00:00:00.000Z',
+    updatedAt: '2030-01-01T00:00:01.000Z',
+    lines: [{
+      id: reservationLineId,
+      skuId: '00000000-0000-4000-8000-000000000301',
+      locationId: '00000000-0000-4000-8000-000000000601',
+      quantity: '20.000000',
+      activeQuantity: '0.000000',
+      consumedQuantity: action === 'ISSUE' ? '20.000000' : '0.000000',
+      releasedQuantity: action === 'RELEASE' ? '20.000000' : '0.000000',
+      unit: '件',
+    }],
+  };
+  const operation = {
+    id: operationId,
+    organizationId: reservation.organizationId,
+    version: 1,
+    operationType: action,
+    status: 'POSTED',
+    reasonCode: action === 'RELEASE' ? 'USER_RELEASE' : null,
+    note: action === 'RELEASE' ? 'fixture reservation release' : null,
+    reservationId,
+    reversalOfOperationId: null,
+    createdAt: '2030-01-01T00:00:00.000Z',
+    updatedAt: '2030-01-01T00:00:01.000Z',
+    lines: [{
+      id: action === 'ISSUE' ? '00000000-0000-4000-8000-000000000923' : '00000000-0000-4000-8000-000000000924',
+      skuId: '00000000-0000-4000-8000-000000000301',
+      locationId: '00000000-0000-4000-8000-000000000601',
+      unit: '件',
+      movementType: action,
+      quantity: '20.000000',
+      reservationLineId,
+      onHandDelta: action === 'ISSUE' ? '-20.000000' : '0.000000',
+      reservedDelta: '-20.000000',
+    }],
+  };
+  const line = { reservationLineId, quantity: '20.000000' };
+  const body = action === 'ISSUE'
+    ? { action, lines: [line] }
+    : { action, reasonCode: 'USER_RELEASE' as const, note: 'fixture reservation release', lines: [line] };
+  const records: RecoveryRequestEvidence[] = [];
+  const fetcher = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const href = String(url);
+    const path = new URL(href, 'http://fixture.invalid').pathname;
+    if (path.endsWith('/api/v2/auth/csrf')) {
+      return generatedJsonResponse(200, { csrfToken: 'f'.repeat(32), expiresAt: '2030-01-01T00:05:00.000Z' }, {
+        'X-Request-ID': '00000000-0000-4000-8000-000000000999',
+        'Cache-Control': 'no-store',
+      });
+    }
+    if (path.endsWith('/api/v2/commands/status')) {
+      records.push(generatedRequestEvidence(href, init, 200, 'SUCCEEDED'));
+      return generatedJsonResponse(200, {
+        commandId: '00000000-0000-4000-8000-000000000925', operationId: commandOperationId, state: 'SUCCEEDED',
+        startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 200,
+        resource: { resourceType: 'INVENTORY_RESERVATION', resourceId: reservationId, href: `/api/v2/inventory/reservations/${reservationId}` },
+        resultHref: `/api/v2/inventory/operations/${operationId}`, problem: null,
+      }, {
+        'X-Request-ID': '00000000-0000-4000-8000-000000000999',
+        'Content-Location': '/api/v2/commands/status',
+        'Cache-Control': 'no-store',
+      });
+    }
+    if (path.endsWith(`/api/v2/inventory/reservations/${reservationId}/${action.toLowerCase()}`)) {
+      records.push(generatedRequestEvidence(href, init, 202));
+      return generatedJsonResponse(202, {
+        commandId: '00000000-0000-4000-8000-000000000925', operationId: commandOperationId, state: 'IN_PROGRESS',
+        startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 1, httpStatus: null,
+        resource: null, resultHref: null, problem: null,
+      }, {
+        'X-Request-ID': '00000000-0000-4000-8000-000000000999',
+        'Content-Location': '/api/v2/commands/status',
+        'Cache-Control': 'no-store',
+        'Retry-After': '1',
+      });
+    }
+    if (path.endsWith(`/api/v2/inventory/reservations/${reservationId}`)) {
+      records.push(generatedRequestEvidence(href, init, 200));
+      return generatedJsonResponse(200, reservation, {
+        'X-Request-ID': '00000000-0000-4000-8000-000000000999',
+        ETag: '"v3"',
+        'Cache-Control': 'no-store',
+      });
+    }
+    if (path.endsWith(`/api/v2/inventory/operations/${operationId}`)) {
+      records.push(generatedRequestEvidence(href, init, 200));
+      return generatedJsonResponse(200, operation, {
+        'X-Request-ID': '00000000-0000-4000-8000-000000000999',
+        ETag: '"v1"',
+        'Cache-Control': 'no-store',
+      });
+    }
+    throw new Error(`Unexpected reservation recovery fixture request: ${href}`);
+  };
+  const adapter = createGeneratedContractAdapter({ fetch: fetcher });
+  const runtime = new SessionRuntime(adapter, { sleep: async () => undefined });
+  runtime.observeIdentity({ userId: 'fixture-session-a', organizationId: reservation.organizationId, capabilities: ['inventory.adjust'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
+  const request = createV2Request(commandOperationId, {
+    pathParams: { reservationId }, body, etag: '"v2"', idempotencyKey: `fixture-reservation-${action.toLowerCase()}`,
+  });
+  const accepted = await runtime.executeCommand(request);
+  const pending = runtime.pendingCommands.list()[0];
+  if (pending === undefined) throw new Error('Reservation recovery fixture did not record a pending command.');
+  const recovered = await runtime.recoverPendingCommand(pending.id);
+  if (accepted.status !== 202 || recovered.data === undefined) throw new Error('Reservation recovery fixture did not recover a terminal result.');
+  const initial = records.find((record) => record.operationId === commandOperationId && record.responseStatus === 202);
+  const status = records.find((record) => record.operationId === 'getCommandStatusV2');
+  const authoritative = records.filter((record) => record.responseStatus === 200 && ['getInventoryReservationV2', 'getInventoryOperationV2'].includes(record.operationId));
+  if (initial === undefined || status === undefined || authoritative.length !== 2) throw new Error('Reservation recovery fixture did not capture the command/status/authoritative sequence.');
+  return {
+    scenario: `reservation-${action.toLowerCase()}`,
+    state: 'recovered',
+    initial,
+    status,
+    authoritative,
+    terminalResult: { reservationId, operationId },
+    sameOperationId: status.headers['x-command-operation'] === commandOperationId,
+    sameApiVersion: authoritative.every((record) => record.apiVersion === 'v2'),
   };
 }
 

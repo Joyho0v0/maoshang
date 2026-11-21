@@ -20,6 +20,34 @@ describe('browser recovery fixtures', () => {
     expect(evidence.sameApiVersion).toBe(true);
   });
 
+  it.each([
+    ['reservation-issue', 'ISSUE', 'issueInventoryReservationV2'],
+    ['reservation-release', 'RELEASE', 'releaseInventoryReservationV2'],
+  ] as const)('proves generated v2 terminal recovery for %s', async (scenario, action, commandOperationId) => {
+    const evidence = await runRecoveryFixture(scenario);
+    const reservationId = '00000000-0000-4000-8000-000000000801';
+    const operationId = action === 'ISSUE'
+      ? '00000000-0000-4000-8000-000000000921'
+      : '00000000-0000-4000-8000-000000000922';
+    const reservationGet = evidence.authoritative?.find((record) => record.operationId === 'getInventoryReservationV2');
+    const operationGet = evidence.authoritative?.find((record) => record.operationId === 'getInventoryOperationV2');
+
+    expect(evidence.scenario).toBe(scenario);
+    expect(evidence.state).toBe('recovered');
+    expect(evidence.initial?.operationId).toBe(commandOperationId);
+    expect(evidence.initial?.responseStatus).toBe(202);
+    expect(evidence.status?.operationId).toBe('getCommandStatusV2');
+    expect(evidence.status?.responseState).toBe('SUCCEEDED');
+    expect(evidence.status?.headers['x-command-operation']).toBe(commandOperationId);
+    expect(evidence.terminalResult).toEqual({ reservationId, operationId });
+    expect(reservationGet?.href).toBe(`/api/v2/inventory/reservations/${reservationId}`);
+    expect(operationGet?.href).toBe(`/api/v2/inventory/operations/${operationId}`);
+    expect(reservationGet?.headers['x-csrf-token']).toBeUndefined();
+    expect(operationGet?.headers['x-csrf-token']).toBeUndefined();
+    expect(evidence.sameOperationId).toBe(true);
+    expect(evidence.sameApiVersion).toBe(true);
+  });
+
   it('proves session A pending query and command cannot cross into session B', async () => {
     const evidence: RecoveryFixtureEvidence = await runRecoveryFixture('session-epoch');
 
