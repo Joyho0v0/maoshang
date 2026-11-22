@@ -203,6 +203,13 @@ function configuredTaskTimePolicy(): TaskTimePolicy {
       if (typeof timeZone !== 'string' || timeZone.length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400);
       return timeZone;
     },
-    nowForOrganization: async () => new Date().toISOString(),
+    nowForOrganization: async () => {
+      const fixedNow = process.env.TASK_FIXED_NOW;
+      if (fixedNow !== undefined && fixedNow.length > 0) {
+        if (Number.isNaN(Date.parse(fixedNow))) throw new DomainProblemError('VALIDATION_FAILED', 400);
+        return fixedNow;
+      }
+      return new Date().toISOString();
+    },
   };
 }

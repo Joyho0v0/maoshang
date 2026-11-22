@@ -19,6 +19,10 @@ describe('Documents/Operations integrity migration', () => {
     expect(sql).not.toMatch(/unnest\(ARRAY\[NEW\.task_id/i);
     expect(sql).toMatch(/search_path/i);
     expect(sql).toMatch(/CREATE TRIGGER/i);
+    const liveSuite = await readFile(resolve(root, 'tests/integration/tasks-migrations-live-postgres.test.ts'), 'utf8');
+    expect(liveSuite).toMatch(/concurrentEdges/);
+    expect(liveSuite).toMatch(/Promise\.all\(work\)/);
+    expect(liveSuite).toMatch(/hashtextextended\('TASK_GRAPH:/);
   });
 
   it('provides a pre-data-only integrity down script', async () => {

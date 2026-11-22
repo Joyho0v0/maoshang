@@ -50,13 +50,17 @@ describe('Documents/Operations expansion migrations', () => {
     expect(sql).not.toMatch(/CREATE TABLE IF NOT EXISTS .*file_link/i);
   });
 
-  it('records every required migration rehearsal and catalog gate as executable test inputs', async () => {
+  it('keeps the SQL smoke guard separate from the executable isolated-PostgreSQL rehearsal suite', async () => {
     const up = await migration('017_documents_operations_expand.sql');
     const integrity = await migration('018_documents_operations_integrity.sql');
     const down = await migration('017_documents_operations_expand.down.sql');
     const integrityDown = await migration('018_documents_operations_integrity.down.sql');
-    const rehearsalCases = ['fresh-001-to-018', '016-upgrade-017-018', 'up-up-idempotency', 'down-up-pre-data', 'n-1-old-application'];
-    expect(rehearsalCases).toEqual(['fresh-001-to-018', '016-upgrade-017-018', 'up-up-idempotency', 'down-up-pre-data', 'n-1-old-application']);
+    const liveSuite = await readFile(resolve(root, 'tests/integration/tasks-migrations-live-postgres.test.ts'), 'utf8');
+    expect(liveSuite).toMatch(/applyMigrations\(db, migrationFiles\)/);
+    expect(liveSuite).toMatch(/information_schema\.tables/);
+    expect(liveSuite).toMatch(/pg_indexes/);
+    expect(liveSuite).toMatch(/INSERT INTO operations\.task_dependency/);
+    expect(liveSuite).toMatch(/concurrentTransitions/);
     expect(up).toMatch(/BEGIN;[\s\S]*COMMIT;/);
     expect(integrity).toMatch(/BEGIN;[\s\S]*COMMIT;/);
     expect(down).toMatch(/017 down refuses to delete/);
