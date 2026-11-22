@@ -43,6 +43,8 @@ import { PostgresReceivablesStore } from './modules/receivables/infrastructure/p
 import { TasksService } from './modules/operations/tasks/application/tasks.service.js';
 import { PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { TasksV2Controller } from './modules/operations/tasks/transport/tasks-v2.controller.js';
+import { DomainProblemError } from './common/http/domain-error.js';
+import type { TaskTimePolicy } from './modules/operations/tasks/application/tasks.ports.js';
 import type { BusinessContractProfile } from './modules/v2/local-business-contract.js';
 
 @Injectable()
@@ -162,8 +164,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
       useFactory: (store: PostgresReceivablesStore) => new ReceivablesService(store),
       inject: [PostgresReceivablesStore],
     },
-    { provide: 'TASK_TIME_POLICY', useValue: { timeZoneForOrganization: async () => 'Asia/Shanghai' } },
-    { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: { timeZoneForOrganization(organizationId: string): Promise<string> }) => new PostgresTasksStore(database.pool, timePolicy), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
+    { provide: 'TASK_TIME_POLICY', useFactory: (): TaskTimePolicy => configuredTaskTimePolicy() },
+    { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
     { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
@@ -183,4 +185,24 @@ export class AppModule {
       exports: ['RUNTIME_CONFIG', 'CONTRACT_VALIDATOR'],
     };
   }
+}
+
+function configuredTaskTimePolicy(): TaskTimePolicy {
+  return {
+    timeZoneForOrganization: async (organizationId: string): Promise<string> => {
+      const raw = process.env.TASK_ORGANIZATION_TIMEZONES_JSON;
+      if (raw === undefined || raw.trim().length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400);
+      let mapping: unknown;
+      try {
+        mapping = JSON.parse(raw);
+      } catch {
+        throw new DomainProblemError('VALIDATION_FAILED', 400);
+      }
+      if (mapping === null || typeof mapping !== 'object' || Array.isArray(mapping)) throw new DomainProblemError('VALIDATION_FAILED', 400);
+      const timeZone = (mapping as Record<string, unknown>)[organizationId];
+      if (typeof timeZone !== 'string' || timeZone.length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400);
+      return timeZone;
+    },
+    nowForOrganization: async () => new Date().toISOString(),
+  };
 }

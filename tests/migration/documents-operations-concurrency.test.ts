@@ -14,6 +14,9 @@ describe('Documents/Operations integrity migration', () => {
     expect(sql).toMatch(/UNIQUE\s*\(task_id, depends_on_task_id\)/i);
     expect(sql).toMatch(/WITH RECURSIVE/i);
     expect(sql).toMatch(/pg_advisory_xact_lock/i);
+    expect(sql).toMatch(/TASK_GRAPH:/i);
+    expect(sql).toMatch(/NEW\.organization_id/i);
+    expect(sql).not.toMatch(/unnest\(ARRAY\[NEW\.task_id/i);
     expect(sql).toMatch(/search_path/i);
     expect(sql).toMatch(/CREATE TRIGGER/i);
   });

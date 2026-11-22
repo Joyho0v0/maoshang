@@ -40,16 +40,8 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = operations, pg_catalog
 AS $$
-DECLARE
-  lock_id uuid;
 BEGIN
-  FOR lock_id IN
-    SELECT value::uuid
-    FROM unnest(ARRAY[NEW.task_id::text, NEW.depends_on_task_id::text]) AS values(value)
-    ORDER BY value
-  LOOP
-    PERFORM pg_advisory_xact_lock(hashtextextended(lock_id::text, 0));
-  END LOOP;
+  PERFORM pg_advisory_xact_lock(hashtextextended('TASK_GRAPH:' || NEW.organization_id::text, 0));
 
   IF NEW.task_id = NEW.depends_on_task_id THEN
     RAISE EXCEPTION 'task dependency cannot reference itself' USING ERRCODE = '23514';

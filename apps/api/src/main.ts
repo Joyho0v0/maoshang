@@ -25,7 +25,7 @@ import type { BusinessContractProfile } from './modules/v2/local-business-contra
 
 export async function createApp(options: { config?: RuntimeConfig; env?: Record<string, string | undefined>; authenticationProvider?: AuthenticationProvider; localBusinessContract?: BusinessContractProfile } = {}): Promise<NestFastifyApplication> {
   const config = options.config ?? loadRuntimeConfig(options.env);
-  if (options.localBusinessContract === 'JOYHO40_LOCAL' && config.nodeEnv === 'production') throw new Error('JOYHO40_LOCAL business contract is not allowed in production.');
+  if (options.localBusinessContract === 'JOYHO40_LOCAL' && config.nodeEnv !== 'development' && config.nodeEnv !== 'test') throw new Error(config.nodeEnv === 'production' ? 'JOYHO40_LOCAL business contract is not allowed in production.' : 'JOYHO40_LOCAL business contract is allowed only in development and test.');
   const contractDocument = parse(await readFile(join(process.cwd(), 'packages/contracts/openapi/openapi.yaml'), 'utf8')) as Record<string, unknown>;
   const v2ContractDocument = parse(await readFile(join(process.cwd(), options.localBusinessContract === 'JOYHO40_LOCAL' ? 'packages/contracts/openapi/v2/review/2.2.0-review/openapi.yaml' : 'packages/contracts/openapi/v2/openapi.yaml'), 'utf8')) as Record<string, unknown>;
   const contractValidator = createContractValidator(contractDocument);
@@ -33,7 +33,7 @@ export async function createApp(options: { config?: RuntimeConfig; env?: Record<
   const app = await NestFactory.create<NestFastifyApplication>(AppModule.register(config, contractValidator, v2ContractValidator, options.authenticationProvider, options.localBusinessContract), new FastifyAdapter({ logger: false }));
   await app.register(cookie as unknown as Parameters<typeof app.register>[0]);
   app.setGlobalPrefix('api/v1', { exclude: [{ path: 'api/v2/{*path}', method: RequestMethod.ALL }] });
-  app.useGlobalFilters(new ProblemExceptionFilter(contractValidator, v2ContractValidator));
+  app.useGlobalFilters(new ProblemExceptionFilter(contractValidator, v2ContractValidator, options.localBusinessContract ?? 'FORMAL_V2'));
   app.useGlobalGuards(app.get(AuthenticationGuard), app.get(RequestSafetyGuard));
   const files = app.get(FilesService);
   app.useGlobalInterceptors(

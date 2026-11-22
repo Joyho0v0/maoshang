@@ -58,4 +58,25 @@ describe('Task domain invariants', () => {
     expect(() => task.complete()).toThrowError(new TaskDomainError('SOURCE_EVENT_COMPLETION_REQUIRED'));
     expect(() => task.update({ taskType: 'other' } as never)).toThrowError(new TaskDomainError('READONLY_FIELD'));
   });
+
+  it('enforces the SYSTEM editable policy for title, description, dueAt and priority', () => {
+    const task = Task.from({
+      ...base,
+      origin: 'SYSTEM',
+      sourceType: 'ORDER',
+      sourceId: '00000000-0000-4000-8000-000000000010',
+      ruleKey: 'order.follow_up',
+      occurrenceKey: '2026-11-23',
+      completionMode: 'SOURCE_EVENT',
+      status: 'TODO',
+      progress: 0,
+      version: 1,
+      createdAt: base.now,
+      updatedAt: base.now,
+    });
+
+    for (const patch of [{ title: 'Changed' }, { description: 'Changed' }, { dueAt: base.now }, { priority: 'URGENT' as const }]) {
+      expect(() => task.update(patch)).toThrowError(new TaskDomainError('READONLY_FIELD'));
+    }
+  });
 });

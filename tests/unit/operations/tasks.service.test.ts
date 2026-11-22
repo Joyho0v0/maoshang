@@ -27,4 +27,18 @@ describe('TasksService', () => {
     await expect(service.updateTask(principal, '00000000-0000-4000-8000-000000000003', 1, { title: 'x' }, '00000000-0000-4000-8000-000000000004', {} as never, '00000000-0000-4000-8000-000000000005')).rejects.toBeInstanceOf(DomainProblemError);
     await expect(service.updateTask(principal, '00000000-0000-4000-8000-000000000003', 1, { title: 'x' }, '00000000-0000-4000-8000-000000000004', {} as never, '00000000-0000-4000-8000-000000000005')).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
   });
+
+  it('keeps state conflicts typed with the resource and current state', async () => {
+    const service = new TasksService({
+      updateTask: async () => { throw new TaskDomainError('INVALID_STATE'); },
+    } as never);
+    await expect(service.updateTask(principal, '00000000-0000-4000-8000-000000000003', 1, { title: 'x' }, '00000000-0000-4000-8000-000000000004', {} as never, '00000000-0000-4000-8000-000000000005')).rejects.toMatchObject({ code: 'STATE_CONFLICT', status: 409, meta: { resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000003', currentState: expect.any(String) } });
+  });
+
+  it('treats an empty GROUP_SET as an empty collection, not a list permission error', async () => {
+    const list = { data: [], page: { hasNext: false, nextCursor: null } };
+    const store = { listTasks: async () => list };
+    const service = new TasksService(store as never);
+    await expect(service.listTasks({ ...principal, scopes: new Map([['TASK', { resourceType: 'TASK', scopeType: 'GROUP_SET', groupIds: [] }]]) }, {})).resolves.toEqual(list);
+  });
 });

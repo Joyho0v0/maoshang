@@ -6,10 +6,11 @@ import { operations, type OperationId } from '../../../../../packages/contracts/
 import type { GeneratedOperation, OperationResponseContract } from '../../../../../packages/contracts/openapi/client.js';
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { isV2Request, v2OperationForRequest } from '../../modules/v2/v2-contract.js';
+import type { BusinessContractProfile } from '../../modules/v2/local-business-contract.js';
 
 @Catch()
 export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
-  constructor(private readonly validator?: ContractValidator, private readonly v2Validator?: V2RuntimeValidator) {}
+  constructor(private readonly validator?: ContractValidator, private readonly v2Validator?: V2RuntimeValidator, private readonly businessContract: BusinessContractProfile = 'FORMAL_V2') {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const context = host.switchToHttp();
@@ -22,7 +23,7 @@ export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
     response.header('X-Request-ID', candidate.requestId).header('Cache-Control', 'no-store').type('application/problem+json');
     if (candidate.status === 429) response.header('Retry-After', '60');
     if (isV2Request(request)) {
-      const operation = v2OperationForRequest(request);
+      const operation = v2OperationForRequest(request, this.businessContract);
       // v1 keeps its historical top-level `violations` member.  The promoted
       // v2 contract deliberately has one authoritative source under typed
       // `meta`; passing the v1 envelope through here makes Problem400 fail

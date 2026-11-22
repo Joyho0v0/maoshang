@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import type { components } from '../../../../../../../packages/contracts/openapi/v2/review/2.2.0-review/types.js';
 import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
-import type { TaskPriority, TaskStatus } from '../domain/task.js';
+import type { TaskEditPolicy, TaskPriority, TaskStatus } from '../domain/task.js';
 
 export type TaskApi = components['schemas']['TaskV2'];
 export type TaskPageApi = components['schemas']['TaskPageV2'];
@@ -41,4 +41,13 @@ export interface TaskStore {
 
 export interface TaskTimePolicy {
   timeZoneForOrganization(organizationId: string): Promise<string>;
+  nowForOrganization?(organizationId: string): Promise<string>;
 }
+
+export interface TaskReferencePolicy {
+  canReadSource(principal: AuthorizationPrincipal, sourceType: string, sourceId: string): Promise<boolean>;
+  canReadUser(principal: AuthorizationPrincipal, userId: string): Promise<boolean>;
+  canReadGroup(principal: AuthorizationPrincipal, groupId: string): Promise<boolean>;
+}
+
+export type { TaskEditPolicy };

@@ -43,7 +43,9 @@ export function validateV2Request(request: FastifyRequest, operation: V2Operatio
       continue;
     }
     if (parameter.in === 'header' && typeof raw !== 'string') violations.push({ field: parameter.name, code: 'INVALID_HEADER', message: `Invalid header: ${parameter.name}` });
-    const schemaValue = parameter.in === 'query' && parameter.name === 'page[size]' && typeof raw === 'string' && /^[0-9]+$/.test(raw) ? Number(raw) : raw;
+    const schemaType = (parameter.schema as { readonly type?: unknown } | undefined)?.type;
+    const normalizedQueryValue = parameter.in === 'query' && schemaType === 'array' && !Array.isArray(raw) ? [raw] : raw;
+    const schemaValue = parameter.in === 'query' && parameter.name === 'page[size]' && typeof raw === 'string' && /^[0-9]+$/.test(raw) ? Number(raw) : normalizedQueryValue;
     if (parameter.schema !== undefined && !validator.validateSchema(parameter.schema, schemaValue)) violations.push({ field: parameter.name, code: 'INVALID_PARAMETER', message: `Invalid ${parameter.in} parameter: ${parameter.name}` });
   }
   const declaredHeaders = new Set((operation.parameters ?? [] as readonly V2Parameter[]).filter((parameter) => parameter.in === 'header').map((parameter) => parameter.name.toLowerCase()));

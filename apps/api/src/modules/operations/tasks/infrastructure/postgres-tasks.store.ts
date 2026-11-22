@@ -3,8 +3,8 @@ import { createHash, createHmac } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { buildScopePredicate, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
-import { Task, type TaskSnapshot } from '../domain/task.js';
-import type { ActivityPageApi, ReassignInput, TaskApi, TaskCreateInput, TaskListQuery, TaskPageApi, TaskStore, TaskUpdateInput, OptionalNoteInput, TaskCompleteInput, ReasonInput, TaskTimePolicy } from '../application/tasks.ports.js';
+import { DEFAULT_TASK_EDIT_POLICY, Task, taskReadonlyFields, type TaskEditPolicy, type TaskSnapshot } from '../domain/task.js';
+import type { ActivityPageApi, ReassignInput, TaskApi, TaskCreateInput, TaskListQuery, TaskPageApi, TaskReferencePolicy, TaskStore, TaskUpdateInput, OptionalNoteInput, TaskCompleteInput, ReasonInput, TaskTimePolicy } from '../application/tasks.ports.js';
 
 interface TaskRow extends QueryResultRow {
   id: string; organization_id: string; origin: 'MANUAL' | 'SYSTEM'; task_type: string; source_type: string | null; source_id: string | null;
@@ -19,7 +19,16 @@ interface ActivityRow extends QueryResultRow {
 }
 
 export class PostgresTasksStore implements TaskStore {
-  constructor(private readonly pool: Pool, private readonly timePolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'Asia/Shanghai' }) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly timePolicy: TaskTimePolicy = FAIL_CLOSED_TIME_POLICY,
+    private readonly editPolicy: TaskEditPolicy = DEFAULT_TASK_EDIT_POLICY,
+    private readonly referencePolicy: TaskReferencePolicy = DEFAULT_REFERENCE_POLICY,
+  ) {}
+
+  private async nowForOrganization(organizationId: string): Promise<string> {
+    return currentTime(this.timePolicy, organizationId);
+  }
 
   async withTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
@@ -39,10 +48,11 @@ export class PostgresTasksStore implements TaskStore {
   async createTask(client: PoolClient, principal: AuthorizationPrincipal, input: TaskCreateInput, requestId: string, commandId: string): Promise<TaskApi> {
     if (input.completionMode !== 'MANUAL_ACTION') throw new DomainProblemError('VALIDATION_FAILED', 400);
     const id = randomUUID();
-    await this.assertGroupWritable(client, principal, input.ownerGroupId);
-    const now = new Date().toISOString();
+    const now = await this.nowForOrganization(principal.organizationId);
+    await this.assertGroupWritable(client, principal, input.ownerGroupId, now);
+    await this.assertAssigneeAssignable(client, principal, input.ownerGroupId, input.assigneeUserId ?? null, now);
     const timeZone = await this.timePolicy.timeZoneForOrganization(principal.organizationId);
-    try { new Intl.DateTimeFormat('en-US', { timeZone }).format(); } catch { throw new DomainProblemError('VALIDATION_FAILED', 400); }
+    assertTimeZone(timeZone);
     const task = Task.createManual({
       id, organizationId: principal.organizationId, taskType: input.taskType, title: input.title,
       ...(input.description === undefined ? {} : { description: input.description }), priority: input.priority,
@@ -60,9 +70,9 @@ export class PostgresTasksStore implements TaskStore {
   }
 
   async getTask(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string): Promise<TaskApi | undefined> {
-    const row = await this.load(executor, principal.organizationId, taskId);
+    const row = await this.load(executor, principal, taskId);
     if (row === undefined || !visible(principal, row)) return undefined;
-    return this.project(executor, principal, taskId);
+    return this.projectRow(executor, principal, row);
   }
 
   async listTasks(principal: AuthorizationPrincipal, query: TaskListQuery): Promise<TaskPageApi> {
@@ -82,16 +92,22 @@ export class PostgresTasksStore implements TaskStore {
     addArrayFilter(conditions, values, 't.source_type', query.sourceTypes);
     if (query.sourceId !== undefined) { values.push(query.sourceId); conditions.push(`t.source_id = $${values.length}`); }
     const timeZone = await this.timePolicy.timeZoneForOrganization(principal.organizationId);
+    assertTimeZone(timeZone);
+    const asOf = await this.nowForOrganization(principal.organizationId);
     if (query.dueBuckets !== undefined && query.dueBuckets.length > 0) {
       if (query.dueBuckets.some((bucket) => !['OVERDUE', 'TODAY', 'UPCOMING', 'NO_DUE'].includes(bucket))) throw new DomainProblemError('VALIDATION_FAILED', 400);
       values.push(timeZone);
       const timeZoneParam = `$${values.length}`;
-      const today = `(date_trunc('day', clock_timestamp() AT TIME ZONE ${timeZoneParam}) AT TIME ZONE ${timeZoneParam})`;
-      const tomorrow = `(${today} + interval '1 day')`;
+      values.push(asOf);
+      const asOfParam = `$${values.length}`;
+      const localDate = `((${asOfParam}::timestamptz AT TIME ZONE ${timeZoneParam})::date)`;
+      const today = `(${localDate} AT TIME ZONE ${timeZoneParam})`;
+      const tomorrow = `(((${localDate} + 1) AT TIME ZONE ${timeZoneParam}))`;
       const dueConditions = query.dueBuckets.map((bucket) => bucket === 'NO_DUE' ? 't.due_at IS NULL' : bucket === 'OVERDUE' ? `t.due_at < ${today}` : bucket === 'TODAY' ? `(t.due_at >= ${today} AND t.due_at < ${tomorrow})` : `t.due_at >= ${tomorrow}`);
       conditions.push(`(${dueConditions.join(' OR ')})`);
     }
-    const cursorFilters = cursorBinding(query, principal);
+    const effectiveQuery = normalizeTaskListQuery(query, size, sort);
+    const cursorFilters = cursorBinding(effectiveQuery, principal, timeZone, asOf);
     const cursor = query.after === undefined ? undefined : decodeTaskCursor(query.after, sort, cursorFilters);
     if (cursor !== undefined) appendKeysetCondition(conditions, values, sort, cursor);
     const priorityExpression = `(CASE t.priority WHEN 'LOW' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'HIGH' THEN 3 WHEN 'URGENT' THEN 4 END)`;
@@ -106,7 +122,7 @@ export class PostgresTasksStore implements TaskStore {
   }
 
   async listActivity(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string, query: { readonly after?: string; readonly size?: number; readonly sort?: string }): Promise<ActivityPageApi | undefined> {
-    const task = await this.load(executor, principal.organizationId, taskId);
+    const task = await this.load(executor, principal, taskId);
     if (task === undefined || !visible(principal, task)) return undefined;
     const size = query.size ?? 20;
     if (!Number.isInteger(size) || size < 1 || size > 100) throw new DomainProblemError('VALIDATION_FAILED', 400);
@@ -129,7 +145,7 @@ export class PostgresTasksStore implements TaskStore {
   async updateTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskUpdateInput, requestId: string, commandId: string): Promise<TaskApi> {
     const row = await this.lockVisible(client, principal, taskId, expectedVersion);
     const task = Task.from(toSnapshot(row));
-    const next = task.update(input as Record<string, unknown>);
+    const next = task.update(input as Record<string, unknown>, this.editPolicy);
     await client.query(`UPDATE operations.task SET title=$3,description=$4,priority=$5,progress=$6, due_at=$7,version=$8,updated_by=$9,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$10`, [principal.organizationId, taskId, next.title, next.description, next.priority, next.progress, next.dueAt, next.version, principal.userId, expectedVersion]);
     await appendActivity(client, principal, taskId, 'TASK_UPDATED', null, null, requestId);
     await appendAudit(client, principal, 'task.updated', taskId, requestId, { commandId, version: next.version });
@@ -138,6 +154,7 @@ export class PostgresTasksStore implements TaskStore {
   }
 
   async transitionTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, action: 'START' | 'COMPLETE' | 'CANCEL' | 'REOPEN', input: OptionalNoteInput | TaskCompleteInput | ReasonInput, requestId: string, commandId: string): Promise<TaskApi> {
+    await lockTaskGraph(client, principal.organizationId);
     const row = await this.lockVisible(client, principal, taskId, expectedVersion);
     const task = Task.from(toSnapshot(row));
     const blocking = await this.hasBlockingDependency(client, principal.organizationId, taskId);
@@ -157,9 +174,9 @@ export class PostgresTasksStore implements TaskStore {
 
   async reassignTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: ReassignInput, requestId: string, commandId: string): Promise<TaskApi> {
     const row = await this.lockVisible(client, principal, taskId, expectedVersion);
+    const now = await this.nowForOrganization(principal.organizationId);
     if (input.assigneeUserId !== null) {
-      const target = await client.query(`SELECT 1 FROM iam.user_account u JOIN org.membership m ON m.organization_id=u.organization_id AND m.user_id=u.id AND m.business_group_id=$3 AND m.status='ACTIVE' AND m.valid_to IS NULL WHERE u.organization_id=$1 AND u.id=$2 AND u.status='ACTIVE'`, [principal.organizationId, input.assigneeUserId, row.owner_group_id]);
-      if (target.rowCount !== 1) throw new DomainProblemError('VALIDATION_FAILED', 400);
+      await this.assertAssigneeAssignable(client, principal, row.owner_group_id, input.assigneeUserId, now);
     }
     const version = Number(row.version) + 1;
     await client.query(`UPDATE operations.task SET assignee_user_id=$3,version=$4,updated_by=$5,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$6`, [principal.organizationId, taskId, input.assigneeUserId, version, principal.userId, expectedVersion]);
@@ -170,36 +187,53 @@ export class PostgresTasksStore implements TaskStore {
   }
 
   private async lockVisible(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number): Promise<TaskRow> {
-    const row = await this.load(client, principal.organizationId, taskId, true);
+    const row = await this.load(client, principal, taskId, true);
     if (row === undefined || !visible(principal, row)) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     if (Number(row.version) !== expectedVersion) throw new DomainProblemError('PRECONDITION_FAILED', 412, { kind: 'VERSION_CONFLICT', currentVersion: Number(row.version), currentEtag: `"v${row.version}"`, resourceHref: `/api/v2/tasks/${taskId}` });
     return row;
   }
 
-  private async assertGroupWritable(client: PoolClient, principal: AuthorizationPrincipal, groupId: string): Promise<void> {
+  private async assertGroupWritable(client: PoolClient, principal: AuthorizationPrincipal, groupId: string, at: string): Promise<void> {
     const scope = principal.scopes.get('TASK');
     if (scope?.scopeType === 'GROUP_SET' && !scope.groupIds.includes(groupId)) throw new DomainProblemError('PERMISSION_DENIED', 403);
     if (scope?.scopeType === 'OWN') {
-      const membership = await client.query(`SELECT 1 FROM org.membership WHERE organization_id=$1 AND user_id=$2 AND business_group_id=$3 AND status='ACTIVE' AND valid_to IS NULL`, [principal.organizationId, principal.userId, groupId]);
+      const membership = await client.query(`SELECT 1 FROM org.membership WHERE organization_id=$1 AND user_id=$2 AND business_group_id=$3 AND status='ACTIVE' AND valid_from <= $4::timestamptz AND (valid_to IS NULL OR valid_to > $4::timestamptz)`, [principal.organizationId, principal.userId, groupId, at]);
       if (membership.rowCount !== 1) throw new DomainProblemError('PERMISSION_DENIED', 403);
     }
   }
 
-  private async load(executor: Pool | PoolClient, organizationId: string, taskId: string, lock = false): Promise<TaskRow | undefined> {
-    const result = await executor.query<TaskRow>(`${taskSelect()} WHERE t.organization_id=$1 AND t.id=$2 ${lock ? 'FOR UPDATE OF t' : ''}`, [organizationId, taskId]);
+  private async assertAssigneeAssignable(client: PoolClient, principal: AuthorizationPrincipal, groupId: string, assigneeUserId: string | null, at: string): Promise<void> {
+    if (assigneeUserId === null) return;
+    const target = await client.query(`SELECT 1 FROM iam.user_account u JOIN org.membership m ON m.organization_id=u.organization_id AND m.user_id=u.id AND m.business_group_id=$3 AND m.status='ACTIVE' AND m.valid_from <= $4::timestamptz AND (m.valid_to IS NULL OR m.valid_to > $4::timestamptz) WHERE u.organization_id=$1 AND u.id=$2 AND u.status='ACTIVE'`, [principal.organizationId, assigneeUserId, groupId, at]);
+    if (target.rowCount !== 1) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  }
+
+  private async load(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string, lock = false): Promise<TaskRow | undefined> {
+    const scope = buildScopePredicate(principal, { organizationColumn: 't.organization_id', ownerColumn: 't.assignee_user_id', groupColumn: 't.owner_group_id' }, 'TASK');
+    const taskParam = `$${scope.params.length + 1}`;
+    const result = await executor.query<TaskRow>(`${taskSelect()} WHERE ${scope.sql} AND t.id=${taskParam} ${lock ? 'FOR UPDATE OF t' : ''}`, [...scope.params, taskId]);
     return result.rows[0];
   }
 
   private async project(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string): Promise<TaskApi> {
-    const row = await this.load(executor, principal.organizationId, taskId);
+    const row = await this.load(executor, principal, taskId);
     if (row === undefined) throw new Error('Task disappeared after mutation.');
     return this.projectRow(executor, principal, row);
   }
 
   private async projectRow(executor: Pool | PoolClient, principal: AuthorizationPrincipal, row: TaskRow): Promise<TaskApi> {
-    const dependencies = await executor.query<{ task_id: string; title: string; status: TaskSnapshot['status']; assignee_user_id: string | null; owner_group_id: string }>(`SELECT d.task_id,t.title,t.status,t.assignee_user_id,t.owner_group_id FROM operations.task_dependency d JOIN operations.task t ON t.organization_id=d.organization_id AND t.id=d.depends_on_task_id WHERE d.organization_id=$1 AND d.task_id=$2 ORDER BY d.created_at,d.depends_on_task_id`, [row.organization_id, row.id]);
+    const dependencies = await executor.query<{ task_id: string; title: string; status: TaskSnapshot['status']; assignee_user_id: string | null; owner_group_id: string }>(`SELECT d.depends_on_task_id AS task_id,t.title,t.status,t.assignee_user_id,t.owner_group_id FROM operations.task_dependency d JOIN operations.task t ON t.organization_id=d.organization_id AND t.id=d.depends_on_task_id WHERE d.organization_id=$1 AND d.task_id=$2 ORDER BY d.created_at,d.depends_on_task_id`, [row.organization_id, row.id]);
+    const dependents = await executor.query<{ status: TaskSnapshot['status'] }>(`SELECT t.status FROM operations.task_dependency d JOIN operations.task t ON t.organization_id=d.organization_id AND t.id=d.task_id WHERE d.organization_id=$1 AND d.depends_on_task_id=$2`, [row.organization_id, row.id]);
     const dependencyApi = dependencies.rows.map((dependency) => visible(principal, { organization_id: row.organization_id, assignee_user_id: dependency.assignee_user_id, owner_group_id: dependency.owner_group_id }) ? { visibility: 'VISIBLE', taskId: dependency.task_id, title: dependency.title, status: dependency.status, blocking: dependency.status !== 'COMPLETED' } : { visibility: 'REDACTED', blocking: dependency.status !== 'COMPLETED' });
-    const task = { id: row.id, organizationId: row.organization_id, origin: row.origin, taskType: row.task_type, source: row.source_type === null ? null : { visibility: 'VISIBLE', type: row.source_type, id: row.source_id, label: row.source_type, href: `/api/v2/${row.source_type.toLowerCase()}s/${row.source_id}` }, title: row.title, description: row.description, status: row.status, priority: row.priority, progress: row.progress, completionMode: row.completion_mode, assignee: row.assignee_user_id === null ? null : { visibility: 'VISIBLE', id: row.assignee_user_id, label: row.assignee_label ?? row.assignee_user_id }, ownerGroup: { visibility: 'VISIBLE', id: row.owner_group_id, label: row.owner_group_label }, dueAt: row.due_at?.toISOString() ?? null, timeZone: row.time_zone, dependencies: dependencyApi, commentsCount: Number(row.comments_count), capabilities: capabilities(principal, row), allowedTransitions: transitions(principal, row), readonlyFields: row.origin === 'MANUAL' ? ['taskType', 'source', 'ownerGroup', 'dependencies'] : ['title', 'description', 'taskType', 'source', 'ownerGroup', 'dueAt', 'priority', 'assignee', 'dependencies'], audit: { createdBy: { visibility: 'VISIBLE', id: row.created_by, label: row.created_by_label }, createdAt: row.created_at.toISOString(), updatedBy: { visibility: 'VISIBLE', id: row.updated_by, label: row.updated_by_label }, updatedAt: row.updated_at.toISOString() }, version: Number(row.version) };
+    const sourceVisible = row.source_type !== null && row.source_id !== null && await this.referencePolicy.canReadSource(principal, row.source_type, row.source_id);
+    const assigneeVisible = row.assignee_user_id !== null && await this.referencePolicy.canReadUser(principal, row.assignee_user_id);
+    const groupVisible = await this.referencePolicy.canReadGroup(principal, row.owner_group_id);
+    const createdByVisible = await this.referencePolicy.canReadUser(principal, row.created_by);
+    const updatedByVisible = await this.referencePolicy.canReadUser(principal, row.updated_by);
+    const snapshot = toSnapshot(row);
+    const blocking = dependencies.rows.some((dependency) => dependency.status !== 'COMPLETED');
+    const dependentConsumed = dependents.rows.some((dependent) => dependent.status === 'IN_PROGRESS' || dependent.status === 'COMPLETED');
+    const task = { id: row.id, organizationId: row.organization_id, origin: row.origin, taskType: row.task_type, source: row.source_type === null ? null : sourceVisible ? { visibility: 'VISIBLE', type: row.source_type, id: row.source_id, label: row.source_type, href: `/api/v2/${row.source_type.toLowerCase()}s/${row.source_id}` } : { visibility: 'REDACTED', type: row.source_type, id: null, label: null, href: null }, title: row.title, description: row.description, status: row.status, priority: row.priority, progress: row.progress, completionMode: row.completion_mode, assignee: row.assignee_user_id === null ? null : assigneeVisible ? { visibility: 'VISIBLE', id: row.assignee_user_id, label: row.assignee_label ?? row.assignee_user_id } : { visibility: 'REDACTED', id: null, label: null }, ownerGroup: groupVisible ? { visibility: 'VISIBLE', id: row.owner_group_id, label: row.owner_group_label } : { visibility: 'REDACTED', id: null, label: null }, dueAt: row.due_at?.toISOString() ?? null, timeZone: row.time_zone, dependencies: dependencyApi, commentsCount: Number(row.comments_count), capabilities: capabilities(principal, snapshot, blocking, dependentConsumed, this.editPolicy), allowedTransitions: transitions(principal, snapshot, blocking, dependentConsumed, this.editPolicy), readonlyFields: taskReadonlyFields(snapshot, this.editPolicy), audit: { createdBy: createdByVisible ? { visibility: 'VISIBLE', id: row.created_by, label: row.created_by_label } : { visibility: 'REDACTED', id: null, label: null }, createdAt: row.created_at.toISOString(), updatedBy: updatedByVisible ? { visibility: 'VISIBLE', id: row.updated_by, label: row.updated_by_label } : { visibility: 'REDACTED', id: null, label: null }, updatedAt: row.updated_at.toISOString() }, version: Number(row.version) };
     return task as unknown as TaskApi;
   }
 
@@ -209,9 +243,39 @@ export class PostgresTasksStore implements TaskStore {
   }
 
   private async hasConsumedDependent(client: PoolClient, organizationId: string, taskId: string): Promise<boolean> {
-    const result = await client.query(`SELECT 1 FROM operations.task_dependency d JOIN operations.task t ON t.organization_id=d.organization_id AND t.id=d.task_id WHERE d.organization_id=$1 AND d.depends_on_task_id=$2 AND t.status='COMPLETED' LIMIT 1`, [organizationId, taskId]);
+    const result = await client.query(`SELECT 1 FROM operations.task_dependency d JOIN operations.task t ON t.organization_id=d.organization_id AND t.id=d.task_id WHERE d.organization_id=$1 AND d.depends_on_task_id=$2 AND t.status IN ('IN_PROGRESS','COMPLETED') LIMIT 1`, [organizationId, taskId]);
     return result.rowCount === 1;
   }
+}
+
+const FAIL_CLOSED_TIME_POLICY: TaskTimePolicy = {
+  timeZoneForOrganization: async () => { throw new DomainProblemError('VALIDATION_FAILED', 400); },
+  nowForOrganization: async () => new Date().toISOString(),
+};
+
+const DEFAULT_REFERENCE_POLICY: TaskReferencePolicy = {
+  canReadSource: async () => false,
+  canReadUser: async (principal, userId) => userId === principal.userId,
+  canReadGroup: async (principal) => principal.permissions.has('organization.tree.read') || principal.permissions.has('organization.read'),
+};
+
+function assertTimeZone(timeZone: string): void {
+  if (typeof timeZone !== 'string' || timeZone.length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone }).format();
+  } catch {
+    throw new DomainProblemError('VALIDATION_FAILED', 400);
+  }
+}
+
+async function currentTime(policy: TaskTimePolicy, organizationId: string): Promise<string> {
+  const value = policy.nowForOrganization === undefined ? new Date().toISOString() : await policy.nowForOrganization(organizationId);
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  return value;
+}
+
+async function lockTaskGraph(client: PoolClient, organizationId: string): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [`TASK_GRAPH:${organizationId}`]);
 }
 
 function taskSelect(): string {
@@ -231,19 +295,33 @@ function visible(principal: AuthorizationPrincipal, row: Pick<TaskRow, 'organiza
   return scope.groupIds.includes(row.owner_group_id);
 }
 
-function capabilities(principal: AuthorizationPrincipal, row: Pick<TaskRow, 'status'>): string[] {
-  if (row.status === 'COMPLETED' || row.status === 'CANCELLED') return principal.permissions.has('task.read') ? (principal.permissions.has('task.read') ? ['task.readActivity'] : []) : [];
-  return ['task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.readActivity'].filter((permission) => permission === 'task.readActivity' || principal.permissions.has(permission));
+function capabilities(principal: AuthorizationPrincipal, snapshot: TaskSnapshot, blocking: boolean, dependentConsumed: boolean, editPolicy: TaskEditPolicy): string[] {
+  const result: string[] = [];
+  const editable = editPolicy.editableFields(snapshot);
+  if (principal.permissions.has('task.read')) result.push('task.readActivity');
+  if (snapshot.status !== 'COMPLETED' && snapshot.status !== 'CANCELLED') {
+    if (principal.permissions.has('task.update') && editable.size > 0) result.push('task.update');
+    if (principal.permissions.has('task.reassign')) result.push('task.reassign');
+    if (principal.permissions.has('task.cancel')) result.push('task.cancel');
+    if (!blocking && principal.permissions.has('task.start') && snapshot.status === 'TODO' && snapshot.completionMode === 'MANUAL_ACTION') result.push('task.start');
+    if (!blocking && principal.permissions.has('task.complete') && snapshot.completionMode === 'MANUAL_ACTION' && (snapshot.status === 'TODO' || snapshot.status === 'IN_PROGRESS')) result.push('task.complete');
+  } else if (!dependentConsumed && principal.permissions.has('task.reopen')) {
+    result.push('task.reopen');
+  }
+  return result;
 }
 
-function transitions(principal: AuthorizationPrincipal, row: Pick<TaskRow, 'status'>): unknown[] {
-  if (row.status === 'TODO') return principal.permissions.has('task.start') ? [{ action: 'START', operationId: 'startTaskV2', targetStatus: 'IN_PROGRESS', requirements: { reason: false, note: false, evidence: false } }] : [];
-  if (row.status === 'IN_PROGRESS') return [
-    ...(principal.permissions.has('task.complete') ? [{ action: 'COMPLETE', operationId: 'completeTaskV2', targetStatus: 'COMPLETED', requirements: { reason: false, note: false, evidence: false } }] : []),
-    ...(principal.permissions.has('task.cancel') ? [{ action: 'CANCEL', operationId: 'cancelTaskV2', targetStatus: 'CANCELLED', requirements: { reason: true, note: false, evidence: false } }] : []),
-  ];
-  if (row.status === 'COMPLETED' || row.status === 'CANCELLED') return principal.permissions.has('task.reopen') ? [{ action: 'REOPEN', operationId: 'reopenTaskV2', targetStatus: 'TODO', requirements: { reason: true, note: false, evidence: false } }] : [];
-  return [];
+function transitions(principal: AuthorizationPrincipal, snapshot: TaskSnapshot, blocking: boolean, dependentConsumed: boolean, editPolicy: TaskEditPolicy): unknown[] {
+  const result: unknown[] = [];
+  const requirements = { reason: false, note: false, evidence: false };
+  if (snapshot.status === 'TODO' && !blocking && snapshot.completionMode === 'MANUAL_ACTION' && principal.permissions.has('task.start')) result.push({ action: 'START', operationId: 'startTaskV2', targetStatus: 'IN_PROGRESS', requirements });
+  if ((snapshot.status === 'TODO' || snapshot.status === 'IN_PROGRESS') && !blocking && snapshot.completionMode === 'MANUAL_ACTION' && principal.permissions.has('task.complete')) result.push({ action: 'COMPLETE', operationId: 'completeTaskV2', targetStatus: 'COMPLETED', requirements });
+  if ((snapshot.status === 'TODO' || snapshot.status === 'IN_PROGRESS') && principal.permissions.has('task.cancel')) result.push({ action: 'CANCEL', operationId: 'cancelTaskV2', targetStatus: 'CANCELLED', requirements: { reason: true, note: false, evidence: false } });
+  if ((snapshot.status === 'COMPLETED' || snapshot.status === 'CANCELLED') && !dependentConsumed && principal.permissions.has('task.reopen')) result.push({ action: 'REOPEN', operationId: 'reopenTaskV2', targetStatus: 'TODO', requirements: { reason: true, note: false, evidence: false } });
+  // Keep the policy argument in this function so projections and commands use
+  // the same source of truth for rule-specific editability.
+  void editPolicy;
+  return result;
 }
 
 function addArrayFilter(conditions: string[], values: unknown[], column: string, items: readonly string[] | undefined, type: 'text' | 'uuid' = 'text'): void {
@@ -257,12 +335,33 @@ interface TaskCursor {
   readonly id: string;
 }
 
-function cursorBinding(query: TaskListQuery, principal: AuthorizationPrincipal): Record<string, unknown> {
-  return { operation: 'listTasksV2', resource: 'TASKS', authzVersion: principal.authzVersion, scope: [...principal.scopes.entries()].map(([key, value]) => [key, value.scopeType, [...value.groupIds].sort()]), query: { ...query, after: undefined } };
+function normalizeTaskListQuery(query: TaskListQuery, size: number, sort: string): TaskListQuery {
+  const array = <T extends string>(values: readonly T[] | undefined): readonly T[] | undefined => values === undefined ? undefined : [...new Set(values)].sort() as T[];
+  return {
+    size,
+    sort,
+    ...(array(query.origins) === undefined ? {} : { origins: array(query.origins) }),
+    ...(array(query.statuses) === undefined ? {} : { statuses: array(query.statuses) }),
+    ...(array(query.priorities) === undefined ? {} : { priorities: array(query.priorities) }),
+    ...(array(query.taskTypes) === undefined ? {} : { taskTypes: array(query.taskTypes) }),
+    ...(query.assigneeId === undefined ? {} : { assigneeId: query.assigneeId }),
+    ...(array(query.groupIds) === undefined ? {} : { groupIds: array(query.groupIds) }),
+    ...(array(query.sourceTypes) === undefined ? {} : { sourceTypes: array(query.sourceTypes) }),
+    ...(query.sourceId === undefined ? {} : { sourceId: query.sourceId }),
+    ...(array(query.dueBuckets) === undefined ? {} : { dueBuckets: array(query.dueBuckets) }),
+  } as TaskListQuery;
+}
+
+function cursorBinding(query: TaskListQuery, principal: AuthorizationPrincipal, timeZone: string, asOf: string): Record<string, unknown> {
+  return { operation: 'listTasksV2', resource: 'TASKS', organization: principal.organizationId, actor: principal.userId, authzVersion: principal.authzVersion, scope: normalizedScopes(principal), timeZone, asOf, query };
 }
 
 function activityCursorBinding(principal: AuthorizationPrincipal, taskId: string, sort: string, pageSize: number): Record<string, unknown> {
-  return { operation: 'listTaskActivityV2', resource: 'TASK_ACTIVITY', organization: principal.organizationId, taskId, authzVersion: principal.authzVersion, scope: [...principal.scopes.entries()].map(([key, value]) => [key, value.scopeType, [...value.groupIds].sort()]), sort, pageSize };
+  return { operation: 'listTaskActivityV2', resource: 'TASK_ACTIVITY', organization: principal.organizationId, actor: principal.userId, taskId, authzVersion: principal.authzVersion, scope: normalizedScopes(principal), sort, pageSize };
+}
+
+function normalizedScopes(principal: AuthorizationPrincipal): readonly unknown[] {
+  return [...principal.scopes.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => [key, value.resourceType, value.scopeType, [...value.groupIds].sort()]);
 }
 
 export function encodeTaskCursor(sort: string, binding: Record<string, unknown>, value: string | number | null, id: string): string {
@@ -306,7 +405,7 @@ function appendKeysetCondition(conditions: string[], values: unknown[], sort: st
     const idParam = `$${values.length}`;
     if (cursor.value === null) { conditions.push(`t.due_at IS NULL AND t.id ${idOperator} ${idParam}::uuid`); return; }
     const valueParam = '$' + (values.length - 1);
-    conditions.push(`(t.due_at ${operator} ${valueParam}::timestamptz OR (t.due_at = ${valueParam}::timestamptz AND t.id ${idOperator} ${idParam}::uuid)${descending ? '' : ' OR t.due_at IS NULL'})`);
+    conditions.push(`(t.due_at ${operator} ${valueParam}::timestamptz OR (t.due_at = ${valueParam}::timestamptz AND t.id ${idOperator} ${idParam}::uuid) OR t.due_at IS NULL)`);
     return;
   }
   if (sort.includes('priority')) {

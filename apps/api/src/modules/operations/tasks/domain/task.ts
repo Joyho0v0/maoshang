@@ -3,6 +3,12 @@ export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 export type TaskCompletionMode = 'MANUAL_ACTION' | 'SOURCE_EVENT';
 
+export type TaskEditableField = 'title' | 'description' | 'priority' | 'dueAt' | 'progress';
+
+export interface TaskEditPolicy {
+  editableFields(snapshot: TaskSnapshot): ReadonlySet<TaskEditableField>;
+}
+
 export type TaskMutationErrorCode =
   | 'INVALID_PROGRESS'
   | 'INVALID_STATE'
@@ -12,7 +18,7 @@ export type TaskMutationErrorCode =
   | 'DEPENDENT_CONSUMED';
 
 export class TaskDomainError extends Error {
-  constructor(readonly code: TaskMutationErrorCode) {
+  constructor(readonly code: TaskMutationErrorCode, readonly details: Readonly<Record<string, unknown>> = {}) {
     super(code);
     this.name = 'TaskDomainError';
   }
@@ -67,7 +73,18 @@ export interface TaskUpdatePatch {
   readonly [key: string]: unknown;
 }
 
-const EDITABLE_FIELDS = new Set(['title', 'description', 'priority', 'dueAt', 'progress']);
+const MANUAL_EDITABLE_FIELDS: ReadonlySet<TaskEditableField> = new Set(['title', 'description', 'priority', 'dueAt', 'progress']);
+
+/**
+ * The local profile has no enabled SYSTEM rule manifest.  A system task is
+ * therefore immutable by default; a future rule owner must inject an explicit
+ * policy rather than making SYSTEM fields writable as a side effect.
+ */
+export const DEFAULT_TASK_EDIT_POLICY: TaskEditPolicy = Object.freeze({
+  editableFields: (snapshot: TaskSnapshot): ReadonlySet<TaskEditableField> => snapshot.origin === 'MANUAL' ? MANUAL_EDITABLE_FIELDS : new Set<TaskEditableField>(),
+});
+
+const READONLY_FIELDS: readonly string[] = ['title', 'description', 'taskType', 'source', 'ownerGroup', 'dueAt', 'priority', 'assignee', 'dependencies', 'progress'];
 
 export class Task {
   private constructor(private state: TaskSnapshot) {
@@ -112,7 +129,8 @@ export class Task {
 
   start(hasBlockingDependency = false): TaskSnapshot {
     if (hasBlockingDependency) throw new TaskDomainError('DEPENDENCY_BLOCKED');
-    if (this.state.status !== 'TODO') throw new TaskDomainError('INVALID_STATE');
+    if (this.state.completionMode === 'SOURCE_EVENT') throw new TaskDomainError('SOURCE_EVENT_COMPLETION_REQUIRED');
+    if (this.state.status !== 'TODO') throw new TaskDomainError('INVALID_STATE', { currentState: this.state.status });
     this.replace({ status: 'IN_PROGRESS', progress: 1 });
     return this.snapshot();
   }
@@ -120,20 +138,20 @@ export class Task {
   complete(hasBlockingDependency = false): TaskSnapshot {
     if (this.state.completionMode === 'SOURCE_EVENT') throw new TaskDomainError('SOURCE_EVENT_COMPLETION_REQUIRED');
     if (hasBlockingDependency) throw new TaskDomainError('DEPENDENCY_BLOCKED');
-    if (this.state.status !== 'TODO' && this.state.status !== 'IN_PROGRESS') throw new TaskDomainError('INVALID_STATE');
+    if (this.state.status !== 'TODO' && this.state.status !== 'IN_PROGRESS') throw new TaskDomainError('INVALID_STATE', { currentState: this.state.status });
     this.replace({ status: 'COMPLETED', progress: 100 });
     return this.snapshot();
   }
 
   completeFromSourceEvent(): TaskSnapshot {
     if (this.state.completionMode !== 'SOURCE_EVENT' || this.state.origin !== 'SYSTEM') throw new TaskDomainError('SOURCE_EVENT_COMPLETION_REQUIRED');
-    if (this.state.status !== 'TODO' && this.state.status !== 'IN_PROGRESS') throw new TaskDomainError('INVALID_STATE');
+    if (this.state.status !== 'TODO' && this.state.status !== 'IN_PROGRESS') throw new TaskDomainError('INVALID_STATE', { currentState: this.state.status });
     this.replace({ status: 'COMPLETED', progress: 100 });
     return this.snapshot();
   }
 
   cancel(): TaskSnapshot {
-    if (this.state.status !== 'TODO' && this.state.status !== 'IN_PROGRESS') throw new TaskDomainError('INVALID_STATE');
+    if (this.state.status !== 'TODO' && this.state.status !== 'IN_PROGRESS') throw new TaskDomainError('INVALID_STATE', { currentState: this.state.status });
     const progress = this.state.progress >= 100 ? 99 : this.state.progress;
     this.replace({ status: 'CANCELLED', progress });
     return this.snapshot();
@@ -141,14 +159,15 @@ export class Task {
 
   reopen(dependentConsumed = false): TaskSnapshot {
     if (dependentConsumed) throw new TaskDomainError('DEPENDENT_CONSUMED');
-    if (this.state.status !== 'COMPLETED' && this.state.status !== 'CANCELLED') throw new TaskDomainError('INVALID_STATE');
+    if (this.state.status !== 'COMPLETED' && this.state.status !== 'CANCELLED') throw new TaskDomainError('INVALID_STATE', { currentState: this.state.status });
     this.replace({ status: 'TODO', progress: 0 });
     return this.snapshot();
   }
 
-  update(patch: TaskUpdatePatch): TaskSnapshot {
+  update(patch: TaskUpdatePatch, policy: TaskEditPolicy = DEFAULT_TASK_EDIT_POLICY): TaskSnapshot {
+    const editableFields = policy.editableFields(this.state);
     for (const key of Object.keys(patch)) {
-      if (!EDITABLE_FIELDS.has(key)) throw new TaskDomainError('READONLY_FIELD');
+      if (!editableFields.has(key as TaskEditableField)) throw new TaskDomainError('READONLY_FIELD');
     }
     const next = { ...this.state, ...patch } as TaskSnapshot;
     assertProgress(next.status, next.progress);
@@ -170,6 +189,11 @@ export class Task {
       updatedAt: new Date().toISOString(),
     };
   }
+}
+
+export function taskReadonlyFields(snapshot: TaskSnapshot, policy: TaskEditPolicy = DEFAULT_TASK_EDIT_POLICY): readonly string[] {
+  const editable = policy.editableFields(snapshot);
+  return READONLY_FIELDS.filter((field) => !editable.has(field as TaskEditableField));
 }
 
 function assertProgress(status: TaskStatus, progress: number): void {

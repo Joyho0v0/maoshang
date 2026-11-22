@@ -21,7 +21,7 @@ export class TasksService {
 
   async createTask(principal: AuthorizationPrincipal, input: TaskCreateInput, requestId: string, client: PoolClient, commandId: string): Promise<TaskApi> {
     this.require(principal, 'task.create');
-    return this.callDomain(() => this.store.createTask(client, principal, input, requestId, commandId));
+    return this.callDomain(() => this.store.createTask(client, principal, input, requestId, commandId), undefined);
   }
 
   async getTask(principal: AuthorizationPrincipal, taskId: string, executor: Pool | PoolClient): Promise<TaskApi> {
@@ -32,7 +32,7 @@ export class TasksService {
   }
 
   async listTasks(principal: AuthorizationPrincipal, query: TaskListQuery): Promise<TaskPageApi> {
-    this.require(principal, 'task.read');
+    this.require(principal, 'task.read', true);
     return this.store.listTasks(principal, query);
   }
 
@@ -45,35 +45,49 @@ export class TasksService {
 
   async updateTask(principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskUpdateInput, requestId: string, client: PoolClient, commandId: string): Promise<TaskApi> {
     this.require(principal, 'task.update');
-    return this.callDomain(() => this.store.updateTask(client, principal, taskId, expectedVersion, input, requestId, commandId));
+    return this.callDomain(() => this.store.updateTask(client, principal, taskId, expectedVersion, input, requestId, commandId), taskId);
   }
 
   async transitionTask(principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, action: 'START' | 'COMPLETE' | 'CANCEL' | 'REOPEN', input: OptionalNoteInput | TaskCompleteInput | ReasonInput, requestId: string, client: PoolClient, commandId: string): Promise<TaskApi> {
     const permissions = { START: 'task.start', COMPLETE: 'task.complete', CANCEL: 'task.cancel', REOPEN: 'task.reopen' } as const;
     this.require(principal, permissions[action]);
-    return this.callDomain(() => this.store.transitionTask(client, principal, taskId, expectedVersion, action, input, requestId, commandId));
+    return this.callDomain(() => this.store.transitionTask(client, principal, taskId, expectedVersion, action, input, requestId, commandId), taskId);
   }
 
   async reassignTask(principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: ReassignInput, requestId: string, client: PoolClient, commandId: string): Promise<TaskApi> {
     this.require(principal, 'task.reassign');
-    return this.callDomain(() => this.store.reassignTask(client, principal, taskId, expectedVersion, input, requestId, commandId));
+    return this.callDomain(() => this.store.reassignTask(client, principal, taskId, expectedVersion, input, requestId, commandId), taskId);
   }
 
-  private require(principal: AuthorizationPrincipal, permission: string): void {
+  /** Re-checks the current command permission and live task scope before a terminal replay is exposed. */
+  async authorizeReplay(principal: AuthorizationPrincipal, operationId: string, taskId: string, executor: Pool | PoolClient): Promise<void> {
+    const permissions: Record<string, string> = {
+      createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete',
+      cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign',
+    };
+    const permission = permissions[operationId];
+    if (permission === undefined) throw new DomainProblemError('PERMISSION_DENIED', 403);
+    this.require(principal, permission);
+    const current = await this.store.getTask(executor, principal, taskId);
+    if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+  }
+
+  private require(principal: AuthorizationPrincipal, permission: string, allowEmptyGroupSet = false): void {
     const scope = principal.scopes.get('TASK');
-    if (principal.status !== 'ACTIVE' || !principal.permissions.has(permission) || scope === undefined || (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) {
+    if (principal.status !== 'ACTIVE' || !principal.permissions.has(permission) || scope === undefined || (!allowEmptyGroupSet && scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) {
       throw new DomainProblemError('PERMISSION_DENIED', 403);
     }
   }
 
-  private async callDomain<T>(work: () => Promise<T>): Promise<T> {
+  private async callDomain<T>(work: () => Promise<T>, taskId: string | undefined): Promise<T> {
     try {
       return await work();
     } catch (error) {
       if (!(error instanceof TaskDomainError)) throw error;
       if (error.code === 'READONLY_FIELD' || error.code === 'INVALID_PROGRESS') throw new DomainProblemError('VALIDATION_FAILED', 400);
       if (error.code === 'SOURCE_EVENT_COMPLETION_REQUIRED' || error.code === 'DEPENDENCY_BLOCKED' || error.code === 'DEPENDENT_CONSUMED') throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 422, { kind: 'BUSINESS_RULE', violations: [{ field: 'task', code: error.code, message: 'The requested task transition is not allowed.' }] });
-      throw new DomainProblemError('STATE_CONFLICT', 409);
+      if (taskId !== undefined) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'TASK', resourceId: taskId, currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
+      throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'TASK', resourceId: 'unknown', currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
     }
   }
 }

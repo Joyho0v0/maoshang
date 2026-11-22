@@ -103,6 +103,7 @@ export class TasksV2Controller {
 
   private async mutate(request: TaskRequest, reply: FastifyReply, operationId: string, status: 200 | 201, work: (client: PoolClient, claim: PostgresClaim) => Promise<{ body: unknown; resource: { type: string; id: string; version: number; href: string }; headers?: Record<string, string> }>): Promise<unknown> {
     const principal = principalOf(request);
+    assertMutationPermission(request, principal, operationId);
     const key = header(request, 'idempotency-key');
     if (key === undefined) throw new ProblemError(buildProblem({ status: 428, code: 'PRECONDITION_REQUIRED', title: 'Idempotency-Key is required', requestId: requestId(request), retryable: false }));
     const ifMatch = header(request, 'if-match');
@@ -115,6 +116,9 @@ export class TasksV2Controller {
           if (isRetryableTransactionError(error)) throw error;
           throw projectV2Problem(error, request);
         }
+      }, async (stored) => {
+        if (stored.resource?.type === 'TASK') await this.tasks.authorizeReplay(principal, operationId, stored.resource.id, this.pool);
+        return undefined;
       });
       if (isCommandStatus(outcome)) {
         if (outcome.state === 'RECOVERY_REQUIRED') throw recoveryProblem(request, reply, operationId);
@@ -128,7 +132,7 @@ export class TasksV2Controller {
       setMutationHeaders(reply, request);
       return outcome.body;
     } catch (error) {
-      if (error instanceof IdempotencyConflictError) throw problem(request, 409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key was reused with a different request');
+      if (error instanceof IdempotencyConflictError) throw new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestId(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
       if (error instanceof CommandFailureError) { if (error.replayed) reply.header('idempotent-replay', 'true'); throw new ProblemError(error.problem); }
       if (error instanceof RecoverableProblemError || error instanceof IdempotencyOwnershipLostError) throw recoveryProblem(request, reply, operationId);
       throw error;
@@ -144,6 +148,12 @@ function mutationResult(task: { id: string; version: number }): { body: unknown;
 function principalOf(request: TaskRequest): AuthorizationPrincipal {
   if (request.user === undefined) throw problem(request, 401, 'AUTHENTICATION_REQUIRED', 'Authentication required');
   return request.user;
+}
+
+function assertMutationPermission(request: FastifyRequest, principal: AuthorizationPrincipal, operationId: string): void {
+  const permission = ({ createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete', cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign' } as Record<string, string>)[operationId];
+  const scope = principal.scopes.get('TASK');
+  if (permission === undefined || principal.status !== 'ACTIVE' || !principal.permissions.has(permission) || scope === undefined || (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) throw problem(request, 403, 'PERMISSION_DENIED', 'Permission denied');
 }
 
 function etag(request: TaskRequest): number {
