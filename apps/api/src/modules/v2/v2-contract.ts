@@ -1,16 +1,20 @@
 import type { FastifyRequest } from 'fastify';
 import { operations, type OperationId, type OperationInputMap } from '../../../../../packages/contracts/openapi/v2/client.js';
+import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.0-review/client.js';
 import type { RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { buildProblem, normalizeRequestId, ProblemError } from '../../common/http/problem.js';
+import { LOCAL_TASK_OPERATION_IDS, type BusinessContractProfile } from './local-business-contract.js';
 
 type V2Parameter = { readonly name: string; readonly in: 'path' | 'query' | 'header'; readonly required?: boolean; readonly schema?: object };
 type V2ResponseContract = { readonly schema?: string; readonly headers?: Readonly<Record<string, { readonly required?: boolean; readonly schema?: object }>> };
 export type V2Operation = (typeof operations)[OperationId] & { readonly requestSchema?: string; readonly parameters?: readonly V2Parameter[]; readonly responses: Readonly<Record<string, V2ResponseContract>> };
 
-export function v2OperationForRequest(request: FastifyRequest): V2Operation | undefined {
+export function v2OperationForRequest(request: FastifyRequest, profile: BusinessContractProfile = 'FORMAL_V2'): V2Operation | undefined {
   const route = request.routeOptions.url ?? request.url.split('?')[0] ?? '';
   const path = route.replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
-  return (Object.values(operations) as V2Operation[]).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
+  const formal = (Object.values(operations) as V2Operation[]).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
+  if (formal !== undefined || profile !== 'JOYHO40_LOCAL') return formal;
+  return LOCAL_TASK_OPERATION_IDS.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
 }
 
 export function isV2Request(request: FastifyRequest): boolean {
@@ -34,7 +38,7 @@ export function validateV2Request(request: FastifyRequest, operation: V2Operatio
       if (parameter.required) violations.push({ field: parameter.name, code: 'MISSING_PARAMETER', message: `Missing ${parameter.in} parameter: ${parameter.name}` });
       continue;
     }
-    if (parameter.in === 'query' && Array.isArray(raw)) {
+    if (parameter.in === 'query' && Array.isArray(raw) && (parameter.schema as { readonly type?: unknown } | undefined)?.type !== 'array') {
       violations.push({ field: parameter.name, code: 'DUPLICATE_QUERY_PARAMETER', message: `Duplicate query parameter: ${parameter.name}` });
       continue;
     }

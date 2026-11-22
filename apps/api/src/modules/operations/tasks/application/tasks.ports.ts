@@ -1,0 +1,44 @@
+import type { Pool, PoolClient } from 'pg';
+import type { components } from '../../../../../../../packages/contracts/openapi/v2/review/2.2.0-review/types.js';
+import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
+import type { TaskPriority, TaskStatus } from '../domain/task.js';
+
+export type TaskApi = components['schemas']['TaskV2'];
+export type TaskPageApi = components['schemas']['TaskPageV2'];
+export type ActivityPageApi = components['schemas']['ActivityPageV2'];
+export type TaskCreateInput = components['schemas']['TaskCreateRequestV2'];
+export type TaskUpdateInput = components['schemas']['TaskUpdateRequestV2'];
+export type TaskCompleteInput = components['schemas']['TaskCompleteRequestV2'];
+export type ReassignInput = components['schemas']['ReassignRequestV2'];
+export type OptionalNoteInput = components['schemas']['OptionalNoteRequestV2'];
+export type ReasonInput = components['schemas']['ReasonRequestV2'];
+
+export interface TaskListQuery {
+  readonly after?: string;
+  readonly size?: number;
+  readonly origins?: readonly string[];
+  readonly statuses?: readonly TaskStatus[];
+  readonly priorities?: readonly TaskPriority[];
+  readonly taskTypes?: readonly string[];
+  readonly assigneeId?: string;
+  readonly groupIds?: readonly string[];
+  readonly sourceTypes?: readonly string[];
+  readonly sourceId?: string;
+  readonly dueBuckets?: readonly string[];
+  readonly sort?: string;
+}
+
+export interface TaskStore {
+  withTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T>;
+  createTask(client: PoolClient, principal: AuthorizationPrincipal, input: TaskCreateInput, requestId: string, commandId: string): Promise<TaskApi>;
+  getTask(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string): Promise<TaskApi | undefined>;
+  listTasks(principal: AuthorizationPrincipal, query: TaskListQuery): Promise<TaskPageApi>;
+  listActivity(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string, query: { readonly after?: string; readonly size?: number; readonly sort?: string }): Promise<ActivityPageApi | undefined>;
+  updateTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskUpdateInput, requestId: string, commandId: string): Promise<TaskApi>;
+  transitionTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, action: 'START' | 'COMPLETE' | 'CANCEL' | 'REOPEN', input: OptionalNoteInput | TaskCompleteInput | ReasonInput, requestId: string, commandId: string): Promise<TaskApi>;
+  reassignTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: ReassignInput, requestId: string, commandId: string): Promise<TaskApi>;
+}
+
+export interface TaskTimePolicy {
+  timeZoneForOrganization(organizationId: string): Promise<string>;
+}

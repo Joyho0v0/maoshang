@@ -40,6 +40,10 @@ import { PostgresInventoryStore } from './modules/inventory/infrastructure/postg
 import { ReceivablesController } from './modules/receivables/transport/receivables.controller.js';
 import { ReceivablesService } from './modules/receivables/application/receivables.service.js';
 import { PostgresReceivablesStore } from './modules/receivables/infrastructure/postgres-receivables.store.js';
+import { TasksService } from './modules/operations/tasks/application/tasks.service.js';
+import { PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
+import { TasksV2Controller } from './modules/operations/tasks/transport/tasks-v2.controller.js';
+import type { BusinessContractProfile } from './modules/v2/local-business-contract.js';
 
 @Injectable()
 export class DatabasePoolProvider implements OnModuleDestroy {
@@ -158,17 +162,22 @@ export class DatabasePoolProvider implements OnModuleDestroy {
       useFactory: (store: PostgresReceivablesStore) => new ReceivablesService(store),
       inject: [PostgresReceivablesStore],
     },
+    { provide: 'TASK_TIME_POLICY', useValue: { timeZoneForOrganization: async () => 'Asia/Shanghai' } },
+    { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: { timeZoneForOrganization(organizationId: string): Promise<string> }) => new PostgresTasksStore(database.pool, timePolicy), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
+    { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
 })
 export class AppModule {
-  static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider): DynamicModule {
+  static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider, localBusinessContract?: BusinessContractProfile): DynamicModule {
     return {
       module: AppModule,
+      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller] : [],
       providers: [
         { provide: 'RUNTIME_CONFIG', useValue: config },
         { provide: 'CONTRACT_VALIDATOR', useValue: validator },
         { provide: 'V2_CONTRACT_VALIDATOR', useValue: v2Validator },
+        { provide: 'LOCAL_BUSINESS_CONTRACT', useValue: localBusinessContract ?? 'FORMAL_V2' },
         ...(authenticationProvider === undefined ? [] : [{ provide: 'AUTHENTICATION_PROVIDER', useValue: authenticationProvider }]),
       ],
       exports: ['RUNTIME_CONFIG', 'CONTRACT_VALIDATOR'],

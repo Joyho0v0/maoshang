@@ -1,0 +1,168 @@
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool, PoolClient } from 'pg';
+import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError } from '../../../../common/http/problem.js';
+import { projectV2Problem } from '../../../v2/v2.controller.js';
+import { canonicalRequestHash } from '../../../../common/security/canonical-request.js';
+import { parseEtag, formatEtag } from '../../../../common/http/etag.js';
+import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
+import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../../../integration/idempotency/in-memory-idempotency-store.js';
+import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresClaim, type PostgresIdempotencyRepository } from '../../../integration/idempotency/postgres-idempotency-repository.js';
+import { TasksService } from '../application/tasks.service.js';
+import type { ActivityPageApi, ReassignInput, TaskCompleteInput, TaskCreateInput, TaskListQuery, TaskPageApi, TaskUpdateInput, OptionalNoteInput, ReasonInput } from '../application/tasks.ports.js';
+
+type TaskRequest = FastifyRequest & { user?: AuthorizationPrincipal };
+type JsonObject = Record<string, unknown>;
+
+@Controller('api/v2')
+export class TasksV2Controller {
+  constructor(
+    @Inject('DATABASE_POOL') private readonly pool: Pool,
+    @Inject(IDEMPOTENCY_REPOSITORY) private readonly idempotency: PostgresIdempotencyRepository,
+    private readonly tasks: TasksService,
+  ) {}
+
+  @Get('tasks')
+  async list(@Req() request: TaskRequest, @Query() query: JsonObject, @Res({ passthrough: true }) reply: FastifyReply): Promise<TaskPageApi> {
+    const principal = principalOf(request);
+    const result = await this.tasks.listTasks(principal, listQuery(query));
+    setReadHeaders(reply, request);
+    return result;
+  }
+
+  @Post('tasks')
+  async create(@Req() request: TaskRequest, @Body() body: TaskCreateInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    const principal = principalOf(request);
+    return this.mutate(request, reply, 'createTaskV2', 201, async (client, claim) => {
+      const task = await this.tasks.createTask(principal, body, requestId(request), client, claim.commandId);
+      return mutationResult(task);
+    });
+  }
+
+  @Get('tasks/:taskId')
+  async get(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    const principal = principalOf(request);
+    const task = await this.tasks.getTask(principal, taskId, this.pool);
+    reply.header('etag', formatEtag(Number(task.version)));
+    setReadHeaders(reply, request);
+    return task;
+  }
+
+  @Patch('tasks/:taskId')
+  async update(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Body() body: TaskUpdateInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    const principal = principalOf(request);
+    const expected = etag(request);
+    return this.mutate(request, reply, 'updateTaskV2', 200, (client, claim) => this.tasks.updateTask(principal, taskId, expected, body, requestId(request), client, claim.commandId).then(mutationResult));
+  }
+
+  @Get('tasks/:taskId/activity')
+  async activity(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Query() query: JsonObject, @Res({ passthrough: true }) reply: FastifyReply): Promise<ActivityPageApi> {
+    const principal = principalOf(request);
+    const activityQuery: { after?: string; size?: number; sort?: string } = {};
+    const after = stringValue(query['page[after]']); const size = integerValue(query['page[size]']); const sort = stringValue(query.sort);
+    if (after !== undefined) activityQuery.after = after;
+    if (size !== undefined) activityQuery.size = size;
+    if (sort !== undefined) activityQuery.sort = sort;
+    const result = await this.tasks.listActivity(principal, taskId, activityQuery, this.pool);
+    setReadHeaders(reply, request);
+    return result;
+  }
+
+  @Post('tasks/:taskId/start')
+  async start(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Body() body: OptionalNoteInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    return this.transition(request, reply, taskId, 'startTaskV2', 'START', body);
+  }
+
+  @Post('tasks/:taskId/complete')
+  async complete(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Body() body: TaskCompleteInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    return this.transition(request, reply, taskId, 'completeTaskV2', 'COMPLETE', body);
+  }
+
+  @Post('tasks/:taskId/cancel')
+  async cancel(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Body() body: ReasonInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    return this.transition(request, reply, taskId, 'cancelTaskV2', 'CANCEL', body);
+  }
+
+  @Post('tasks/:taskId/reopen')
+  async reopen(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Body() body: ReasonInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    return this.transition(request, reply, taskId, 'reopenTaskV2', 'REOPEN', body);
+  }
+
+  @Post('tasks/:taskId/reassign')
+  async reassign(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Body() body: ReassignInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    const principal = principalOf(request);
+    const expected = etag(request);
+    return this.mutate(request, reply, 'reassignTaskV2', 200, (client, claim) => this.tasks.reassignTask(principal, taskId, expected, body, requestId(request), client, claim.commandId).then(mutationResult));
+  }
+
+  private async transition(request: TaskRequest, reply: FastifyReply, taskId: string, operationId: string, action: 'START' | 'COMPLETE' | 'CANCEL' | 'REOPEN', body: OptionalNoteInput | TaskCompleteInput | ReasonInput): Promise<unknown> {
+    const principal = principalOf(request);
+    const expected = etag(request);
+    return this.mutate(request, reply, operationId, 200, (client, claim) => this.tasks.transitionTask(principal, taskId, expected, action, body, requestId(request), client, claim.commandId).then(mutationResult));
+  }
+
+  private async mutate(request: TaskRequest, reply: FastifyReply, operationId: string, status: 200 | 201, work: (client: PoolClient, claim: PostgresClaim) => Promise<{ body: unknown; resource: { type: string; id: string; version: number; href: string }; headers?: Record<string, string> }>): Promise<unknown> {
+    const principal = principalOf(request);
+    const key = header(request, 'idempotency-key');
+    if (key === undefined) throw new ProblemError(buildProblem({ status: 428, code: 'PRECONDITION_REQUIRED', title: 'Idempotency-Key is required', requestId: requestId(request), retryable: false }));
+    const ifMatch = header(request, 'if-match');
+    try {
+      const outcome = await this.idempotency.execute({ actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key, requestHash: canonicalRequestHash({ method: request.method, path: request.url.split('?')[0] ?? request.url, query: canonicalQuery(request), body: request.body, ...(ifMatch === undefined ? {} : { ifMatch }) }) }, async (client, claim) => {
+        try {
+          const result = await work(client, claim);
+          return { status, body: result.body, resource: result.resource, resultHref: result.resource.href, ...(result.headers === undefined ? {} : { responseHeaders: result.headers }) };
+        } catch (error) {
+          if (isRetryableTransactionError(error)) throw error;
+          throw projectV2Problem(error, request);
+        }
+      });
+      if (isCommandStatus(outcome)) {
+        if (outcome.state === 'RECOVERY_REQUIRED') throw recoveryProblem(request, reply, operationId);
+        reply.code(202).header('content-location', '/api/v2/commands/status').header('retry-after', String(Math.max(1, Math.ceil(outcome.retryAfterMs / 1000))));
+        setMutationHeaders(reply, request);
+        return publicCommandStatus(outcome);
+      }
+      for (const [name, value] of Object.entries(outcome.responseHeaders ?? {})) reply.header(name, value);
+      if (outcome.replayed === true) reply.header('idempotent-replay', 'true');
+      reply.code(outcome.status);
+      setMutationHeaders(reply, request);
+      return outcome.body;
+    } catch (error) {
+      if (error instanceof IdempotencyConflictError) throw problem(request, 409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key was reused with a different request');
+      if (error instanceof CommandFailureError) { if (error.replayed) reply.header('idempotent-replay', 'true'); throw new ProblemError(error.problem); }
+      if (error instanceof RecoverableProblemError || error instanceof IdempotencyOwnershipLostError) throw recoveryProblem(request, reply, operationId);
+      throw error;
+    }
+  }
+}
+
+function mutationResult(task: { id: string; version: number }): { body: unknown; resource: { type: string; id: string; version: number; href: string }; headers: Record<string, string> } {
+  const href = `/api/v2/tasks/${task.id}`;
+  return { body: task, resource: { type: 'TASK', id: task.id, version: Number(task.version), href }, headers: { etag: formatEtag(Number(task.version)), location: href } };
+}
+
+function principalOf(request: TaskRequest): AuthorizationPrincipal {
+  if (request.user === undefined) throw problem(request, 401, 'AUTHENTICATION_REQUIRED', 'Authentication required');
+  return request.user;
+}
+
+function etag(request: TaskRequest): number {
+  const value = parseEtag(header(request, 'if-match'));
+  if (value === undefined) throw problem(request, 428, 'PRECONDITION_REQUIRED', 'If-Match is required');
+  return value;
+}
+
+function requestId(request: FastifyRequest): string { return normalizeRequestId(request.headers['x-request-id']); }
+function header(request: FastifyRequest, name: string): string | undefined { const value = request.headers[name.toLowerCase()]; return Array.isArray(value) ? value[0] : value; }
+function stringValue(value: unknown): string | undefined { return typeof value === 'string' ? value : undefined; }
+function integerValue(value: unknown): number | undefined { return typeof value === 'string' && /^[0-9]+$/.test(value) ? Number(value) : typeof value === 'number' ? value : undefined; }
+function canonicalQuery(request: FastifyRequest): Record<string, string | string[] | undefined> { return Object.fromEntries(Object.entries(typeof request.query === 'object' && request.query !== null ? request.query : {}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : typeof value === 'string' ? value : undefined])); }
+function listQuery(query: JsonObject): TaskListQuery { const result: { -readonly [K in keyof TaskListQuery]?: TaskListQuery[K] } = {}; const after = stringValue(query['page[after]']); const size = integerValue(query['page[size]']); const origins = stringArray(query['filter[origin]']); const statuses = stringArray(query['filter[status]']); const priorities = stringArray(query['filter[priority]']); const taskTypes = stringArray(query['filter[taskType]']); const assigneeId = stringValue(query['filter[assigneeId]']); const groupIds = stringArray(query['filter[groupId]']); const sourceTypes = stringArray(query['filter[sourceType]']); const sourceId = stringValue(query['filter[sourceId]']); const dueBuckets = stringArray(query['filter[dueBucket]']); const sort = stringValue(query.sort); if (after !== undefined) result.after = after; if (size !== undefined) result.size = size; if (origins !== undefined) result.origins = origins; if (statuses !== undefined) result.statuses = statuses as NonNullable<TaskListQuery['statuses']>; if (priorities !== undefined) result.priorities = priorities as NonNullable<TaskListQuery['priorities']>; if (taskTypes !== undefined) result.taskTypes = taskTypes; if (assigneeId !== undefined) result.assigneeId = assigneeId; if (groupIds !== undefined) result.groupIds = groupIds; if (sourceTypes !== undefined) result.sourceTypes = sourceTypes; if (sourceId !== undefined) result.sourceId = sourceId; if (dueBuckets !== undefined) result.dueBuckets = dueBuckets; if (sort !== undefined) result.sort = sort; return result as TaskListQuery; }
+function stringArray(value: unknown): string[] | undefined { if (value === undefined) return undefined; return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : typeof value === 'string' ? [value] : undefined; }
+function setReadHeaders(reply: FastifyReply, request: FastifyRequest): void { reply.header('x-request-id', requestId(request)).header('cache-control', 'no-store'); }
+function setMutationHeaders(reply: FastifyReply, request: FastifyRequest): void { reply.header('x-request-id', requestId(request)).header('cache-control', 'no-store'); }
+function problem(request: FastifyRequest, status: number, code: string, title: string): ProblemError { return new ProblemError(buildProblem({ status, code, title, requestId: requestId(request), retryable: status >= 500 })); }
+function isCommandStatus(value: unknown): value is CommandStatus { return typeof value === 'object' && value !== null && 'state' in value && 'commandId' in value; }
+function publicCommandStatus(value: CommandStatus): JsonObject { return { commandId: value.commandId, operationId: value.operationId, state: value.state, startedAt: value.startedAt, completedAt: value.completedAt, expiresAt: value.expiresAt, retryAfterMs: value.retryAfterMs, httpStatus: value.httpStatus, resource: null, resultHref: value.resultHref, problem: value.problem }; }
+function recoveryProblem(request: TaskRequest, reply: FastifyReply, operationId: string): RecoverableProblemError { setMutationHeaders(reply, request); reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1'); return new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Mutation recovery required', requestId: requestId(request), retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } })); }
+function isRetryableTransactionError(value: unknown): boolean { return typeof value === 'object' && value !== null && 'code' in value && (((value as { code?: unknown }).code === '40P01') || ((value as { code?: unknown }).code === '40001')); }
