@@ -8,7 +8,7 @@ import type {
   SessionIdentity,
   SessionUser,
 } from './types';
-import { bootstrapSessionBeforeRouter } from './app-startup';
+import { bootstrapSessionBeforeRouter, bootstrapSessionWithLoading } from './app-startup';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -80,5 +80,23 @@ describe('cold-start capability routing', () => {
     expect(router.currentRoute.value.matched.some((record) => record.name === 'payments')).toBe(capabilities.includes('payment.read') && path === '/payments');
     expect(request).toHaveBeenCalledTimes(expectedRequests);
     expect(lifecycle).toEqual(['router-installed', 'mounted']);
+  });
+
+  it('mounts an accessible loading shell before a deferred bootstrap resolves', async () => {
+    const bootstrap = deferred<SessionBootstrapResponse>();
+    const { runtime } = createColdStartRuntime(bootstrap.promise);
+    const lifecycle: string[] = [];
+
+    const startup = bootstrapSessionWithLoading(runtime, {
+      installRouter: () => { lifecycle.push('router-installed'); },
+      mount: () => lifecycle.push('mounted'),
+    });
+    await Promise.resolve();
+
+    expect(runtime.snapshot.status).toBe('bootstrapping');
+    expect(lifecycle).toEqual(['router-installed', 'mounted']);
+
+    bootstrap.resolve({ authenticated: false });
+    await expect(startup).resolves.toMatchObject({ status: 'anonymous' });
   });
 });

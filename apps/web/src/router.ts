@@ -1,8 +1,10 @@
 import type { RouterHistory } from 'vue-router';
-import { createRouter } from 'vue-router';
+import { createRouter, type RouteLocationRaw } from 'vue-router';
 import type { SessionRuntime } from './core/session-runtime';
 
-export function createAppRouter(history: RouterHistory, runtime?: Pick<SessionRuntime, 'snapshot'>) {
+type RouteSessionRuntime = Pick<SessionRuntime, 'snapshot'> & Partial<Pick<SessionRuntime, 'subscribe'>>;
+
+export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRuntime) {
   const includeUiHarness = import.meta.env.DEV || import.meta.env.MODE === 'test';
 
   const router = createRouter({
@@ -194,12 +196,38 @@ export function createAppRouter(history: RouterHistory, runtime?: Pick<SessionRu
     ],
   });
   router.beforeEach((to) => {
-    const required = to.meta.requiredCapability;
-    const snapshot = runtime?.snapshot;
-    if (typeof required === 'string' && snapshot?.status === 'authenticated' && !snapshot.identity?.capabilities.includes(required)) {
-      return { name: 'workspace', query: { forbidden: '1' } };
-    }
-    return true;
+    return routeForSession(to, runtime?.snapshot);
   });
+  if (runtime?.subscribe) {
+    runtime.subscribe((snapshot) => {
+      const current = router.currentRoute.value;
+      if (current.name === undefined) return;
+      const redirect = routeForSession(current, snapshot);
+      if (redirect !== true && current.name !== redirectName(redirect)) {
+        void router.replace(redirect).catch(() => undefined);
+      }
+    });
+  }
   return router;
+}
+
+function routeForSession(to: { fullPath: string; meta: Record<string, unknown> }, snapshot: SessionRuntime['snapshot'] | undefined): true | RouteLocationRaw {
+  const required = to.meta.requiredCapability;
+  if (typeof required !== 'string' || snapshot === undefined) return true;
+  if (snapshot.status === 'bootstrapping') {
+    return { name: 'loading', query: { returnTo: to.fullPath } };
+  }
+  if (snapshot.status === 'error') {
+    return { name: 'error', query: { returnTo: to.fullPath } };
+  }
+  if (snapshot.status !== 'authenticated' || !snapshot.identity?.capabilities.includes(required)) {
+    return { name: 'workspace', query: { forbidden: '1' } };
+  }
+  return true;
+}
+
+function redirectName(location: RouteLocationRaw): string | undefined {
+  if (typeof location === 'string') return undefined;
+  if ('name' in location && typeof location.name === 'string') return location.name;
+  return undefined;
 }

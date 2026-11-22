@@ -753,4 +753,27 @@ describe('SessionRuntime', () => {
     expect(runtime.snapshot.epoch).toBe(1);
     expect(runtime.snapshot.problem).toBeUndefined();
   });
+
+  it('bounds a stalled bootstrap with the request timeout and publishes a recoverable error', async () => {
+    let bootstrapSignal: AbortSignal | undefined;
+    const runtime = new SessionRuntime(createAdapter({
+      bootstrap: async (signal) => {
+        bootstrapSignal = signal;
+        return new Promise<SessionBootstrapResponse>(() => undefined);
+      },
+    }), { requestTimeoutMs: 10 });
+
+    vi.useFakeTimers();
+    try {
+      const bootstrap = runtime.bootstrap();
+      await vi.advanceTimersByTimeAsync(10);
+      await expect(bootstrap).resolves.toMatchObject({
+        status: 'error',
+        problem: { code: 'REQUEST_TIMEOUT', retryable: true },
+      });
+      expect(bootstrapSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

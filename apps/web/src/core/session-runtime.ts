@@ -185,9 +185,25 @@ export class SessionRuntime {
   async bootstrap(): Promise<SessionSnapshot> {
     const operationEpoch = this.state.epoch;
     const controller = this.trackRequest();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.requestTimeoutMs);
+    let cancelListener: (() => void) | undefined;
     this.setState({ status: 'bootstrapping', epoch: operationEpoch });
     try {
-      const response = await this.adapter.bootstrap(controller.signal);
+      const cancellation = new Promise<never>((_, reject) => {
+        cancelListener = () => reject(this.state.epoch === operationEpoch
+          ? new RequestTimeoutError()
+          : new SessionEpochChangedError());
+        if (controller.signal.aborted) cancelListener();
+        else controller.signal.addEventListener('abort', cancelListener, { once: true });
+      });
+      const response = await Promise.race([
+        this.adapter.bootstrap(controller.signal),
+        cancellation,
+      ]);
       if (this.state.epoch !== operationEpoch) return this.snapshot;
       if (response.authenticated && response.user && response.csrfToken) {
         this.activateSession(response.user, response.identity, response.csrfToken);
@@ -196,8 +212,14 @@ export class SessionRuntime {
       }
     } catch (error) {
       if (this.state.epoch !== operationEpoch) return this.snapshot;
-      this.setState({ status: 'error', epoch: this.state.epoch, problem: toProblem(error) });
+      this.setState({
+        status: 'error',
+        epoch: this.state.epoch,
+        problem: toProblem(timedOut ? new RequestTimeoutError() : error),
+      });
     } finally {
+      clearTimeout(timeoutId);
+      if (cancelListener) controller.signal.removeEventListener('abort', cancelListener);
       this.activeRequests.delete(controller);
     }
     return this.snapshot;

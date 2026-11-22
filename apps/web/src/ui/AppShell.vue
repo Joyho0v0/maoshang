@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, provide } from 'vue';
+import { inject, onUnmounted, provide, shallowRef } from 'vue';
 import { RouterLink, RouterView } from 'vue-router';
 
 import { DOMAIN_API_KEY, type DomainApi } from '../core/domain-api';
@@ -10,6 +10,11 @@ import { resolveFixtureCapabilities } from './fixture-capabilities';
 
 const api = inject<DomainApi>(DOMAIN_API_KEY);
 const sessionRuntime = inject<SessionRuntime>('session-runtime');
+const sessionSnapshot = shallowRef(sessionRuntime?.snapshot);
+const unsubscribeSession = sessionRuntime?.subscribe((snapshot) => {
+  sessionSnapshot.value = snapshot;
+});
+onUnmounted(() => unsubscribeSession?.());
 const fixtureActor = inventoryFixtureActor();
 const fixtureCapabilities = import.meta.env.MODE === 'production' ? undefined : resolveFixtureCapabilities(globalThis.location.search);
 const inventoryApi = import.meta.env.MODE === 'production'
@@ -21,10 +26,18 @@ const inventoryApi = import.meta.env.MODE === 'production'
   });
 provide<InventoryReceivablesApi>(INVENTORY_API_KEY, inventoryApi);
 function canNavigate(capability: string): boolean {
+  if (sessionRuntime !== undefined) {
+    return sessionSnapshot.value?.status === 'authenticated'
+      && sessionSnapshot.value.identity?.capabilities.includes(capability) === true;
+  }
   return api?.capabilities === undefined || api.capabilities.includes(capability);
 }
 
 function canNavigateV2(capability: string): boolean {
+  if (sessionRuntime !== undefined) {
+    return sessionSnapshot.value?.status === 'authenticated'
+      && sessionSnapshot.value.identity?.capabilities.includes(capability) === true;
+  }
   return inventoryApi?.capabilities === undefined || inventoryApi.capabilities.includes(capability);
 }
 
