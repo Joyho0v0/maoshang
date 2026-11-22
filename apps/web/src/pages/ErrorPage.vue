@@ -1,12 +1,25 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { inject, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
+import type { SessionRuntime } from '../core/session-runtime';
 import PageState from '../ui/PageState.vue';
 
+const sessionRuntime = inject<SessionRuntime>('session-runtime');
+const route = sessionRuntime === undefined ? undefined : useRoute();
+const router = sessionRuntime === undefined ? undefined : useRouter();
 const state = ref<'error' | 'loading'>('error');
 
-function retry() {
+async function retry(): Promise<void> {
   state.value = 'loading';
+  if (sessionRuntime === undefined) return;
+  const snapshot = await sessionRuntime.bootstrap();
+  if (snapshot.status === 'authenticated' || snapshot.status === 'anonymous') {
+    const returnTo = typeof route?.query.returnTo === 'string' ? route.query.returnTo : '/workspace';
+    if (router !== undefined) await router.replace(returnTo);
+  } else {
+    state.value = 'error';
+  }
 }
 </script>
 

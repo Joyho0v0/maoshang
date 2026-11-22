@@ -1,6 +1,8 @@
+import { inject } from 'vue';
 import { mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
+import { INVENTORY_API_KEY } from '../core/inventory-api';
 import AppShell from './AppShell.vue';
 
 describe('AppShell', () => {
@@ -8,7 +10,15 @@ describe('AppShell', () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/', component: { template: '<p data-testid="route-content">工作台内容</p>' } },
+        {
+          path: '/',
+          component: {
+            setup() {
+              return { hasInventoryApi: inject(INVENTORY_API_KEY) !== undefined };
+            },
+            template: '<p data-testid="route-content">工作台内容</p><p data-testid="inventory-provider">{{ hasInventoryApi }}</p>',
+          },
+        },
         { path: '/workspace', component: { template: '<p>工作台</p>' } },
         { path: '/empty', component: { template: '<p>待办中心</p>' } },
         { path: '/loading', component: { template: '<p>同步状态</p>' } },
@@ -23,11 +33,12 @@ describe('AppShell', () => {
 
     expect(wrapper.get('a.skip-link').text()).toContain('跳到主要内容');
     expect(wrapper.get('nav[aria-label="主导航"]')).toBeTruthy();
-    expect(wrapper.get('.nav-links').findAll('a')).toHaveLength(6);
+    expect(wrapper.get('.nav-links').findAll('a')).toHaveLength(8);
     expect(wrapper.get('.nav-links').text()).toContain('客户');
     expect(wrapper.get('.nav-links').text()).toContain('商品');
     expect(wrapper.get('.nav-links').text()).toContain('订单');
     expect(wrapper.get('[data-testid="route-content"]').text()).toBe('工作台内容');
+    expect(wrapper.get('[data-testid="inventory-provider"]').text()).toBe('true');
     expect(wrapper.get('main').attributes('id')).toBe('main-content');
     expect(wrapper.text()).toContain('契约接入准备中');
     expect(wrapper.text()).not.toContain('安全连接已建立');

@@ -63,7 +63,8 @@ export function isSafeApiHref(href: string, appOrigin: string): boolean {
 
   try {
     const parsed = new URL(value, appOrigin);
-    return parsed.origin === appOrigin && parsed.pathname.startsWith('/api/v1/');
+    const isVersionedApiPath = parsed.pathname.startsWith('/api/v1/') || parsed.pathname.startsWith('/api/v2/');
+    return parsed.origin === appOrigin && isVersionedApiPath;
   } catch {
     return false;
   }
