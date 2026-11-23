@@ -72,6 +72,90 @@ function requestFor() {
   };
 }
 
+function taskRowFor(status: 'TODO' | 'COMPLETED' | 'CANCELLED', progress: number) {
+  const now = new Date('2026-11-23T00:00:00.000Z');
+  return {
+    id: taskId,
+    organization_id: organizationId,
+    origin: 'MANUAL',
+    task_type: 'FOLLOW_UP',
+    source_type: null,
+    source_id: null,
+    rule_key: null,
+    occurrence_key: null,
+    title: 'Task',
+    description: null,
+    status,
+    priority: 'MEDIUM',
+    progress,
+    completion_mode: 'MANUAL_ACTION',
+    assignee_user_id: actorId,
+    owner_group_id: groupId,
+    due_at: null,
+    time_zone: 'Asia/Shanghai',
+    version: 1,
+    created_by: actorId,
+    updated_by: actorId,
+    created_at: now,
+    updated_at: now,
+    owner_group_label: 'Group',
+    assignee_label: 'Actor',
+    created_by_label: 'Actor',
+    updated_by_label: 'Actor',
+    comments_count: 0,
+  };
+}
+
+function transitionPool(row: Record<string, unknown>, consumed = false, blocking = false) {
+  const calls: string[] = [];
+  return {
+    calls,
+    async query(statement: string) {
+      calls.push(statement);
+      if (statement.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [], rowCount: 1 };
+      if (statement.startsWith('SELECT t.*,g.name')) return { rows: [row], rowCount: 1 };
+      if (statement.includes('AS blocking')) return { rows: [{ blocking }], rowCount: 1 };
+      if (statement.includes("t.status IN ('IN_PROGRESS','COMPLETED')")) return { rows: consumed ? [{ exists: 1 }] : [], rowCount: consumed ? 1 : 0 };
+      throw new Error(`Unexpected synthetic query: ${statement}`);
+    },
+  };
+}
+
+function taskMutationRequest(action: 'start' | 'reopen', permission: 'task.start' | 'task.reopen') {
+  return {
+    method: 'POST',
+    url: `/api/v2/tasks/${taskId}/${action}`,
+    routeOptions: { url: `/api/v2/tasks/:taskId/${action}` },
+    params: { taskId },
+    query: {},
+    body: action === 'reopen' ? { reason: 'retry' } : {},
+    user: { ...principal, permissions: new Set([permission]) },
+    headers: { 'x-request-id': actorId, 'idempotency-key': `correction-${action}`, 'if-match': '"v1"' },
+  };
+}
+
+async function runTaskMutation(options: { action: 'start' | 'reopen'; permission: 'task.start' | 'task.reopen'; row: Record<string, unknown>; consumed?: boolean; blocking?: boolean }) {
+  const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+  const validator = createV2RuntimeValidator(document);
+  const client = transitionPool(options.row, options.consumed, options.blocking);
+  const service = new TasksService(new PostgresTasksStore(client as never));
+  const repository = {
+    execute: async (_input: unknown, work: (executor: never, claim: unknown) => Promise<unknown>) => work(client as never, { commandId: actorId }),
+  };
+  const controller = new TasksV2Controller(client as never, repository as never, service);
+  const request = taskMutationRequest(options.action, options.permission);
+  const state: ResponseState = { headers: {}, statusCode: 200 };
+  const reply = responseFor(state);
+  const caught = await (options.action === 'start'
+    ? controller.start(request as never, taskId, request.body, reply as never)
+    : controller.reopen(request as never, taskId, request.body, reply as never)).catch((error: unknown) => error);
+  expect(caught).toBeInstanceOf(ProblemError);
+  new ProblemExceptionFilter(undefined, validator, 'JOYHO40_LOCAL').catch(caught, {
+    switchToHttp: () => ({ getRequest: () => request, getResponse: () => reply }),
+  } as never);
+  return { state, client, caught };
+}
+
 describe('LB3-01 local state-conflict sending', () => {
   it('sends a legal state conflict as a validated 409 with closed task metadata', async () => {
     const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -189,5 +273,37 @@ describe('LB3-01 local state-conflict sending', () => {
     } as never);
     expect(state.statusCode).toBe(500);
     expect(state.body).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+  });
+
+  it('sends consumed COMPLETED reopen with the snapshot currentState', async () => {
+    const { state, client } = await runTaskMutation({ action: 'reopen', permission: 'task.reopen', row: taskRowFor('COMPLETED', 100), consumed: true });
+    expect(state.statusCode).toBe(409);
+    expect(state.body).toMatchObject({ code: 'STATE_CONFLICT', meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'DEPENDENT_CONSUMED', currentState: 'COMPLETED' } });
+    expect(client.calls.filter((statement) => /^(INSERT|UPDATE|DELETE)/.test(statement))).toHaveLength(0);
+  });
+
+  it('sends consumed CANCELLED reopen with the snapshot currentState', async () => {
+    const { state, client } = await runTaskMutation({ action: 'reopen', permission: 'task.reopen', row: taskRowFor('CANCELLED', 0), consumed: true });
+    expect(state.statusCode).toBe(409);
+    expect(state.body).toMatchObject({ code: 'STATE_CONFLICT', meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'DEPENDENT_CONSUMED', currentState: 'CANCELLED' } });
+    expect(client.calls.filter((statement) => /^(INSERT|UPDATE|DELETE)/.test(statement))).toHaveLength(0);
+  });
+
+  it('sends SOURCE_EVENT start as a typed 422 business rule', async () => {
+    const { state, client } = await runTaskMutation({ action: 'start', permission: 'task.start', row: { ...taskRowFor('TODO', 0), origin: 'SYSTEM', source_type: 'ORDER', source_id: taskId, completion_mode: 'SOURCE_EVENT' } });
+    expect(state.statusCode).toBe(422);
+    expect(state.body).toMatchObject({ code: 'BUSINESS_RULE_VIOLATION', meta: { kind: 'BUSINESS_RULE', violations: [{ field: 'task', code: 'SOURCE_EVENT_COMPLETION_REQUIRED' }] } });
+    expect(state.headers['cache-control']).toBe('no-store');
+    expect(state.headers['x-request-id']).toBe(actorId);
+    expect(client.calls.filter((statement) => /^(INSERT|UPDATE|DELETE)/.test(statement))).toHaveLength(0);
+  });
+
+  it('sends a dependency-blocked start as a typed 422 business rule', async () => {
+    const { state, client } = await runTaskMutation({ action: 'start', permission: 'task.start', row: taskRowFor('TODO', 0), blocking: true });
+    expect(state.statusCode).toBe(422);
+    expect(state.body).toMatchObject({ code: 'BUSINESS_RULE_VIOLATION', meta: { kind: 'BUSINESS_RULE', violations: [{ field: 'task', code: 'DEPENDENCY_BLOCKED' }] } });
+    expect(state.headers['cache-control']).toBe('no-store');
+    expect(state.headers['x-request-id']).toBe(actorId);
+    expect(client.calls.filter((statement) => /^(INSERT|UPDATE|DELETE)/.test(statement))).toHaveLength(0);
   });
 });
