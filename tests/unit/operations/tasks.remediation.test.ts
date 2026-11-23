@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import { validateV2Request, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
+import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.js';
 import { PostgresTasksStore, decodeTaskCursor, encodeTaskCursor } from '../../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { ProblemError } from '../../../apps/api/src/common/http/problem.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
@@ -64,13 +66,17 @@ function taskRow(overrides: Record<string, unknown> = {}): Record<string, unknow
 }
 
 describe('LB-01 first-round remediation regressions', () => {
-  it('normalizes one query value for an array parameter while preserving duplicate scalar rejection', () => {
+  it('normalizes one query value for an array parameter with the candidate validator while preserving duplicate scalar rejection', async () => {
     const operation = v2OperationForRequest({ method: 'GET', url: '/api/v2/tasks', routeOptions: { url: '/api/v2/tasks' }, query: {}, headers: {} } as never, 'JOYHO40_LOCAL');
     expect(operation).toBeDefined();
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const validator = createV2RuntimeValidator(document);
     const request = { method: 'GET', url: '/api/v2/tasks?filter%5Bstatus%5D=TODO', routeOptions: { url: '/api/v2/tasks' }, params: {}, query: { 'filter[status]': 'TODO' }, headers: {} };
-    expect(() => validateV2Request(request as unknown as FastifyRequest, operation!, { validate: () => true, validateSchema: () => true } as never)).not.toThrow();
+    expect(() => validateV2Request(request as unknown as FastifyRequest, operation!, validator)).not.toThrow();
     const duplicate = { ...request, query: { 'filter[status]': ['TODO', 'COMPLETED'] } };
-    expect(() => validateV2Request(duplicate as unknown as FastifyRequest, operation!, { validate: () => true, validateSchema: () => true } as never)).not.toThrow();
+    expect(() => validateV2Request(duplicate as unknown as FastifyRequest, operation!, validator)).not.toThrow();
+    const invalid = { ...request, query: { 'filter[status]': ['TODO', 'NOT_A_STATUS'] } };
+    expect(() => validateV2Request(invalid as unknown as FastifyRequest, operation!, validator)).toThrow();
   });
 
   it('keeps the DESC dueAt seek predicate connected to the NULLS LAST tail', async () => {

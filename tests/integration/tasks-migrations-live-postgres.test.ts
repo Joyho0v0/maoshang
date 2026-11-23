@@ -102,6 +102,30 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     await db.query(await readMigration('017_documents_operations_expand.sql'));
     const stable = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version,session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
     expect(stable).toEqual(after);
+
+    const matrix = await seedF05Matrix(db);
+    const beforeMatrix = await readF05IdentityState(db, matrix);
+    await db.query(await readMigration('017_documents_operations_expand.sql'));
+    const afterMatrix = await readF05IdentityState(db, matrix);
+    for (const userId of [matrix.superAdmin, matrix.groupLeader, matrix.sales]) {
+      expect(afterMatrix.users[userId]!.authzVersion).toBe(beforeMatrix.users[userId]!.authzVersion + 1);
+      expect(afterMatrix.users[userId]!.sessionEpoch).toBe(beforeMatrix.users[userId]!.sessionEpoch + 1);
+      expect(afterMatrix.sessions[userId]!.revoked).not.toBeNull();
+    }
+    expect(afterMatrix.users[matrix.inactive]!.authzVersion).toBe(beforeMatrix.users[matrix.inactive]!.authzVersion);
+    expect(afterMatrix.users[matrix.inactive]!.sessionEpoch).toBe(beforeMatrix.users[matrix.inactive]!.sessionEpoch);
+    expect(afterMatrix.sessions[matrix.inactive]!.revoked).toBeNull();
+    expect(afterMatrix.users[matrix.custom]!.authzVersion).toBe(beforeMatrix.users[matrix.custom]!.authzVersion);
+    expect(afterMatrix.users[matrix.custom]!.sessionEpoch).toBe(beforeMatrix.users[matrix.custom]!.sessionEpoch);
+    expect(afterMatrix.sessions[matrix.custom]!.revoked).toBeNull();
+    expect(afterMatrix.deliveryScope[matrix.superAdmin]).toEqual({ scopeType: 'ALL_ORG', version: 1 });
+    expect(afterMatrix.roleGrants.GROUP_LEADER).toEqual(expect.arrayContaining(['organization.tree.read', 'user.list']));
+    expect(afterMatrix.roleGrants.SALES).toEqual(expect.arrayContaining(['organization.tree.read', 'user.list']));
+    expect(afterMatrix.roleGrants.CUSTOM).not.toContain('task.start');
+    await db.query(await readMigration('017_documents_operations_expand.sql'));
+    const rerunMatrix = await readF05IdentityState(db, matrix);
+    expect(rerunMatrix.users).toEqual(afterMatrix.users);
+    expect(rerunMatrix.deliveryScope).toEqual(afterMatrix.deliveryScope);
   });
 
   it.skipIf(databaseUrl === undefined)('uses two real connections and barriers to serialize two-node and four-node cycle counterexamples', async () => {
@@ -137,6 +161,25 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     expect(reopenResult.filter(Boolean)).toHaveLength(1);
     const reopenRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version FROM operations.task WHERE id=$1`, [reopenTaskId])).rows[0];
     expect(reopenRow).toMatchObject({ status: 'TODO', progress: 0, version: 2 });
+
+    const [predecessorOne, dependentOne] = await insertTasks(db, 2, 'COMPLETED', 100);
+    expect(await concurrentEdges([[dependentOne as string, predecessorOne as string]])).toEqual([true]);
+    const firstConsumptionRace = await controlledConsumptionRace(predecessorOne as string, dependentOne as string, 'START', 'TODO', 'REOPEN', 'COMPLETED', 'DEPENDENT_FIRST');
+    expect(firstConsumptionRace.filter((result) => result.ok)).toHaveLength(1);
+    expect(firstConsumptionRace.filter((result) => !result.ok).map((result) => result.code)).toEqual([expect.stringMatching(/^(STATE_CONFLICT|BUSINESS_RULE_VIOLATION|PRECONDITION_FAILED)$/)]);
+    const firstRows = await db.query<{ id: string; status: string; version: number }>(`SELECT id,status,version FROM operations.task WHERE id=ANY($1::uuid[]) ORDER BY id`, [[predecessorOne, dependentOne]]);
+    expect(firstRows.rows.every((row) => Number(row.version) <= 2)).toBe(true);
+    expect((await factCounts(db, predecessorOne as string)) + (await factCounts(db, dependentOne as string))).toBe(3);
+
+    const [predecessorTwo] = await insertTasks(db, 1, 'COMPLETED', 100);
+    const [dependentTwo] = await insertTasks(db, 1, 'IN_PROGRESS', 50);
+    expect(await concurrentEdges([[dependentTwo as string, predecessorTwo as string]])).toEqual([true]);
+    const secondConsumptionRace = await controlledConsumptionRace(predecessorTwo as string, dependentTwo as string, 'COMPLETE', 'IN_PROGRESS', 'REOPEN', 'COMPLETED', 'PREDECESSOR_FIRST');
+    expect(secondConsumptionRace.filter((result) => result.ok)).toHaveLength(1);
+    expect(secondConsumptionRace.filter((result) => !result.ok).map((result) => result.code)).toEqual([expect.stringMatching(/^(STATE_CONFLICT|BUSINESS_RULE_VIOLATION|PRECONDITION_FAILED)$/)]);
+    const secondRows = await db.query<{ id: string; status: string; version: number }>(`SELECT id,status,version FROM operations.task WHERE id=ANY($1::uuid[]) ORDER BY id`, [[predecessorTwo, dependentTwo]]);
+    expect(secondRows.rows.every((row) => Number(row.version) <= 2)).toBe(true);
+    expect((await factCounts(db, predecessorTwo as string)) + (await factCounts(db, dependentTwo as string))).toBe(3);
   });
 });
 
@@ -145,7 +188,28 @@ async function applyMigrations(client: pg.Client, numbers: readonly string[]): P
 function migrationName(number: string): string { const names: Record<string, string> = { '001': 'foundation', '002': 'identity_authorization', '003': 'files', '004': 'crm_catalog_orders', '005': 'catalog_orders_v2_expand', '006': 'catalog_orders_v2_dual_version', '007': 'inventory_receivables', '008': 'inventory_receivables_integrity', '009': 'inventory_receivables_hardening', '010': 'inventory_receivables_facts', '011': 'inventory_service_principal_actor', '012': 'inventory_service_principal_actor_hardening', '013': 'inventory_lifecycle_observability', '014': 'inventory_lifecycle_observability_hardening', '015': 'inventory_lifecycle_observability_delivery_fencing', '016': 'inventory_lifecycle_observability_delivery_attempts', '017': 'documents_operations_expand', '018': 'documents_operations_integrity' }; const name = names[number]; if (name === undefined) throw new Error(`Unknown migration ${number}`); return name; }
 function requireClient(value: pg.Client | undefined): pg.Client { if (value === undefined) throw new Error('No isolated PostgreSQL client.'); return value; }
 async function seedBaseRows(client: pg.Client): Promise<void> { await client.query(`INSERT INTO org.organization (id,code,name) VALUES ($1,'lb01-live','LB-01 live') ON CONFLICT DO NOTHING`, [organizationId]); await client.query(`INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$2,'lb01-live-group','LB-01 live group') ON CONFLICT DO NOTHING`, [groupId, organizationId]); await client.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','lb01-live-subject','lb01-live@example.test','LB-01 live actor') ON CONFLICT DO NOTHING`, [actorId, organizationId]); }
+type F05Matrix = { superAdmin: string; groupLeader: string; sales: string; inactive: string; custom: string };
+type F05State = { users: Record<string, { authzVersion: number; sessionEpoch: number }>; sessions: Record<string, { revoked: Date | null }>; deliveryScope: Record<string, { scopeType: string; version: number }>; roleGrants: Record<string, string[]> };
+async function seedF05Matrix(client: pg.Client): Promise<F05Matrix> {
+  const matrix = { superAdmin: '00000000-0000-4000-8000-001000001801', groupLeader: '00000000-0000-4000-8000-001000001802', sales: '00000000-0000-4000-8000-001000001803', inactive: '00000000-0000-4000-8000-001000001804', custom: '00000000-0000-4000-8000-001000001805' } as const;
+  const users = Object.entries(matrix);
+  for (const [name, id] of users) await client.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name,status) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5,$6) ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status`, [id, organizationId, `lb01-f05-${name}`, `lb01-f05-${name}@example.test`, `F05 ${name}`, name === 'inactive' ? 'DISABLED' : 'ACTIVE']);
+  await client.query(`INSERT INTO iam.role (id,organization_id,code,name,is_system) VALUES ('00000000-0000-4000-8000-001000001811',$1,'F05_CUSTOM','F05 custom',false) ON CONFLICT (id) DO NOTHING`, [organizationId]);
+  await client.query(`INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ('00000000-0000-4000-8000-001000001821',$1,$2,'00000000-0000-4000-8000-000000001001'),('00000000-0000-4000-8000-001000001822',$1,$3,'00000000-0000-4000-8000-000000001002'),('00000000-0000-4000-8000-001000001823',$1,$4,'00000000-0000-4000-8000-000000001003'),('00000000-0000-4000-8000-001000001824',$1,$5,'00000000-0000-4000-8000-000000001002'),('00000000-0000-4000-8000-001000001825',$1,$6,'00000000-0000-4000-8000-001000001811') ON CONFLICT (id) DO NOTHING`, [organizationId, matrix.superAdmin, matrix.groupLeader, matrix.sales, matrix.inactive, matrix.custom]);
+  await client.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type,version) VALUES ('00000000-0000-4000-8000-001000001831',$1,$2,'DELIVERY','ALL_ORG',1) ON CONFLICT (organization_id,user_id,resource_type) DO UPDATE SET scope_type='ALL_ORG',version=1`, [organizationId, matrix.superAdmin]);
+  for (const userId of Object.values(matrix)) await client.query(`INSERT INTO iam.session (id,organization_id,user_id,token_hash,authz_version,session_epoch,expires_at) VALUES ($1,$2,$3,$4,1,1,clock_timestamp()+interval '1 day') ON CONFLICT (id) DO NOTHING`, [randomUUID(), organizationId, userId, randomBytes(32)]);
+  await client.query(`DELETE FROM iam.role_permission WHERE role_id IN ('00000000-0000-4000-8000-000000001001','00000000-0000-4000-8000-000000001002','00000000-0000-4000-8000-000000001003') AND permission_id IN (SELECT id FROM iam.permission WHERE code IN ('task.start','organization.tree.read','user.list'))`);
+  return matrix;
+}
+async function readF05IdentityState(client: pg.Client, matrix: F05Matrix): Promise<F05State> {
+  const ids = Object.values(matrix);
+  const users = await client.query<{ id: string; authz_version: number | string; session_epoch: number | string }>(`SELECT id,authz_version,session_epoch FROM iam.user_account WHERE id=ANY($1::uuid[])`, [ids]);
+  const sessions = await client.query<{ user_id: string; revoked: Date | null }>(`SELECT DISTINCT ON (user_id) user_id,revoked_at AS revoked FROM iam.session WHERE organization_id=$1 AND user_id=ANY($2::uuid[]) ORDER BY user_id,created_at DESC`, [organizationId, ids]);
+  const scopes = await client.query<{ user_id: string; scope_type: string; version: number }>(`SELECT user_id,scope_type,version FROM iam.user_data_scope WHERE organization_id=$1 AND resource_type='DELIVERY' AND user_id=ANY($2::uuid[])`, [organizationId, ids]);
+  const grants = await client.query<{ code: string; role: string }>(`SELECT p.code,r.code AS role FROM iam.role_permission rp JOIN iam.permission p ON p.id=rp.permission_id JOIN iam.role r ON r.id=rp.role_id WHERE r.code IN ('SUPER_ADMIN','GROUP_LEADER','SALES','F05_CUSTOM') ORDER BY r.code,p.code`);
+  return { users: Object.fromEntries(users.rows.map((row) => [row.id, { authzVersion: Number(row.authz_version), sessionEpoch: Number(row.session_epoch) }])), sessions: Object.fromEntries(sessions.rows.map((row) => [row.user_id, { revoked: row.revoked }])), deliveryScope: Object.fromEntries(scopes.rows.map((row) => [row.user_id, { scopeType: row.scope_type, version: Number(row.version) }])), roleGrants: Object.fromEntries(['SUPER_ADMIN', 'GROUP_LEADER', 'SALES', 'F05_CUSTOM'].map((role) => [role === 'F05_CUSTOM' ? 'CUSTOM' : role, grants.rows.filter((row) => row.role === role).map((row) => row.code)])) } };
 async function insertTasks(client: pg.Client, count: number, status = 'TODO', progress = 0): Promise<string[]> { const ids: string[] = []; for (let index = 0; index < count; index += 1) { const id = randomUUID(); ids.push(id); await client.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by) VALUES ($1,$2,$3,'MANUAL','LIVE_GRAPH',$4,'UTC','MEDIUM',$5,$6,'MANUAL_ACTION',1,$7,$7)`, [id, organizationId, groupId, `live graph ${index}`, status, progress, actorId]); } return ids; }
+async function factCounts(client: pg.Client, taskId: string): Promise<number> { const row = (await client.query<{ count: number }>(`SELECT (SELECT count(*) FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2)+(SELECT count(*) FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2)+(SELECT count(*) FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) AS count`, [organizationId, taskId])).rows[0]; return Number(row?.count ?? 0); }
 async function concurrentEdges(edges: readonly [string, string][]): Promise<boolean[]> {
   if (databaseUrl === undefined) throw new Error('DATABASE_URL required');
   const pool = new pg.Pool({ connectionString: databaseUrl, max: edges.length });
@@ -192,6 +256,54 @@ async function concurrentTransitions(taskId: string, actions: readonly string[],
       } finally { client.release(); }
     }));
   } finally { await pool.end(); }
+}
+
+type TransitionRaceResult = { ok: true } | { ok: false; code: string };
+async function controlledConsumptionRace(predecessorId: string, dependentId: string, dependentAction: 'START' | 'COMPLETE', _dependentStatus: string, predecessorAction: 'REOPEN', _predecessorStatus: string, lockOrder: 'DEPENDENT_FIRST' | 'PREDECESSOR_FIRST'): Promise<TransitionRaceResult[]> {
+  if (databaseUrl === undefined) throw new Error('DATABASE_URL required');
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
+  const service = new TasksService(new PostgresTasksStore(pool));
+  const principal = migrationPrincipal(['task.read', 'task.start', 'task.complete', 'task.reopen']);
+  const clients = [await pool.connect(), await pool.connect()];
+  let ready = 0; let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  let firstInvoked!: () => void;
+  const firstInvocation = new Promise<void>((resolve) => { firstInvoked = resolve; });
+  const actions = [{ taskId: dependentId, action: dependentAction }, { taskId: predecessorId, action: predecessorAction }];
+  const firstIndex = lockOrder === 'DEPENDENT_FIRST' ? 0 : 1;
+  try {
+    const workers = clients.map(async (client, index): Promise<TransitionRaceResult> => {
+      await client.query('BEGIN');
+      ready += 1;
+      if (ready === clients.length) open();
+      await gate;
+      const operation = actions[index]!;
+      try {
+        // Invoke the first lock-order variant before releasing its peer. Both
+        // connections still enter the real Store/Service path after the
+        // shared BEGIN barrier; this is an explicit test barrier, not a
+        // second copy of the production graph-lock algorithm.
+        if (index === firstIndex) {
+          firstInvoked();
+        } else {
+          await firstInvocation;
+        }
+        await service.transitionTask(principal, operation.taskId, 1, operation.action, operation.action === 'REOPEN' ? { reason: 'controlled consumption race' } : operation.action === 'COMPLETE' ? { note: 'controlled consumption race' } : {}, randomUUID(), client, randomUUID());
+        await client.query('COMMIT');
+        return { ok: true };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : 'UNKNOWN';
+        if (['PRECONDITION_FAILED', 'STATE_CONFLICT', 'BUSINESS_RULE_VIOLATION', 'RESOURCE_NOT_FOUND'].includes(code)) return { ok: false, code };
+        throw error;
+      } finally {
+        client.release();
+      }
+    });
+    return (await Promise.allSettled(workers)).map((result) => result.status === 'fulfilled' ? result.value : (() => { throw result.reason; })());
+  } finally {
+    await pool.end();
+  }
 }
 
 function migrationPrincipal(permissions: readonly string[]): AuthorizationPrincipal {
