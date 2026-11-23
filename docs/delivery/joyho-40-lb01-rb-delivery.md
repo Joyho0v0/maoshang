@@ -252,3 +252,68 @@ git diff --check: PASS
 ```
 
 本节仍不声称真实 HTTP/session/CSRF、PostgreSQL/PG16、持久 facts/跨连接防重、audit/outbox、SQL/catalog、DB 并发或 deployment 已验证；没有 `DATABASE_URL`，未探测或创建数据库。候选/formal/v1、142 契约、manifest/PENDING、旧报告/probe、migration、Web、Worker、lockfile 与 runtime 注入文件未进入业务提交。状态仍为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，交由 Leader 核验精确提交后安排既定独立后端 Review。
+
+## R-B第二次累计不通过后的最终三项整改
+
+本节记录 Leader `fc7f9de:docs/delivery/joyho-40-lb01-rb-final-correction.md` 要求的 RBR2-01～03 最小整改。它追加在业务基线 `0af10cc9dc531f19d0878fe400111e4aff660199`（tree `acf3b7323f4e6387748a428abdce930fb9291242`）之上，不改写历史提交、不合入 Reviewer 树、不触碰共享 header 或契约。
+
+### 精确提交与范围
+
+- 首条正确 RED 测试提交：`2c5f635`，parent `0af10cc`；该提交只新增/调整三份目标回归测试。
+- 生产整改提交：`0bbe64e`，parent `2c5f635`；仅修改 `postgres-idempotency-repository.ts` 与 `tasks-v2.controller.ts`，并补一条已存储固定 200 非法 Location 回归。
+- 类型窄化提交：`2a5f616`，parent `0bbe64e`；仅修正同一 controller 的 TypeScript 类型窄化，语义不变。
+- 最终文档后继提交：将在本节提交之上追加；`0af10cc`、`9c92629`、`7e56397`、`fa81a2d`、`fdd01d2`、`5e96c1e`、`6726a6e` 均保持祖先。
+- 允许的生产路径只有：
+
+  ```text
+  apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.ts
+  apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.ts
+  ```
+
+- 测试路径为 `tests/unit/postgres-idempotency-repository.test.ts`、`tests/unit/operations/tasks-replay-safety.test.ts` 与新增 `tests/unit/operations/tasks-replay-final-correction.test.ts`。没有 package/lock、contract、candidate/formal/v1、migration、Web、Worker、旧报告/probe 或生产配置 diff。
+
+### 正确 RED（未修 `0af10cc`）
+
+在未修基线先提交 `2c5f635` 后，使用 Node `22.22.3`、npm `11.6.2`、原 lock、无 `DATABASE_URL`/`NODE_OPTIONS` 执行：
+
+```text
+PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:$PATH \
+  ./node_modules/.bin/vitest run \
+  tests/unit/postgres-idempotency-repository.test.ts \
+  tests/unit/operations/tasks-replay-safety.test.ts \
+  tests/unit/operations/tasks-replay-final-correction.test.ts --reporter=verbose
+```
+
+出口为 `exit 1`、3 files、4 failed / 16 passed / 20 total。四项均为目标行为而非准备错误：
+
+1. repository 真实 `execute` 首次 claim 查询触发 `55P03`，之后 `readCurrentOutcome` 对不同 request hash 直接回放旧 200，而不是 `IdempotencyConflictError`；business callback 为 0。
+2. 已知 Tasks 成功回执的 `resource_type=ORDER` 未 fail closed，而返回旧 Task body。
+3. 已知 Tasks 成功回执缺 `resource_version` 未 fail closed，而返回旧 Task body。
+4. 合法 PATCH 已通过生产 `validateV2Request`，真实 `TasksV2Controller → TasksService` 固定 200 发送了不允许的 `Location`。
+
+三份 RED 测试对象 SHA-256（来自 `2c5f635`）分别为：repository `dc2e998e5f879940adc6a2845d22c9d28982217cf4f568443431e40a440d8a25`、replay safety `ec57d7dbaa314cdaf6cf534a4ce12c17cf30cea30d11539be68b0d17c531b1be`、final correction `f8c4d252b98c247c75fcd6d644e6d227a3193ec4fdefc46bf166a1a5dcb30196`。该首跑没有把编译、403、非法 fixture 或历史 Reviewer probe 作为目标 RED。
+
+### 最小实现与 GREEN
+
+- **RBR2-01**：超时回读 `readCurrentOutcome` 在 `toStatus`/回放前，用 `hashBuffer(input.requestHash)` 与原 row `request_hash` 做与 claim 相同的 bytea 比较；不一致抛既有 `IdempotencyConflictError`。未改 key/org/actor/operation SQL 谓词、claim/takeover/fence/lease、事务重试、complete/fail 算法。
+- **RBR2-02**：Tasks mutation 仍由同一 controller/service 生产链执行；201 保留 `ETag`/`Location`，固定 200 从待持久化 response headers 中移除 `Location`，保留 `ETag`、body、resource、resultHref。回放时 200 若历史存储仍带 `Location`，按 corrupt receipt 返回 500，不 strip 历史存储或回写数据库。
+- **RBR2-03**：已知 Tasks 回放先要求资源存在且 `type=TASK`，再要求 resource version 为正整数并与 body.version 一致；canonical task href、resultHref、organization、ETag 及 201 的 Location/200 的无 Location 均校验。不一致稳定 500，不读取 current Task 补造成功回执；非 Tasks/v1、FAILED/nonterminal 状态机未改。
+
+修复后定向命令同上，出口为 `exit 0`、3 files、21 tests PASS。完整 unit/contract 及工程门禁也已前台执行：
+
+```text
+npm run test:unit       PASS: 53 files / 308 tests
+npm run test:contract   PASS: 15 files / 141 tests
+npm run typecheck:node  PASS
+npm run build:node      PASS
+npm run lint            PASS (package script, single ESLint, 8192 MB heap)
+git diff --check        PASS
+```
+
+完整 lint 的正确工作目录前台出口为 `exit 0`；错误工作目录的二次尝试曾为 `ENOENT`，不计作项目门禁结果。`npm ci --ignore-scripts --no-audit --no-fund` 仅为缺失的本地 `node_modules` 按原 lock 安装依赖，未改 package/lock。Node build 生成的 `dist/` 已清理。
+
+### 保护与未验证
+
+当前最终代码树的保护核验包括：`0af10cc` 是 HEAD 祖先，`git diff --check 0af10cc HEAD` 通过；当前 2.2.3 OpenAPI、bundle、manifest SHA 与已接受身份不变，分别为 `5b0a6596af0feabb40f1892bf8259e6f0191e71b84fb7905d42ae93093547419`、`290f81d816a00da786c004e19e2aca1085d276879e5659a969d9df1f29bbb14c`、`dca2b3ba2352ad0dba32a3dd63cb31d797954d069512b24595187fca9a4d57ed`；formal v1 YAML SHA 仍为 `a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c`。
+
+本轮没有 `DATABASE_URL` 或 PostgreSQL 16 授权，未运行真实 HTTP/session/CSRF app、PG/SQL/catalog、持久 facts/跨连接防重、audit/outbox、双连接并发、migration、部署或生产操作；这些仍为 `NOT VERIFIED`。单元测试中的 controller/service/repository 和生产 validator 是隔离代码路径证据，不冒称真实 HTTP/PG。状态保持 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，R-B/LB3-02/03 不由作者关闭，R-C/D、QA、LB02 继续暂停。
