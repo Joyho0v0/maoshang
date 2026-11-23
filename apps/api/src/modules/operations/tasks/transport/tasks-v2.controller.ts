@@ -214,7 +214,7 @@ function isConsistentTaskReceipt(
   organizationId: string,
   expectsLocation: boolean,
 ): boolean {
-  if (resource.type !== 'TASK' || !Number.isInteger(resource.version) || resource.version < 1) return false;
+  if (resource.type !== 'TASK' || typeof resource.version !== 'number' || !Number.isInteger(resource.version) || resource.version < 1) return false;
   if (body.id !== resource.id || body.organizationId !== organizationId || body.version !== resource.version) return false;
   if (resource.href !== `/api/v2/tasks/${resource.id}` || resultHref !== resource.href) return false;
   if ((expectsLocation ? responseHeaders?.location !== resource.href : responseHeaders?.location !== undefined) || responseHeaders?.etag !== formatEtag(body.version)) return false;
