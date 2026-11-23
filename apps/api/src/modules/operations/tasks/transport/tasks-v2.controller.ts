@@ -112,15 +112,20 @@ export class TasksV2Controller {
       const outcome = await this.idempotency.execute({ actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key, requestHash: canonicalRequestHash({ method: request.method, path: request.url.split('?')[0] ?? request.url, query: canonicalQuery(request), body: request.body, ...(ifMatch === undefined ? {} : { ifMatch }) }) }, async (client, claim) => {
         try {
           const result = await work(client, claim);
-          return { status, body: result.body, resource: result.resource, resultHref: result.resource.href, ...(result.headers === undefined ? {} : { responseHeaders: result.headers }) };
+          const responseHeaders = result.headers === undefined
+            ? undefined
+            : status === 201
+              ? result.headers
+              : withoutLocation(result.headers);
+          return { status, body: result.body, resource: result.resource, resultHref: result.resource.href, ...(responseHeaders === undefined ? {} : { responseHeaders }) };
         } catch (error) {
           if (isRetryableTransactionError(error)) throw error;
           throw projectV2Problem(error, request);
         }
       }, async (stored) => {
-        if (stored.resource?.type !== 'TASK') return undefined;
+        if (stored.resource === undefined || stored.resource === null || stored.resource.type !== 'TASK') throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is inconsistent', requestId: requestId(request), retryable: false }));
         if (!isTaskReceipt(stored.body)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is invalid', requestId: requestId(request), retryable: false }));
-        if (!isConsistentTaskReceipt(stored.body, stored.resource, stored.resultHref, stored.responseHeaders, principal.organizationId)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is inconsistent', requestId: requestId(request), retryable: false }));
+        if (!isConsistentTaskReceipt(stored.body, stored.resource, stored.resultHref, stored.responseHeaders, principal.organizationId, status === 201)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is inconsistent', requestId: requestId(request), retryable: false }));
         return {
           ...stored,
           body: await this.tasks.replayTask(principal, operationId, stored.resource.id, stored.body, this.pool),
@@ -207,9 +212,15 @@ function isConsistentTaskReceipt(
   resultHref: string | undefined,
   responseHeaders: Record<string, string> | undefined,
   organizationId: string,
+  expectsLocation: boolean,
 ): boolean {
-  if (body.id !== resource.id || body.organizationId !== organizationId || (resource.version !== undefined && body.version !== resource.version)) return false;
+  if (resource.type !== 'TASK' || !Number.isInteger(resource.version) || resource.version < 1) return false;
+  if (body.id !== resource.id || body.organizationId !== organizationId || body.version !== resource.version) return false;
   if (resource.href !== `/api/v2/tasks/${resource.id}` || resultHref !== resource.href) return false;
-  if (responseHeaders?.location !== resource.href || responseHeaders.etag !== formatEtag(body.version)) return false;
+  if ((expectsLocation ? responseHeaders?.location !== resource.href : responseHeaders?.location !== undefined) || responseHeaders?.etag !== formatEtag(body.version)) return false;
   return true;
+}
+
+function withoutLocation(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'location'));
 }

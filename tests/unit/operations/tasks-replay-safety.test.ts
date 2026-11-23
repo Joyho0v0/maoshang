@@ -455,13 +455,14 @@ describe('LB3-02 replay receipt and status safety', () => {
     });
     const row = failedRow(problem as unknown as Record<string, unknown>, 'waited-key', { title: 'Original' });
     (row as { operation_id: string }).operation_id = 'updateTaskV2';
+    row.request_hash = sha256(canonicalRequestHash({ method: 'PATCH', path: `/api/v2/tasks/${taskId}`, query: {}, body: { title: 'Original' }, ifMatch: '"v4"' }));
     const pool = replayPool(row);
     const repository = new PostgresIdempotencyRepository(pool as never);
     repository.claim = async () => { throw Object.assign(new Error('lock timeout'), { code: '55P03' }); };
     const controller = new TasksV2Controller(pool as never, repository, new TasksService(new PostgresTasksStore(pool as never)));
     const request = {
       method: 'PATCH', url: `/api/v2/tasks/${taskId}`, routeOptions: { url: '/api/v2/tasks/:taskId' }, params: { taskId }, query: {},
-      body: { title: 'Edited' }, user: { ...principal, permissions: new Set(['task.update']) },
+      body: { title: 'Original' }, user: { ...principal, permissions: new Set(['task.update']) },
       headers: { 'idempotency-key': 'waited-key', 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001', 'if-match': '"v4"' },
     };
     const output = replyState();
@@ -630,6 +631,26 @@ describe('LB3-02 replay receipt and status safety', () => {
     };
     const output = replyState();
     const caught = await controller.create(request as never, request.body as never, output.reply as never).catch((error: unknown) => error);
+    expect(caught).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+    expect(pool.statements.filter((statement: string) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/u.test(statement))).toHaveLength(0);
+  });
+
+  it('fails closed when a fixed-200 stored Task receipt contains Location', async () => {
+    const row = succeededRow(taskBody());
+    const key = 'corrupt-fixed-200-location';
+    row.operation_id = 'updateTaskV2';
+    row.http_status = 200;
+    row.key_hash = sha256(key);
+    row.request_hash = sha256(canonicalRequestHash({ method: 'PATCH', path: `/api/v2/tasks/${taskId}`, query: {}, body: { title: 'Original' }, ifMatch: '"v1"' }));
+    const pool = replayPool(row, taskRow());
+    const controller = new TasksV2Controller(pool as never, new PostgresIdempotencyRepository(pool as never), new TasksService(new PostgresTasksStore(pool as never)));
+    const request = {
+      method: 'PATCH', url: `/api/v2/tasks/${taskId}`, routeOptions: { url: '/api/v2/tasks/:taskId' }, params: { taskId }, query: {},
+      body: { title: 'Original' }, user: { ...principal, permissions: new Set(['task.update']) },
+      headers: { 'idempotency-key': key, 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001', 'if-match': '"v1"' },
+    };
+    const output = replyState();
+    const caught = await controller.update(request as never, taskId, request.body as never, output.reply as never).catch((error: unknown) => error);
     expect(caught).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
     expect(pool.statements.filter((statement: string) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/u.test(statement))).toHaveLength(0);
   });
