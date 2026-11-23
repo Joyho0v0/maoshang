@@ -32,6 +32,10 @@ export interface TaskStore {
   withTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T>;
   createTask(client: PoolClient, principal: AuthorizationPrincipal, input: TaskCreateInput, requestId: string, commandId: string): Promise<TaskApi>;
   getTask(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string): Promise<TaskApi | undefined>;
+  /** Reads the current task only for replay authorization; it must not require task.read. */
+  getTaskForReplay(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string): Promise<TaskApi | undefined>;
+  /** Projects stored receipt references against live authorization without replacing receipt facts. */
+  projectReplayTask(executor: Pool | PoolClient, principal: AuthorizationPrincipal, storedTask: TaskApi, currentTask: TaskApi): Promise<TaskApi>;
   listTasks(principal: AuthorizationPrincipal, query: TaskListQuery): Promise<TaskPageApi>;
   listActivity(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string, query: { readonly after?: string; readonly size?: number; readonly sort?: string }): Promise<ActivityPageApi | undefined>;
   addDependency(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string): Promise<void>;

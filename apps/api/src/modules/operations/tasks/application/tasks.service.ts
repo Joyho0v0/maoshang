@@ -16,6 +16,11 @@ import type {
 } from './tasks.ports.js';
 import type { PoolClient, Pool } from 'pg';
 
+const TASK_COMMAND_PERMISSIONS: Readonly<Record<string, string>> = {
+  createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete',
+  cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign',
+};
+
 export class TasksService {
   constructor(private readonly store: TaskStore) {}
 
@@ -66,16 +71,32 @@ export class TasksService {
 
   /** Re-checks the current command permission and live task scope before a terminal replay is exposed. */
   async authorizeReplay(principal: AuthorizationPrincipal, operationId: string, taskId: string, executor: Pool | PoolClient): Promise<TaskApi> {
-    const permissions: Record<string, string> = {
-      createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete',
-      cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign',
-    };
-    const permission = permissions[operationId];
+    const permission = TASK_COMMAND_PERMISSIONS[operationId];
     if (permission === undefined) throw new DomainProblemError('PERMISSION_DENIED', 403);
     this.require(principal, permission);
-    const current = await this.store.getTask(executor, principal, taskId);
+    const current = await this.store.getTaskForReplay(executor, principal, taskId);
     if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     return current;
+  }
+
+  /**
+   * Replays the immutable command receipt while applying only live authorization
+   * and capability/reference narrowing. The stored business snapshot is never
+   * replaced with the current task projection.
+   */
+  async replayTask(principal: AuthorizationPrincipal, operationId: string, taskId: string, storedTask: TaskApi, executor: Pool | PoolClient): Promise<TaskApi> {
+    const current = await this.authorizeReplay(principal, operationId, taskId, executor);
+    return this.store.projectReplayTask(executor, principal, storedTask, current);
+  }
+
+  async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly resource?: unknown; readonly problem?: { readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
+    if (TASK_COMMAND_PERMISSIONS[operationId] === undefined) return;
+    const resource = status.resource as { readonly resourceType?: unknown; readonly resourceId?: unknown; readonly type?: unknown; readonly id?: unknown } | null | undefined;
+    const meta = status.problem?.meta;
+    const resourceType = resource?.resourceType ?? resource?.type ?? meta?.resourceType;
+    const resourceId = resource?.resourceId ?? resource?.id ?? meta?.resourceId;
+    if (resourceType !== 'TASK' || typeof resourceId !== 'string') return;
+    await this.authorizeReplay(principal, operationId, resourceId, executor);
   }
 
   private require(principal: AuthorizationPrincipal, permission: string, allowEmptyGroupSet = false): void {

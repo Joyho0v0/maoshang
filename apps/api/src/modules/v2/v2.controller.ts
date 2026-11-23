@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Optional, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -6,6 +6,7 @@ import { CsrfService } from '../auth/csrf/csrf.service.js';
 import { SessionService } from '../identity/application/session.service.js';
 import type { AuthorizationPrincipal, DataScopeGrant } from '../identity/domain/authz.js';
 import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError } from '../../common/http/problem.js';
+import { DomainProblemError } from '../../common/http/domain-error.js';
 import { problemForBackend } from '../../common/http/backend-controller.js';
 import { parseEtag, formatEtag } from '../../common/http/etag.js';
 import { canonicalRequestHash } from '../../common/security/canonical-request.js';
@@ -14,12 +15,15 @@ import { FilesService, problemForFileError } from '../files/application/files.se
 import { ReceivablesService } from '../receivables/application/receivables.service.js';
 import { InventoryService } from '../inventory/application/inventory.service.js';
 import { OrdersService } from '../orders/application/orders.service.js';
+import { TasksService } from '../operations/tasks/application/tasks.service.js';
+import type { BusinessContractProfile } from './local-business-contract.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../integration/idempotency/in-memory-idempotency-store.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresClaim, type PostgresIdempotencyRepository } from '../integration/idempotency/postgres-idempotency-repository.js';
 import { projectOrderV2, validateV2LinePricing } from './v2-domain.js';
 
 type V2Request = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
+const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2']);
 type Stage = 'INITIAL_CONTACT' | 'QUOTING' | 'QUOTE_FOLLOW_UP' | 'DEPOSIT_PENDING' | 'DEPOSIT_CONFIRMED' | 'FULFILLMENT' | 'FOB_COMPLETED' | 'CLOSED';
 type Status = 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED';
 
@@ -78,6 +82,8 @@ export class V2Controller {
     private readonly receivables: ReceivablesService,
     private readonly inventory: InventoryService,
     private readonly orders: OrdersService,
+    @Optional() private readonly tasks?: TasksService,
+    @Optional() @Inject('LOCAL_BUSINESS_CONTRACT') private readonly localBusinessContract?: BusinessContractProfile,
   ) {}
 
   @Get('auth/csrf')
@@ -105,6 +111,14 @@ export class V2Controller {
     if (key === undefined || operationId === undefined) throw this.problem(400, 'VALIDATION_FAILED', 'Idempotency-Key and X-Command-Operation are required', request);
     const status = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key }));
     if (status === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+    if (this.localBusinessContract === 'JOYHO40_LOCAL' && this.tasks !== undefined && TASK_COMMAND_OPERATION_IDS.has(operationId)) {
+      try {
+        await this.tasks.authorizeCommandStatus(principal, operationId, status, this.pool);
+      } catch (error) {
+        if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw this.problem(404, 'RESOURCE_NOT_FOUND', 'Resource not found', request);
+        throw error;
+      }
+    }
     reply.header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status');
     if (status.state === 'IN_PROGRESS' || status.state === 'RECOVERY_REQUIRED') reply.header('retry-after', String(Math.max(1, Math.ceil(status.retryAfterMs / 1000))));
     return status;

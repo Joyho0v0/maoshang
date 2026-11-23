@@ -188,13 +188,13 @@ describe('LB-01 first-round remediation regressions', () => {
 
   it('rechecks live authorization before returning a successful idempotency replay', async () => {
     let replayChecked = false;
-    const store = { getTask: async () => undefined } as never;
+    const store = { getTaskForReplay: async () => undefined } as never;
     const service = new TasksService(store);
     const repository = {
       execute: async (_input: unknown, _work: unknown, replay: ((stored: unknown) => Promise<unknown>) | undefined) => {
         replayChecked = true;
         if (replay === undefined) throw new Error('replay callback was not supplied');
-        return replay({ status: 201, body: {}, resource: { type: 'TASK', id: taskId, version: 1, href: `/api/v2/tasks/${taskId}` } });
+        return replay({ status: 201, body: { id: taskId, organizationId, status: 'TODO', version: 1, capabilities: [], allowedTransitions: [], readonlyFields: [], dependencies: [], audit: {} }, resource: { type: 'TASK', id: taskId, version: 1, href: `/api/v2/tasks/${taskId}` } });
       },
     } as never;
     const controller = new TasksV2Controller({} as never, repository, service);

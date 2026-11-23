@@ -75,6 +75,35 @@ export class PostgresTasksStore implements TaskStore {
     return this.projectRow(executor, principal, row);
   }
 
+  async getTaskForReplay(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string): Promise<TaskApi | undefined> {
+    const row = await this.load(executor, principal, taskId);
+    if (row === undefined || !visible(principal, row)) return undefined;
+    return this.projectRow(executor, principal, row);
+  }
+
+  async projectReplayTask(executor: Pool | PoolClient, principal: AuthorizationPrincipal, storedTask: TaskApi, currentTask: TaskApi): Promise<TaskApi> {
+    void executor;
+    return {
+      ...storedTask,
+      source: await replaySource(principal, storedTask.source, this.referencePolicy),
+      assignee: await replayUser(principal, storedTask.assignee, this.referencePolicy),
+      ownerGroup: await replayGroup(principal, storedTask.ownerGroup, this.referencePolicy),
+      dependencies: await Promise.all(storedTask.dependencies.map(async (dependency) => {
+        if (dependency.visibility === 'REDACTED') return dependency;
+        const allowed = await this.referencePolicy.canReadSource(principal, 'TASK', dependency.taskId);
+        return allowed ? dependency : { visibility: 'REDACTED', blocking: dependency.blocking };
+      })),
+      capabilities: storedTask.capabilities.filter((capability) => currentTask.capabilities.includes(capability)),
+      allowedTransitions: storedTask.allowedTransitions.filter((transition) => currentTask.allowedTransitions.some((current) => current.action === transition.action && current.operationId === transition.operationId && current.targetStatus === transition.targetStatus)),
+      readonlyFields: [...new Set([...storedTask.readonlyFields, ...currentTask.readonlyFields])],
+      audit: {
+        ...storedTask.audit,
+        createdBy: await replayUser(principal, storedTask.audit.createdBy, this.referencePolicy),
+        updatedBy: await replayUser(principal, storedTask.audit.updatedBy, this.referencePolicy),
+      },
+    };
+  }
+
   async listTasks(principal: AuthorizationPrincipal, query: TaskListQuery): Promise<TaskPageApi> {
     const size = query.size ?? 20;
     if (!Number.isInteger(size) || size < 1 || size > 100) throw new DomainProblemError('VALIDATION_FAILED', 400);
@@ -280,7 +309,14 @@ const FAIL_CLOSED_TIME_POLICY: TaskTimePolicy = {
 const DEFAULT_REFERENCE_POLICY: TaskReferencePolicy = {
   canReadSource: async () => false,
   canReadUser: async (principal, userId) => userId === principal.userId,
-  canReadGroup: async (principal) => principal.permissions.has('organization.tree.read') || principal.permissions.has('organization.read'),
+  canReadGroup: async (principal, groupId) => {
+    const scope = principal.scopes.get('ORGANIZATION');
+    return principal.status === 'ACTIVE'
+      && principal.permissions.has('organization.tree.read')
+      && scope !== undefined
+      && scope.resourceType === 'ORGANIZATION'
+      && (scope.scopeType === 'ALL_ORG' || (scope.scopeType === 'GROUP_SET' && scope.groupIds.includes(groupId)));
+  },
 };
 
 export class PostgresTaskReferencePolicy implements TaskReferencePolicy {
@@ -315,15 +351,35 @@ export class PostgresTaskReferencePolicy implements TaskReferencePolicy {
   }
 
   async canReadGroup(principal: AuthorizationPrincipal, groupId: string): Promise<boolean> {
-    if (principal.status !== 'ACTIVE' || (!principal.permissions.has('organization.tree.read') && !principal.permissions.has('organization.read'))) return false;
-    const scope = principal.scopes.get('ORGANIZATION') ?? principal.scopes.get('TASK');
-    if (scope === undefined || scope.scopeType === 'OWN' || (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) return false;
+    if (principal.status !== 'ACTIVE' || !principal.permissions.has('organization.tree.read')) return false;
+    const scope = principal.scopes.get('ORGANIZATION');
+    if (scope === undefined || scope.resourceType !== 'ORGANIZATION' || scope.scopeType === 'OWN' || (scope.scopeType === 'GROUP_SET' && !scope.groupIds.includes(groupId))) return false;
     const result = await this.pool.query(
       `SELECT 1 FROM org.business_group WHERE organization_id=$1 AND id=$2 AND status='ACTIVE' AND ($3::text='ALL_ORG' OR id=ANY($4::uuid[])) LIMIT 1`,
       [principal.organizationId, groupId, scope.scopeType, scope.groupIds],
     );
     return result.rowCount === 1;
   }
+}
+
+type PrincipalReference = { readonly visibility: 'VISIBLE' | 'REDACTED'; readonly id: string | null; readonly label: string | null };
+
+async function replaySource(principal: AuthorizationPrincipal, source: TaskApi['source'], policy: TaskReferencePolicy): Promise<TaskApi['source']> {
+  if (source === null || source.visibility === 'REDACTED') return source;
+  if (await policy.canReadSource(principal, source.type, source.id)) return source;
+  return { visibility: 'REDACTED', type: source.type, id: null, label: null, href: null };
+}
+
+async function replayUser<T extends PrincipalReference | null>(principal: AuthorizationPrincipal, reference: T, policy: TaskReferencePolicy): Promise<T> {
+  if (reference === null || reference.visibility === 'REDACTED' || reference.id === null) return reference;
+  if (await policy.canReadUser(principal, reference.id)) return reference;
+  return { visibility: 'REDACTED', id: null, label: null } as T;
+}
+
+async function replayGroup<T extends PrincipalReference>(principal: AuthorizationPrincipal, reference: T, policy: TaskReferencePolicy): Promise<T> {
+  if (reference.visibility === 'REDACTED' || reference.id === null) return reference;
+  if (await policy.canReadGroup(principal, reference.id)) return reference;
+  return { visibility: 'REDACTED', id: null, label: null } as T;
 }
 
 function assertTimeZone(timeZone: string): void {

@@ -119,7 +119,8 @@ describe('LB3-02 replay receipt and status safety', () => {
     let createCalls = 0;
     const store = {
       getTask: async () => current,
-      replayTask: async () => original,
+      getTaskForReplay: async () => current,
+      projectReplayTask: async (_executor: unknown, _principal: unknown, stored: Record<string, unknown>) => ({ ...stored, capabilities: [], allowedTransitions: [] }),
       createTask: async () => { createCalls += 1; return current; },
     };
     const controller = new TasksV2Controller({} as never, repository, new TasksService(store as never));
@@ -129,7 +130,7 @@ describe('LB3-02 replay receipt and status safety', () => {
       user: principal, headers: { 'idempotency-key': 'same-command', 'x-request-id': actorId },
     };
     const { state, reply } = replyState();
-    const body = await controller.create(request as never, request.body, reply as never);
+    const body = await controller.create(request as never, request.body as never, reply as never);
     state.body = body;
 
     const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -139,7 +140,10 @@ describe('LB3-02 replay receipt and status safety', () => {
 
     expect(createCalls).toBe(0);
     expect(state.statusCode).toBe(201);
-    expect(state.body).toEqual(original);
+    expect(state.body).toMatchObject({ ...original, capabilities: [], allowedTransitions: [] });
+    expect((state.body as Record<string, unknown>).title).toBe(original.title);
+    expect((state.body as Record<string, unknown>).status).toBe(original.status);
+    expect((state.body as Record<string, unknown>).version).toBe(original.version);
     expect(state.headers.etag).toBe('"v1"');
     expect(state.headers.location).toBe(href);
     expect(state.headers['idempotent-replay']).toBe('true');
@@ -169,10 +173,37 @@ describe('LB3-02 replay receipt and status safety', () => {
       user: { ...principal, permissions: new Set(), scopes: new Map() },
     };
     const { reply } = replyState();
-    const controller = Object.create(V2Controller.prototype) as V2Controller & { idempotency: typeof repository; tasks: { authorizeCommandStatus: () => Promise<void> } };
+    const controller = Object.create(V2Controller.prototype) as {
+      commandStatus: V2Controller['commandStatus'];
+      idempotency: typeof repository;
+      tasks: { authorizeCommandStatus: () => Promise<void> };
+      localBusinessContract: 'JOYHO40_LOCAL';
+    };
     controller.idempotency = repository;
     controller.tasks = { authorizeCommandStatus: async () => { throw new ProblemError(buildProblem({ status: 404, code: 'RESOURCE_NOT_FOUND', title: 'Resource not found', requestId: actorId, retryable: false })); } };
+    controller.localBusinessContract = 'JOYHO40_LOCAL';
 
     await expect(controller.commandStatus(request as never, reply as never)).rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+  });
+
+  it('fails closed with 500 for a malformed stored task receipt', async () => {
+    const row = succeededRow(taskBody());
+    (row as { response_body: unknown }).response_body = null;
+    const client = {
+      async query(statement: string) {
+        if (statement.includes('FROM integration.idempotency_record') && statement.includes('FOR UPDATE')) return { rows: [row], rowCount: 1 };
+        return { rows: [], rowCount: 1 };
+      },
+      release() {},
+    };
+    const repository = new PostgresIdempotencyRepository({ connect: async () => client } as never);
+    repository.claim = async () => ({ commandId, operationId: 'createTaskV2', state: 'SUCCEEDED', startedAt: row.started_at.toISOString(), completedAt: row.completed_at!.toISOString(), expiresAt: row.expires_at.toISOString(), retryAfterMs: 0, httpStatus: 201, resource: { type: 'TASK', id: taskId, version: 1, href }, resultHref: href, problem: null, attemptCount: 1, claimRole: 'TERMINAL' });
+    const controller = new TasksV2Controller({} as never, repository, new TasksService({ getTaskForReplay: async () => { throw new Error('malformed receipt must stop before authorization'); }, projectReplayTask: async () => { throw new Error('malformed receipt must stop before projection'); } } as never));
+    const request = {
+      method: 'POST', url: '/api/v2/tasks', routeOptions: { url: '/api/v2/tasks' }, params: {}, query: {},
+      body: { taskType: 'FOLLOW_UP', title: 'Original', priority: 'MEDIUM', ownerGroupId: groupId, completionMode: 'MANUAL_ACTION' },
+      user: principal, headers: { 'idempotency-key': 'malformed', 'x-request-id': actorId },
+    };
+    await expect(controller.create(request as never, request.body as never, replyState().reply as never)).rejects.toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
   });
 });

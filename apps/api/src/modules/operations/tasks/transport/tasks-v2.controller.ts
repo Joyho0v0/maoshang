@@ -9,7 +9,7 @@ import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../../../integration/idempotency/in-memory-idempotency-store.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresClaim, type PostgresIdempotencyRepository } from '../../../integration/idempotency/postgres-idempotency-repository.js';
 import { TasksService } from '../application/tasks.service.js';
-import type { ActivityPageApi, ReassignInput, TaskCompleteInput, TaskCreateInput, TaskListQuery, TaskPageApi, TaskUpdateInput, OptionalNoteInput, ReasonInput } from '../application/tasks.ports.js';
+import type { ActivityPageApi, ReassignInput, TaskApi, TaskCompleteInput, TaskCreateInput, TaskListQuery, TaskPageApi, TaskUpdateInput, OptionalNoteInput, ReasonInput } from '../application/tasks.ports.js';
 
 type TaskRequest = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
@@ -118,14 +118,10 @@ export class TasksV2Controller {
         }
       }, async (stored) => {
         if (stored.resource?.type !== 'TASK') return undefined;
-        const current = await this.tasks.authorizeReplay(principal, operationId, stored.resource.id, this.pool);
-        const href = `/api/v2/tasks/${current.id}`;
+        if (!isTaskReceipt(stored.body)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is invalid', requestId: requestId(request), retryable: false }));
         return {
           ...stored,
-          body: current,
-          resource: { ...stored.resource, version: Number(current.version), href },
-          resultHref: href,
-          responseHeaders: { ...(stored.responseHeaders ?? {}), etag: formatEtag(Number(current.version)), location: href },
+          body: await this.tasks.replayTask(principal, operationId, stored.resource.id, stored.body, this.pool),
         };
       });
       if (isCommandStatus(outcome)) {
@@ -141,7 +137,7 @@ export class TasksV2Controller {
       return outcome.body;
     } catch (error) {
       if (error instanceof IdempotencyConflictError) throw new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestId(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
-      if (error instanceof CommandFailureError) { if (error.replayed) reply.header('idempotent-replay', 'true'); throw new ProblemError(error.problem); }
+      if (error instanceof CommandFailureError) { if (error.replayed) reply.header('idempotent-replay', 'true'); throw new ProblemError({ ...error.problem, requestId: requestId(request) }); }
       if (error instanceof RecoverableProblemError || error instanceof IdempotencyOwnershipLostError) throw recoveryProblem(request, reply, operationId);
       throw error;
     }
@@ -184,3 +180,10 @@ function isCommandStatus(value: unknown): value is CommandStatus { return typeof
 function publicCommandStatus(value: CommandStatus): JsonObject { return { commandId: value.commandId, operationId: value.operationId, state: value.state, startedAt: value.startedAt, completedAt: value.completedAt, expiresAt: value.expiresAt, retryAfterMs: value.retryAfterMs, httpStatus: value.httpStatus, resource: null, resultHref: value.resultHref, problem: value.problem }; }
 function recoveryProblem(request: TaskRequest, reply: FastifyReply, operationId: string): RecoverableProblemError { setMutationHeaders(reply, request); reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1'); return new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Mutation recovery required', requestId: requestId(request), retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } })); }
 function isRetryableTransactionError(value: unknown): boolean { return typeof value === 'object' && value !== null && 'code' in value && (((value as { code?: unknown }).code === '40P01') || ((value as { code?: unknown }).code === '40001')); }
+function isTaskReceipt(value: unknown): value is TaskApi {
+  if (typeof value !== 'object' || value === null) return false;
+  const task = value as Record<string, unknown>;
+  return typeof task.id === 'string' && typeof task.organizationId === 'string' && typeof task.status === 'string'
+    && typeof task.version === 'number' && Array.isArray(task.capabilities) && Array.isArray(task.allowedTransitions)
+    && Array.isArray(task.readonlyFields) && Array.isArray(task.dependencies) && typeof task.audit === 'object' && task.audit !== null;
+}
