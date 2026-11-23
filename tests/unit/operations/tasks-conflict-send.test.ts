@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { DomainProblemError } from '../../../apps/api/src/common/http/domain-error.js';
 import { buildProblem, ProblemError } from '../../../apps/api/src/common/http/problem.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
 import { CommandFailureError } from '../../../apps/api/src/modules/integration/idempotency/in-memory-idempotency-store.js';
