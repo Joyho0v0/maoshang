@@ -456,6 +456,10 @@ describe('LB3-01 local state-conflict sending', () => {
     const result = await statusController.commandStatus(statusRequest as never, responseFor(statusOutput) as never);
     expect(result.problem).not.toHaveProperty('violations');
     expect(result.problem).toHaveProperty('meta.violations');
+    expect(statusOutput.headers['x-request-id']).toBeUndefined();
+    // The Fastify request-id hook owns this shared header; this direct harness supplies it
+    // before exercising the contract validator, just as the production pipeline does.
+    statusOutput.headers['x-request-id'] = actorId;
     validateV2Response(v2OperationForRequest(statusRequest as never, 'JOYHO40_LOCAL')!, 200, result, { get: (name: string) => statusOutput.headers[name.toLowerCase()] ?? null }, validator);
   });
 });

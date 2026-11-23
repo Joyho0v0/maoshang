@@ -121,7 +121,7 @@ export class V2Controller {
         throw error;
       }
     }
-    reply.header('x-request-id', requestId(request)).header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status');
+    reply.header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status');
     if (status.state === 'IN_PROGRESS' || status.state === 'RECOVERY_REQUIRED') reply.header('retry-after', String(Math.max(1, Math.ceil(status.retryAfterMs / 1000))));
     if (this.localBusinessContract === 'JOYHO40_LOCAL' && TASK_COMMAND_OPERATION_IDS.has(operationId) && status.state === 'FAILED' && status.problem !== null) {
       return { ...status, problem: toV2Problem(status.problem) };
