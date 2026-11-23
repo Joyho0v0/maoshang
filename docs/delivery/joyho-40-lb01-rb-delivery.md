@@ -95,3 +95,43 @@ diagnose-document.mjs         PASS: 26 bounded registered-schema checks
 - 单元回归使用真实生产 controller/service/Store/repository 代码和 2.2.3 local runtime validator；受控 client/policy 仅用于隔离逻辑路径，不冒称真实 PG 或 HTTP 证据。
 - R-B 仅在 `JOYHO40_LOCAL` 采用；没有 formal promotion、candidate 重生、完整 R-B/S-01 业务修复、R-C/D、QA 或 LB02 放行。
 - 作者没有自行宣布独立 Review 通过，也没有派发下游。交付应由 Leader 核验本精确 commit 后安排既定独立后端 Review。
+
+## 原范围补齐（fdd01d2 之后）
+
+本节修正并补充原交付账本，不改写上面的历史事实。原 `fdd01d2` 说明中的 `replay 5/5` 与 `reference 2/2` 是交接统计错误；该 source 的精确文件实际分别只有 3 与 2 个 `it`。原先记录的 `npm test 454` 也是旧运行账本，不能替代本节的最终前台出口。
+
+精确累计链与提交如下：
+
+- 补齐基线：`fdd01d2d54b4702ffb529709a2ab2cbb8aef2b9e`，tree `e69e3ac839d6827dc7cff32c1bf6bd4b8d9029d7`；`fa81a2d`、`5e96c1e`、`6726a6e` 仍为祖先。
+- 正确 RED 测试提交：`c2dac43`。在未改 `fdd01d2` 上，合法 local create 请求已经先经过 `v2OperationForRequest → validateV2Request`（request-id、Idempotency-Key、CSRF header、合法 body），随后实际调用 `PostgresIdempotencyRepository.execute(FAILED)` 与 Tasks service/store；隐藏当前 Task 仍发送原 409，预期 404，单项断言 RED。该结果不是 403、缺方法、非法 fixture 或旧 probe 的 RED。
+- 生产最小修复与发送回归：`d35df5f`。`TasksV2Controller` 对带 TASK 原资源身份的 FAILED replay 先通过 `TasksService.authorizeCommandStatus` 重验当前 permission/live TASK scope；资源不可见只发送当前 requestId 的 404，资源可见才保留原 Problem。无资源 locator 的 FAILED 不虚构 Task，非 Tasks/formal/v1 路径不改变。
+- 最终代码/测试提交：`6025e46`，在 `d35df5f` 之上仅修正合并树测试 fixture 的 Node 22 类型；本节文档随后作为独立 docs commit 追加，仍不改写历史提交。
+
+本次新增/调整的真实生产调用链回归账本（均为受控 executor，不是实际 HTTP/PG）：
+
+| 路径 | 最终 case | 结果与边界 |
+| --- | ---: | --- |
+| `tasks-replay-safety.test.ts` | 6/6 | 实际 repository terminal SUCCEEDED、实际 Tasks store replay projection、合法 v2 request validator/CSRF header、原业务字段/依赖/audit/version 与 ETag/Location 保持；能力允许交集收窄、group 允许 REDACTED；实际 repository FAILED 两次同 key，安全公开保留原 Problem、隐藏当前目标返回 404、当前 requestId/no-store/replay header、无 INSERT/UPDATE/DELETE；IN_PROGRESS/RECOVERY_REQUIRED/无 locator FAILED 与 COMMAND_NOT_FOUND/已知隐藏 Task status 分开断言；损坏 snapshot 仍 500。 |
+| `task-reference-policy.test.ts` | 3/3 | 直接使用生产 `PostgresTaskReferencePolicy` 与 `PostgresTasksStore.projectReplayTask`，分别命中 fine `organization.tree.read + TASK`（REDACTED）、coarse `organization.read + ORGANIZATION`（REDACTED）及合法 `organization.tree.read + ORGANIZATION`（VISIBLE）；合法组策略实际执行 SQL 分支。另保留原全引用 REDACTED 控制。 |
+| `tasks-conflict-send.test.ts` | 9/9 | 原 local 409/422/终态回归保持；FAILED 同 key 控制改用真实 `TasksService + PostgresTasksStore` 授权入口，并先做合法 request 校验。 |
+| `tasks-problem-filter.test.ts` | 4/4 | formal 409、local 412、v1 400 envelope、非法 typed meta 控制保持。 |
+
+最终本轮实际前台结果：
+
+```text
+Node v22.22.3 / npm 11.6.2
+targeted replay/reference/conflict/filter: 4 files / 22 tests PASS
+npm run test:unit: 52 files / 294 tests PASS
+npm run test:contract: 15 files / 141 tests PASS
+npm run typecheck:node: PASS
+npm run build:node: PASS
+npm run lint: PASS (approved single ESLint command, 8192 MB heap)
+git diff --check: PASS
+```
+
+完成 delta 中明确未验证或未新增覆盖的项目：
+
+- 以上 `validateV2Request` 是生产 registry/YAML/TS validator 的代码级请求校验，不是 Fastify 真实 HTTP、session 或 CSRF service 运行；真实 HTTP/session/CSRF 仍 `NOT VERIFIED`。
+- 受控 pool 没有替代真实 PostgreSQL；持久 FAILED facts、同 key 跨连接防重、真实 audit/outbox/DML 零写入、PG catalog 与 status 查询身份绑定仍 `NOT VERIFIED`。没有 `DATABASE_URL`，本轮未探测或创建数据库。
+- replay 的安全 current target/引用能力、group fine/coarse、无 task.read 的成功 replay、旧 snapshot 及原 headers 已有代码级断言；真实 GET 当前 v4、stale If-Match/hash、跨 actor/org/session 和真实 scope 投影仍需独立/数据库环境验证，不能由本节 22 个纯测试关闭。
+- 既有 G03、artifact、candidate/formal/v1、migration、Web、Worker、lockfile、旧报告/probe 和历史 manifest 未改；R-B 仍仅 `JOYHO40_LOCAL`，状态仍 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，不得据此宣布 LB3-02/03 或整体交付已被独立 Review 接受。
