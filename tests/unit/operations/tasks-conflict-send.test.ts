@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buildProblem, ProblemError } from '../../../apps/api/src/common/http/problem.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
-import { CommandFailureError } from '../../../apps/api/src/modules/integration/idempotency/in-memory-idempotency-store.js';
+import { PostgresIdempotencyRepository } from '../../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
 import { projectV2Problem } from '../../../apps/api/src/modules/v2/v2.controller.js';
 import { TasksService } from '../../../apps/api/src/modules/operations/tasks/application/tasks.service.js';
 import { TaskDomainError } from '../../../apps/api/src/modules/operations/tasks/domain/task.js';
@@ -244,22 +244,51 @@ describe('LB3-01 local state-conflict sending', () => {
     const validator = createV2RuntimeValidator(document);
     const request = { ...requestFor(), user: principal, headers: { 'x-request-id': actorId, 'idempotency-key': 'stable-failed-key', 'if-match': '"v1"' }, body: {}, params: { taskId } };
     const problem = buildProblem({ status: 409, code: 'STATE_CONFLICT', title: 'State conflict', requestId: actorId, retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'INVALID_STATE', currentState: 'COMPLETED' } });
-    const repository = { execute: async () => { throw new CommandFailureError(problem, true); } };
-    const controller = new TasksV2Controller({} as never, repository as never, {} as never);
-    const state: ResponseState = { headers: {}, statusCode: 200 };
-    const reply = responseFor(state);
-
-    const caught = await controller.start(request as never, taskId, {}, reply as never).catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(ProblemError);
-    new ProblemExceptionFilter(undefined, validator, 'JOYHO40_LOCAL').catch(new ProblemError(problem), {
-      switchToHttp: () => ({ getRequest: () => request, getResponse: () => reply }),
+    const terminal = { commandId: actorId, operationId: 'startTaskV2', state: 'FAILED' as const, claimRole: 'TERMINAL' as const, problem };
+    const terminalBefore = JSON.stringify(terminal);
+    const queries: string[] = [];
+    let serviceCalls = 0;
+    const client = {
+      async query(statement: string) {
+        queries.push(statement);
+        return { rows: [], rowCount: 0 };
+      },
+      release() {},
+    };
+    const repository = new PostgresIdempotencyRepository({ connect: async () => client } as never);
+    repository.claim = async (_client, input) => {
+      expect(input.operationId).toBe('startTaskV2');
+      expect(input.idempotencyKey).toBe('stable-failed-key');
+      return terminal;
+    };
+    const controller = new TasksV2Controller({} as never, repository, {
+      transitionTask: async () => {
+        serviceCalls += 1;
+        throw new Error('FAILED replay must not execute the command');
+      },
     } as never);
 
-    expect(state.statusCode).toBe(409);
-    expect(state.headers['idempotent-replay']).toBe('true');
-    expect(state.headers['cache-control']).toBe('no-store');
-    expect(state.headers['x-request-id']).toBe(actorId);
-    expect(state.body).toMatchObject({ status: 409, code: 'STATE_CONFLICT', retryable: false, meta: { reasonCode: 'INVALID_STATE' } });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const state: ResponseState = { headers: {}, statusCode: 200 };
+      const reply = responseFor(state);
+      const caught = await controller.start(request as never, taskId, {}, reply as never).catch((error: unknown) => error);
+      expect(caught).toBeInstanceOf(ProblemError);
+      expect((caught as ProblemError).problem).toEqual(problem);
+      new ProblemExceptionFilter(undefined, validator, 'JOYHO40_LOCAL').catch(caught, {
+        switchToHttp: () => ({ getRequest: () => request, getResponse: () => reply }),
+      } as never);
+
+      expect(state.statusCode).toBe(409);
+      expect(state.headers['idempotent-replay']).toBe('true');
+      expect(state.headers['cache-control']).toBe('no-store');
+      expect(state.headers['x-request-id']).toBe(actorId);
+      expect(state.body).toEqual(problem);
+    }
+
+    expect(serviceCalls).toBe(0);
+    expect(queries.filter((statement) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/.test(statement))).toHaveLength(0);
+    expect(queries.filter((statement) => statement === 'COMMIT')).toHaveLength(2);
+    expect(JSON.stringify(terminal)).toBe(terminalBefore);
   });
 
   it('rejects malformed local state-conflict metadata instead of manufacturing a green 409', async () => {

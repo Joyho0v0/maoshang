@@ -52,9 +52,10 @@ export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
 function toV2Problem(candidate: ReturnType<typeof buildProblem>): ReturnType<typeof buildProblem> {
   const { violations, ...withoutTopLevelViolations } = candidate;
   if (violations === undefined) return withoutTopLevelViolations;
+  const meta = withoutTopLevelViolations.meta ?? {};
   return {
     ...withoutTopLevelViolations,
-    meta: { ...(withoutTopLevelViolations.meta ?? {}), kind: 'VALIDATION', violations },
+    meta: { ...meta, ...(Object.hasOwn(meta, 'kind') ? {} : { kind: 'VALIDATION' }), violations },
   };
 }
 

@@ -158,7 +158,7 @@ export class Task {
   }
 
   reopen(dependentConsumed = false): TaskSnapshot {
-    if (dependentConsumed) throw new TaskDomainError('DEPENDENT_CONSUMED');
+    if (dependentConsumed) throw new TaskDomainError('DEPENDENT_CONSUMED', { currentState: this.state.status });
     if (this.state.status !== 'COMPLETED' && this.state.status !== 'CANCELLED') throw new TaskDomainError('INVALID_STATE', { currentState: this.state.status });
     this.replace({ status: 'TODO', progress: 0 });
     return this.snapshot();
