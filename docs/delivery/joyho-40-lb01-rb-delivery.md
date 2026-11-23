@@ -339,16 +339,16 @@ PATH=/home/dongli911/.vscode-remote-containers/bin/c2d1b13fdc4a77628e5f3bb701733
   npm exec vitest run tests/unit/operations/tasks-replay-final-correction.test.ts --reporter=verbose
 ```
 
-实际 `exit 1`，4 tests 中 2 PASS/2 FAIL。两个独立目标失败分别为：合法 create 201 receipt 只增加 `Retry-After: 1`、只增加 `Content-Location: /api/v2/commands/status` 时，旧 controller 没有抛出 `ProblemError`，仍返回成功对象；不是编译、装配、403、非法请求或任意 500。guard 已恢复，未修源没有提交。
+实际 `exit 1`，5 tests 中 3 PASS/2 FAIL。两个独立目标失败分别为：合法 create 201 receipt 只增加 `Retry-After: 1`、只增加 `Content-Location: /api/v2/commands/status` 时，旧 controller 没有抛出 `ProblemError`，仍返回成功对象；不是编译、装配、403、非法请求或任意 500。guard 已恢复，未修源没有提交。
 
-恢复后的同一命令实际 `exit 0`，4/4 PASS（新增七个合法 Tasks operation replay 组合的 metadata/status/schema/header 集合控制，加上两个坏 header 独立控制）。新增测试经过真实 local registry、生产 2.2.3 request/response validator、实际 `PostgresIdempotencyRepository.execute`、`TasksService`、`TasksV2Controller`、`ProblemExceptionFilter` 和生成 strict client；数据库 pool、response row 与 Task reference 仍是隔离合成 fixture，不冒称真实 HTTP/PG。
+恢复后的同一命令实际 `exit 0`，5/5 PASS（七个合法 Tasks operation ordinary 组合、七个合法 same-key replay 组合的 metadata/status/schema/header 集合控制，加上两个坏 header 独立控制）。新增测试经过真实 local registry、生产 2.2.3 request/response validator、实际 `PostgresIdempotencyRepository.execute`、`TasksService`、`TasksV2Controller`、`ProblemExceptionFilter` 和生成 strict client；数据库 pool、response row 与 Task reference 仍是隔离合成 fixture，不冒称真实 HTTP/PG。
 
 具体控制包括：create 201 与 update/start/complete/cancel/reopen/reassign 六个固定 200 的合法 same-key replay；ETag/Location/Cache-Control 混合大小写经过 repository normalization 后仍按声明判断；Retry-After 与 Content-Location 分别触发 500；500 Problem 经 local filter 和 strict client 可消费。测试断言 replay projection 未被调用、无 `INSERT/UPDATE/DELETE/SAVEPOINT` 业务写入，且未发送 ETag/Location/Retry-After/Content-Location。普通首次 mutation callback、真实 SQL 持久防重及真实 HTTP app 仍不由本合成 fixture 证明。
 
 ### 本轮提交与验证账本
 
-- 实现/测试提交：`901a1f72df15ffe89f0a4e525001dce56067a69d`，tree `8a95746a97697433cf94d63a2080130203267e34`，parent `d21f396d5469ca792be2ab03d7f634ad98b5dffb`；相对 d21 仅 2 files、208 insertions/0 deletions，`git diff --check` PASS。
-- 风险匹配 Tasks 回归：5 files / 47 tests PASS；contract：15 files / 141 tests PASS；Node typecheck PASS；`build:node` PASS；完整 `npm run lint` PASS，使用既有单 ESLint 8192 MB 脚本；定向 ESLint PASS。
+- 生产实现提交：`901a1f72df15ffe89f0a4e525001dce56067a69d`，tree `8a95746a97697433cf94d63a2080130203267e34`，parent `d21f396d5469ca792be2ab03d7f634ad98b5dffb`；本次后继保留该实现并追加 ordinary matrix、账本与最终提交对象，`git diff --check` PASS。
+- 风险匹配 Tasks 回归：5 files / 48 tests PASS；contract：15 files / 141 tests PASS；Node typecheck PASS；`build:node` PASS；完整 `npm run lint` PASS，使用既有单 ESLint 8192 MB 脚本；定向 ESLint PASS。
 - 本 runtime 没有 Node 22.22.3/npm 11.6.2，实际可执行验证使用 Node 24.18.0/npm 10.8.2；系统 Node 18.20.8 无法启动 Vitest（缺 `node:util.styleText`），未把该环境错误算作产品失败。所有验证均无 `DATABASE_URL`、无 `NODE_OPTIONS`；`dist/` 为本次 build 生成后已清理，package/lock 未改。
 - 保护核验：d21 仍为祖先；2.2.3 `openapi.yaml` SHA `5b0a6596af0feabb40f1892bf8259e6f0191e71b84fb7905d42ae93093547419`、bundle `290f81d816a00da786c004e19e2aca1085d276879e5659a969d9df1f29bbb14c`、manifest `dca2b3ba2352ad0dba32a3dd63cb31d797954d069512b24595187fca9a4d57ed`、formal v1 YAML `a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c` 保持不变。旧报告/probe、candidate/formal/v1、142 契约、root/lock、migration、Web、Worker、Files 未进入本次业务 diff。
 

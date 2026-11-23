@@ -211,6 +211,50 @@ describe('R-B final correction', () => {
     expect(output.state.headers['cache-control']).toBe('no-store');
   });
 
+  it('sends the ordinary 201/200 response for each Tasks mutation before replay is considered', async () => {
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const validator = createV2RuntimeValidator(document);
+    const cases: Array<{ operationId: string; status: 200 | 201 }> = [
+      { operationId: 'createTaskV2', status: 201 },
+      { operationId: 'updateTaskV2', status: 200 },
+      { operationId: 'startTaskV2', status: 200 },
+      { operationId: 'completeTaskV2', status: 200 },
+      { operationId: 'cancelTaskV2', status: 200 },
+      { operationId: 'reopenTaskV2', status: 200 },
+      { operationId: 'reassignTaskV2', status: 200 },
+    ];
+
+    for (const fixture of cases) {
+      const request = replayRequest(fixture.operationId, `ordinary-${fixture.operationId}`);
+      const operation = v2OperationForRequest(request as never, 'JOYHO40_LOCAL');
+      validateV2Request(request as never, operation!, validator);
+      let callbackCount = 0;
+      const repository = {
+        execute: async (_input: unknown, work: (client: never, claim: { commandId: string }) => Promise<unknown>) => {
+          callbackCount += 1;
+          return work({} as never, { commandId: '00000000-0000-4000-8000-000000000005' });
+        },
+      };
+      const mutationStore = {
+        createTask: async () => taskBody(),
+        updateTask: async () => taskBody(),
+        transitionTask: async () => taskBody(),
+        reassignTask: async () => taskBody(),
+      };
+      const controller = new TasksV2Controller({} as never, repository as never, new TasksService(mutationStore as never));
+      const output = replyState();
+      output.state.body = await invokeReplay(controller, fixture.operationId, request, output.reply);
+
+      validateV2Response(operation!, fixture.status, output.state.body, { get: (name: string) => output.state.headers[name.toLowerCase()] ?? null }, validator);
+      expect(callbackCount).toBe(1);
+      expect(output.state.statusCode).toBe(fixture.status);
+      expect(output.state.headers.etag).toBe('"v2"');
+      expect(output.state.headers.location).toBe(fixture.status === 201 ? href : undefined);
+      expect(output.state.headers['content-location']).toBeUndefined();
+      expect(output.state.headers['retry-after']).toBeUndefined();
+    }
+  });
+
   it('replays create and every fixed-200 Tasks operation only through its declared TaskV2 response', async () => {
     const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
