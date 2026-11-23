@@ -372,3 +372,30 @@ PATH=/home/dongli911/.vscode-remote-containers/bin/c2d1b13fdc4a77628e5f3bb701733
 在同一环境约束下，未修 `d21f396d5469ca792be2ab03d7f634ad98b5dffb` 的私有 archive RED 也无法启动（archive 需要依赖而 npm ci 在前置阶段失败）；本轮不改写历史 `seq260`/`569be45` RED 记录。正确目标与实际准备失败严格分账：本轮新增测试源码已表达 14 合法组合、三类 header 反例、四类 callback/副作用与 bytes oracle；实际执行结果待 Leader 提供空间后再复跑，当前不得关闭独立验收。
 
 作者状态仍为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，仅交 Leader 核验；不由作者关闭 RBR3-01、LB3-02/完整 R-B，也不触发 Reviewer/QA。真实 HTTP/session/CSRF、PG16/SQL/catalog、持久 facts/跨连接防重、audit/outbox、migration、部署、generic comparator、外部布局和 browser 继续 `NOT VERIFIED`。
+
+## RBR3-01 容量恢复后的 Node22 证据补齐（6aaaa5b 后继）
+
+本节修正并补充前一节因 ENOSPC 形成的历史账本；不改写此前“当时未验证”的事实，也不修改生产文件。当前验证基线为 `6aaaa5b6236351b972340d1a2e0f9a4ad57f5904`，tree `12cd04b1d448a710ef7bb51c8d572e9f3b74851e`，parent `569be450de739a2cb39ce3646ba39b02773b416f`。本节只记录原授权的 final-correction 测试、本文档和验证产物；生产 Controller、package/lock、142 契约、generated artifacts、migration、Web、Worker、旧报告/probe 均无变化。
+
+### 三项缺口的实际证据
+
+- **完整消费链（已执行）**：`tests/unit/operations/tasks-replay-final-correction.test.ts` 从 2.2.3 YAML 载入 `createV2RuntimeValidator`，先调用 `validateV2Request`，再走 TasksV2Controller/TasksService；回放使用 `PostgresIdempotencyRepository.execute`、`PostgresTasksStore.getTaskForReplay`/`projectReplayTask` 和 `PostgresTaskReferencePolicy`，随后通过 `ContractResponseValidationInterceptor`、生产 response validator 与 `GeneratedV2Client`。create 201 以及 update/start/complete/cancel/reopen/reassign 六个固定 200 各有 ordinary 与 same-key replay，共 14 个循环组合；当前 Vitest 实际为 9 个测试（循环用例不是额外 Vitest `it` 数）。ordinary callback 为 1，replay 的严格消费 fetch 每次为 1，完整 body/header/status/ETag/Location 规则均断言。该证据使用受控隔离 pool/store，不冒称真实 HTTP session、真实 PostgreSQL 或持久防重。
+- **坏 header 与零副作用（已执行）**：create 201 的 `Retry-After`、`Content-Location` 是两个独立反例；固定 200 update 也分别覆盖这两项并另有 mixed-case `rEtRy-AfTeR`。每个 caught 均经 `ProblemExceptionFilter`、2.2.3 response validator 和 strict client，预期 500、`no-store`，且不返回成功 body/ETag/Location/恢复 header。create/update/start/reassign 四类 replay 各执行同 key 两次；四类 mutation callback 均为 0，repository executor 与 reference-policy executor 的业务 `INSERT`/`UPDATE`/`DELETE`/`SAVEPOINT` 均为 0，完整 row/header/body/resource/Problem/terminal/synthetic facts 的 JSON bytes 前后一致。这里的 executor 是隔离测试控制面，SQL/PG 持久副作用仍未验证。
+- **d21 正确 RED（已执行）**：在私有临时 d21 精确 archive 中复制当前 final-correction 测试、复用本工作树已安装依赖，未修改本强制分支生产源码。`npm exec -- vitest run tests/unit/operations/tasks-replay-final-correction.test.ts --reporter=verbose` 为 `exit 1`，1 file、9 tests 中 5 个目标失败/4 个通过；五个失败分别是 create 201 的两个坏 header、fixed-200 的两个坏 header 及 mixed-case，实际均为“应抛 `ProblemError` 却返回成功对象”，不是编译、装配、403、非法 fixture 或任意 500。该 RED 日志 SHA-256：`1ecfee532432eb5d588fc8488ba10a9dc7efa23e081d832e1384bee73f63fcb1`。
+
+### Node22 运行账本
+
+本轮现场根盘 `df -B1 -P .` 可用空间为 `20,594,892,800` bytes（超过单包 10 GiB 门槛；不声称并行资源持续满足）。固定工具为 Node `v22.22.3`、npm `11.6.2`；`DATABASE_URL` 与 `NODE_OPTIONS` 均未设置。按原 lock fresh 执行 `npm ci --no-audit --no-fund`，exit 0，新增 285 packages，package/lock 未改；此前 ENOSPC 仅属于历史 run，不能套用旧 Node24 结果。
+
+当前提交及风险匹配门禁的真实结果如下（每项均为前台命令）：
+
+| 命令/范围 | 结果 | 日志 SHA-256 |
+| --- | --- | --- |
+| `npm exec -- vitest run tests/unit/operations/tasks-replay-final-correction.test.ts --reporter=verbose` | exit 0；1 file / 9 tests passed | `9700e1a51585a95cd1c9da4ec1904ddc48ccd0c73328b9e9ffc7e810603278e6` |
+| Tasks 风险匹配 5 个 unit 文件 | exit 0；5 files / 52 tests passed | `9f2a1623289dbc62ff7d887bf4317c991d08127ee6af513b3d5dfee7d55add55` |
+| `npm run test:contract` | exit 0；15 files / 141 tests passed | `7917de43eea8c981125364988b60be11801be8afc7d94aaf9178b46b43fc007c` |
+| `npm run typecheck:node` | exit 0 | `6238b2db3a69c14a5543ca478cd17ecfac715517edcd275d4495a4f00eadc442` |
+| `npm run build:node` | exit 0；本次生成的 `dist/` 已清理 | `83f075b10ca4b049f6222c517decd72ce9a2540acd20aa07b944aa36f8f6dda6` |
+| `npm run lint`（既有单 ESLint、8192 MB 工具 heap） | exit 0 | `eebd715cda431682b5613f4918cd6a1e7540dad3b86ddf02cebf6a1e77fc0863` |
+
+`git diff --check` 通过。当前尚未执行且仍为 `NOT VERIFIED`：真实 HTTP/session/CSRF、真实 PostgreSQL 16/SQL/catalog、持久 facts/跨连接防重、audit/outbox、migration、部署及 browser/generic comparator/外部布局。没有使用未知数据库、PG14、共享服务或他人 worktree。作者状态为 `AUTHOR_READY_FOR_REVIEW`（质量门禁仍表示 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`）；交由 Leader 核验后再进入既定独立后端 Review，不由作者自审或关闭 RBR3-01/LB3-02/完整 R-B。
