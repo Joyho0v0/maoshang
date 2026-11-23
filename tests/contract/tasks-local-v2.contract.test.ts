@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_TASK_OPERATION_IDS, localTaskOperation, isLocalBusinessContract } from '../../apps/api/src/modules/v2/local-business-contract.js';
-import { operations as candidateOperations } from '../../packages/contracts/openapi/v2/review/2.2.0-review/client.js';
+import { operations as candidateOperations } from '../../packages/contracts/openapi/v2/review/2.2.3-review/client.js';
 
 describe('JOYHO-40 local Tasks v2 profile', () => {
   it('allowlists exactly the ten implemented task operations and their permissions', () => {

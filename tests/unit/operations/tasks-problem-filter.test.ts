@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildProblem, ProblemError } from '../../../apps/api/src/common/http/problem.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
 import { createContractValidator } from '../../../packages/contracts/openapi/runtime-validator.js';
-import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.js';
+import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
 
 const requestId = '00000000-0000-4000-8000-000000000001';
 const taskId = '00000000-0000-4000-8000-000000000003';
@@ -90,7 +90,7 @@ describe('Tasks error filter compatibility controls', () => {
   });
 
   it('preserves a declared local stale If-Match 412 response', async () => {
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const problem = buildProblem({
       status: 412,
@@ -108,7 +108,7 @@ describe('Tasks error filter compatibility controls', () => {
   });
 
   it('rejects invalid typed kind and extra metadata instead of manufacturing a valid 422', async () => {
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const problem = buildProblem({
       status: 422,

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { v2OperationForRequest, validateV2Request } from '../../../apps/api/src/modules/v2/v2-contract.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
 import { buildProblem, ProblemError } from '../../../apps/api/src/common/http/problem.js';
-import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.js';
+import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
 import type { FastifyRequest } from 'fastify';
 
 const requestId = '00000000-0000-4000-8000-000000000001';
@@ -40,7 +40,7 @@ function responseFor(state: ResponseState) {
 describe('JOYHO-40 local contract baseline', () => {
   it('sends a declared create resource-not-found Problem as 404', async () => {
     const document = parse(await readFile(new URL('../../../packages/contracts/openapi/openapi.yaml', import.meta.url), 'utf8')) as Record<string, unknown>;
-    const v2Document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const v2Document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(v2Document);
     const request = {
       method: 'POST',

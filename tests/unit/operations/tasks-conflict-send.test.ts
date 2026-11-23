@@ -8,7 +8,7 @@ import { TasksService } from '../../../apps/api/src/modules/operations/tasks/app
 import { TaskDomainError } from '../../../apps/api/src/modules/operations/tasks/domain/task.js';
 import { PostgresTasksStore } from '../../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { TasksV2Controller } from '../../../apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.js';
-import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.js';
+import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
 import type { AuthorizationPrincipal } from '../../../apps/api/src/modules/identity/domain/authz.js';
 
 const taskId = '00000000-0000-4000-8000-000000000003';
@@ -135,7 +135,7 @@ function taskMutationRequest(action: 'start' | 'reopen', permission: 'task.start
 }
 
 async function runTaskMutation(options: { action: 'start' | 'reopen'; permission: 'task.start' | 'task.reopen'; row: Record<string, unknown>; consumed?: boolean; blocking?: boolean }) {
-  const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+  const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
   const validator = createV2RuntimeValidator(document);
   const client = transitionPool(options.row, options.consumed, options.blocking);
   const service = new TasksService(new PostgresTasksStore(client as never));
@@ -158,7 +158,7 @@ async function runTaskMutation(options: { action: 'start' | 'reopen'; permission
 
 describe('LB3-01 local state-conflict sending', () => {
   it('sends a legal state conflict as a validated 409 with closed task metadata', async () => {
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const request = requestFor();
     const state: ResponseState = { headers: {}, statusCode: 200 };
@@ -194,7 +194,7 @@ describe('LB3-01 local state-conflict sending', () => {
   });
 
   it('sends a consumed-dependent reopen with its domain reason and current task state', async () => {
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const request = { ...requestFor(), url: `/api/v2/tasks/${taskId}/reopen`, routeOptions: { url: '/api/v2/tasks/:taskId/reopen' } };
     const state: ResponseState = { headers: {}, statusCode: 200 };
@@ -217,7 +217,7 @@ describe('LB3-01 local state-conflict sending', () => {
   });
 
   it('constructs terminal reassign conflicts with the same closed metadata at the real store boundary', async () => {
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const request = { ...requestFor(), url: `/api/v2/tasks/${taskId}/reassign`, routeOptions: { url: '/api/v2/tasks/:taskId/reassign' } };
     const state: ResponseState = { headers: {}, statusCode: 200 };
@@ -240,7 +240,7 @@ describe('LB3-01 local state-conflict sending', () => {
   });
 
   it('keeps a failed same-key replay as a validated 409 and preserves replay/no-store headers', async () => {
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const request = { ...requestFor(), user: principal, headers: { 'x-request-id': actorId, 'idempotency-key': 'stable-failed-key', 'if-match': '"v1"' }, body: {}, params: { taskId } };
     const problem = buildProblem({ status: 409, code: 'STATE_CONFLICT', title: 'State conflict', requestId: actorId, retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'INVALID_STATE', currentState: 'COMPLETED' } });
@@ -306,7 +306,7 @@ describe('LB3-01 local state-conflict sending', () => {
   });
 
   it('rejects malformed local state-conflict metadata instead of manufacturing a green 409', async () => {
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const request = requestFor();
     const state: ResponseState = { headers: {}, statusCode: 200 };

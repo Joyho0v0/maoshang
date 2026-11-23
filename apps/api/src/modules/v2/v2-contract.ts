@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { operations, type OperationId, type OperationInputMap } from '../../../../../packages/contracts/openapi/v2/client.js';
-import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.0-review/client.js';
+import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.3-review/client.js';
 import type { RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { buildProblem, normalizeRequestId, ProblemError } from '../../common/http/problem.js';
 import { LOCAL_TASK_OPERATION_IDS, type BusinessContractProfile } from './local-business-contract.js';

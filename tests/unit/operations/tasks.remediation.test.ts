@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { validateV2Request, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
-import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.js';
+import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
 import { PostgresTasksStore, decodeTaskCursor, encodeTaskCursor } from '../../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { ProblemError } from '../../../apps/api/src/common/http/problem.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
@@ -69,7 +69,7 @@ describe('LB-01 first-round remediation regressions', () => {
   it('normalizes one query value for an array parameter with the candidate validator while preserving duplicate scalar rejection', async () => {
     const operation = v2OperationForRequest({ method: 'GET', url: '/api/v2/tasks', routeOptions: { url: '/api/v2/tasks' }, query: {}, headers: {} } as never, 'JOYHO40_LOCAL');
     expect(operation).toBeDefined();
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
     const request = { method: 'GET', url: '/api/v2/tasks?filter%5Bstatus%5D=TODO', routeOptions: { url: '/api/v2/tasks' }, params: {}, query: { 'filter[status]': 'TODO' }, headers: {} };
     expect(() => validateV2Request(request as unknown as FastifyRequest, operation!, validator)).not.toThrow();

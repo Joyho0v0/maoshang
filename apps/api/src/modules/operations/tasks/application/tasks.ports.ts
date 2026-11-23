@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import type { components } from '../../../../../../../packages/contracts/openapi/v2/review/2.2.0-review/types.js';
+import type { components } from '../../../../../../../packages/contracts/openapi/v2/review/2.2.3-review/types.js';
 import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import type { TaskEditPolicy, TaskPriority, TaskStatus } from '../domain/task.js';
 
