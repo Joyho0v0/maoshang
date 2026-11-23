@@ -353,3 +353,22 @@ PATH=/home/dongli911/.vscode-remote-containers/bin/c2d1b13fdc4a77628e5f3bb701733
 - 保护核验：d21 仍为祖先；2.2.3 `openapi.yaml` SHA `5b0a6596af0feabb40f1892bf8259e6f0191e71b84fb7905d42ae93093547419`、bundle `290f81d816a00da786c004e19e2aca1085d276879e5659a969d9df1f29bbb14c`、manifest `dca2b3ba2352ad0dba32a3dd63cb31d797954d069512b24595187fca9a4d57ed`、formal v1 YAML `a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c` 保持不变。旧报告/probe、candidate/formal/v1、142 契约、root/lock、migration、Web、Worker、Files 未进入本次业务 diff。
 
 真实 HTTP/session/CSRF、PG16/SQL/catalog、持久 facts/跨连接防重、audit/outbox、双连接并发、migration、部署、generic comparator、外部布局和 browser 仍 `NOT VERIFIED`；R-B/LB3-02/03、R-C/D、QA、LB02 不由作者本节关闭。状态为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，提交交 Leader 核验后再进入既定独立后端 Review。
+
+## RBR3-01 三项原授权证据补齐（569be45 后继）
+
+本节仅追加 Leader `61f871c:docs/delivery/joyho-40-lb01-rbr3-evidence-completion.md` 授权的证据补齐，不修改 `569be45` 已接收的生产 Controller。当前提交前工作树基线仍为 `569be450de739a2cb39ce3646ba39b02773b416f`/tree `fc2ffce3aa706ed444dda2e7ed8f5ebf0d428651`；本轮允许路径只有本节与 `tests/unit/operations/tasks-replay-final-correction.test.ts`。生产文件的 `git diff HEAD -- apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.ts` 为空。
+
+### 测试链补齐
+
+- 2.2.3 `openapi.yaml` 通过 `yaml.parse` 交给现有 `createV2RuntimeValidator`；每个 create 201、update/start/complete/cancel/reopen/reassign 六个固定 200 的普通与 same-key replay 组合（14 个循环组合）先执行 `validateV2Request`，再执行真实 `TasksV2Controller`/`TasksService`，回放路径使用 `PostgresIdempotencyRepository.execute` 与 `PostgresTasksStore.getTaskForReplay`/`projectReplayTask`、`PostgresTaskReferencePolicy`，随后经过现有 `ContractResponseValidationInterceptor` 和 `GeneratedV2Client`。每次 strict client fetch 计数为 1；普通 mutation callback 断言为 1，回放不调用四类业务 mutation callback。
+- 受控 pool 记录 repository transaction、Task authoritative read、依赖/引用投影和 reference policy SQL；`INSERT`/`UPDATE`/`DELETE`/`SAVEPOINT` 在 repository/auth executor 均断言为 0。由于没有获准的 PostgreSQL 16，以上是可执行的隔离 Store/Service 链证据，不冒称真实 HTTP、SQL 持久防重或生产 facts。
+- create 的 `Retry-After`、`Content-Location` 两个独立 201 坏回执与固定 200 update 的相同两个坏回执均分开测试，并加入 mixed-case `rEtRy-AfTeR`；实际 caught 经 `ProblemExceptionFilter`、2.2.3 validator 与 strict client，要求 500/no-store、无成功 body/ETag/Location/恢复 header，且 Task projection 未执行。
+- create/update/start/reassign 四类成功回执各执行两次同 key replay；完整 receipt row、headers、body、resource、Problem、terminal state 及 synthetic facts 在前后以 JSON bytes 比较保持不变，reference policy 也只读。旧 hash/If-Match、R-A、formal/v1 和其他历史控制文件未修改。
+
+### 本轮运行账本与环境边界
+
+本 runtime 只读确认固定工具存在：`/home/dongli911/.nvm/versions/node/v22.22.3/bin/node --version`=`v22.22.3`，对应 npm=`11.6.2`。本轮先按原 lock 执行 `npm ci`，实际在依赖完成前因根文件系统 `/dev/nvme0n1p2` 可用空间为 `0`（`ENOSPC`）退出；随后明确属于本 run 的不完整 `node_modules` 已清理，未触碰共享 npm cache、其他 worktree、profile 或用户文件。因此本轮新增测试的 Vitest/TypeScript/lint/build 尚未取得可运行出口，不能把旧 Node24 结果套到本提交，也不能声称 Node22 GREEN。已执行的静态门禁为 `git diff --check`，通过；运行门禁状态为 `NOT VERIFIED / ENVIRONMENT_BLOCKED_BY_ENOSPC`，不是产品失败。
+
+在同一环境约束下，未修 `d21f396d5469ca792be2ab03d7f634ad98b5dffb` 的私有 archive RED 也无法启动（archive 需要依赖而 npm ci 在前置阶段失败）；本轮不改写历史 `seq260`/`569be45` RED 记录。正确目标与实际准备失败严格分账：本轮新增测试源码已表达 14 合法组合、三类 header 反例、四类 callback/副作用与 bytes oracle；实际执行结果待 Leader 提供空间后再复跑，当前不得关闭独立验收。
+
+作者状态仍为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，仅交 Leader 核验；不由作者关闭 RBR3-01、LB3-02/完整 R-B，也不触发 Reviewer/QA。真实 HTTP/session/CSRF、PG16/SQL/catalog、持久 facts/跨连接防重、audit/outbox、migration、部署、generic comparator、外部布局和 browser 继续 `NOT VERIFIED`。
