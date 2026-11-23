@@ -189,7 +189,7 @@ export class PostgresTasksStore implements TaskStore {
 
   async reassignTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: ReassignInput, requestId: string, commandId: string): Promise<TaskApi> {
     const row = await this.lockVisible(client, principal, taskId, expectedVersion);
-    if (row.status === 'COMPLETED' || row.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, currentState: row.status });
+    if (row.status === 'COMPLETED' || row.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'INVALID_STATE', currentState: row.status });
     const now = await this.nowForOrganization(principal.organizationId);
     if (input.assigneeUserId !== null) {
       await this.assertAssigneeAssignable(client, principal, row.owner_group_id, input.assigneeUserId, now);

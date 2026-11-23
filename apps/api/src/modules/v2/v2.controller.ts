@@ -582,7 +582,7 @@ export function projectV2Problem(error: unknown, request: V2Request): ProblemErr
   if (original.status === 409 && original.code !== 'DUPLICATE_BUSINESS_KEY') {
     const resourceId = uuidValue(projected.resourceId) ? String(projected.resourceId) : undefined;
     const resourceType = validV2StateResource(projected.resourceType) ? projected.resourceType : undefined;
-    if (resourceId !== undefined && resourceType !== undefined) return new ProblemError({ ...original, type: 'urn:autoflow:problem:state-conflict', title: 'State conflict', code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType, resourceId, currentState: typeof projected.currentState === 'string' ? projected.currentState : original.code } });
+    if (resourceId !== undefined && resourceType !== undefined) return new ProblemError({ ...original, type: 'urn:autoflow:problem:state-conflict', title: 'State conflict', code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType, resourceId, ...(typeof projected.reasonCode === 'string' ? { reasonCode: projected.reasonCode } : {}), currentState: typeof projected.currentState === 'string' ? projected.currentState : original.code } });
   }
   return new ProblemError({ ...original, ...(Object.keys(projected).length === 0 ? {} : { meta: projected }) });
 }

@@ -92,8 +92,14 @@ export class TasksService {
       if (!(error instanceof TaskDomainError)) throw error;
       if (error.code === 'READONLY_FIELD' || error.code === 'INVALID_PROGRESS') throw new DomainProblemError('VALIDATION_FAILED', 400);
       if (error.code === 'SOURCE_EVENT_COMPLETION_REQUIRED' || error.code === 'DEPENDENCY_BLOCKED') throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 422, { kind: 'BUSINESS_RULE', violations: [{ field: 'task', code: error.code, message: 'The requested task transition is not allowed.' }] });
-      if (taskId !== undefined) throw new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
-      throw new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: 'unknown', currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
+      const meta = {
+        kind: 'STATE_CONFLICT',
+        resourceType: 'TASK',
+        resourceId: taskId ?? 'unknown',
+        reasonCode: error.code,
+        currentState: typeof error.details.currentState === 'string' ? error.details.currentState : error.code,
+      };
+      throw new DomainProblemError('STATE_CONFLICT', 409, meta);
     }
   }
 }
