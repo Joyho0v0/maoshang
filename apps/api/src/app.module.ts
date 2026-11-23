@@ -41,7 +41,8 @@ import { ReceivablesController } from './modules/receivables/transport/receivabl
 import { ReceivablesService } from './modules/receivables/application/receivables.service.js';
 import { PostgresReceivablesStore } from './modules/receivables/infrastructure/postgres-receivables.store.js';
 import { TasksService } from './modules/operations/tasks/application/tasks.service.js';
-import { PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
+import { PostgresTaskReferencePolicy, PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
+import { DEFAULT_TASK_EDIT_POLICY } from './modules/operations/tasks/domain/task.js';
 import { TasksV2Controller } from './modules/operations/tasks/transport/tasks-v2.controller.js';
 import { DomainProblemError } from './common/http/domain-error.js';
 import type { TaskTimePolicy } from './modules/operations/tasks/application/tasks.ports.js';
@@ -165,7 +166,7 @@ export class DatabasePoolProvider implements OnModuleDestroy {
       inject: [PostgresReceivablesStore],
     },
     { provide: 'TASK_TIME_POLICY', useFactory: (): TaskTimePolicy => configuredTaskTimePolicy() },
-    { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
+    { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy, DEFAULT_TASK_EDIT_POLICY, new PostgresTaskReferencePolicy(database.pool)), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
     { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],

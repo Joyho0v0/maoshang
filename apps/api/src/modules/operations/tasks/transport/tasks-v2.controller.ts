@@ -117,8 +117,16 @@ export class TasksV2Controller {
           throw projectV2Problem(error, request);
         }
       }, async (stored) => {
-        if (stored.resource?.type === 'TASK') await this.tasks.authorizeReplay(principal, operationId, stored.resource.id, this.pool);
-        return undefined;
+        if (stored.resource?.type !== 'TASK') return undefined;
+        const current = await this.tasks.authorizeReplay(principal, operationId, stored.resource.id, this.pool);
+        const href = `/api/v2/tasks/${current.id}`;
+        return {
+          ...stored,
+          body: current,
+          resource: { ...stored.resource, version: Number(current.version), href },
+          resultHref: href,
+          responseHeaders: { ...(stored.responseHeaders ?? {}), etag: formatEtag(Number(current.version)), location: href },
+        };
       });
       if (isCommandStatus(outcome)) {
         if (outcome.state === 'RECOVERY_REQUIRED') throw recoveryProblem(request, reply, operationId);

@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS documents.document (
   organization_id uuid NOT NULL REFERENCES org.organization(id) ON DELETE RESTRICT,
   order_id uuid NOT NULL,
   document_type text NOT NULL CHECK (document_type IN ('QT', 'PI', 'SC', 'CI')),
-  status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'FINALIZED', 'ISSUED', 'VOIDED')),
+  status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'REVIEW_PENDING', 'APPROVED', 'FINALIZED', 'ISSUED', 'VOIDED')),
   owner_user_id uuid,
   owner_group_id uuid,
   current_version_id uuid,
@@ -50,13 +50,13 @@ CREATE TABLE IF NOT EXISTS documents.document_version (
   organization_id uuid NOT NULL,
   document_id uuid NOT NULL,
   version_no integer NOT NULL CHECK (version_no > 0),
-  status text NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'FINALIZED', 'ISSUED', 'VOIDED')),
+  status text NOT NULL CHECK (status IN ('DRAFT', 'REVIEW_PENDING', 'APPROVED', 'FINALIZED', 'ISSUED', 'VOIDED')),
   template_key text NOT NULL CHECK (length(template_key) BETWEEN 1 AND 128),
   template_version integer NOT NULL CHECK (template_version > 0),
   schema_version integer NOT NULL CHECK (schema_version > 0),
   snapshot jsonb NOT NULL CHECK (jsonb_typeof(snapshot) = 'object'),
   content_hash text NOT NULL CHECK (length(content_hash) BETWEEN 1 AND 256),
-  render_status text NOT NULL DEFAULT 'NOT_STARTED' CHECK (render_status IN ('NOT_STARTED', 'PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED')),
+  render_status text NOT NULL DEFAULT 'NOT_REQUESTED' CHECK (render_status IN ('NOT_REQUESTED', 'QUEUED', 'RENDERING', 'SUCCEEDED', 'FAILED')),
   created_by uuid NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (organization_id, id),
@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS documents.document_version (
 CREATE INDEX IF NOT EXISTS document_version_document_created_idx ON documents.document_version (document_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS document_version_document_fk_idx ON documents.document_version (organization_id, document_id);
 CREATE INDEX IF NOT EXISTS document_version_created_by_fk_idx ON documents.document_version (organization_id, created_by);
-CREATE INDEX IF NOT EXISTS document_version_render_pending_idx ON documents.document_version (organization_id, render_status, created_at, id) WHERE render_status IN ('PENDING', 'RUNNING');
+CREATE INDEX IF NOT EXISTS document_version_render_pending_idx ON documents.document_version (organization_id, render_status, created_at, id) WHERE render_status IN ('QUEUED', 'RENDERING');
 CREATE INDEX IF NOT EXISTS document_version_render_failed_idx ON documents.document_version (organization_id, created_at DESC, id) WHERE render_status = 'FAILED';
 DO $$
 BEGIN
@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS documents.document_transition (
   document_id uuid NOT NULL,
   version_id uuid,
   from_status text,
-  to_status text NOT NULL CHECK (to_status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'FINALIZED', 'ISSUED', 'VOIDED')),
+  to_status text NOT NULL CHECK (to_status IN ('DRAFT', 'REVIEW_PENDING', 'APPROVED', 'FINALIZED', 'ISSUED', 'VOIDED')),
   command text NOT NULL CHECK (length(command) BETWEEN 1 AND 128),
   actor_user_id uuid NOT NULL,
   request_id uuid NOT NULL,
@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS operations.delivery (
   order_id uuid NOT NULL,
   owner_user_id uuid,
   owner_group_id uuid,
-  status text NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'IN_PROGRESS', 'DELIVERED', 'CANCELLED', 'EXCEPTION')),
+  status text NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'CANCELLED')),
   current_milestone text,
   version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
   created_by uuid NOT NULL,
@@ -266,7 +266,7 @@ CREATE TABLE IF NOT EXISTS operations.delivery_milestone (
   delivery_id uuid NOT NULL,
   code text NOT NULL CHECK (length(code) BETWEEN 1 AND 128),
   sequence_no integer NOT NULL CHECK (sequence_no > 0),
-  status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'SKIPPED')),
+  status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'COMPLETED', 'SKIPPED')),
   planned_at timestamptz,
   actual_at timestamptz,
   location text,
@@ -472,12 +472,24 @@ INSERT INTO iam.permission (id, code, description, is_system) VALUES
   ('00000000-0000-4000-8000-000000002112', 'access.grantable.read', 'Read grantable access catalog', true)
 ON CONFLICT (code) DO NOTHING;
 
+CREATE TEMP TABLE joyho40_new_role_grants ON COMMIT DROP AS
+SELECT role.id AS role_id, permission.id AS permission_id
+FROM iam.role
+JOIN iam.permission ON permission.code = ANY (ARRAY['delivery.progress', 'delivery.evidence', 'task.start', 'task.dependency', 'organization.tree.read', 'user.list', 'access.grantable.read'])
+WHERE role.code = 'SUPER_ADMIN' AND role.is_system
+  AND NOT EXISTS (SELECT 1 FROM iam.role_permission existing WHERE existing.role_id = role.id AND existing.permission_id = permission.id);
 INSERT INTO iam.role_permission (role_id, permission_id)
 SELECT role.id, permission.id
 FROM iam.role
 JOIN iam.permission ON permission.code = ANY (ARRAY['delivery.progress', 'delivery.evidence', 'task.start', 'task.dependency', 'organization.tree.read', 'user.list', 'access.grantable.read'])
 WHERE role.code = 'SUPER_ADMIN' AND role.is_system
 ON CONFLICT DO NOTHING;
+INSERT INTO joyho40_new_role_grants (role_id, permission_id)
+SELECT role.id, permission.id
+FROM iam.role
+JOIN iam.permission ON permission.code = ANY (ARRAY['organization.tree.read', 'user.list'])
+WHERE role.code IN ('GROUP_LEADER', 'SALES') AND role.is_system
+  AND NOT EXISTS (SELECT 1 FROM iam.role_permission existing WHERE existing.role_id = role.id AND existing.permission_id = permission.id);
 INSERT INTO iam.role_permission (role_id, permission_id)
 SELECT role.id, permission.id
 FROM iam.role
@@ -494,18 +506,27 @@ LEFT JOIN iam.user_data_scope scope ON scope.organization_id = u.organization_id
 WHERE u.status = 'ACTIVE' AND role.is_system AND role.code = 'SUPER_ADMIN'
   AND binding.valid_from <= now() AND (binding.valid_to IS NULL OR binding.valid_to > now())
   AND (scope.id IS NULL OR scope.scope_type <> 'ALL_ORG');
+CREATE TEMP TABLE joyho40_affected_authz_users ON COMMIT DROP AS
+SELECT DISTINCT binding.organization_id, binding.user_id
+FROM iam.user_role_binding binding
+JOIN joyho40_new_role_grants grant_change ON grant_change.role_id = binding.role_id
+JOIN iam.user_account user_account ON user_account.organization_id = binding.organization_id AND user_account.id = binding.user_id
+WHERE user_account.status = 'ACTIVE'
+  AND binding.valid_from <= now() AND (binding.valid_to IS NULL OR binding.valid_to > now())
+UNION
+SELECT organization_id, user_id FROM joyho40_super_admin_scope_backfill;
 INSERT INTO iam.user_data_scope (id, organization_id, user_id, resource_type, scope_type, version)
 SELECT gen_random_uuid(), organization_id, user_id, 'DELIVERY', 'ALL_ORG', 1 FROM joyho40_super_admin_scope_backfill
 ON CONFLICT (organization_id, user_id, resource_type) DO UPDATE
 SET scope_type = 'ALL_ORG', version = iam.user_data_scope.version + 1, updated_at = now();
 UPDATE iam.user_account user_account
 SET authz_version = user_account.authz_version + 1, session_epoch = user_account.session_epoch + 1, updated_at = now()
-FROM joyho40_super_admin_scope_backfill affected
+FROM joyho40_affected_authz_users affected
 WHERE user_account.organization_id = affected.organization_id AND user_account.id = affected.user_id;
 UPDATE iam.session session
 SET authz_version = user_account.authz_version, session_epoch = user_account.session_epoch, revoked_at = COALESCE(session.revoked_at, now())
 FROM iam.user_account user_account
-JOIN joyho40_super_admin_scope_backfill affected ON affected.organization_id = user_account.organization_id AND affected.user_id = user_account.id
+JOIN joyho40_affected_authz_users affected ON affected.organization_id = user_account.organization_id AND affected.user_id = user_account.id
 WHERE session.organization_id = user_account.organization_id AND session.user_id = user_account.id;
 
 COMMIT;

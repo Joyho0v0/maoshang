@@ -34,6 +34,7 @@ DROP TABLE IF EXISTS documents.document_review;
 DROP TABLE IF EXISTS documents.document_transition;
 DROP TABLE IF EXISTS documents.render_attempt;
 DROP TABLE IF EXISTS documents.issue_attempt;
+ALTER TABLE IF EXISTS documents.document DROP CONSTRAINT IF EXISTS document_current_version_fk;
 DROP TABLE IF EXISTS documents.document_version;
 DROP TABLE IF EXISTS documents.template_definition;
 DROP TABLE IF EXISTS documents.number_series;

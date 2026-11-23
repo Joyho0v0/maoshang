@@ -93,7 +93,8 @@ export class PostgresTasksStore implements TaskStore {
     if (query.sourceId !== undefined) { values.push(query.sourceId); conditions.push(`t.source_id = $${values.length}`); }
     const timeZone = await this.timePolicy.timeZoneForOrganization(principal.organizationId);
     assertTimeZone(timeZone);
-    const asOf = await this.nowForOrganization(principal.organizationId);
+    const recoveredAsOf = query.after === undefined ? undefined : decodeTaskCursorAsOf(query.after);
+    const asOf = recoveredAsOf ?? await this.nowForOrganization(principal.organizationId);
     if (query.dueBuckets !== undefined && query.dueBuckets.length > 0) {
       if (query.dueBuckets.some((bucket) => !['OVERDUE', 'TODAY', 'UPCOMING', 'NO_DUE'].includes(bucket))) throw new DomainProblemError('VALIDATION_FAILED', 400);
       values.push(timeZone);
@@ -139,7 +140,21 @@ export class PostgresTasksStore implements TaskStore {
     const rows = result.rows.slice(0, size);
     const hasNext = result.rows.length > size;
     const last = rows.at(-1);
-    return { data: rows.map((row) => ({ id: row.id, action: row.action, actor: row.actor_user_id === null ? { visibility: 'REDACTED', id: null, label: null } : { visibility: 'VISIBLE', id: row.actor_user_id, label: row.actor_label ?? row.actor_user_id }, reason: row.reason, note: row.note, occurredAt: row.occurred_at.toISOString(), requestId: row.request_id })), page: { hasNext, nextCursor: hasNext && last !== undefined ? encodeTaskCursor(sort, binding, last.occurred_at.toISOString(), last.id) : null } } as ActivityPageApi;
+    const data = await Promise.all(rows.map(async (row) => {
+      const actorVisible = row.actor_user_id !== null && await this.referencePolicy.canReadUser(principal, row.actor_user_id);
+      return {
+        id: row.id,
+        action: row.action,
+        actor: row.actor_user_id === null || !actorVisible
+          ? { visibility: 'REDACTED', id: null, label: null }
+          : { visibility: 'VISIBLE', id: row.actor_user_id, label: row.actor_label ?? row.actor_user_id },
+        reason: row.reason,
+        note: row.note,
+        occurredAt: row.occurred_at.toISOString(),
+        requestId: row.request_id,
+      };
+    }));
+    return { data, page: { hasNext, nextCursor: hasNext && last !== undefined ? encodeTaskCursor(sort, binding, last.occurred_at.toISOString(), last.id) : null } } as ActivityPageApi;
   }
 
   async updateTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskUpdateInput, requestId: string, commandId: string): Promise<TaskApi> {
@@ -174,6 +189,7 @@ export class PostgresTasksStore implements TaskStore {
 
   async reassignTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: ReassignInput, requestId: string, commandId: string): Promise<TaskApi> {
     const row = await this.lockVisible(client, principal, taskId, expectedVersion);
+    if (row.status === 'COMPLETED' || row.status === 'CANCELLED') throw new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, currentState: row.status });
     const now = await this.nowForOrganization(principal.organizationId);
     if (input.assigneeUserId !== null) {
       await this.assertAssigneeAssignable(client, principal, row.owner_group_id, input.assigneeUserId, now);
@@ -184,6 +200,14 @@ export class PostgresTasksStore implements TaskStore {
     await appendAudit(client, principal, 'task.reassigned', taskId, requestId, { commandId, assigneeUserId: input.assigneeUserId });
     await appendOutbox(client, principal.organizationId, taskId, 'task.reassigned', { taskId, commandId, requestId });
     return this.project(client, principal, taskId);
+  }
+
+  async addDependency(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string): Promise<void> {
+    await lockTaskGraph(client, principal.organizationId);
+    const source = await this.load(client, principal, taskId);
+    const target = await this.load(client, principal, dependsOnTaskId);
+    if (source === undefined || target === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    await client.query(`INSERT INTO operations.task_dependency (organization_id,task_id,depends_on_task_id,created_by) VALUES ($1,$2,$3,$4)`, [principal.organizationId, taskId, dependsOnTaskId, principal.userId]);
   }
 
   private async lockVisible(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number): Promise<TaskRow> {
@@ -258,6 +282,49 @@ const DEFAULT_REFERENCE_POLICY: TaskReferencePolicy = {
   canReadUser: async (principal, userId) => userId === principal.userId,
   canReadGroup: async (principal) => principal.permissions.has('organization.tree.read') || principal.permissions.has('organization.read'),
 };
+
+export class PostgresTaskReferencePolicy implements TaskReferencePolicy {
+  constructor(private readonly pool: Pool) {}
+
+  async canReadSource(principal: AuthorizationPrincipal, sourceType: string, sourceId: string): Promise<boolean> {
+    const source = {
+      ORDER: { table: 'orders.order_header', resource: 'ORDER', permission: 'order.read', owner: 'owner_user_id', group: 'business_group_id' },
+      DOCUMENT: { table: 'documents.document', resource: 'DOCUMENT', permission: 'document.read', owner: 'owner_user_id', group: 'owner_group_id' },
+      DELIVERY: { table: 'operations.delivery', resource: 'DELIVERY', permission: 'delivery.read', owner: 'owner_user_id', group: 'owner_group_id' },
+      TASK: { table: 'operations.task', resource: 'TASK', permission: 'task.read', owner: 'assignee_user_id', group: 'owner_group_id' },
+    }[sourceType.toUpperCase() as 'ORDER' | 'DOCUMENT' | 'DELIVERY' | 'TASK'];
+    if (source === undefined || !principal.permissions.has(source.permission)) return false;
+    const scope = buildScopePredicate(principal, { organizationColumn: 'resource.organization_id', ownerColumn: `resource.${source.owner}`, groupColumn: `resource.${source.group}` }, source.resource);
+    const idParam = `$${scope.params.length + 1}`;
+    const result = await this.pool.query(`SELECT 1 FROM ${source.table} resource WHERE ${scope.sql} AND resource.id=${idParam} LIMIT 1`, [...scope.params, sourceId]);
+    return result.rowCount === 1;
+  }
+
+  async canReadUser(principal: AuthorizationPrincipal, userId: string): Promise<boolean> {
+    if (principal.status !== 'ACTIVE') return false;
+    if (userId === principal.userId) return true;
+    if (!principal.permissions.has('user.list')) return false;
+    const scope = principal.scopes.get('USER');
+    if (scope === undefined || scope.scopeType === 'OWN' || (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) return false;
+    if (scope.scopeType === 'ALL_ORG') {
+      const result = await this.pool.query(`SELECT 1 FROM iam.user_account WHERE organization_id=$1 AND id=$2 AND status='ACTIVE' LIMIT 1`, [principal.organizationId, userId]);
+      return result.rowCount === 1;
+    }
+    const result = await this.pool.query(`SELECT 1 FROM iam.user_account u JOIN org.membership m ON m.organization_id=u.organization_id AND m.user_id=u.id WHERE u.organization_id=$1 AND u.id=$2 AND u.status='ACTIVE' AND m.business_group_id=ANY($3::uuid[]) AND m.status='ACTIVE' AND m.valid_from <= clock_timestamp() AND (m.valid_to IS NULL OR m.valid_to > clock_timestamp()) LIMIT 1`, [principal.organizationId, userId, scope.groupIds]);
+    return result.rowCount === 1;
+  }
+
+  async canReadGroup(principal: AuthorizationPrincipal, groupId: string): Promise<boolean> {
+    if (principal.status !== 'ACTIVE' || (!principal.permissions.has('organization.tree.read') && !principal.permissions.has('organization.read'))) return false;
+    const scope = principal.scopes.get('ORGANIZATION') ?? principal.scopes.get('TASK');
+    if (scope === undefined || scope.scopeType === 'OWN' || (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) return false;
+    const result = await this.pool.query(
+      `SELECT 1 FROM org.business_group WHERE organization_id=$1 AND id=$2 AND status='ACTIVE' AND ($3::text='ALL_ORG' OR id=ANY($4::uuid[])) LIMIT 1`,
+      [principal.organizationId, groupId, scope.scopeType, scope.groupIds],
+    );
+    return result.rowCount === 1;
+  }
+}
 
 function assertTimeZone(timeZone: string): void {
   if (typeof timeZone !== 'string' || timeZone.length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400);
@@ -365,7 +432,7 @@ function normalizedScopes(principal: AuthorizationPrincipal): readonly unknown[]
 }
 
 export function encodeTaskCursor(sort: string, binding: Record<string, unknown>, value: string | number | null, id: string): string {
-  const payload = JSON.stringify({ version: 2, sort, bindingHash: createHash('sha256').update(JSON.stringify(binding)).digest('hex'), value, id });
+  const payload = JSON.stringify({ version: 2, sort, bindingHash: createHash('sha256').update(JSON.stringify(binding)).digest('hex'), ...(typeof binding.asOf === 'string' ? { asOf: binding.asOf } : {}), value, id });
   const encoded = Buffer.from(payload, 'utf8').toString('base64url');
   const signature = createHmac('sha256', cursorSecret()).update(encoded).digest('base64url');
   return `v2.${encoded}.${signature}`;
@@ -380,6 +447,20 @@ export function decodeTaskCursor(cursor: string, sort: string, binding: Record<s
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Partial<TaskCursor> & { sort?: unknown; bindingHash?: unknown; version?: unknown };
     if (parsed.version !== 2 || parsed.sort !== sort || parsed.bindingHash !== createHash('sha256').update(JSON.stringify(binding)).digest('hex') || typeof parsed.id !== 'string' || !(typeof parsed.value === 'string' || typeof parsed.value === 'number' || parsed.value === null)) throw new Error('invalid');
     return { value: parsed.value, id: parsed.id };
+  } catch {
+    throw new DomainProblemError('VALIDATION_FAILED', 400);
+  }
+}
+
+function decodeTaskCursorAsOf(cursor: string): string {
+  const match = /^v2\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(cursor);
+  if (match === null) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  const encoded = match[1]!;
+  if (createHmac('sha256', cursorSecret()).update(encoded).digest('base64url') !== match[2]) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as { version?: unknown; asOf?: unknown };
+    if (parsed.version !== 2 || typeof parsed.asOf !== 'string' || Number.isNaN(Date.parse(parsed.asOf))) throw new Error('invalid');
+    return parsed.asOf;
   } catch {
     throw new DomainProblemError('VALIDATION_FAILED', 400);
   }

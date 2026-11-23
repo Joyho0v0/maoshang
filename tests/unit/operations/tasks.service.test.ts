@@ -8,7 +8,7 @@ const principal: AuthorizationPrincipal = {
   userId: '00000000-0000-4000-8000-000000000001',
   organizationId: '00000000-0000-4000-8000-000000000002',
   status: 'ACTIVE',
-  permissions: new Set(['task.read', 'task.update']),
+  permissions: new Set(['task.read', 'task.update', 'task.reopen']),
   scopes: new Map([['TASK', { resourceType: 'TASK', scopeType: 'ALL_ORG', groupIds: [] }]]),
   authzVersion: 1,
   sessionEpoch: 1,
@@ -33,6 +33,13 @@ describe('TasksService', () => {
       updateTask: async () => { throw new TaskDomainError('INVALID_STATE'); },
     } as never);
     await expect(service.updateTask(principal, '00000000-0000-4000-8000-000000000003', 1, { title: 'x' }, '00000000-0000-4000-8000-000000000004', {} as never, '00000000-0000-4000-8000-000000000005')).rejects.toMatchObject({ code: 'STATE_CONFLICT', status: 409, meta: { resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000003', currentState: expect.any(String) } });
+  });
+
+  it('projects a consumed dependent reopen as a typed 409 state conflict', async () => {
+    const service = new TasksService({
+      transitionTask: async () => { throw new TaskDomainError('DEPENDENT_CONSUMED'); },
+    } as never);
+    await expect(service.transitionTask(principal, '00000000-0000-4000-8000-000000000003', 1, 'REOPEN', { reason: 'retry' }, '00000000-0000-4000-8000-000000000004', {} as never, '00000000-0000-4000-8000-000000000005')).rejects.toMatchObject({ code: 'STATE_CONFLICT', status: 409, meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK' } });
   });
 
   it('treats an empty GROUP_SET as an empty collection, not a list permission error', async () => {

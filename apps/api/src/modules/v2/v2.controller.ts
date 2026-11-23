@@ -587,8 +587,8 @@ export function projectV2Problem(error: unknown, request: V2Request): ProblemErr
   return new ProblemError({ ...original, ...(Object.keys(projected).length === 0 ? {} : { meta: projected }) });
 }
 
-type V2StateResource = 'SKU' | 'FILE' | 'ORDER' | 'INVENTORY_RESERVATION' | 'INVENTORY_OPERATION' | 'INVENTORY_OBSERVATION' | 'PAYMENT';
-function validV2StateResource(value: unknown): value is V2StateResource { return value === 'SKU' || value === 'FILE' || value === 'ORDER' || value === 'INVENTORY_RESERVATION' || value === 'INVENTORY_OPERATION' || value === 'INVENTORY_OBSERVATION' || value === 'PAYMENT'; }
+type V2StateResource = 'SKU' | 'FILE' | 'ORDER' | 'INVENTORY_RESERVATION' | 'INVENTORY_OPERATION' | 'INVENTORY_OBSERVATION' | 'PAYMENT' | 'TASK';
+function validV2StateResource(value: unknown): value is V2StateResource { return value === 'SKU' || value === 'FILE' || value === 'ORDER' || value === 'INVENTORY_RESERVATION' || value === 'INVENTORY_OPERATION' || value === 'INVENTORY_OBSERVATION' || value === 'PAYMENT' || value === 'TASK'; }
 function uuidValue(value: unknown): value is string { return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
 function pathParam(request: V2Request, name: string): string | undefined { const params = request.params; return isRecord(params) && typeof params[name] === 'string' ? params[name] : undefined; }
 

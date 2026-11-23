@@ -79,4 +79,14 @@ describe('Task domain invariants', () => {
       expect(() => task.update(patch)).toThrowError(new TaskDomainError('READONLY_FIELD'));
     }
   });
+
+  it('does not expose update or reassign mutation semantics for terminal tasks', () => {
+    const task = Task.from({
+      ...base,
+      origin: 'MANUAL', sourceType: null, sourceId: null, ruleKey: null, occurrenceKey: null,
+      completionMode: 'MANUAL_ACTION', status: 'COMPLETED', progress: 100, version: 2,
+      createdAt: base.now, updatedAt: base.now,
+    });
+    expect(() => task.update({ title: 'late edit' })).toThrowError(new TaskDomainError('INVALID_STATE', { currentState: 'COMPLETED' }));
+  });
 });

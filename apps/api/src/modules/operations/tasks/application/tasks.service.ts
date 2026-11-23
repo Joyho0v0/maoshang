@@ -59,8 +59,13 @@ export class TasksService {
     return this.callDomain(() => this.store.reassignTask(client, principal, taskId, expectedVersion, input, requestId, commandId), taskId);
   }
 
+  async addDependency(principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string, client: PoolClient): Promise<void> {
+    this.require(principal, 'task.dependency');
+    await this.store.addDependency(client, principal, taskId, dependsOnTaskId);
+  }
+
   /** Re-checks the current command permission and live task scope before a terminal replay is exposed. */
-  async authorizeReplay(principal: AuthorizationPrincipal, operationId: string, taskId: string, executor: Pool | PoolClient): Promise<void> {
+  async authorizeReplay(principal: AuthorizationPrincipal, operationId: string, taskId: string, executor: Pool | PoolClient): Promise<TaskApi> {
     const permissions: Record<string, string> = {
       createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete',
       cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign',
@@ -70,6 +75,7 @@ export class TasksService {
     this.require(principal, permission);
     const current = await this.store.getTask(executor, principal, taskId);
     if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    return current;
   }
 
   private require(principal: AuthorizationPrincipal, permission: string, allowEmptyGroupSet = false): void {
@@ -85,9 +91,9 @@ export class TasksService {
     } catch (error) {
       if (!(error instanceof TaskDomainError)) throw error;
       if (error.code === 'READONLY_FIELD' || error.code === 'INVALID_PROGRESS') throw new DomainProblemError('VALIDATION_FAILED', 400);
-      if (error.code === 'SOURCE_EVENT_COMPLETION_REQUIRED' || error.code === 'DEPENDENCY_BLOCKED' || error.code === 'DEPENDENT_CONSUMED') throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 422, { kind: 'BUSINESS_RULE', violations: [{ field: 'task', code: error.code, message: 'The requested task transition is not allowed.' }] });
-      if (taskId !== undefined) throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'TASK', resourceId: taskId, currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
-      throw new DomainProblemError('STATE_CONFLICT', 409, { resourceType: 'TASK', resourceId: 'unknown', currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
+      if (error.code === 'SOURCE_EVENT_COMPLETION_REQUIRED' || error.code === 'DEPENDENCY_BLOCKED') throw new DomainProblemError('BUSINESS_RULE_VIOLATION', 422, { kind: 'BUSINESS_RULE', violations: [{ field: 'task', code: error.code, message: 'The requested task transition is not allowed.' }] });
+      if (taskId !== undefined) throw new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
+      throw new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: 'unknown', currentState: typeof error.details.currentState === 'string' ? error.details.currentState : 'UNKNOWN' });
     }
   }
 }

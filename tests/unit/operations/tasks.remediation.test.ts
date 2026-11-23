@@ -82,6 +82,21 @@ describe('LB-01 first-round remediation regressions', () => {
     expect(sql).toMatch(/OR t\.due_at IS NULL/);
   });
 
+  it('reuses the first-page as-of when the clock advances before the next page', async () => {
+    let now = '2026-11-22T23:59:59.000Z';
+    let calls = 0;
+    const pool = { query: async (statement: string) => {
+      calls += 1;
+      if (!statement.startsWith('SELECT t.*')) return { rows: [] };
+      return { rows: calls === 1 ? [taskRow({ due_at: new Date('2026-11-23T00:10:00.000Z') }), taskRow({ id: '00000000-0000-4000-8000-000000000005', due_at: new Date('2026-11-23T00:20:00.000Z') })] : [] };
+    } } as never;
+    const store = new PostgresTasksStore(pool, { timeZoneForOrganization: async () => 'Asia/Shanghai', nowForOrganization: async () => now });
+    const first = await store.listTasks(principal, { size: 1, sort: 'dueAt,id' });
+    expect(first.page.nextCursor).toEqual(expect.any(String));
+    now = '2026-11-23T00:00:01.000Z';
+    await expect(store.listTasks(principal, { size: 1, sort: 'dueAt,id', after: first.page.nextCursor as string })).resolves.toBeDefined();
+  });
+
   it('rejects a task cursor under a different organization or actor', async () => {
     const pool = { query: async () => ({ rows: [] }) } as never;
     const binding = { operation: 'listTasksV2', resource: 'TASKS', organization: principal.organizationId, actor: principal.userId, authzVersion: principal.authzVersion, scope: [['TASK', 'TASK', 'ALL_ORG', []]], timeZone: 'Asia/Shanghai', asOf: '2026-11-23T00:00:00.000Z', query: { size: 20, sort: 'dueAt,id' } };

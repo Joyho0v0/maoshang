@@ -1,6 +1,8 @@
 import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { buildProblem, normalizeRequestId, ProblemError, type ProblemViolation } from './problem.js';
+import { DomainProblemError } from './domain-error.js';
+import { problemForBackend } from './backend-controller.js';
 import type { ContractValidator } from '../../../../../packages/contracts/openapi/runtime-validator.js';
 import { operations, type OperationId } from '../../../../../packages/contracts/openapi/generated-client.js';
 import type { GeneratedOperation, OperationResponseContract } from '../../../../../packages/contracts/openapi/client.js';
@@ -19,7 +21,7 @@ export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
     const requestId = normalizeRequestId(request.headers['x-request-id']);
     const candidate = exception instanceof ProblemError
       ? exception.problem
-      : toProblem(exception, requestId);
+      : toProblem(exception, request, requestId);
     response.header('X-Request-ID', candidate.requestId).header('Cache-Control', 'no-store').type('application/problem+json');
     if (candidate.status === 429) response.header('Retry-After', '60');
     if (isV2Request(request)) {
@@ -100,7 +102,8 @@ function operationForRequest(request: FastifyRequest): GeneratedOperation | unde
   return Object.values(operations).find((candidate) => candidate.method === method && candidate.path === path) as (typeof operations)[OperationId] | undefined;
 }
 
-function toProblem(exception: unknown, requestId: string) {
+function toProblem(exception: unknown, request: FastifyRequest, requestId: string) {
+  if (exception instanceof DomainProblemError) return problemForBackend(exception, request).problem;
   if (exception instanceof HttpException) {
     const status = exception.getStatus();
     const response = exception.getResponse();

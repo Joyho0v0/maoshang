@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
@@ -59,7 +60,7 @@ describe('Documents/Operations expansion migrations', () => {
     expect(liveSuite).toMatch(/applyMigrations\(db, migrationFiles\)/);
     expect(liveSuite).toMatch(/information_schema\.tables/);
     expect(liveSuite).toMatch(/pg_indexes/);
-    expect(liveSuite).toMatch(/INSERT INTO operations\.task_dependency/);
+    expect(liveSuite).toMatch(/service\.addDependency/);
     expect(liveSuite).toMatch(/concurrentTransitions/);
     expect(up).toMatch(/BEGIN;[\s\S]*COMMIT;/);
     expect(integrity).toMatch(/BEGIN;[\s\S]*COMMIT;/);
@@ -75,5 +76,28 @@ describe('Documents/Operations expansion migrations', () => {
     expect(sql).toMatch(/DROP TABLE IF EXISTS operations\.task_dependency/i);
     expect(sql).toMatch(/DROP TABLE IF EXISTS operations\.task/i);
     expect(sql).not.toMatch(/DROP TABLE.*files/i);
+  });
+
+  it('matches the accepted document and delivery state enums and drops the cyclic FK before versions', async () => {
+    const up = await migration('017_documents_operations_expand.sql');
+    const down = await migration('017_documents_operations_expand.down.sql');
+    expect(up).toMatch(/status text NOT NULL DEFAULT 'DRAFT' CHECK \(status IN \('DRAFT', 'REVIEW_PENDING', 'APPROVED', 'FINALIZED', 'ISSUED', 'VOIDED'\)\)/);
+    expect(up).toMatch(/render_status text NOT NULL DEFAULT 'NOT_REQUESTED' CHECK \(render_status IN \('NOT_REQUESTED', 'QUEUED', 'RENDERING', 'SUCCEEDED', 'FAILED'\)\)/);
+    expect(up).toMatch(/status text NOT NULL DEFAULT 'PLANNED' CHECK \(status IN \('PLANNED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'CANCELLED'\)\)/);
+    expect(up).toMatch(/status text NOT NULL DEFAULT 'PENDING' CHECK \(status IN \('PENDING', 'COMPLETED', 'SKIPPED'\)\)/);
+    expect(down.indexOf('DROP CONSTRAINT IF EXISTS document_current_version_fk')).toBeGreaterThan(-1);
+    expect(down.indexOf('DROP CONSTRAINT IF EXISTS document_current_version_fk')).toBeLessThan(down.indexOf('DROP TABLE IF EXISTS documents.document_version'));
+  });
+
+  it.skipIf(process.env.DATABASE_URL === undefined)('executes catalog assertions against the isolated database when a runner supplies PostgreSQL', async () => {
+    const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await client.connect();
+    try {
+      const constraints = await client.query<{ conname: string; definition: string }>(`SELECT conname,pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='documents.document'::regclass OR conrelid='operations.delivery'::regclass`);
+      expect(constraints.rows.some((row) => row.conname === 'document_current_version_fk')).toBe(true);
+      expect(constraints.rows.some((row) => row.definition.includes('COMPLETED') && row.definition.includes('BLOCKED'))).toBe(true);
+    } finally {
+      await client.end();
+    }
   });
 });

@@ -165,6 +165,7 @@ export class Task {
   }
 
   update(patch: TaskUpdatePatch, policy: TaskEditPolicy = DEFAULT_TASK_EDIT_POLICY): TaskSnapshot {
+    if (this.state.status === 'COMPLETED' || this.state.status === 'CANCELLED') throw new TaskDomainError('INVALID_STATE', { currentState: this.state.status });
     const editableFields = policy.editableFields(this.state);
     for (const key of Object.keys(patch)) {
       if (!editableFields.has(key as TaskEditableField)) throw new TaskDomainError('READONLY_FIELD');
@@ -192,6 +193,7 @@ export class Task {
 }
 
 export function taskReadonlyFields(snapshot: TaskSnapshot, policy: TaskEditPolicy = DEFAULT_TASK_EDIT_POLICY): readonly string[] {
+  if (snapshot.status === 'COMPLETED' || snapshot.status === 'CANCELLED') return READONLY_FIELDS;
   const editable = policy.editableFields(snapshot);
   return READONLY_FIELDS.filter((field) => !editable.has(field as TaskEditableField));
 }
