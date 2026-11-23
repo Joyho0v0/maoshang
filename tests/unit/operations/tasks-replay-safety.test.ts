@@ -139,7 +139,7 @@ function replayPool(row: Record<string, unknown>, current?: Record<string, unkno
   const statements: string[] = [];
   const pool = {
     statements,
-    async query(statement: string) {
+    async query(statement: string, _values?: unknown[]) {
       statements.push(statement);
       if (statement.includes('FROM integration.idempotency_record')) return { rows: [row], rowCount: 1 };
       if (statement.startsWith('SELECT t.*,g.name')) return { rows: current === undefined ? [] : [current], rowCount: current === undefined ? 0 : 1 };
@@ -193,8 +193,8 @@ function taskRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function sha256(value: string): Buffer {
-  return createHash('sha256').update(value, 'utf8').digest();
+function sha256(value: string): Buffer<ArrayBuffer> {
+  return createHash('sha256').update(value, 'utf8').digest() as Buffer<ArrayBuffer>;
 }
 
 function validateCreateRequest(request: Record<string, unknown>, validator: ReturnType<typeof createV2RuntimeValidator>): void {
@@ -263,7 +263,7 @@ describe('LB3-02 replay receipt and status safety', () => {
     });
     expect((replayed.capabilities as string[]).every((capability) => (original.capabilities as string[]).includes(capability))).toBe(true);
     expect((replayed.allowedTransitions as Array<{ action: string; operationId: string; targetStatus: string }>).every((transition) => (original.allowedTransitions as Array<{ action: string; operationId: string; targetStatus: string }>).some((candidate) => candidate.action === transition.action && candidate.operationId === transition.operationId && candidate.targetStatus === transition.targetStatus))).toBe(true);
-    expect(replayed.readonlyFields).toEqual(expect.arrayContaining(original.readonlyFields));
+    expect(replayed.readonlyFields).toEqual(expect.arrayContaining(original.readonlyFields as unknown[]));
     expect(state.headers.etag).toBe('"v1"');
     expect(state.headers.location).toBe(href);
     expect(state.headers['idempotent-replay']).toBe('true');
