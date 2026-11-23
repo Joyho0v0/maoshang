@@ -194,7 +194,7 @@ describe('LB-01 first-round remediation regressions', () => {
       execute: async (_input: unknown, _work: unknown, replay: ((stored: unknown) => Promise<unknown>) | undefined) => {
         replayChecked = true;
         if (replay === undefined) throw new Error('replay callback was not supplied');
-        return replay({ status: 201, body: { id: taskId, organizationId, status: 'TODO', version: 1, capabilities: [], allowedTransitions: [], readonlyFields: [], dependencies: [], audit: {} }, resource: { type: 'TASK', id: taskId, version: 1, href: `/api/v2/tasks/${taskId}` } });
+        return replay({ status: 201, body: { id: taskId, organizationId, status: 'TODO', version: 1, capabilities: [], allowedTransitions: [], readonlyFields: [], dependencies: [], audit: {} }, resource: { type: 'TASK', id: taskId, version: 1, href: `/api/v2/tasks/${taskId}` }, resultHref: `/api/v2/tasks/${taskId}`, responseHeaders: { etag: '"v1"', location: `/api/v2/tasks/${taskId}` } });
       },
     } as never;
     const controller = new TasksV2Controller({} as never, repository, service);
