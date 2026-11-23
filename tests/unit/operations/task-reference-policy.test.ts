@@ -87,4 +87,18 @@ describe('LB3-03 task replay reference policy', () => {
     expect(replay.capabilities).toEqual([]);
     expect(replay.readonlyFields).toEqual(['title']);
   });
+
+  it('redacts a default-policy group when no live group read port is supplied', async () => {
+    const stored: TaskApi = {
+      id: '00000000-0000-4000-8000-000000000003', organizationId, origin: 'MANUAL', taskType: 'FOLLOW_UP',
+      source: null, title: 'Original', description: 'Original body', status: 'TODO', priority: 'MEDIUM', progress: 0, completionMode: 'MANUAL_ACTION',
+      assignee: null, ownerGroup: { visibility: 'VISIBLE', id: groupId, label: 'Group' }, dueAt: null, timeZone: 'Asia/Shanghai',
+      dependencies: [], commentsCount: 0, capabilities: [], allowedTransitions: [], readonlyFields: [],
+      audit: { createdBy: { visibility: 'VISIBLE', id: actorId, label: 'Actor' }, createdAt: '2026-11-23T00:00:00.000Z', updatedBy: { visibility: 'VISIBLE', id: actorId, label: 'Actor' }, updatedAt: '2026-11-23T00:00:00.000Z' }, version: 1,
+    };
+    const fineOrganization = principal(['organization.tree.read'], { resourceType: 'ORGANIZATION', scopeType: 'ALL_ORG', groupIds: [] });
+    const store = new PostgresTasksStore({} as never);
+    const replay = await store.projectReplayTask({} as never, fineOrganization, stored, stored);
+    expect(replay.ownerGroup).toEqual({ visibility: 'REDACTED', id: null, label: null });
+  });
 });

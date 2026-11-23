@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildProblem, ProblemError } from '../../../apps/api/src/common/http/problem.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
 import { PostgresIdempotencyRepository, type PostgresClaim } from '../../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
@@ -8,6 +8,7 @@ import { TasksService } from '../../../apps/api/src/modules/operations/tasks/app
 import { TaskDomainError } from '../../../apps/api/src/modules/operations/tasks/domain/task.js';
 import { PostgresTasksStore } from '../../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { TasksV2Controller } from '../../../apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.js';
+import { V2Controller } from '../../../apps/api/src/modules/v2/v2.controller.js';
 import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
 import { validateV2Request, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
 import type { AuthorizationPrincipal } from '../../../apps/api/src/modules/identity/domain/authz.js';
@@ -278,15 +279,19 @@ describe('LB3-01 local state-conflict sending', () => {
       expect(input.idempotencyKey).toBe('stable-failed-key');
       return terminal;
     };
+    const authQueries: string[] = [];
     const authPool = {
       async query(statement: string) {
+        authQueries.push(statement);
         if (statement.startsWith('SELECT t.*,g.name')) return { rows: [taskRowFor('COMPLETED', 100)], rowCount: 1 };
         if (statement.includes('FROM operations.task_dependency')) return { rows: [], rowCount: 0 };
         if (statement.includes("t.status IN ('IN_PROGRESS','COMPLETED')")) return { rows: [], rowCount: 0 };
         return { rows: [], rowCount: 0 };
       },
     };
-    const controller = new TasksV2Controller(authPool as never, repository, new TasksService(new PostgresTasksStore(authPool as never)));
+    const service = new TasksService(new PostgresTasksStore(authPool as never));
+    const transitionTask = vi.spyOn(service, 'transitionTask');
+    const controller = new TasksV2Controller(authPool as never, repository, service);
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const state: ResponseState = { headers: {}, statusCode: 200 };
@@ -306,6 +311,8 @@ describe('LB3-01 local state-conflict sending', () => {
     }
 
     expect(queries.filter((statement) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/.test(statement))).toHaveLength(0);
+    expect(authQueries.filter((statement) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/.test(statement))).toHaveLength(0);
+    expect(transitionTask).not.toHaveBeenCalled();
     expect(queries.filter((statement) => statement === 'COMMIT')).toHaveLength(2);
     expect(JSON.stringify(terminal)).toBe(terminalBefore);
   });
@@ -353,5 +360,94 @@ describe('LB3-01 local state-conflict sending', () => {
     expect(state.headers['cache-control']).toBe('no-store');
     expect(state.headers['x-request-id']).toBe(actorId);
     expect(client.calls.filter((statement) => /^(INSERT|UPDATE|DELETE)/.test(statement))).toHaveLength(0);
+  });
+
+  it('projects a real persisted SOURCE_EVENT failure before exposing local FAILED status', async () => {
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const validator = createV2RuntimeValidator(document);
+    const request = {
+      ...taskMutationRequest('start', 'task.start'),
+      headers: { ...taskMutationRequest('start', 'task.start').headers, 'x-csrf-token': 'csrf-token-value-0001' },
+      user: { ...principal, permissions: new Set(['task.start']) },
+    };
+    const taskPool = transitionPool({ ...taskRowFor('TODO', 0), origin: 'SYSTEM', source_type: 'ORDER', source_id: taskId, completion_mode: 'SOURCE_EVENT' });
+    const claim: PostgresClaim = {
+      commandId: actorId,
+      operationId: 'startTaskV2',
+      state: 'IN_PROGRESS',
+      startedAt: '2026-11-23T00:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-11-24T00:00:00.000Z',
+      retryAfterMs: 1000,
+      httpStatus: null,
+      resource: null,
+      resultHref: null,
+      problem: null,
+      attemptCount: 1,
+      claimRole: 'OWNER',
+      ownerToken: Buffer.alloc(32, 7),
+    };
+    let persistedProblem: Record<string, unknown> | undefined;
+    const client = {
+      async query(statement: string, values?: unknown[]) {
+        if (statement === 'BEGIN' || statement === 'COMMIT' || statement === 'ROLLBACK' || statement.includes('set_config') || statement.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [], rowCount: 1 };
+        if (statement.startsWith('SAVEPOINT') || statement.startsWith('ROLLBACK TO SAVEPOINT') || statement.startsWith('RELEASE SAVEPOINT')) return { rows: [], rowCount: 1 };
+        if (statement.includes("state = 'FAILED'")) {
+          persistedProblem = JSON.parse(String(values?.[3])) as Record<string, unknown>;
+          return { rows: [{ id: actorId }], rowCount: 1 };
+        }
+        return taskPool.query(statement, values);
+      },
+      release() {},
+    };
+    const pool = { connect: async () => client };
+    const repository = new PostgresIdempotencyRepository(pool as never);
+    repository.claim = async () => claim;
+    (repository as unknown as { fenceOwner: (executor: never, input: PostgresClaim) => Promise<PostgresClaim> }).fenceOwner = async (_executor, input) => input;
+    const service = new TasksService(new PostgresTasksStore(pool as never));
+    const controller = new TasksV2Controller(pool as never, repository, service);
+    const direct = await controller.start(request as never, taskId, {}, responseFor({ headers: {}, statusCode: 200 }) as never).catch((error: unknown) => error);
+    expect(direct).toBeInstanceOf(ProblemError);
+    expect((direct as ProblemError).problem.status).toBe(422);
+    expect(persistedProblem).toMatchObject({ status: 422, code: 'BUSINESS_RULE_VIOLATION' });
+    expect(persistedProblem).toHaveProperty('violations');
+
+    const status = {
+      commandId: actorId,
+      operationId: 'startTaskV2',
+      state: 'FAILED' as const,
+      startedAt: '2026-11-23T00:00:00.000Z',
+      completedAt: '2026-11-23T00:00:01.000Z',
+      expiresAt: '2026-11-24T00:00:00.000Z',
+      retryAfterMs: 0,
+      httpStatus: 422,
+      resource: null,
+      resultHref: null,
+      problem: persistedProblem as never,
+    };
+    const statusRepository = {
+      withTransaction: async (work: (executor: never) => Promise<unknown>) => work({} as never),
+      statusByKeyV2: async () => status,
+    };
+    const statusController = Object.create(V2Controller.prototype) as {
+      commandStatus: V2Controller['commandStatus'];
+      idempotency: typeof statusRepository;
+      tasks: TasksService;
+      pool: typeof pool;
+      localBusinessContract: 'JOYHO40_LOCAL';
+    };
+    statusController.idempotency = statusRepository;
+    statusController.tasks = service;
+    statusController.pool = pool;
+    statusController.localBusinessContract = 'JOYHO40_LOCAL';
+    const statusRequest = {
+      method: 'GET', url: '/api/v2/commands/status', routeOptions: { url: '/api/v2/commands/status' }, params: {}, query: {},
+      headers: { 'idempotency-key': 'source-event-key', 'x-command-operation': 'startTaskV2', 'x-request-id': actorId },
+      user: { ...principal, permissions: new Set(['task.start']) },
+    };
+    const result = await statusController.commandStatus(statusRequest as never, responseFor({ headers: {}, statusCode: 200 }) as never);
+    expect(result.problem).not.toHaveProperty('violations');
+    expect(result.problem).toHaveProperty('meta.violations');
+    validateV2Response(v2OperationForRequest(statusRequest as never, 'JOYHO40_LOCAL')!, 200, result, { get: () => null }, validator);
   });
 });
