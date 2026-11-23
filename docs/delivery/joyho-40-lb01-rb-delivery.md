@@ -78,6 +78,17 @@ git diff --check             PASS
 
 `npm run typecheck` 第一次因 `apps/web/node_modules` 未安装而出现 `vue-tsc: not found`；按原 `apps/web/package-lock.json` 使用 `npm ci --prefix apps/web` 后重新执行已通过。该安装没有修改任何 lockfile。
 
+冻结 2.2.3 review artifact 的只读控制也在当前树执行并通过：
+
+```text
+validate-joyho-40-review.mjs  PASS: 93 operations, positive 15, negative 9, bundle SHA 290f81d816a00da786c004e19e2aca1085d276879e5659a969d9df1f29bbb14c
+diagnose-status.mjs           PASS: 91 checks/fetches
+diagnose-g03.mjs              PASS_LOCATION_REGRESSION: 38 checks/fetches
+diagnose-document.mjs         PASS: 26 bounded registered-schema checks
+```
+
+上述脚本均为 generated client/validator controlled fetch 或注册 schema 控制；脚本自身明确标识 HTTP/database 为未执行，不作为真实 HTTP/PG 通过证据。
+
 ## 未验证与保护边界
 
 - 本次没有获准的 localhost PostgreSQL 16 `DATABASE_URL`，没有执行 `npm run test:integration`，没有创建/探测数据库，没有运行 migration。真实 HTTP app/session、PG catalog、持久 idempotency facts、双连接并发、防重写入、真实 group/user/source 读取和 status 端到端均为 `NOT VERIFIED`。
