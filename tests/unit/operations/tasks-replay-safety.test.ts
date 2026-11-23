@@ -1,10 +1,14 @@
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildProblem, ProblemError } from '../../../apps/api/src/common/http/problem.js';
-import { validateV2Response, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
+import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
+import { validateV2Request, validateV2Response, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
+import { canonicalRequestHash } from '../../../apps/api/src/common/security/canonical-request.js';
 import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
 import { PostgresIdempotencyRepository } from '../../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
 import { TasksService } from '../../../apps/api/src/modules/operations/tasks/application/tasks.service.js';
+import { PostgresTasksStore, PostgresTaskReferencePolicy } from '../../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { TasksV2Controller } from '../../../apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.js';
 import { V2Controller } from '../../../apps/api/src/modules/v2/v2.controller.js';
 import type { AuthorizationPrincipal } from '../../../apps/api/src/modules/identity/domain/authz.js';
@@ -102,51 +106,217 @@ function succeededRow(body: Record<string, unknown>) {
   };
 }
 
+function failedRow(problem: Record<string, unknown>, key: string, body: Record<string, unknown>) {
+  const now = new Date('2026-11-23T00:00:00.000Z');
+  return {
+    id: commandId,
+    organization_id: organizationId,
+    actor_user_id: actorId,
+    operation_id: 'createTaskV2',
+    key_hash: sha256(key),
+    request_hash: sha256(canonicalRequestHash({ method: 'POST', path: '/api/v2/tasks', query: {}, body })),
+    state: 'FAILED',
+    owner_token: Buffer.alloc(32, 3),
+    lease_expires_at: now,
+    attempt_count: 1,
+    started_at: now,
+    completed_at: new Date('2026-11-23T00:00:01.000Z'),
+    expires_at: new Date('2026-11-24T00:00:00.000Z'),
+    http_status: Number(problem.status),
+    response_body: null,
+    response_headers: null,
+    resource_type: null,
+    resource_id: null,
+    resource_version: null,
+    problem_body: problem,
+    resource_href: null,
+    lease_expired: false,
+    lease_remaining_ms: 0,
+  };
+}
+
+function replayPool(row: Record<string, unknown>, current?: Record<string, unknown>) {
+  const statements: string[] = [];
+  const pool = {
+    statements,
+    async query(statement: string) {
+      statements.push(statement);
+      if (statement.includes('FROM integration.idempotency_record')) return { rows: [row], rowCount: 1 };
+      if (statement.startsWith('SELECT t.*,g.name')) return { rows: current === undefined ? [] : [current], rowCount: current === undefined ? 0 : 1 };
+      if (statement.includes('FROM operations.task_dependency')) return { rows: [], rowCount: 0 };
+      if (statement.includes("t.status IN ('IN_PROGRESS','COMPLETED')")) return { rows: [], rowCount: 0 };
+      throw new Error(`Unexpected replay query: ${statement}`);
+    },
+    connect: async () => ({
+      query: async (statement: string, values?: unknown[]) => {
+        if (statement === 'BEGIN' || statement === 'COMMIT' || statement === 'ROLLBACK' || statement.includes('set_config')) return { rows: [], rowCount: 0 };
+        return pool.query(statement, values);
+      },
+      release() {},
+    }),
+  };
+  return pool;
+}
+
+function taskRow(overrides: Record<string, unknown> = {}) {
+  const now = new Date('2026-11-23T00:00:00.000Z');
+  return {
+    id: taskId,
+    organization_id: organizationId,
+    origin: 'MANUAL',
+    task_type: 'FOLLOW_UP',
+    source_type: null,
+    source_id: null,
+    rule_key: null,
+    occurrence_key: null,
+    title: 'Edited',
+    description: 'Edited description',
+    status: 'COMPLETED',
+    priority: 'MEDIUM',
+    progress: 100,
+    completion_mode: 'MANUAL_ACTION',
+    assignee_user_id: null,
+    owner_group_id: groupId,
+    due_at: null,
+    time_zone: 'Asia/Shanghai',
+    version: 4,
+    created_by: actorId,
+    updated_by: actorId,
+    created_at: now,
+    updated_at: now,
+    owner_group_label: 'Edited group',
+    assignee_label: null,
+    created_by_label: 'Actor',
+    updated_by_label: 'Actor',
+    comments_count: 0,
+    ...overrides,
+  };
+}
+
+function sha256(value: string): Buffer {
+  return createHash('sha256').update(value, 'utf8').digest();
+}
+
+function validateCreateRequest(request: Record<string, unknown>, validator: ReturnType<typeof createV2RuntimeValidator>): void {
+  const operation = v2OperationForRequest(request as never, 'JOYHO40_LOCAL');
+  expect(operation).toBeDefined();
+  validateV2Request(request as never, operation!, validator);
+}
+
 describe('LB3-02 replay receipt and status safety', () => {
   it('keeps the original task receipt after the current task has been edited', async () => {
     const original = taskBody();
-    const current = taskBody({ title: 'Edited', description: 'Edited description', status: 'COMPLETED', progress: 100, capabilities: [], allowedTransitions: [], version: 4 });
-    const row = succeededRow(original);
-    const client = {
-      async query(statement: string) {
-        if (statement.includes('FROM integration.idempotency_record') && statement.includes('FOR UPDATE')) return { rows: [row], rowCount: 1 };
-        return { rows: [], rowCount: 1 };
-      },
-      release() {},
-    };
-    const repository = new PostgresIdempotencyRepository({ connect: async () => client } as never);
-    repository.claim = async () => ({ commandId, operationId: 'createTaskV2', state: 'SUCCEEDED', startedAt: row.started_at.toISOString(), completedAt: row.completed_at.toISOString(), expiresAt: row.expires_at.toISOString(), retryAfterMs: 0, httpStatus: 201, resource: { type: 'TASK', id: taskId, version: 1, href }, resultHref: href, problem: null, attemptCount: 1, claimRole: 'TERMINAL' });
-    let createCalls = 0;
-    const store = {
-      getTask: async () => current,
-      getTaskForReplay: async () => current,
-      projectReplayTask: async (_executor: unknown, _principal: unknown, stored: Record<string, unknown>) => ({ ...stored, capabilities: [], allowedTransitions: [] }),
-      createTask: async () => { createCalls += 1; return current; },
-    };
-    const controller = new TasksV2Controller({} as never, repository, new TasksService(store as never));
     const request = {
       method: 'POST', url: '/api/v2/tasks', routeOptions: { url: '/api/v2/tasks' }, params: {}, query: {},
       body: { taskType: 'FOLLOW_UP', title: 'Original', priority: 'MEDIUM', ownerGroupId: groupId, completionMode: 'MANUAL_ACTION' },
-      user: principal, headers: { 'idempotency-key': 'same-command', 'x-request-id': actorId },
+      user: principal, headers: { 'idempotency-key': 'same-command', 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001' },
     };
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const validator = createV2RuntimeValidator(document);
+    validateCreateRequest(request, validator);
+    const row = succeededRow(original);
+    row.key_hash = sha256('same-command');
+    row.request_hash = sha256(canonicalRequestHash({ method: 'POST', path: '/api/v2/tasks', query: {}, body: request.body }));
+    expect(row.key_hash.equals(sha256('same-command'))).toBe(true);
+    expect(row.request_hash.equals(sha256(canonicalRequestHash({ method: 'POST', path: '/api/v2/tasks', query: {}, body: request.body })))).toBe(true);
+    const pool = {
+      async query(statement: string, values?: unknown[]) {
+        if (statement.includes('FROM integration.idempotency_record')) {
+          if (statement.includes('WHERE organization_id')) {
+            expect(values?.[0]).toBe(organizationId);
+            expect(values?.[1]).toBe(actorId);
+            expect(values?.[2]).toBe('createTaskV2');
+            expect((values?.[3] as Buffer).equals(row.key_hash)).toBe(true);
+          }
+          return { rows: [row], rowCount: 1 };
+        }
+        if (statement.startsWith('SELECT t.*,g.name')) return { rows: [taskRow()], rowCount: 1 };
+        if (statement.includes('FROM operations.task_dependency')) return { rows: [], rowCount: 0 };
+        if (statement.includes("t.status IN ('IN_PROGRESS','COMPLETED')")) return { rows: [], rowCount: 0 };
+        throw new Error(`Unexpected replay query: ${statement}`);
+      },
+      connect: async () => ({ query: async (statement: string, values?: unknown[]) => {
+        if (statement === 'BEGIN' || statement === 'COMMIT' || statement === 'ROLLBACK' || statement.includes('set_config')) return { rows: [], rowCount: 0 };
+        return pool.query(statement, values);
+      }, release() {} }),
+    };
+    const repository = new PostgresIdempotencyRepository(pool as never);
+    const referencePool = { query: async () => ({ rows: [], rowCount: 0 }) };
+    const store = new PostgresTasksStore(pool as never, undefined, undefined, new PostgresTaskReferencePolicy(referencePool as never));
+    const controller = new TasksV2Controller(pool as never, repository, new TasksService(store));
     const { state, reply } = replyState();
     const body = await controller.create(request as never, request.body as never, reply as never);
     state.body = body;
 
-    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-    const validator = createV2RuntimeValidator(document);
     const operation = v2OperationForRequest(request as never, 'JOYHO40_LOCAL');
     validateV2Response(operation!, 201, state.body, { get: (name: string) => state.headers[name.toLowerCase()] ?? null }, validator);
 
-    expect(createCalls).toBe(0);
     expect(state.statusCode).toBe(201);
-    expect(state.body).toMatchObject({ ...original, capabilities: [], allowedTransitions: [] });
-    expect((state.body as Record<string, unknown>).title).toBe(original.title);
-    expect((state.body as Record<string, unknown>).status).toBe(original.status);
-    expect((state.body as Record<string, unknown>).version).toBe(original.version);
+    const replayed = state.body as Record<string, unknown>;
+    expect(replayed).toMatchObject({
+      id: original.id, organizationId: original.organizationId, origin: original.origin, taskType: original.taskType,
+      source: original.source, title: original.title, description: original.description, status: original.status,
+      priority: original.priority, progress: original.progress, completionMode: original.completionMode,
+      assignee: original.assignee, ownerGroup: { visibility: 'REDACTED', id: null, label: null }, dueAt: original.dueAt,
+      timeZone: original.timeZone, dependencies: original.dependencies, commentsCount: original.commentsCount,
+      version: original.version, audit: original.audit,
+    });
+    expect((replayed.capabilities as string[]).every((capability) => (original.capabilities as string[]).includes(capability))).toBe(true);
+    expect((replayed.allowedTransitions as Array<{ action: string; operationId: string; targetStatus: string }>).every((transition) => (original.allowedTransitions as Array<{ action: string; operationId: string; targetStatus: string }>).some((candidate) => candidate.action === transition.action && candidate.operationId === transition.operationId && candidate.targetStatus === transition.targetStatus))).toBe(true);
+    expect(replayed.readonlyFields).toEqual(expect.arrayContaining(original.readonlyFields));
     expect(state.headers.etag).toBe('"v1"');
     expect(state.headers.location).toBe(href);
     expect(state.headers['idempotent-replay']).toBe('true');
+  });
+
+  it('authorizes a real FAILED replay before sending the stored Problem', async () => {
+    const body = { taskType: 'FOLLOW_UP', title: 'Original', priority: 'MEDIUM', ownerGroupId: groupId, completionMode: 'MANUAL_ACTION' };
+    const originalProblem = buildProblem({
+      status: 409,
+      code: 'STATE_CONFLICT',
+      title: 'State conflict',
+      requestId: actorId,
+      retryable: false,
+      meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'INVALID_STATE', currentState: 'COMPLETED' },
+    });
+    const row = failedRow(originalProblem as unknown as Record<string, unknown>, 'failed-replay-key', body);
+    const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+    const validator = createV2RuntimeValidator(document);
+    const makeRequest = (requestId: string) => ({
+      method: 'POST', url: '/api/v2/tasks', routeOptions: { url: '/api/v2/tasks' }, params: {}, query: {}, body,
+      user: principal, headers: { 'idempotency-key': 'failed-replay-key', 'x-request-id': requestId, 'x-csrf-token': 'csrf-token-value-0001' },
+    });
+    const filter = new ProblemExceptionFilter(undefined, validator, 'JOYHO40_LOCAL');
+    const send = async (controller: TasksV2Controller, request: Record<string, unknown>) => {
+      validateCreateRequest(request, validator);
+      const output = replyState();
+      const caught = await controller.create(request as never, body as never, output.reply as never).catch((error: unknown) => error);
+      expect(caught).toBeInstanceOf(ProblemError);
+      filter.catch(caught, { switchToHttp: () => ({ getRequest: () => request, getResponse: () => output.reply }) } as never);
+      return output;
+    };
+
+    const hiddenPool = replayPool(row);
+    const hiddenController = new TasksV2Controller(hiddenPool as never, new PostgresIdempotencyRepository(hiddenPool as never), new TasksService(new PostgresTasksStore(hiddenPool as never)));
+    const hidden = await send(hiddenController, makeRequest('00000000-0000-4000-8000-000000000006'));
+    expect(hidden.state.statusCode).toBe(404);
+    expect(hidden.state.body).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND', requestId: '00000000-0000-4000-8000-000000000006' });
+    expect(hidden.state.body).not.toHaveProperty('meta.resourceId');
+
+    const visiblePool = replayPool(row, taskRow());
+    const visibleController = new TasksV2Controller(visiblePool as never, new PostgresIdempotencyRepository(visiblePool as never), new TasksService(new PostgresTasksStore(visiblePool as never)));
+    const first = await send(visibleController, makeRequest(actorId));
+    const second = await send(visibleController, makeRequest('00000000-0000-4000-8000-000000000007'));
+    for (const output of [first, second]) {
+      expect(output.state.statusCode).toBe(409);
+      expect(output.state.body).toMatchObject({ status: 409, code: 'STATE_CONFLICT', meta: originalProblem.meta });
+      expect(output.state.body).not.toHaveProperty('meta.currentTask');
+      expect(output.state.headers['cache-control']).toBe('no-store');
+      expect(output.state.headers['idempotent-replay']).toBe('true');
+    }
+    expect(first.state.body).toMatchObject({ requestId: actorId });
+    expect(second.state.body).toMatchObject({ requestId: '00000000-0000-4000-8000-000000000007' });
+    expect(visiblePool.statements.some((statement: string) => /\b(INSERT|UPDATE|DELETE)\b/u.test(statement))).toBe(false);
   });
 
   it('hides a known task command status when current task authorization is lost', async () => {
@@ -173,14 +343,20 @@ describe('LB3-02 replay receipt and status safety', () => {
       user: { ...principal, permissions: new Set(), scopes: new Map() },
     };
     const { reply } = replyState();
+    const taskPool = { query: async (statement: string) => {
+      if (statement.startsWith('SELECT t.*,g.name')) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 0 };
+    } };
     const controller = Object.create(V2Controller.prototype) as {
       commandStatus: V2Controller['commandStatus'];
       idempotency: typeof repository;
-      tasks: { authorizeCommandStatus: () => Promise<void> };
+      tasks: TasksService;
+      pool: typeof taskPool;
       localBusinessContract: 'JOYHO40_LOCAL';
     };
     controller.idempotency = repository;
-    controller.tasks = { authorizeCommandStatus: async () => { throw new ProblemError(buildProblem({ status: 404, code: 'RESOURCE_NOT_FOUND', title: 'Resource not found', requestId: actorId, retryable: false })); } };
+    controller.tasks = new TasksService(new PostgresTasksStore(taskPool as never));
+    controller.pool = taskPool;
     controller.localBusinessContract = 'JOYHO40_LOCAL';
 
     await expect(controller.commandStatus(request as never, reply as never)).rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
