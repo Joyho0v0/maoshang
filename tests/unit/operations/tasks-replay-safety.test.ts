@@ -140,6 +140,7 @@ function replayPool(row: Record<string, unknown>, current?: Record<string, unkno
   const pool = {
     statements,
     async query(statement: string, _values?: unknown[]) {
+      void _values;
       statements.push(statement);
       if (statement.includes('FROM integration.idempotency_record')) return { rows: [row], rowCount: 1 };
       if (statement.startsWith('SELECT t.*,g.name')) return { rows: current === undefined ? [] : [current], rowCount: current === undefined ? 0 : 1 };
