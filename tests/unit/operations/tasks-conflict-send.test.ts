@@ -10,7 +10,7 @@ import { PostgresTasksStore } from '../../../apps/api/src/modules/operations/tas
 import { TasksV2Controller } from '../../../apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.js';
 import { V2Controller } from '../../../apps/api/src/modules/v2/v2.controller.js';
 import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
-import { validateV2Request, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
+import { validateV2Request, validateV2Response, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
 import type { AuthorizationPrincipal } from '../../../apps/api/src/modules/identity/domain/authz.js';
 
 const taskId = '00000000-0000-4000-8000-000000000003';
@@ -290,7 +290,10 @@ describe('LB3-01 local state-conflict sending', () => {
       },
     };
     const service = new TasksService(new PostgresTasksStore(authPool as never));
+    const createTask = vi.spyOn(service, 'createTask');
+    const updateTask = vi.spyOn(service, 'updateTask');
     const transitionTask = vi.spyOn(service, 'transitionTask');
+    const reassignTask = vi.spyOn(service, 'reassignTask');
     const controller = new TasksV2Controller(authPool as never, repository, service);
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -312,7 +315,10 @@ describe('LB3-01 local state-conflict sending', () => {
 
     expect(queries.filter((statement) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/.test(statement))).toHaveLength(0);
     expect(authQueries.filter((statement) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/.test(statement))).toHaveLength(0);
+    expect(createTask).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
     expect(transitionTask).not.toHaveBeenCalled();
+    expect(reassignTask).not.toHaveBeenCalled();
     expect(queries.filter((statement) => statement === 'COMMIT')).toHaveLength(2);
     expect(JSON.stringify(terminal)).toBe(terminalBefore);
   });
@@ -396,7 +402,8 @@ describe('LB3-01 local state-conflict sending', () => {
           persistedProblem = JSON.parse(String(values?.[3])) as Record<string, unknown>;
           return { rows: [{ id: actorId }], rowCount: 1 };
         }
-        return taskPool.query(statement, values);
+        void values;
+        return taskPool.query(statement);
       },
       release() {},
     };
@@ -445,9 +452,10 @@ describe('LB3-01 local state-conflict sending', () => {
       headers: { 'idempotency-key': 'source-event-key', 'x-command-operation': 'startTaskV2', 'x-request-id': actorId },
       user: { ...principal, permissions: new Set(['task.start']) },
     };
-    const result = await statusController.commandStatus(statusRequest as never, responseFor({ headers: {}, statusCode: 200 }) as never);
+    const statusOutput: { headers: Record<string, string>; statusCode: number } = { headers: {}, statusCode: 200 };
+    const result = await statusController.commandStatus(statusRequest as never, responseFor(statusOutput) as never);
     expect(result.problem).not.toHaveProperty('violations');
     expect(result.problem).toHaveProperty('meta.violations');
-    validateV2Response(v2OperationForRequest(statusRequest as never, 'JOYHO40_LOCAL')!, 200, result, { get: () => null }, validator);
+    validateV2Response(v2OperationForRequest(statusRequest as never, 'JOYHO40_LOCAL')!, 200, result, { get: (name: string) => statusOutput.headers[name.toLowerCase()] ?? null }, validator);
   });
 });

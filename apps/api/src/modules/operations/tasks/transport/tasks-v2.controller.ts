@@ -120,6 +120,7 @@ export class TasksV2Controller {
       }, async (stored) => {
         if (stored.resource?.type !== 'TASK') return undefined;
         if (!isTaskReceipt(stored.body)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is invalid', requestId: requestId(request), retryable: false }));
+        if (!isConsistentTaskReceipt(stored.body, stored.resource, stored.resultHref, stored.responseHeaders, principal.organizationId)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is inconsistent', requestId: requestId(request), retryable: false }));
         return {
           ...stored,
           body: await this.tasks.replayTask(principal, operationId, stored.resource.id, stored.body, this.pool),
@@ -140,17 +141,13 @@ export class TasksV2Controller {
       if (error instanceof IdempotencyConflictError) throw new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestId(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
       if (error instanceof CommandFailureError) {
         if (error.replayed) reply.header('idempotent-replay', 'true');
-        const resourceType = error.problem.meta?.resourceType;
-        const resourceId = error.problem.meta?.resourceId;
-        if (resourceType === 'TASK' && typeof resourceId === 'string') {
-          try {
-            await this.tasks.authorizeCommandStatus(principal, operationId, { problem: error.problem }, this.pool);
-          } catch (authorizationError) {
-            if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
-              throw new ProblemError(buildProblem({ status: authorizationError.status, code: authorizationError.status === 404 ? 'RESOURCE_NOT_FOUND' : 'PERMISSION_DENIED', title: authorizationError.status === 404 ? 'Resource not found' : 'Permission denied', requestId: requestId(request), retryable: false }));
-            }
-            throw authorizationError;
+        try {
+          await this.tasks.authorizeCommandStatus(principal, operationId, { problem: error.problem }, this.pool);
+        } catch (authorizationError) {
+          if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
+            throw new ProblemError(buildProblem({ status: authorizationError.status, code: authorizationError.status === 404 ? 'RESOURCE_NOT_FOUND' : 'PERMISSION_DENIED', title: authorizationError.status === 404 ? 'Resource not found' : 'Permission denied', requestId: requestId(request), retryable: false }));
           }
+          throw authorizationError;
         }
         throw new ProblemError({ ...error.problem, requestId: requestId(request) });
       }
@@ -202,4 +199,17 @@ function isTaskReceipt(value: unknown): value is TaskApi {
   return typeof task.id === 'string' && typeof task.organizationId === 'string' && typeof task.status === 'string'
     && typeof task.version === 'number' && Array.isArray(task.capabilities) && Array.isArray(task.allowedTransitions)
     && Array.isArray(task.readonlyFields) && Array.isArray(task.dependencies) && typeof task.audit === 'object' && task.audit !== null;
+}
+
+function isConsistentTaskReceipt(
+  body: TaskApi,
+  resource: { readonly type: string; readonly id: string; readonly version?: number; readonly href: string },
+  resultHref: string | undefined,
+  responseHeaders: Record<string, string> | undefined,
+  organizationId: string,
+): boolean {
+  if (body.id !== resource.id || body.organizationId !== organizationId || (resource.version !== undefined && body.version !== resource.version)) return false;
+  if (resource.href !== `/api/v2/tasks/${resource.id}` || resultHref !== resource.href) return false;
+  if (responseHeaders?.location !== resource.href || responseHeaders.etag !== formatEtag(body.version)) return false;
+  return true;
 }

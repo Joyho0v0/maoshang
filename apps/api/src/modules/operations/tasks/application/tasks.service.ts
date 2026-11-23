@@ -90,13 +90,22 @@ export class TasksService {
   }
 
   async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly resource?: unknown; readonly problem?: { readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
-    if (TASK_COMMAND_PERMISSIONS[operationId] === undefined) return;
+    const permission = TASK_COMMAND_PERMISSIONS[operationId];
+    if (permission === undefined) return;
+    // Permission and TASK scope are checked even when a failed create has no
+    // resource locator. A missing target is not permission to read a known
+    // command; conversely, an authorized locator-less create failure must not
+    // be turned into a fabricated Task.
+    this.require(principal, permission);
     const resource = status.resource as { readonly resourceType?: unknown; readonly resourceId?: unknown; readonly type?: unknown; readonly id?: unknown } | null | undefined;
     const meta = status.problem?.meta;
     const resourceType = resource?.resourceType ?? resource?.type ?? meta?.resourceType;
     const resourceId = resource?.resourceId ?? resource?.id ?? meta?.resourceId;
-    if (resourceType !== 'TASK' || typeof resourceId !== 'string') return;
-    await this.authorizeReplay(principal, operationId, resourceId, executor);
+    const resourceHref = typeof meta?.resourceHref === 'string' ? meta.resourceHref : undefined;
+    const hrefTaskId = resourceHref === undefined ? undefined : taskIdFromCanonicalHref(resourceHref, resourceType);
+    const targetId = resourceType === 'TASK' && typeof resourceId === 'string' ? resourceId : hrefTaskId;
+    if (targetId === undefined) return;
+    await this.authorizeReplay(principal, operationId, targetId, executor);
   }
 
   private require(principal: AuthorizationPrincipal, permission: string, allowEmptyGroupSet = false): void {
@@ -123,4 +132,10 @@ export class TasksService {
       throw new DomainProblemError('STATE_CONFLICT', 409, meta);
     }
   }
+}
+
+function taskIdFromCanonicalHref(value: string, resourceType: unknown): string | undefined {
+  if (resourceType !== undefined && resourceType !== 'TASK') return undefined;
+  const match = /^\/api\/v2\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(value);
+  return match?.[1];
 }

@@ -9,6 +9,7 @@ import type { GeneratedOperation, OperationResponseContract } from '../../../../
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { isV2Request, v2OperationForRequest } from '../../modules/v2/v2-contract.js';
 import type { BusinessContractProfile } from '../../modules/v2/local-business-contract.js';
+import { toV2Problem } from './v2-problem-projection.js';
 
 @Catch()
 export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
@@ -47,16 +48,6 @@ export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
         : internalProblem(requestId);
     response.header('X-Request-ID', problem.requestId).status(problem.status).send(problem);
   }
-}
-
-function toV2Problem(candidate: ReturnType<typeof buildProblem>): ReturnType<typeof buildProblem> {
-  const { violations, ...withoutTopLevelViolations } = candidate;
-  if (violations === undefined) return withoutTopLevelViolations;
-  const meta = withoutTopLevelViolations.meta ?? {};
-  return {
-    ...withoutTopLevelViolations,
-    meta: { ...meta, ...(Object.hasOwn(meta, 'kind') ? {} : { kind: 'VALIDATION' }), violations },
-  };
 }
 
 function isDeclaredV2Problem(operation: ReturnType<typeof v2OperationForRequest>, candidate: ReturnType<typeof buildProblem>, response: FastifyReply, validator: V2RuntimeValidator): boolean {

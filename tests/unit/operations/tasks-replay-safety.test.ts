@@ -385,10 +385,16 @@ describe('LB3-02 replay receipt and status safety', () => {
       controller.localBusinessContract = 'JOYHO40_LOCAL';
       const output = replyState();
       const result = await controller.commandStatus(request as never, output.reply as never);
-      expect(result).toMatchObject({ state: expected.state, resource: null, problem: expected.problem });
+      expect(result).toMatchObject({ state: expected.state, resource: null });
       if (expected.state === 'IN_PROGRESS') expect(output.state.headers['retry-after']).toBe('1');
       if (expected.state === 'RECOVERY_REQUIRED') expect(output.state.headers['retry-after']).toBe('1');
-      if (expected.state === 'FAILED') expect(result.problem).toEqual(problem);
+      if (expected.state === 'FAILED') {
+        const { violations, ...withoutLegacyViolations } = problem;
+        expect(result.problem).toMatchObject({ ...withoutLegacyViolations, meta: { ...(problem.meta ?? {}), violations } });
+        expect(result.problem).not.toHaveProperty('violations');
+      } else {
+        expect(result.problem).toEqual(expected.problem);
+      }
     }
   });
 
@@ -438,6 +444,32 @@ describe('LB3-02 replay receipt and status safety', () => {
     await expect(controller.commandStatus(request as never, replyState().reply as never)).rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
   });
 
+  it('authorizes a resourceHref FAILED outcome after a real 55P03 bounded wait', async () => {
+    const problem = buildProblem({
+      status: 412,
+      code: 'PRECONDITION_FAILED',
+      title: 'Precondition failed',
+      requestId: actorId,
+      retryable: false,
+      meta: { kind: 'VERSION_CONFLICT', currentVersion: 4, currentEtag: '"v4"', resourceHref: href },
+    });
+    const row = failedRow(problem as unknown as Record<string, unknown>, 'waited-key', { title: 'Original' });
+    (row as { operation_id: string }).operation_id = 'updateTaskV2';
+    const pool = replayPool(row);
+    const repository = new PostgresIdempotencyRepository(pool as never);
+    repository.claim = async () => { throw Object.assign(new Error('lock timeout'), { code: '55P03' }); };
+    const controller = new TasksV2Controller(pool as never, repository, new TasksService(new PostgresTasksStore(pool as never)));
+    const request = {
+      method: 'PATCH', url: `/api/v2/tasks/${taskId}`, routeOptions: { url: '/api/v2/tasks/:taskId' }, params: { taskId }, query: {},
+      body: { title: 'Edited' }, user: { ...principal, permissions: new Set(['task.update']) },
+      headers: { 'idempotency-key': 'waited-key', 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001', 'if-match': '"v4"' },
+    };
+    const output = replyState();
+    const caught = await controller.update(request as never, taskId, request.body as never, output.reply as never).catch((error: unknown) => error);
+    expect(caught).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(pool.statements.filter((statement: string) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/u.test(statement))).toHaveLength(0);
+  });
+
   it('hides a known unlocated Tasks failure when the current mutation permission is gone', async () => {
     const originalProblem = buildProblem({
       status: 400,
@@ -483,6 +515,43 @@ describe('LB3-02 replay receipt and status safety', () => {
     };
 
     await expect(controller.commandStatus(request as never, replyState().reply as never)).rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+  });
+
+  it('fails closed when the local Tasks security provider is absent', async () => {
+    const status = {
+      commandId,
+      operationId: 'createTaskV2',
+      state: 'SUCCEEDED' as const,
+      startedAt: '2026-11-23T00:00:00.000Z',
+      completedAt: '2026-11-23T00:00:01.000Z',
+      expiresAt: '2026-11-24T00:00:00.000Z',
+      retryAfterMs: 0,
+      httpStatus: 201,
+      resource: { resourceType: 'TASK', resourceId: taskId, href },
+      resultHref: href,
+      problem: null,
+    };
+    const repository = {
+      withTransaction: async (work: (client: never) => Promise<unknown>) => work({} as never),
+      statusByKeyV2: async () => status,
+    };
+    const taskPool = { query: async () => ({ rows: [taskRow()], rowCount: 1 }) };
+    const controller = Object.create(V2Controller.prototype) as {
+      commandStatus: V2Controller['commandStatus'];
+      idempotency: typeof repository;
+      tasks: TasksService | undefined;
+      pool: typeof taskPool;
+      localBusinessContract: 'JOYHO40_LOCAL';
+    };
+    controller.idempotency = repository;
+    controller.tasks = undefined;
+    controller.pool = taskPool;
+    controller.localBusinessContract = 'JOYHO40_LOCAL';
+    const request = {
+      method: 'GET', url: '/api/v2/commands/status', routeOptions: { url: '/api/v2/commands/status' }, params: {}, query: {},
+      headers: { 'idempotency-key': 'missing-provider-key', 'x-command-operation': 'createTaskV2', 'x-request-id': actorId }, user: principal,
+    };
+    await expect(controller.commandStatus(request as never, replyState().reply as never)).rejects.toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
   });
 
   it('keeps a missing command distinct from a known hidden Task command', async () => {
@@ -540,6 +609,6 @@ describe('LB3-02 replay receipt and status safety', () => {
     const output = replyState();
     const caught = await controller.create(request as never, request.body as never, output.reply as never).catch((error: unknown) => error);
     expect(caught).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
-    expect(pool.statements.filter((statement: string) => /\b(INSERT|UPDATE|DELETE)\b/u.test(statement))).toHaveLength(0);
+    expect(pool.statements.filter((statement: string) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/u.test(statement))).toHaveLength(0);
   });
 });

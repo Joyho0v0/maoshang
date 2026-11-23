@@ -20,6 +20,7 @@ import type { BusinessContractProfile } from './local-business-contract.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../integration/idempotency/in-memory-idempotency-store.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresClaim, type PostgresIdempotencyRepository } from '../integration/idempotency/postgres-idempotency-repository.js';
 import { projectOrderV2, validateV2LinePricing } from './v2-domain.js';
+import { toV2Problem } from '../../common/http/v2-problem-projection.js';
 
 type V2Request = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
@@ -111,7 +112,8 @@ export class V2Controller {
     if (key === undefined || operationId === undefined) throw this.problem(400, 'VALIDATION_FAILED', 'Idempotency-Key and X-Command-Operation are required', request);
     const status = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key }));
     if (status === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
-    if (this.localBusinessContract === 'JOYHO40_LOCAL' && this.tasks !== undefined && TASK_COMMAND_OPERATION_IDS.has(operationId)) {
+    if (this.localBusinessContract === 'JOYHO40_LOCAL' && TASK_COMMAND_OPERATION_IDS.has(operationId)) {
+      if (this.tasks === undefined) throw this.problem(500, 'INTERNAL_ERROR', 'Local Tasks security provider is unavailable', request);
       try {
         await this.tasks.authorizeCommandStatus(principal, operationId, status, this.pool);
       } catch (error) {
@@ -119,8 +121,11 @@ export class V2Controller {
         throw error;
       }
     }
-    reply.header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status');
+    reply.header('x-request-id', requestId(request)).header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status');
     if (status.state === 'IN_PROGRESS' || status.state === 'RECOVERY_REQUIRED') reply.header('retry-after', String(Math.max(1, Math.ceil(status.retryAfterMs / 1000))));
+    if (this.localBusinessContract === 'JOYHO40_LOCAL' && TASK_COMMAND_OPERATION_IDS.has(operationId) && status.state === 'FAILED' && status.problem !== null) {
+      return { ...status, problem: toV2Problem(status.problem) };
+    }
     return status;
   }
 

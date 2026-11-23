@@ -309,14 +309,9 @@ const FAIL_CLOSED_TIME_POLICY: TaskTimePolicy = {
 const DEFAULT_REFERENCE_POLICY: TaskReferencePolicy = {
   canReadSource: async () => false,
   canReadUser: async (principal, userId) => userId === principal.userId,
-  canReadGroup: async (principal, groupId) => {
-    const scope = principal.scopes.get('ORGANIZATION');
-    return principal.status === 'ACTIVE'
-      && principal.permissions.has('organization.tree.read')
-      && scope !== undefined
-      && scope.resourceType === 'ORGANIZATION'
-      && (scope.scopeType === 'ALL_ORG' || (scope.scopeType === 'GROUP_SET' && scope.groupIds.includes(groupId)));
-  },
+  // The fallback store has no live membership query. Never infer that a
+  // historical group is still active or belongs to the actor's organization.
+  canReadGroup: async () => false,
 };
 
 export class PostgresTaskReferencePolicy implements TaskReferencePolicy {
