@@ -317,3 +317,39 @@ git diff --check        PASS
 当前最终代码树的保护核验包括：`0af10cc` 是 HEAD 祖先，`git diff --check 0af10cc HEAD` 通过；当前 2.2.3 OpenAPI、bundle、manifest SHA 与已接受身份不变，分别为 `5b0a6596af0feabb40f1892bf8259e6f0191e71b84fb7905d42ae93093547419`、`290f81d816a00da786c004e19e2aca1085d276879e5659a969d9df1f29bbb14c`、`dca2b3ba2352ad0dba32a3dd63cb31d797954d069512b24595187fca9a4d57ed`；formal v1 YAML SHA 仍为 `a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c`。
 
 本轮没有 `DATABASE_URL` 或 PostgreSQL 16 授权，未运行真实 HTTP/session/CSRF app、PG/SQL/catalog、持久 facts/跨连接防重、audit/outbox、双连接并发、migration、部署或生产操作；这些仍为 `NOT VERIFIED`。单元测试中的 controller/service/repository 和生产 validator 是隔离代码路径证据，不冒称真实 HTTP/PG。状态保持 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，R-B/LB3-02/03 不由作者关闭，R-C/D、QA、LB02 继续暂停。
+
+## RBR3-01 单项恢复：Tasks 成功回执声明 header 门禁
+
+本节记录 Leader `34e274d:docs/delivery/joyho-40-lb01-rbr3-resume.md` 授权的唯一 RBR3-01 范围。业务基线 `d21f396d5469ca792be2ab03d7f634ad98b5dffb` 保持祖先；生产只改 `apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.ts`，测试只改 `tests/unit/operations/tasks-replay-final-correction.test.ts`。没有合入首席/Reviewer 树，没有改 contract、validator、client、repository、SQL、服务、Store、权限、依赖或公共 header 管线。
+
+### 实现
+
+在既有 Tasks 成功 replay 的资源/receipt guard、现权投影和 response header 复制之前，controller 现在通过公开 `v2OperationForRequest(request, 'JOYHO40_LOCAL')` 读取当前 route metadata，并同时核验：
+
+- stored status 等于可信 mutation 固定的 200/201；operationId 与 route metadata 一致；response schema 必须是 `TaskV2`；声明缺失时沿既有 `ProblemError(INTERNAL_ERROR, 500, retryable=false)` 失败。
+- repository 已规范化的每个 stored response header key 转小写后必须属于该 operation/status 声明集合。没有复制硬编码白名单，也没有拒绝 Fastify 发送层生成的 `X-Request-ID`、`Cache-Control` 或 `Idempotent-Replay`；既有 201 Location 与固定 200 无 Location 规则继续由原 guard 保持。
+- 坏 receipt 在 replay projection 和 header copy 之前失败，沿现有 filter 使用本次 request id/no-store 发送 500，不发送存储的 ETag、Location、Retry-After 或 Content-Location，不写回 row、body、resource、Problem 或 synthetic facts，也不执行业务回调。
+
+### 首条正确 RED 与修复后 GREEN
+
+在私有工作树临时移除上述新增 guard、保持其余源与最终回归不变（即 d21 等价生产行为）后，前台命令：
+
+```text
+PATH=/home/dongli911/.vscode-remote-containers/bin/c2d1b13fdc4a77628e5f3bb70173351c8f2fbad1:$PATH \
+  npm exec vitest run tests/unit/operations/tasks-replay-final-correction.test.ts --reporter=verbose
+```
+
+实际 `exit 1`，4 tests 中 2 PASS/2 FAIL。两个独立目标失败分别为：合法 create 201 receipt 只增加 `Retry-After: 1`、只增加 `Content-Location: /api/v2/commands/status` 时，旧 controller 没有抛出 `ProblemError`，仍返回成功对象；不是编译、装配、403、非法请求或任意 500。guard 已恢复，未修源没有提交。
+
+恢复后的同一命令实际 `exit 0`，4/4 PASS（新增七个合法 Tasks operation replay 组合的 metadata/status/schema/header 集合控制，加上两个坏 header 独立控制）。新增测试经过真实 local registry、生产 2.2.3 request/response validator、实际 `PostgresIdempotencyRepository.execute`、`TasksService`、`TasksV2Controller`、`ProblemExceptionFilter` 和生成 strict client；数据库 pool、response row 与 Task reference 仍是隔离合成 fixture，不冒称真实 HTTP/PG。
+
+具体控制包括：create 201 与 update/start/complete/cancel/reopen/reassign 六个固定 200 的合法 same-key replay；ETag/Location/Cache-Control 混合大小写经过 repository normalization 后仍按声明判断；Retry-After 与 Content-Location 分别触发 500；500 Problem 经 local filter 和 strict client 可消费。测试断言 replay projection 未被调用、无 `INSERT/UPDATE/DELETE/SAVEPOINT` 业务写入，且未发送 ETag/Location/Retry-After/Content-Location。普通首次 mutation callback、真实 SQL 持久防重及真实 HTTP app 仍不由本合成 fixture 证明。
+
+### 本轮提交与验证账本
+
+- 实现/测试提交：`901a1f72df15ffe89f0a4e525001dce56067a69d`，tree `8a95746a97697433cf94d63a2080130203267e34`，parent `d21f396d5469ca792be2ab03d7f634ad98b5dffb`；相对 d21 仅 2 files、208 insertions/0 deletions，`git diff --check` PASS。
+- 风险匹配 Tasks 回归：5 files / 47 tests PASS；contract：15 files / 141 tests PASS；Node typecheck PASS；`build:node` PASS；完整 `npm run lint` PASS，使用既有单 ESLint 8192 MB 脚本；定向 ESLint PASS。
+- 本 runtime 没有 Node 22.22.3/npm 11.6.2，实际可执行验证使用 Node 24.18.0/npm 10.8.2；系统 Node 18.20.8 无法启动 Vitest（缺 `node:util.styleText`），未把该环境错误算作产品失败。所有验证均无 `DATABASE_URL`、无 `NODE_OPTIONS`；`dist/` 为本次 build 生成后已清理，package/lock 未改。
+- 保护核验：d21 仍为祖先；2.2.3 `openapi.yaml` SHA `5b0a6596af0feabb40f1892bf8259e6f0191e71b84fb7905d42ae93093547419`、bundle `290f81d816a00da786c004e19e2aca1085d276879e5659a969d9df1f29bbb14c`、manifest `dca2b3ba2352ad0dba32a3dd63cb31d797954d069512b24595187fca9a4d57ed`、formal v1 YAML `a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c` 保持不变。旧报告/probe、candidate/formal/v1、142 契约、root/lock、migration、Web、Worker、Files 未进入本次业务 diff。
+
+真实 HTTP/session/CSRF、PG16/SQL/catalog、持久 facts/跨连接防重、audit/outbox、双连接并发、migration、部署、generic comparator、外部布局和 browser 仍 `NOT VERIFIED`；R-B/LB3-02/03、R-C/D、QA、LB02 不由作者本节关闭。状态为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，提交交 Leader 核验后再进入既定独立后端 Review。
