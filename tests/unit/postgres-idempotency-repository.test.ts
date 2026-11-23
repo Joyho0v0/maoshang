@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { vi } from 'vitest';
-import { PostgresIdempotencyRepository } from '../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
+import { IdempotencyConflictError, PostgresIdempotencyRepository } from '../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
+import { createHash } from 'node:crypto';
 
 describe('Postgres idempotency transaction safety', () => {
   it('configures bounded lock and statement timeouts for every transaction', async () => {
@@ -66,5 +67,64 @@ describe('Postgres idempotency transaction safety', () => {
     await expect(repository.withTransaction(work)).resolves.toBe('committed');
     expect(work).toHaveBeenCalledTimes(2);
     expect(attempts.filter((text) => text === 'BEGIN')).toHaveLength(2);
+  });
+
+  it('does not expose a terminal outcome after a 55P03 wait when the request hash changed', async () => {
+    const expectedRequestHash = 'canonical-request-hash-v1';
+    const row = {
+      id: '00000000-0000-4000-8000-000000000005',
+      organization_id: '00000000-0000-4000-8000-000000000002',
+      actor_user_id: '00000000-0000-4000-8000-000000000001',
+      operation_id: 'updateTaskV2',
+      key_hash: createHash('sha256').update('same-key').digest(),
+      request_hash: createHash('sha256').update(expectedRequestHash).digest(),
+      state: 'SUCCEEDED' as const,
+      owner_token: Buffer.alloc(32, 3),
+      lease_expires_at: new Date('2026-11-23T00:00:00.000Z'),
+      attempt_count: 1,
+      started_at: new Date('2026-11-23T00:00:00.000Z'),
+      completed_at: new Date('2026-11-23T00:00:01.000Z'),
+      expires_at: new Date('2026-11-24T00:00:00.000Z'),
+      http_status: 200,
+      response_body: { id: '00000000-0000-4000-8000-000000000003', version: 2 },
+      response_headers: { etag: '"v2"', 'cache-control': 'no-store' },
+      resource_type: 'TASK',
+      resource_id: '00000000-0000-4000-8000-000000000003',
+      resource_version: 2,
+      problem_body: null,
+      resource_href: '/api/v2/tasks/00000000-0000-4000-8000-000000000003',
+      lease_expired: false,
+      lease_remaining_ms: 1000,
+    };
+    let readAfterTimeout = false;
+    let callbackCalls = 0;
+    const client = {
+      async query(text: string) {
+        if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK' || text.includes('set_config')) return { rows: [], rowCount: 0 };
+        if (text.includes('FROM integration.idempotency_record')) {
+          if (!readAfterTimeout) {
+            readAfterTimeout = true;
+            throw Object.assign(new Error('lock timeout'), { code: '55P03' });
+          }
+          return { rows: [row], rowCount: 1 };
+        }
+        throw new Error(`Unexpected query: ${text}`);
+      },
+      release: () => undefined,
+    } as unknown as PoolClient;
+    const repository = new PostgresIdempotencyRepository({ connect: async () => client } as unknown as Pool);
+
+    await expect(repository.execute({
+      actorId: row.actor_user_id,
+      organizationId: row.organization_id,
+      operationId: row.operation_id,
+      idempotencyKey: 'same-key',
+      requestHash: 'different-request-hash-v2',
+    }, async () => {
+      callbackCalls += 1;
+      throw new Error('business callback must not run');
+    })).rejects.toBeInstanceOf(IdempotencyConflictError);
+    expect(callbackCalls).toBe(0);
+    expect(readAfterTimeout).toBe(true);
   });
 });

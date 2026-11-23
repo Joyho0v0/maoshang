@@ -611,4 +611,26 @@ describe('LB3-02 replay receipt and status safety', () => {
     expect(caught).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
     expect(pool.statements.filter((statement: string) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/u.test(statement))).toHaveLength(0);
   });
+
+  it.each([
+    ['wrong resource type', { resource_type: 'ORDER' }],
+    ['missing resource version', { resource_version: null }],
+  ])('fails closed for a known Tasks receipt with %s', async (_name, override) => {
+    const row = succeededRow(taskBody());
+    Object.assign(row, override);
+    const key = `corrupt-resource-${_name}`;
+    row.key_hash = sha256(key);
+    row.request_hash = sha256(canonicalRequestHash({ method: 'POST', path: '/api/v2/tasks', query: {}, body: { taskType: 'FOLLOW_UP', title: 'Original', priority: 'MEDIUM', ownerGroupId: groupId, completionMode: 'MANUAL_ACTION' } }));
+    const pool = replayPool(row, taskRow());
+    const controller = new TasksV2Controller(pool as never, new PostgresIdempotencyRepository(pool as never), new TasksService(new PostgresTasksStore(pool as never)));
+    const request = {
+      method: 'POST', url: '/api/v2/tasks', routeOptions: { url: '/api/v2/tasks' }, params: {}, query: {},
+      body: { taskType: 'FOLLOW_UP', title: 'Original', priority: 'MEDIUM', ownerGroupId: groupId, completionMode: 'MANUAL_ACTION' },
+      user: principal, headers: { 'idempotency-key': key, 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001' },
+    };
+    const output = replyState();
+    const caught = await controller.create(request as never, request.body as never, output.reply as never).catch((error: unknown) => error);
+    expect(caught).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+    expect(pool.statements.filter((statement: string) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/u.test(statement))).toHaveLength(0);
+  });
 });
