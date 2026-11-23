@@ -135,3 +135,63 @@ git diff --check: PASS
 - 受控 pool 没有替代真实 PostgreSQL；持久 FAILED facts、同 key 跨连接防重、真实 audit/outbox/DML 零写入、PG catalog 与 status 查询身份绑定仍 `NOT VERIFIED`。没有 `DATABASE_URL`，本轮未探测或创建数据库。
 - replay 的安全 current target/引用能力、group fine/coarse、无 task.read 的成功 replay、旧 snapshot 及原 headers 已有代码级断言；真实 GET 当前 v4、stale If-Match/hash、跨 actor/org/session 和真实 scope 投影仍需独立/数据库环境验证，不能由本节 22 个纯测试关闭。
 - 既有 G03、artifact、candidate/formal/v1、migration、Web、Worker、lockfile、旧报告/probe 和历史 manifest 未改；R-B 仍仅 `JOYHO40_LOCAL`，状态仍 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，不得据此宣布 LB3-02/03 或整体交付已被独立 Review 接受。
+
+## R-B 首次独立不通过后的六项整改（9c92629 之后）
+
+本节是本次 `d9d2faa:docs/delivery/joyho-40-lb01-rb-correction.md` 的作者交付记录。它不改写前述历史记录，也不把作者自测当作独立 Review 接受。
+
+### 精确累计对象与保护
+
+- 业务基线：`9c9262975158f88f2677c15e555d20887f4db20d`，tree `26aec0b67e590c48ccdae93b9bbc6c92a9e78a67`。
+- 首轮测试回归提交：`8603c12`（完整对象为 `8603c12`，提交时 HEAD 仍为上述基线）。
+- 生产修复提交：`9be1b6ec5b36f5333d098357673e593bed1d6f3f`。
+- fixture 收口提交：`b7fbce13503318325d9d2cf5332f3c1209a56348`，文档提交前实现/测试 tree `2aa5cfea989d59959219f37aea7cb59cb2a297c9`，parent `9be1b6ec5b36f5333d098357673e593bed1d6f3f`；`9c92629`、`fa81a2d`、`fdd01d2`、`5e96c1e`、`6726a6e` 均为祖先。
+- 当前相对 `9c92629` 的 diff 为 10 个允许路径、373 insertions/39 deletions：Tasks service/Store/controller、local v2 status/controller/filter projection，以及 `task-reference-policy.test.ts`、`tasks-conflict-send.test.ts`、`tasks-replay-safety.test.ts`、`tasks.remediation.test.ts`。没有 candidate/formal/v1、142 契约、manifest/PENDING、历史报告/probe、migration、Web、Worker、package/lock 或生产配置 diff。
+- 2.2.3 identity 保持：OpenAPI `5b0a6596af0feabb40f1892bf8259e6f0191e71b84fb7905d42ae93093547419`、bundle `290f81d816a00da786c004e19e2aca1085d276879e5659a969d9df1f29bbb14c`、manifest `dca2b3ba2352ad0dba32a3dd63cb31d797954d069512b24595187fca9a4d57ed`。
+
+### 首条 RED 与实现
+
+在未修改的 `9c92629` 上先加入 `8603c12` 测试 oracle。使用 Node 22.22.3/npm 11.6.2、原 lock、无 `DATABASE_URL`/`NODE_OPTIONS` 的定向命令为：
+
+```text
+PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:$PATH npm exec -- vitest run tests/unit/operations/tasks-replay-safety.test.ts tests/unit/operations/tasks-conflict-send.test.ts tests/unit/operations/task-reference-policy.test.ts
+```
+
+首轮前台出口为 3 files / 25 tests，其中明确命中本报告目标的 RED 为：`resourceHref` FAILED status 仍返回 200、无 locator 且撤销 mutation permission 仍返回 200、三类不一致成功回执未返回 500、default group policy 仍返回 VISIBLE，以及 default/source FAILED status 仍带 legacy 顶层 `violations`。首轮回归中的测试装配/输入修正（缺少 `V2Controller` import、synthetic key hash 和 status reply header）已在生产修复前收口；它们没有被计作产品 RED。RB-06 的正常源 oracle 预期为 GREEN，同时会对 Reviewer 的额外 `transitionTask` 内存变体失败，这是“识别变体”的正确控制而非把产品缺陷制造为 RED。
+
+实现保持最小范围：
+
+- `TasksService.authorizeCommandStatus` 先执行 ACTIVE、operation mutation permission 和 TASK scope，再从结构化 `TASK resourceType/resourceId` 或严格 canonical `/api/v2/tasks/<UUID>` `resourceHref` 解析目标；不扫描任意字符串、不补当前 Task。Tasks controller 的 FAILED catch 与 status route 共用该检查，真实 `55P03` bounded-wait 后 `readCurrentOutcome` 也走同一路径；无 locator 的合法 create failure 仍可在有权限时 200，撤权的 known status 隐藏为 404。
+- local `V2Controller` 在 `JOYHO40_LOCAL` 缺 Tasks security provider 时返回稳定 500，不跳过授权；formal、非 Tasks、v1 不接入。FAILED status 仅在 local Tasks 边界使用抽出的纯 `toV2Problem`，把 legacy 顶层 violations 投影到 typed `meta.violations`，不改 repository 存储 bytes、producer、DTO、validator 或 v1 filter 语义。
+- Tasks replay 在授权/投影前绑定 stored body 的 id、当前 principal organization、resource version、canonical href、resultHref、Location、ETag；任何故障存储不一致均返回稳定 500，不读取 current Task 来修补回执。
+- 默认 reference policy 没有 live group read port 时始终 REDACTED；显式 `PostgresTaskReferencePolicy` 的 fine `organization.tree.read + ORGANIZATION` 正向及 coarse/TASK/空组/跨组织负向保留。
+- replay safety test 继续使用真实 `PostgresIdempotencyRepository`、Tasks service/store 和授权查询，观测业务 service callback、auth/live executor DML/SAVEPOINT、终态 row JSON；同 key 两次 callback 均为 0，`create/update/transition/reassign` 均未被调用。测试目标会识别额外 transition callback，即使该变体不产生 SQL。
+
+### 本轮验证账本
+
+最终精确 tree `2aa5cfea989d59959219f37aea7cb59cb2a297c9` 的实际前台结果：
+
+```text
+targeted replay/reference/conflict: 3 files / 27 tests PASS
+npm run test:unit: 52 files / 303 tests PASS
+npm run test:contract: 15 files / 141 tests PASS
+npm run typecheck:node: PASS
+npm run build:node: PASS
+npm run lint: PASS (approved single ESLint command, 8192 MB heap)
+git diff --check: PASS
+```
+
+`npm ci --no-audit --no-fund` 使用 Node 22/npm 11、原 lock 安装 285 packages，未改 lock。此前错误地由 Node 18 调用 npm 11 的准备失败（`EBADDEVENGINES`）和缺失 `node_modules` 的 npx 临时安装失败均不计本轮业务测试结果；随后按 Node 22 原 lock 安装并重新执行了上列命令。Node build 生成的 `dist/` 已清理，未进入提交。
+
+### RB-01～RB-06 矩阵与未知
+
+| 项目 | 本轮实现/测试路径 | 作者验证结果与边界 |
+| --- | --- | --- |
+| RB-01 | `tasks.service.ts` canonical href/直接 meta 目标；`tasks-replay-safety.test.ts` safe FAILED、resourceHref hidden status、真实 `55P03 → readCurrentOutcome → FAILED`、无 DML | 纯生产链/受控 executor PASS；真实 HTTP、session、PG lock、持久 facts NOT VERIFIED |
+| RB-02 | `authorizeCommandStatus` 先 require；`v2.controller.ts` local provider fail-closed；无 locator 撤权和缺 provider tests | PASS；无目标有权限仍不虚构 Task；formal/v1/非 Tasks 未改变 |
+| RB-03 | `v2-problem-projection.ts` 被 filter 与 local Tasks FAILED status 共用；实际 `TaskService → repository.fail` 捕获 SOURCE_EVENT 422，再 status validator/client 通过；legacy violations、原内层 requestId 保留 | 代码级 producer/repository/status/validator PASS；真实 HTTP 与 PostgreSQL 持久读取 NOT VERIFIED；非法 typed kind/extra fields 的既有 closed filter control 保留 |
+| RB-04 | `isConsistentTaskReceipt` 检查 body id/org/version、resource/result href、Location、ETag；三类损坏回执 test 500、无业务 DML | 受控存储故障 PASS；未宣称外部用户可篡改数据库 |
+| RB-05 | default group policy 保守 false，显式 Postgres live policy 不变；reference matrix 保留正负 | 纯 Store/policy PASS；真实 group membership SQL/session NOT VERIFIED |
+| RB-06 | `tasks-conflict-send.test.ts` 真实 service/store/repository replay，authPool 与 repository executor DML/SAVEPOINT、完整 terminal bytes/facts、create/update/transition/reassign callback 计数 | 正常源 PASS；额外 transition callback 内存变体可被 oracle 识别；真实跨连接持久防重与 audit/outbox NOT VERIFIED |
+
+本交付状态仅为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`。R-B/LB3-02/03 不由作者关闭，R-C/D、QA、LB02 继续暂停；作者不自行派 Reviewer/QA。无新增 PostgreSQL 16、真实 HTTP/session/CSRF、migration、部署或 PR 权限，未探测未知数据库/凭证/共享生产环境。
