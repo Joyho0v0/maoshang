@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buildProblem, ProblemError } from '../../../apps/api/src/common/http/problem.js';
 import { ProblemExceptionFilter } from '../../../apps/api/src/common/http/problem.filter.js';
-import { PostgresIdempotencyRepository } from '../../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
+import { PostgresIdempotencyRepository, type PostgresClaim } from '../../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
 import { projectV2Problem } from '../../../apps/api/src/modules/v2/v2.controller.js';
 import { TasksService } from '../../../apps/api/src/modules/operations/tasks/application/tasks.service.js';
 import { TaskDomainError } from '../../../apps/api/src/modules/operations/tasks/domain/task.js';
@@ -147,8 +147,8 @@ async function runTaskMutation(options: { action: 'start' | 'reopen'; permission
   const state: ResponseState = { headers: {}, statusCode: 200 };
   const reply = responseFor(state);
   const caught = await (options.action === 'start'
-    ? controller.start(request as never, taskId, request.body, reply as never)
-    : controller.reopen(request as never, taskId, request.body, reply as never)).catch((error: unknown) => error);
+    ? controller.start(request as never, taskId, {}, reply as never)
+    : controller.reopen(request as never, taskId, { reason: 'retry' }, reply as never)).catch((error: unknown) => error);
   expect(caught).toBeInstanceOf(ProblemError);
   new ProblemExceptionFilter(undefined, validator, 'JOYHO40_LOCAL').catch(caught, {
     switchToHttp: () => ({ getRequest: () => request, getResponse: () => reply }),
@@ -244,7 +244,21 @@ describe('LB3-01 local state-conflict sending', () => {
     const validator = createV2RuntimeValidator(document);
     const request = { ...requestFor(), user: principal, headers: { 'x-request-id': actorId, 'idempotency-key': 'stable-failed-key', 'if-match': '"v1"' }, body: {}, params: { taskId } };
     const problem = buildProblem({ status: 409, code: 'STATE_CONFLICT', title: 'State conflict', requestId: actorId, retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'INVALID_STATE', currentState: 'COMPLETED' } });
-    const terminal = { commandId: actorId, operationId: 'startTaskV2', state: 'FAILED' as const, claimRole: 'TERMINAL' as const, problem };
+    const terminal: PostgresClaim = {
+      commandId: actorId,
+      operationId: 'startTaskV2',
+      state: 'FAILED',
+      startedAt: '2026-11-23T00:00:00.000Z',
+      completedAt: '2026-11-23T00:00:01.000Z',
+      expiresAt: '2026-11-24T00:00:00.000Z',
+      retryAfterMs: 0,
+      httpStatus: 409,
+      resource: null,
+      resultHref: null,
+      problem,
+      attemptCount: 1,
+      claimRole: 'TERMINAL',
+    };
     const terminalBefore = JSON.stringify(terminal);
     const queries: string[] = [];
     let serviceCalls = 0;
