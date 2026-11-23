@@ -2,6 +2,7 @@ import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res } fr
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError } from '../../../../common/http/problem.js';
+import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { projectV2Problem } from '../../../v2/v2.controller.js';
 import { canonicalRequestHash } from '../../../../common/security/canonical-request.js';
 import { parseEtag, formatEtag } from '../../../../common/http/etag.js';
@@ -137,7 +138,22 @@ export class TasksV2Controller {
       return outcome.body;
     } catch (error) {
       if (error instanceof IdempotencyConflictError) throw new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestId(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
-      if (error instanceof CommandFailureError) { if (error.replayed) reply.header('idempotent-replay', 'true'); throw new ProblemError({ ...error.problem, requestId: requestId(request) }); }
+      if (error instanceof CommandFailureError) {
+        if (error.replayed) reply.header('idempotent-replay', 'true');
+        const resourceType = error.problem.meta?.resourceType;
+        const resourceId = error.problem.meta?.resourceId;
+        if (resourceType === 'TASK' && typeof resourceId === 'string') {
+          try {
+            await this.tasks.authorizeCommandStatus(principal, operationId, { problem: error.problem }, this.pool);
+          } catch (authorizationError) {
+            if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
+              throw new ProblemError(buildProblem({ status: authorizationError.status, code: authorizationError.status === 404 ? 'RESOURCE_NOT_FOUND' : 'PERMISSION_DENIED', title: authorizationError.status === 404 ? 'Resource not found' : 'Permission denied', requestId: requestId(request), retryable: false }));
+            }
+            throw authorizationError;
+          }
+        }
+        throw new ProblemError({ ...error.problem, requestId: requestId(request) });
+      }
       if (error instanceof RecoverableProblemError || error instanceof IdempotencyOwnershipLostError) throw recoveryProblem(request, reply, operationId);
       throw error;
     }

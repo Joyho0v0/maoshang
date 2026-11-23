@@ -30,6 +30,33 @@ describe('LB3-03 task replay reference policy', () => {
     await expect(policy.canReadGroup(principal(['organization.tree.read'], { resourceType: 'ORGANIZATION', scopeType: 'ALL_ORG', groupIds: [] }), groupId)).resolves.toBe(true);
   });
 
+  it('runs the production projection with actual fine/coarse group policy outcomes', async () => {
+    const queries: string[] = [];
+    const pool = {
+      query: async (statement: string) => {
+        queries.push(statement);
+        return { rowCount: 1, rows: [{}] };
+      },
+    } as never;
+    const policy = new PostgresTaskReferencePolicy(pool);
+    const stored: TaskApi = {
+      id: '00000000-0000-4000-8000-000000000003', organizationId, origin: 'MANUAL', taskType: 'FOLLOW_UP', source: null,
+      title: 'Original', description: 'Original body', status: 'TODO', priority: 'MEDIUM', progress: 0, completionMode: 'MANUAL_ACTION',
+      assignee: null, ownerGroup: { visibility: 'VISIBLE', id: groupId, label: 'Group' }, dueAt: null, timeZone: 'Asia/Shanghai',
+      dependencies: [], commentsCount: 0, capabilities: ['task.update'], allowedTransitions: [], readonlyFields: [],
+      audit: { createdBy: { visibility: 'VISIBLE', id: actorId, label: 'Actor' }, createdAt: '2026-11-23T00:00:00.000Z', updatedBy: { visibility: 'VISIBLE', id: actorId, label: 'Actor' }, updatedAt: '2026-11-23T00:00:00.000Z' }, version: 1,
+    };
+    const store = new PostgresTasksStore({} as never, undefined, undefined, policy);
+    const fineTaskOnly = await store.projectReplayTask({} as never, principal(['organization.tree.read'], { resourceType: 'TASK', scopeType: 'ALL_ORG', groupIds: [] }), stored, stored);
+    const coarseOrganization = await store.projectReplayTask({} as never, principal(['organization.read'], { resourceType: 'ORGANIZATION', scopeType: 'ALL_ORG', groupIds: [] }), stored, stored);
+    const fineOrganization = await store.projectReplayTask({} as never, principal(['organization.tree.read'], { resourceType: 'ORGANIZATION', scopeType: 'ALL_ORG', groupIds: [] }), stored, stored);
+
+    expect(fineTaskOnly.ownerGroup).toEqual({ visibility: 'REDACTED', id: null, label: null });
+    expect(coarseOrganization.ownerGroup).toEqual({ visibility: 'REDACTED', id: null, label: null });
+    expect(fineOrganization.ownerGroup).toEqual({ visibility: 'VISIBLE', id: groupId, label: 'Group' });
+    expect(queries.some((statement) => statement.includes('FROM org.business_group'))).toBe(true);
+  });
+
   it('redacts live references while preserving the stored receipt fields', async () => {
     const policy: TaskReferencePolicy = {
       canReadSource: async () => false,

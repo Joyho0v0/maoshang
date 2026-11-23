@@ -362,6 +362,50 @@ describe('LB3-02 replay receipt and status safety', () => {
     await expect(controller.commandStatus(request as never, reply as never)).rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
   });
 
+  it('preserves unlocated FAILED and recovery status states without inventing a Task', async () => {
+    const request = {
+      method: 'GET', url: '/api/v2/commands/status', routeOptions: { url: '/api/v2/commands/status' }, params: {}, query: {},
+      headers: { 'idempotency-key': 'status-key', 'x-command-operation': 'createTaskV2', 'x-request-id': actorId }, user: principal,
+    };
+    const taskPool = { query: async () => ({ rows: [], rowCount: 0 }) };
+    const problem = buildProblem({ status: 400, code: 'VALIDATION_FAILED', title: 'Validation failed', requestId: actorId, retryable: false, violations: [{ field: 'body', code: 'INVALID_BODY', message: 'Invalid body.' }] });
+    const cases = [
+      { state: 'IN_PROGRESS', completedAt: null, retryAfterMs: 1000, httpStatus: null, problem: null },
+      { state: 'RECOVERY_REQUIRED', completedAt: null, retryAfterMs: 0, httpStatus: null, problem: null },
+      { state: 'FAILED', completedAt: '2026-11-23T00:00:01.000Z', retryAfterMs: 0, httpStatus: 400, problem },
+    ] as const;
+    for (const expected of cases) {
+      const status = { commandId, operationId: 'createTaskV2', startedAt: '2026-11-23T00:00:00.000Z', expiresAt: '2026-11-24T00:00:00.000Z', resource: null, resultHref: null, ...expected };
+      const repository = { withTransaction: async (work: (client: never) => Promise<unknown>) => work({} as never), statusByKeyV2: async () => status };
+      const controller = Object.create(V2Controller.prototype) as { commandStatus: V2Controller['commandStatus']; idempotency: typeof repository; tasks: TasksService; pool: typeof taskPool; localBusinessContract: 'JOYHO40_LOCAL' };
+      controller.idempotency = repository;
+      controller.tasks = new TasksService(new PostgresTasksStore(taskPool as never));
+      controller.pool = taskPool;
+      controller.localBusinessContract = 'JOYHO40_LOCAL';
+      const output = replyState();
+      const result = await controller.commandStatus(request as never, output.reply as never);
+      expect(result).toMatchObject({ state: expected.state, resource: null, problem: expected.problem });
+      if (expected.state === 'IN_PROGRESS') expect(output.state.headers['retry-after']).toBe('1');
+      if (expected.state === 'RECOVERY_REQUIRED') expect(output.state.headers['retry-after']).toBe('1');
+      if (expected.state === 'FAILED') expect(result.problem).toEqual(problem);
+    }
+  });
+
+  it('keeps a missing command distinct from a known hidden Task command', async () => {
+    const request = {
+      method: 'GET', url: '/api/v2/commands/status', routeOptions: { url: '/api/v2/commands/status' }, params: {}, query: {},
+      headers: { 'idempotency-key': 'missing-key', 'x-command-operation': 'createTaskV2', 'x-request-id': actorId }, user: principal,
+    };
+    const repository = { withTransaction: async (work: (client: never) => Promise<unknown>) => work({} as never), statusByKeyV2: async () => undefined };
+    const taskPool = { query: async () => ({ rows: [], rowCount: 0 }) };
+    const controller = Object.create(V2Controller.prototype) as { commandStatus: V2Controller['commandStatus']; idempotency: typeof repository; tasks: TasksService; pool: typeof taskPool; localBusinessContract: 'JOYHO40_LOCAL' };
+    controller.idempotency = repository;
+    controller.tasks = new TasksService(new PostgresTasksStore(taskPool as never));
+    controller.pool = taskPool;
+    controller.localBusinessContract = 'JOYHO40_LOCAL';
+    await expect(controller.commandStatus(request as never, replyState().reply as never)).rejects.toMatchObject({ status: 404, code: 'COMMAND_NOT_FOUND' });
+  });
+
   it('fails closed with 500 for a malformed stored task receipt', async () => {
     const row = succeededRow(taskBody());
     (row as { response_body: unknown }).response_body = null;

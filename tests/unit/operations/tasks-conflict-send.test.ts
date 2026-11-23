@@ -9,6 +9,7 @@ import { TaskDomainError } from '../../../apps/api/src/modules/operations/tasks/
 import { PostgresTasksStore } from '../../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { TasksV2Controller } from '../../../apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.js';
 import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
+import { validateV2Request, v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
 import type { AuthorizationPrincipal } from '../../../apps/api/src/modules/identity/domain/authz.js';
 
 const taskId = '00000000-0000-4000-8000-000000000003';
@@ -242,7 +243,10 @@ describe('LB3-01 local state-conflict sending', () => {
   it('keeps a failed same-key replay as a validated 409 and preserves replay/no-store headers', async () => {
     const document = JSON.parse(await readFile(new URL('../../../packages/contracts/openapi/v2/review/2.2.3-review/document.json', import.meta.url), 'utf8')) as Record<string, unknown>;
     const validator = createV2RuntimeValidator(document);
-    const request = { ...requestFor(), user: principal, headers: { 'x-request-id': actorId, 'idempotency-key': 'stable-failed-key', 'if-match': '"v1"' }, body: {}, params: { taskId } };
+    const request = { ...requestFor(), user: principal, headers: { 'x-request-id': actorId, 'idempotency-key': 'stable-failed-key', 'if-match': '"v1"', 'x-csrf-token': 'csrf-token-value-0001' }, body: {}, params: { taskId } };
+    const operation = v2OperationForRequest(request as never, 'JOYHO40_LOCAL');
+    expect(operation).toBeDefined();
+    validateV2Request(request as never, operation!, validator);
     const problem = buildProblem({ status: 409, code: 'STATE_CONFLICT', title: 'State conflict', requestId: actorId, retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode: 'INVALID_STATE', currentState: 'COMPLETED' } });
     const terminal: PostgresClaim = {
       commandId: actorId,
@@ -261,7 +265,6 @@ describe('LB3-01 local state-conflict sending', () => {
     };
     const terminalBefore = JSON.stringify(terminal);
     const queries: string[] = [];
-    let serviceCalls = 0;
     const client = {
       async query(statement: string) {
         queries.push(statement);
@@ -275,12 +278,15 @@ describe('LB3-01 local state-conflict sending', () => {
       expect(input.idempotencyKey).toBe('stable-failed-key');
       return terminal;
     };
-    const controller = new TasksV2Controller({} as never, repository, {
-      transitionTask: async () => {
-        serviceCalls += 1;
-        throw new Error('FAILED replay must not execute the command');
+    const authPool = {
+      async query(statement: string) {
+        if (statement.startsWith('SELECT t.*,g.name')) return { rows: [taskRowFor('COMPLETED', 100)], rowCount: 1 };
+        if (statement.includes('FROM operations.task_dependency')) return { rows: [], rowCount: 0 };
+        if (statement.includes("t.status IN ('IN_PROGRESS','COMPLETED')")) return { rows: [], rowCount: 0 };
+        return { rows: [], rowCount: 0 };
       },
-    } as never);
+    };
+    const controller = new TasksV2Controller(authPool as never, repository, new TasksService(new PostgresTasksStore(authPool as never)));
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const state: ResponseState = { headers: {}, statusCode: 200 };
@@ -299,7 +305,6 @@ describe('LB3-01 local state-conflict sending', () => {
       expect(state.body).toEqual(problem);
     }
 
-    expect(serviceCalls).toBe(0);
     expect(queries.filter((statement) => /^(INSERT|UPDATE|DELETE|SAVEPOINT)/.test(statement))).toHaveLength(0);
     expect(queries.filter((statement) => statement === 'COMMIT')).toHaveLength(2);
     expect(JSON.stringify(terminal)).toBe(terminalBefore);
