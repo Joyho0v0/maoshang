@@ -105,7 +105,7 @@ diagnose-document.mjs         PASS: 26 bounded registered-schema checks
 - 补齐基线：`fdd01d2d54b4702ffb529709a2ab2cbb8aef2b9e`，tree `e69e3ac839d6827dc7cff32c1bf6bd4b8d9029d7`；`fa81a2d`、`5e96c1e`、`6726a6e` 仍为祖先。
 - 正确 RED 测试提交：`c2dac43`。在未改 `fdd01d2` 上，合法 local create 请求已经先经过 `v2OperationForRequest → validateV2Request`（request-id、Idempotency-Key、CSRF header、合法 body），随后实际调用 `PostgresIdempotencyRepository.execute(FAILED)` 与 Tasks service/store；隐藏当前 Task 仍发送原 409，预期 404，单项断言 RED。该结果不是 403、缺方法、非法 fixture 或旧 probe 的 RED。
 - 生产最小修复与发送回归：`d35df5f`。`TasksV2Controller` 对带 TASK 原资源身份的 FAILED replay 先通过 `TasksService.authorizeCommandStatus` 重验当前 permission/live TASK scope；资源不可见只发送当前 requestId 的 404，资源可见才保留原 Problem。无资源 locator 的 FAILED 不虚构 Task，非 Tasks/formal/v1 路径不改变。
-- 最终代码/测试提交：`6025e46`，在 `d35df5f` 之上仅修正合并树测试 fixture 的 Node 22 类型；本节文档随后作为独立 docs commit 追加，仍不改写历史提交。
+- 最终代码/测试提交：`856cf00`，包含 `6025e46` 的 Node 22 类型修正及其后 replay fixture 的 lint 收口；本节文档随后作为独立 docs commit 追加，仍不改写历史提交。
 
 本次新增/调整的真实生产调用链回归账本（均为受控 executor，不是实际 HTTP/PG）：
 
