@@ -157,7 +157,7 @@ git diff --check: PASS
 PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:$PATH npm exec -- vitest run tests/unit/operations/tasks-replay-safety.test.ts tests/unit/operations/tasks-conflict-send.test.ts tests/unit/operations/task-reference-policy.test.ts
 ```
 
-首轮前台出口为 3 files / 25 tests，其中明确命中本报告目标的 RED 为：`resourceHref` FAILED status 仍返回 200、无 locator 且撤销 mutation permission 仍返回 200、三类不一致成功回执未返回 500、default group policy 仍返回 VISIBLE，以及 default/source FAILED status 仍带 legacy 顶层 `violations`。首轮回归中的测试装配/输入修正（缺少 `V2Controller` import、synthetic key hash 和 status reply header）已在生产修复前收口；它们没有被计作产品 RED。RB-06 的正常源 oracle 预期为 GREEN，同时会对 Reviewer 的额外 `transitionTask` 内存变体失败，这是“识别变体”的正确控制而非把产品缺陷制造为 RED。
+首轮前台出口为 3 files / 25 tests、7 failed；其中可计为未修生产目标 RED 的是：`resourceHref` FAILED status 仍返回 200、无 locator 且撤销 mutation permission 仍返回 200，以及 default group policy 仍返回 VISIBLE。RB-03 的首轮 case 暴露了测试缺少 `V2Controller` import，RB-04 的三项 case 暴露了 synthetic key hash 装配问题，另有 status reply header 的测试准备修正；这些不是产品 RED，修正后未在当前强制分支上重新制造一个“9c 生产源码 + 修正测试”的基线运行，因此不声称它们有独立的 9c RED exit。修正后的测试在最终生产树上覆盖并通过了对应预期。RB-06 的正常源 oracle 预期为 GREEN，同时会对 Reviewer 的额外 `transitionTask` 内存变体失败，这是“识别变体”的正确控制而非把产品缺陷制造为 RED。
 
 实现保持最小范围：
 
