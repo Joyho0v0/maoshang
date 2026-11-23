@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from 'pg';
 import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError } from '../../../../common/http/problem.js';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { projectV2Problem } from '../../../v2/v2.controller.js';
+import { v2OperationForRequest } from '../../../v2/v2-contract.js';
 import { canonicalRequestHash } from '../../../../common/security/canonical-request.js';
 import { parseEtag, formatEtag } from '../../../../common/http/etag.js';
 import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
@@ -124,6 +125,7 @@ export class TasksV2Controller {
         }
       }, async (stored) => {
         if (stored.resource === undefined || stored.resource === null || stored.resource.type !== 'TASK') throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is inconsistent', requestId: requestId(request), retryable: false }));
+        if (!isDeclaredTaskSuccessReceipt(request, operationId, status, stored.status, stored.responseHeaders)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is inconsistent', requestId: requestId(request), retryable: false }));
         if (!isTaskReceipt(stored.body)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is invalid', requestId: requestId(request), retryable: false }));
         if (!isConsistentTaskReceipt(stored.body, stored.resource, stored.resultHref, stored.responseHeaders, principal.organizationId, status === 201)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task receipt is inconsistent', requestId: requestId(request), retryable: false }));
         return {
@@ -204,6 +206,21 @@ function isTaskReceipt(value: unknown): value is TaskApi {
   return typeof task.id === 'string' && typeof task.organizationId === 'string' && typeof task.status === 'string'
     && typeof task.version === 'number' && Array.isArray(task.capabilities) && Array.isArray(task.allowedTransitions)
     && Array.isArray(task.readonlyFields) && Array.isArray(task.dependencies) && typeof task.audit === 'object' && task.audit !== null;
+}
+
+function isDeclaredTaskSuccessReceipt(
+  request: TaskRequest,
+  operationId: string,
+  expectedStatus: 200 | 201,
+  storedStatus: number,
+  responseHeaders: Record<string, string> | undefined,
+): boolean {
+  if (storedStatus !== expectedStatus) return false;
+  const operation = v2OperationForRequest(request, 'JOYHO40_LOCAL');
+  const response = operation?.operationId === operationId ? operation.responses[String(expectedStatus)] : undefined;
+  if (response?.schema !== 'TaskV2' || response.headers === undefined) return false;
+  const declaredHeaders = new Set(Object.keys(response.headers).map((name) => name.toLowerCase()));
+  return Object.keys(responseHeaders ?? {}).every((name) => declaredHeaders.has(name.toLowerCase()));
 }
 
 function isConsistentTaskReceipt(
