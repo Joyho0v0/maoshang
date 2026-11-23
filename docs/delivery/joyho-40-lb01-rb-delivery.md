@@ -195,3 +195,60 @@ git diff --check: PASS
 | RB-06 | `tasks-conflict-send.test.ts` 真实 service/store/repository replay，authPool 与 repository executor DML/SAVEPOINT、完整 terminal bytes/facts、create/update/transition/reassign callback 计数 | 正常源 PASS；额外 transition callback 内存变体可被 oracle 识别；真实跨连接持久防重与 audit/outbox NOT VERIFIED |
 
 本交付状态仅为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`。R-B/LB3-02/03 不由作者关闭，R-C/D、QA、LB02 继续暂停；作者不自行派 Reviewer/QA。无新增 PostgreSQL 16、真实 HTTP/session/CSRF、migration、部署或 PR 权限，未探测未知数据库/凭证/共享生产环境。
+
+## R-B 证据补齐（7e56397 之后）
+
+本节只补 Leader `41d57fa:docs/delivery/joyho-40-lb01-rb-evidence-completion.md` 要求的三项证据/范围缺口，不改写历史报告、旧 probe 或前述六项实现账本。业务起点仍为 `7e563973754ba6e74e298c37a679e82856cbb7a5`，本次精确业务提交为 `11e4954`，其 parent 为 `7e56397`；`9c92629`、`fa81a2d`、`fdd01d2`、`5e96c1e`、`6726a6e` 均保持祖先。
+
+### RB-03/RB-04：9c 基线私有归档的有效 RED
+
+按要求创建 fresh 私有归档 `/tmp/joyho-rb-evidence.MDEb5G`：生产源码来自未修改的 `9c9262975158f88f2677c15e555d20887f4db20d`，仅叠加当前最终修正的 `tasks-conflict-send.test.ts` 与 `tasks-replay-safety.test.ts`；Node `22.22.3`/npm `11.6.2` 下按原 lock `npm ci --no-audit --no-fund` exit 0。运行未设置 `DATABASE_URL` 或 `NODE_OPTIONS`。
+
+```text
+env -u DATABASE_URL -u NODE_OPTIONS PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:$PATH \
+  npm exec -- vitest run tests/unit/operations/tasks-conflict-send.test.ts \
+  -t "projects a real persisted SOURCE_EVENT" --reporter=verbose
+exit 1; 1 test failed / 9 skipped; log SHA-256 e752d886f91e0b81148181f4f2cfd3d51246b56e6cadab06c3586505ece6336c
+```
+
+该失败命中真实生产 `TasksV2Controller → PostgresIdempotencyRepository.fail → commandStatus` 路径：未修 `9c` 在 status 投影时仍把 legacy `violations` 留在 Problem 顶层；测试断言 `result.problem` 不应有顶层 `violations`、应有 `meta.violations`，实际第一断言失败。request validator、CSRF、request/key、reply 和生产 `2.2.3` validator 前提均在测试中先成立；这不是缺 import、缺 header 或任意 500 准备错误。
+
+```text
+env -u DATABASE_URL -u NODE_OPTIONS PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:$PATH \
+  npm exec -- vitest run tests/unit/operations/tasks-replay-safety.test.ts \
+  -t "fails closed for a stored Task receipt" --reporter=verbose
+exit 1; 3 tests failed / 10 skipped; log SHA-256 0f72dcc0ec343c1d96c822a0408406b98b32a617ee42485eee38ff374184c062
+```
+
+该失败覆盖 organization、resource id、version 三种损坏 receipt。未修 `9c` 的实际 caught 不是预期 `{ status: 500, code: 'INTERNAL_ERROR' }`，而是继续暴露存储任务的 `status: 'TODO'`；因此这是 RB-04 正确 RED。单独的既有 `response_body=null` malformed-receipt 控制在同一归档 exit 0、log SHA-256 `d914ebdcffb0a9b330d09eeea1bf4285e664c76d89c16b044b35655d0bd1b4e4`，不被计入本轮目标 RED。
+
+### RB-06：正常源与额外内存 callback 变体
+
+在 `/tmp/joyho-rb-callback.Mp0o35` 私有归档中使用本最终树、最终 replay 测试、真实 `PostgresIdempotencyRepository`/Tasks service/store 与两个受控 executor；先 `npm ci`、`npm run build:node`，未设置 `DATABASE_URL`/`NODE_OPTIONS`。正常源定向回归为：
+
+```text
+env -u DATABASE_URL -u NODE_OPTIONS PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:$PATH \
+  npm exec -- vitest run tests/unit/operations/tasks-conflict-send.test.ts \
+  -t "keeps a failed same-key replay" --reporter=verbose
+exit 0; 1 passed / 9 skipped; log SHA-256 99fa5c252c19a24cd78be2448f08a0ce7ac8e6bddfcad1590f93aada2ca99f57
+```
+
+未修改历史 Reviewer probe；在私有归档复制并适配其纯 Vite 内存 transform，仅在 `CommandFailureError` catch 前注入额外 `transitionTask`，不执行业务写 SQL。该变体两次 replay 各触发一次，测试实际 exit 1，并命中原测试的 `expect(transitionTask).not.toHaveBeenCalled()`（callback=0）断言；harness 识别到 `extraBusinessCallbacks=2` 后 exit 0，log SHA-256 `c7a7a2d30b4bee43518cdb46f79df8a67348e941adcce32fd3c546023c041f42`。这证明测试能识别无 SQL 的额外业务 callback，不把该变体计作产品失败。
+
+### 共享 status header 收口与最终回归
+
+`11e4954` 仅撤回 `apps/api/src/modules/v2/v2.controller.ts` 的共享 `commandStatus` 无条件 `x-request-id` 写入；`cache-control`、`content-location`、retry header、local Tasks FAILED 投影、formal/v1 行为保持。`tasks-conflict-send.test.ts` 先断言 controller 不写该共享 header，再由测试 reply harness 显式注入已有 Fastify request-id 管线的 header 后运行生产 validator，未新增拦截器或共享 header 机制。
+
+本次提交前的 Node `22.22.3`/npm `11.6.2` 前台结果：
+
+```text
+targeted conflict/replay/reference/filter: 4 files / 31 tests PASS
+npm run test:unit: 52 files / 303 tests PASS
+npm run test:contract: 15 files / 141 tests PASS
+npm run typecheck:node: PASS
+npm run build:node: PASS
+npm run lint: PASS (package.json approved single ESLint command, 8192 MB heap)
+git diff --check: PASS
+```
+
+本节仍不声称真实 HTTP/session/CSRF、PostgreSQL/PG16、持久 facts/跨连接防重、audit/outbox、SQL/catalog、DB 并发或 deployment 已验证；没有 `DATABASE_URL`，未探测或创建数据库。候选/formal/v1、142 契约、manifest/PENDING、旧报告/probe、migration、Web、Worker、lockfile 与 runtime 注入文件未进入业务提交。状态仍为 `AUTHOR_VALIDATED_PENDING_INDEPENDENT_REVIEW`，交由 Leader 核验精确提交后安排既定独立后端 Review。
