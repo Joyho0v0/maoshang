@@ -46,3 +46,38 @@ exit=0; 2 files; 47 passed / 0 skipped
 状态：`AUTHOR_READY_FOR_REVIEW`，待 Leader 核验精确 Git 对象后交高级 Web 后端架构师独立代码 Review；作者不自审、不派 QA。
 
 本交付只证明 L-A 的真实 domain + application + 受控只读 reader。真实 Nest/session/CSRF/filter/validator/client、Store/SQL/PG 锁与事务、audit/outbox/持久化事实、migration、并发和生产/API 纵切仍 `NOT VERIFIED`。不将内存 proposal、spy 调用次数或本地 bytes 视为持久化原子性证据；不因本包关闭任何 Task6/API/QA 门禁。
+
+## APP01-R01/R02/R03 最小整改追加
+
+- 整改基线：`d8f8b908ef3fd0a447ececa1ea28528b36034c06`，tree `665bc1acb1217a251e20ffa92b54cfcab41fc83c`，parent `6d34d5eaff2f3e82631cb73ef59ecf842f30565d`；本轮仅修改本 service、本 application test，并追加本账本，未修改 ports/domain/公共错误机制/契约/依赖。
+- 资源：`/media/dongli911/Software2/ZhuYunhao/delivery-app-correction-01a23f47-d06b-79ce-8a39-0d35cde7e3dd`。创建前核父目录 uid=1000、device=2065、非 symlink、可用 444666200064 bytes；资源根原 absent，创建为 0700，tmp/npm/XDG/Vite/test/coverage/build/deps/evidence 全部位于该根；Node `v22.22.3`、npm `11.6.2`，fresh `npm ci --no-audit --no-fund` exit 0 / 285 packages。`DATABASE_URL` 与 `NODE_OPTIONS` 均为空；无 HTTP、PG、browser、migration、部署或 PR 操作。
+- R01：reader 快照先按 organization 隐藏跨组织目标 404，再将同组织但 `snapshot.id !== context.deliveryId` 归为 `INTERNAL_ERROR/500`；两 prepare 均单次 load、未进入 `fromSnapshot`/domain mutation，回归核 reader snapshot bytes 不变。原 hidden 404 控制保留。
+- R02：complete 的 `INVALID_ACTUAL_AT` producer 增加已有 typed `meta.kind='VALIDATION'`，并对完整 `{kind, violations}` 精确比较；400、VALIDATION_FAILED、原 message 与 start 的内部非法时间 500 保持。未修改 projector/DTO/validator。
+- R03：reader catch 仅原样传播 `DomainProblemError`，未知普通 `Error` 仍转换为不泄漏原 message 的 `INTERNAL_ERROR/500`；start/complete 分别核同一 classified error、meta、load=1、domain=0、输入 bytes 不变，并保留普通异常对照。
+
+### 本轮 RED → GREEN
+
+在未修 `d8f8b908` service 上先运行新增正确 oracle：
+
+```text
+/home/dongli911/.nvm/versions/node/v22.22.3/bin/node node_modules/vitest/vitest.mjs run tests/unit/operations/delivery-application.test.ts --maxWorkers=1 --no-file-parallelism --reporter=verbose
+exit=1; 1 file; 26 passed / 5 failed / 0 skipped
+```
+
+五个目标失败为两个 same-org wrong-id 预期 500、complete typed VALIDATION meta 缺 kind、两个已分类 reader error 应保留 404；日志未将编译、装配、权限准备或任意 500计为产品 RED。stdout SHA-256 `3654852d4b0b072fa78724f25eb0000266caeedefffca993031362f21a2b5e9f`，stderr SHA-256 `e0135f62913f608d660a44387626afd3953a4a53b43b4a1fcef05c10962a3484`。
+
+修复后最终风险匹配回归：
+
+```text
+/home/dongli911/.nvm/versions/node/v22.22.3/bin/node node_modules/vitest/vitest.mjs run tests/unit/operations/delivery-application.test.ts tests/unit/operations/delivery.test.ts --maxWorkers=1 --no-file-parallelism --reporter=verbose
+exit=0; 2 files; 52 passed / 0 skipped (30 application + 22 domain)
+```
+
+最终 stdout SHA-256 `012ddab21851be74594546d79d3f2d52c886e93612829dde59d6d459f4b3fe37`，stderr SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。application 定向最终目标均 GREEN；中途一次 `30 passed/1 failed` 仅是旧 hidden wrong-id case 未随 oracle 拆分，已删除该重复错误行后重跑，非生产缺陷。
+
+### 本轮工程证据与边界
+
+- `npm run typecheck:node`：最终 exit 0；stdout SHA-256 `6238b2db3a69c14a5543ca478cd17ecfac715517edcd275d4495a4f00eadc442`，stderr SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。首次 exit 2 是新增测试对 readonly id 的准备错误，已修复并重跑。
+- `npm run build:node`：exit 0，dist 映射到本 run build；stdout SHA-256 `83f075b10ca4b049f6222c517decd72ce9a2540acd20aa07b944aa36f8f6dda6`，stderr SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。
+- ESLint 原配置对 `delivery.service.ts` 与 `delivery-application.test.ts`、`--max-warnings=0`：exit 0；stdout/stderr 均为 SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。`git diff --check` 通过；账本前 48 行原字节保留。
+- 状态仍为 `AUTHOR_READY_FOR_REVIEW`，待 Leader 核验 exact Git 对象后交高级 Web 后端架构师独立第二次累计 Review。L-B/L-C 真实 Nest/session/CSRF/filter/validator/client、Store/SQL/PG、持久事务/audit/outbox、migration、并发与生产/API 纵切仍 `NOT VERIFIED`；作者不自审、不派 QA，不宣称三项已关闭。

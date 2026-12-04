@@ -67,7 +67,8 @@ export class DeliveryApplicationService {
     let snapshot: DeliverySnapshot | undefined;
     try {
       snapshot = await this.reader.load(principal.organizationId, context.deliveryId);
-    } catch {
+    } catch (error) {
+      if (error instanceof DomainProblemError) throw error;
       throw internalError();
     }
     if (snapshot === undefined) {
@@ -76,9 +77,10 @@ export class DeliveryApplicationService {
     if (snapshot === null || typeof snapshot !== 'object' || typeof snapshot.organizationId !== 'string' || typeof snapshot.id !== 'string') {
       throw internalError();
     }
-    if (snapshot.organizationId !== principal.organizationId || snapshot.id !== context.deliveryId) {
+    if (snapshot.organizationId !== principal.organizationId) {
       throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     }
+    if (snapshot.id !== context.deliveryId) throw internalError();
 
     const resource = {
       organizationId: snapshot.organizationId,
@@ -119,6 +121,7 @@ export class DeliveryApplicationService {
     }
     if (operationId === 'completeDeliveryMilestoneV2' && error.code === 'INVALID_ACTUAL_AT') {
       return new DomainProblemError('VALIDATION_FAILED', 400, {
+        kind: 'VALIDATION',
         violations: [{ field: 'actualAt', code: 'INVALID_ACTUAL_AT', message: 'actualAt must be a valid timestamp.' }],
       });
     }

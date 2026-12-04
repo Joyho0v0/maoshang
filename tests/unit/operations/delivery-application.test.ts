@@ -3,6 +3,7 @@ import {
   Delivery,
   type DeliverySnapshot,
 } from '../../../apps/api/src/modules/operations/delivery/domain/delivery.js';
+import { DomainProblemError } from '../../../apps/api/src/common/http/domain-error.js';
 import type { AuthorizationPrincipal, DataScopeGrant } from '../../../apps/api/src/modules/identity/domain/authz.js';
 import { DeliveryApplicationService } from '../../../apps/api/src/modules/operations/delivery/application/delivery.service.js';
 import type { DeliverySnapshotReader } from '../../../apps/api/src/modules/operations/delivery/application/delivery.ports.js';
@@ -229,7 +230,6 @@ describe('Delivery application preparation DLV-APP-01', () => {
     ['group outside scope', snapshot(), principal('delivery.progress', { resourceType: 'DELIVERY', scopeType: 'GROUP_SET', groupIds: ['66666666-6666-4666-8666-666666666666'] })],
     ['unassigned OWN target', snapshot({ ownerUserId: null }), principal()],
     ['cross organization target', snapshot({ organizationId: '66666666-6666-4666-8666-666666666666' }), principal()],
-    ['wrong target id', snapshot({ id: '66666666-6666-4666-8666-666666666666' }), principal()],
   ])('hides %s after at most one read', async (_name, target, targetPrincipal) => {
     const reader = readerFor(target);
     const service = new DeliveryApplicationService(reader);
@@ -240,6 +240,28 @@ describe('Delivery application preparation DLV-APP-01', () => {
     expect(error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
     expect(reader.load).toHaveBeenCalledTimes(1);
     expect(domainStart).toHaveBeenCalledTimes(0);
+  });
+
+  it.each(['start', 'complete'] as const)('returns internal error for a same-org reader target mismatch during %s', async (operation) => {
+    const input = snapshot({
+      ...(operation === 'complete' ? { status: 'IN_PROGRESS', version: 2 } : {}),
+      id: '66666666-6666-4666-8666-666666666666',
+    });
+    const before = structuredClone(input);
+    const reader = readerFor(input);
+    const service = new DeliveryApplicationService(reader);
+    const domainStart = vi.spyOn(Delivery.prototype, 'start');
+    const domainComplete = vi.spyOn(Delivery.prototype, 'completeMilestone');
+
+    const error = await thrown(() => operation === 'start'
+      ? service.prepareStart(context(), { actualAt: '2026-12-04T01:00:00.000Z' })
+      : service.prepareCompleteMilestone(context({ expectedVersion: 2 }), 'SHIPPED', { actualAt: '2026-12-04T02:00:00.000Z' }));
+
+    expect(error).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+    expect(reader.load).toHaveBeenCalledTimes(1);
+    expect(domainStart).toHaveBeenCalledTimes(0);
+    expect(domainComplete).toHaveBeenCalledTimes(0);
+    expect(input).toEqual(before);
   });
 
   it('requires authentication and fails closed for a bad reader', async () => {
@@ -254,6 +276,53 @@ describe('Delivery application preparation DLV-APP-01', () => {
     const failingService = new DeliveryApplicationService(failingReader);
     const internal = await thrown(() => failingService.prepareStart(context(), { actualAt: '2026-12-04T01:00:00.000Z' }));
     expect(internal).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+    expect((internal as Error).message).not.toContain('reader unavailable');
+  });
+
+  it.each(['start', 'complete'] as const)('preserves a classified reader error during %s', async (operation) => {
+    const input = snapshot(operation === 'complete' ? { status: 'IN_PROGRESS', version: 2 } : {});
+    const before = structuredClone(input);
+    const meta = { kind: 'RESOURCE', resourceType: 'DELIVERY', resourceId: deliveryId };
+    const classified = new DomainProblemError('RESOURCE_NOT_FOUND', 404, meta);
+    const reader = { load: vi.fn(async () => { throw classified; }) };
+    const service = new DeliveryApplicationService(reader);
+    const domainStart = vi.spyOn(Delivery.prototype, 'start');
+    const domainComplete = vi.spyOn(Delivery.prototype, 'completeMilestone');
+
+    const error = await thrown(() => operation === 'start'
+      ? service.prepareStart(context(), { actualAt: '2026-12-04T01:00:00.000Z' })
+      : service.prepareCompleteMilestone(context({ expectedVersion: 2 }), 'SHIPPED', { actualAt: '2026-12-04T02:00:00.000Z' }));
+
+    expect(error).toBe(classified);
+    expect(error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+    expect((error as DomainProblemError).meta).toEqual(meta);
+    expect(reader.load).toHaveBeenCalledTimes(1);
+    expect(domainStart).toHaveBeenCalledTimes(0);
+    expect(domainComplete).toHaveBeenCalledTimes(0);
+    expect(input).toEqual(before);
+  });
+
+  it.each(['start', 'complete'] as const)('sanitizes an unclassified reader error during %s', async (operation) => {
+    const input = snapshot(operation === 'complete' ? { status: 'IN_PROGRESS', version: 2 } : {});
+    const before = structuredClone(input);
+    const raw = new Error('reader secret detail');
+    const reader = { load: vi.fn(async () => { throw raw; }) };
+    const service = new DeliveryApplicationService(reader);
+    const domainStart = vi.spyOn(Delivery.prototype, 'start');
+    const domainComplete = vi.spyOn(Delivery.prototype, 'completeMilestone');
+
+    const error = await thrown(() => operation === 'start'
+      ? service.prepareStart(context(), { actualAt: '2026-12-04T01:00:00.000Z' })
+      : service.prepareCompleteMilestone(context({ expectedVersion: 2 }), 'SHIPPED', { actualAt: '2026-12-04T02:00:00.000Z' }));
+
+    expect(error).toBeInstanceOf(DomainProblemError);
+    expect(error).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+    expect(error).not.toBe(raw);
+    expect((error as Error).message).not.toContain(raw.message);
+    expect(reader.load).toHaveBeenCalledTimes(1);
+    expect(domainStart).toHaveBeenCalledTimes(0);
+    expect(domainComplete).toHaveBeenCalledTimes(0);
+    expect(input).toEqual(before);
   });
 
   it('maps malformed visible snapshots and invalid internal versions to 500', async () => {
@@ -315,7 +384,10 @@ describe('Delivery application preparation DLV-APP-01', () => {
     expect(validation).toMatchObject({
       code: 'VALIDATION_FAILED',
       status: 400,
-      meta: { violations: [{ field: 'actualAt', code: 'INVALID_ACTUAL_AT' }] },
+    });
+    expect((validation as DomainProblemError).meta).toEqual({
+      kind: 'VALIDATION',
+      violations: [{ field: 'actualAt', code: 'INVALID_ACTUAL_AT', message: 'actualAt must be a valid timestamp.' }],
     });
 
     const startService = new DeliveryApplicationService(readerFor(snapshot()));
