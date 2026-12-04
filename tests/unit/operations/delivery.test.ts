@@ -43,12 +43,29 @@ function snapshot(overrides: Partial<DeliverySnapshot> = {}): DeliverySnapshot {
 }
 
 function domainError(action: () => unknown, code: string): void {
-  expect(action).toThrowError(DeliveryDomainError);
+  let caught: unknown;
   try {
     action();
   } catch (error) {
-    expect(error).toMatchObject({ code });
+    caught = error;
   }
+  expect(caught).toBeInstanceOf(DeliveryDomainError);
+  expect(caught).toMatchObject({ code });
+}
+
+function domainErrorOracle(action: () => unknown, code: string): { calls: number; accepted: boolean } {
+  let calls = 0;
+  let accepted = false;
+  try {
+    domainError(() => {
+      calls += 1;
+      return action();
+    }, code);
+    accepted = true;
+  } catch {
+    accepted = false;
+  }
+  return { calls, accepted };
 }
 
 describe('Delivery domain DLV-DOM-01', () => {
@@ -189,4 +206,74 @@ describe('Delivery domain DLV-DOM-01', () => {
       expect(delivery.snapshot()).toEqual(before);
     }
   });
+
+  it('rejects an IN_PROGRESS snapshot after RECEIVED without mutating input bytes', () => {
+    const delivery = Delivery.fromSnapshot(snapshot());
+    delivery.start({ actualAt: '2026-12-04T01:00:00.000Z' });
+    delivery.completeMilestone('SHIPPED', { actualAt: '2026-12-04T02:00:00.000Z' });
+    delivery.completeMilestone('ARRIVED_PORT', { actualAt: '2026-12-04T03:00:00.000Z' });
+    delivery.completeMilestone('RECEIVED', { actualAt: '2026-12-04T04:00:00.000Z' });
+
+    const invalid = delivery.snapshot() as unknown as MutableSnapshot;
+    invalid.status = 'IN_PROGRESS';
+    const before = structuredClone(invalid);
+
+    domainError(() => Delivery.fromSnapshot(invalid as unknown as DeliverySnapshot), 'INVALID_SNAPSHOT');
+    expect(invalid).toEqual(before);
+  });
+
+  it('accepts generated event snapshots', () => {
+    const delivery = Delivery.fromSnapshot(snapshot());
+    delivery.start({ actualAt: '2026-12-04T01:00:00.000Z' });
+    const valid = delivery.snapshot();
+    expect(Delivery.fromSnapshot(valid).snapshot()).toEqual(valid);
+  });
+
+  it.each([
+    ['foreign event deliveryId', 'INVALID_SNAPSHOT', (candidate: MutableSnapshot) => { candidate.events[0]!.deliveryId = 'other-delivery'; }],
+    ['future event version', 'INVALID_SNAPSHOT', (candidate: MutableSnapshot) => { candidate.events[0]!.version = candidate.version + 1; }],
+    ['unknown event type', 'INVALID_SNAPSHOT', (candidate: MutableSnapshot) => { candidate.events[0]!.type = 'BOGUS'; }],
+    ['missing event actualAt', 'INCOMPLETE_INPUT', (candidate: MutableSnapshot) => { Reflect.deleteProperty(candidate.events[0]!, 'actualAt'); }],
+    ['null event', 'INCOMPLETE_INPUT', (candidate: MutableSnapshot) => { candidate.events[0] = null; }],
+  ] as const)('rejects malformed generated event: %s', (_name, expectedCode, mutate) => {
+    const delivery = Delivery.fromSnapshot(snapshot());
+    delivery.start({ actualAt: '2026-12-04T01:00:00.000Z' });
+    const candidate = structuredClone(delivery.snapshot()) as unknown as MutableSnapshot;
+    mutate(candidate);
+    const before = structuredClone(candidate);
+
+    domainError(() => Delivery.fromSnapshot(candidate as unknown as DeliverySnapshot), expectedCode);
+    expect(candidate).toEqual(before);
+  });
+
+  it.each([
+    ['ownerUserId', (candidate: MutableSnapshot) => { Reflect.deleteProperty(candidate, 'ownerUserId'); }],
+    ['ownerGroupId', (candidate: MutableSnapshot) => { Reflect.deleteProperty(candidate, 'ownerGroupId'); }],
+    ['plannedAt', (candidate: MutableSnapshot) => { Reflect.deleteProperty(candidate.milestones[1]!, 'plannedAt'); }],
+    ['location', (candidate: MutableSnapshot) => { Reflect.deleteProperty(candidate.milestones[1]!, 'location'); }],
+    ['note', (candidate: MutableSnapshot) => { Reflect.deleteProperty(candidate.milestones[1]!, 'note'); }],
+  ] as const)('rejects snapshot missing nullable field: %s', (_name, change) => {
+    const candidate = structuredClone(snapshot()) as unknown as MutableSnapshot;
+    change(candidate);
+    const before = structuredClone(candidate);
+
+    domainError(() => Delivery.fromSnapshot(candidate as unknown as DeliverySnapshot), 'INCOMPLETE_INPUT');
+    expect(candidate).toEqual(before);
+  });
+
+  it('domainError invokes each action once and rejects wrong-code or success controls', () => {
+    expect(domainErrorOracle(() => { throw new DeliveryDomainError('MISSING_FOB_SOURCE'); }, 'MISSING_FOB_SOURCE'))
+      .toEqual({ calls: 1, accepted: true });
+    expect(domainErrorOracle(() => { throw new DeliveryDomainError('INVALID_STATE'); }, 'MISSING_FOB_SOURCE'))
+      .toEqual({ calls: 1, accepted: false });
+    expect(domainErrorOracle(() => undefined, 'MISSING_FOB_SOURCE'))
+      .toEqual({ calls: 1, accepted: false });
+  });
 });
+
+type MutableSnapshot = {
+  version: number;
+  events: Array<Record<string, unknown> | null>;
+  milestones: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+};

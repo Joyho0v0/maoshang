@@ -154,14 +154,19 @@ export class Delivery {
 }
 
 const ORDERED_MILESTONES: readonly DeliveryMilestoneCode[] = ['FOB_COMPLETED', 'SHIPPED', 'ARRIVED_PORT', 'RECEIVED'];
+const DELIVERY_EVENT_TYPES: readonly DeliveryEvent['type'][] = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'];
+const DELIVERY_STATUSES: readonly DeliveryStatus[] = ['PLANNED', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED', 'CANCELLED'];
 
 function validateSnapshot(snapshot: DeliverySnapshot): void {
   if (snapshot === null || typeof snapshot !== 'object') throw new DeliveryDomainError('INCOMPLETE_INPUT');
   for (const field of ['id', 'organizationId', 'orderId'] as const) {
     if (typeof snapshot[field] !== 'string' || snapshot[field].trim() === '') throw new DeliveryDomainError('INCOMPLETE_INPUT');
   }
+  if (!hasOwn(snapshot, 'ownerUserId') || !nullableString(snapshot, 'ownerUserId') || !hasOwn(snapshot, 'ownerGroupId') || !nullableString(snapshot, 'ownerGroupId')) {
+    throw new DeliveryDomainError('INCOMPLETE_INPUT');
+  }
   if (!Number.isInteger(snapshot.version) || snapshot.version < 1) throw new DeliveryDomainError('INVALID_SNAPSHOT');
-  if (!['PLANNED', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED', 'CANCELLED'].includes(snapshot.status)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+  if (!DELIVERY_STATUSES.includes(snapshot.status)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
   if (!Array.isArray(snapshot.milestones) || snapshot.milestones.length !== ORDERED_MILESTONES.length) throw new DeliveryDomainError('INCOMPLETE_INPUT');
   if (!Array.isArray(snapshot.exceptions) || !Array.isArray(snapshot.events)) throw new DeliveryDomainError('INCOMPLETE_INPUT');
   if (snapshot.fob === null || typeof snapshot.fob !== 'object' || snapshot.fob.status !== 'COMPLETED' || !nonEmpty(snapshot.fob.sourceId) || !validDate(snapshot.fob.completedAt)) {
@@ -172,6 +177,12 @@ function validateSnapshot(snapshot: DeliverySnapshot): void {
     if (milestone === null || typeof milestone !== 'object' || milestone.code !== ORDERED_MILESTONES[index] || milestone.sequence !== index + 1) {
       throw new DeliveryDomainError('INVALID_MILESTONE_ORDER');
     }
+    if (!hasOwn(milestone, 'plannedAt') || !nullableString(milestone, 'plannedAt')
+      || !hasOwn(milestone, 'actualAt') || !nullableString(milestone, 'actualAt')
+      || !hasOwn(milestone, 'location') || !nullableString(milestone, 'location')
+      || !hasOwn(milestone, 'note') || !nullableString(milestone, 'note')) {
+      throw new DeliveryDomainError('INCOMPLETE_INPUT');
+    }
     if (milestone.status !== 'PENDING' && milestone.status !== 'COMPLETED') throw new DeliveryDomainError('INVALID_SNAPSHOT');
     if (milestone.status === 'PENDING' && milestone.actualAt !== null) throw new DeliveryDomainError('INVALID_SNAPSHOT');
     if (milestone.status === 'COMPLETED' && !validDate(milestone.actualAt)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
@@ -181,8 +192,10 @@ function validateSnapshot(snapshot: DeliverySnapshot): void {
   if (snapshot.milestones.slice(0, lastCompletedIndex + 1).some((milestone) => milestone.status !== 'COMPLETED')) throw new DeliveryDomainError('INVALID_SNAPSHOT');
   if (snapshot.currentMilestone !== ORDERED_MILESTONES[lastCompletedIndex]) throw new DeliveryDomainError('INVALID_SNAPSHOT');
   if (snapshot.status === 'PLANNED' && lastCompletedIndex !== 0) throw new DeliveryDomainError('INVALID_SNAPSHOT');
-  if (snapshot.status === 'COMPLETED' && (lastCompletedIndex !== ORDERED_MILESTONES.length - 1 || snapshot.currentMilestone !== 'RECEIVED')) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+  if (lastCompletedIndex === ORDERED_MILESTONES.length - 1 && snapshot.status !== 'COMPLETED') throw new DeliveryDomainError('INVALID_SNAPSHOT');
+  if (snapshot.status === 'COMPLETED' && snapshot.currentMilestone !== 'RECEIVED') throw new DeliveryDomainError('INVALID_SNAPSHOT');
   validateExceptions(snapshot.exceptions);
+  validateEvents(snapshot.events, snapshot);
 }
 
 function validateExceptions(exceptions: readonly DeliveryExceptionSnapshot[]): void {
@@ -205,6 +218,35 @@ function assertNoBlockingException(snapshot: DeliverySnapshot): void {
 
 function assertActualAt(actualAt: string | undefined): asserts actualAt is string {
   if (!nonEmpty(actualAt) || !validDate(actualAt)) throw new DeliveryDomainError('INVALID_ACTUAL_AT');
+}
+
+function validateEvents(events: readonly DeliveryEvent[], snapshot: DeliverySnapshot): void {
+  for (const event of events) {
+    if (event === null || typeof event !== 'object') throw new DeliveryDomainError('INCOMPLETE_INPUT');
+    for (const field of ['type', 'deliveryId', 'status', 'milestone', 'actualAt', 'version'] as const) {
+      if (!hasOwn(event, field)) throw new DeliveryDomainError('INCOMPLETE_INPUT');
+    }
+    if (!DELIVERY_EVENT_TYPES.includes(event.type) || event.deliveryId !== snapshot.id || !nonEmpty(event.deliveryId)) {
+      throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    }
+    if (!DELIVERY_STATUSES.includes(event.status)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    if (event.milestone !== null && !ORDERED_MILESTONES.includes(event.milestone)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    if (event.type === 'DELIVERY_STARTED' && event.milestone !== null) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    if (event.type === 'DELIVERY_MILESTONE_COMPLETED' && event.milestone === null) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    if (!Number.isInteger(event.version) || event.version < 1 || event.version > snapshot.version) {
+      throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    }
+    if (!validDate(event.actualAt)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+  }
+}
+
+function hasOwn(value: object, field: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, field);
+}
+
+function nullableString(value: object, field: string): boolean {
+  const fieldValue = (value as Record<string, unknown>)[field];
+  return fieldValue === null || typeof fieldValue === 'string';
 }
 
 function validDate(value: string | null): value is string {

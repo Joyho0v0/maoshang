@@ -57,3 +57,34 @@ npm exec -- vitest run tests/unit/operations/delivery.test.ts --reporter=verbose
 本轮没有真实 HTTP/session/CSRF、PostgreSQL/SQL、migration/catalog、持久化 Store、并发连接、生产部署或浏览器验证；也没有宣称 API 已完成。未执行内容保持 NOT VERIFIED，需后续在明确授权的集成环境由相应角色验证。
 
 当前交付状态：`AUTHOR_READY_FOR_REVIEW`，等待 Leader 核验后由独立后端 Reviewer 评审；作者不自审、不派 Reviewer/QA，不把领域自测结果当作独立验收。
+
+## R01–R03 首次 Review 后整改追加（2026-12-04）
+
+本节只追加本轮整改证据，保留上文首次交付的 59 行历史事实不改写。整改基线为 `6a768b1865fbefd18ca51121b8867b72ac31677d`（tree `946dd6519ad7e7a14795a72e91f92727bfc4e1ff`，parent `4808b76730c3aad55976f56f5231e4c82a793377`），本 run 为 `01a23eb4-034a-7ea4-8efb-9bcafa26a128`，分支仍为 `agent/web/joyho-40-1c3ef0adc935`。资源根为 `/media/dongli911/Software2/dlv-correction-01a23eb4-034a-7ea4-8efb-9bcafa26a128`，权限 `0700`、设备 `2065`，创建时可用 `448044527616` bytes；tmp/npm/XDG/test/coverage/build/evidence 均绑定其子目录。未设置 `DATABASE_URL`/`NODE_OPTIONS`，没有启动 HTTP、PG、browser、migration 或部署。
+
+### 目标 RED
+
+先只改 `tests/unit/operations/delivery.test.ts`，保留未修生产源。使用 Node `v22.22.3`、npm `11.6.2` 的前台命令：
+
+```text
+node_modules/.bin/vitest run tests/unit/operations/delivery.test.ts --reporter=verbose
+```
+
+真实目标 RED 为 exit 1、1 file、22 tests：11 failed / 11 passed。失败精确为 R01 一个矛盾 `IN_PROGRESS + RECEIVED/all completed` 恢复、R02 五个 event（foreign delivery、future version、unknown type、缺 actualAt、null event）和五个缺 nullable 字段反例。stdout SHA-256 为 `8092488590dd3c22b658a36123221c1dfec11604672314f8aa53b1f8c41aa708`，stderr SHA-256 为 `6875f2291c7b2d8f8348801b46965f6e5f162a95ee5ee43d228e0594c765f818`。R03 的新增 helper controls 同时暴露原 helper 的错误识别边界；本轮没有把 module-not-found、编译错误、统一占位错误或 Reviewer 历史输出当作 RED。
+
+### 最小实现与 GREEN
+
+- R01 在既有 `validateSnapshot` 中闭合“无 PENDING 时必须为 COMPLETED”的状态约束；不自动修正 status、时间、events 或输入 bytes，不新增 reopen/correct。
+- R02 对 `ownerUserId`、`ownerGroupId` 及 milestone 的 `plannedAt`、`actualAt`、`location`、`note` 执行显式 own-property 与 `string|null` 校验；对已提供 event 校验必需字段、closed type/status/milestone shape、本 Delivery 身份、`1 <= event.version <= snapshot.version` 和有效 actualAt。缺字段/null 条目返回既有 `INCOMPLETE_INPUT`，foreign/future/unknown/非法边界返回既有 `INVALID_SNAPSHOT`；不要求 history 数量等于 version，不引入 wire DTO 或持久化协议。
+- R03 将 `domainError` helper 改为同一次 action 调用中同时核 `DeliveryDomainError` 类型与 code；无抛错显式失败，并加入正确错误、wrong-code、成功返回三个控制。旧 false-green 的 calls=2/accepted=true 不再成立，修后控制为 calls=1/accepted=false。
+
+修后同一 focused command 在隔离 Node22 环境 exit 0，1 file、22 tests passed、0 skip；最终 stdout SHA-256 为 `9afb5dc5a6df1f5bf0fc977cb8e45cd31f656177cb53067ac1af7976614dcb82`。其中包含首次交付原 9 个控制、R01 正控制/反例、R02 10 个独立单因子反例及合法生成 event/nullable 正控制、R03 helper controls；失败前后的输入快照均逐项保持。
+
+### 工程门禁
+
+- `npm run typecheck:node`：Node22，exit 0；stdout SHA `6238b2db3a69c14a5543ca478cd17ecfac715517edcd275d4495a4f00eadc442`。
+- 两个允许文件的 ESLint `--max-warnings=0`：Node22，exit 0；stdout 为空，SHA `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。
+- `npm run build:node` 等价 Node22 `tsc -p tsconfig.build.json`：exit 0；stdout 为空，SHA `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。`dist/` 仅为本 run 生成物，已删除。
+- `git diff --check`：通过。
+
+本轮仍未验证真实 API、Store、SQL、HTTP/session/CSRF、PG、持久化并发、migration、部署或浏览器；这些边界继续标记 `NOT VERIFIED`。作者状态最多为 `AUTHOR_READY_FOR_REVIEW`，R01/P1 与 R02/R03 未由作者或 Leader 自签关闭，等待 Leader 核验后安排独立第二次领域 Review。
