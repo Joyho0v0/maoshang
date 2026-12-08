@@ -14,8 +14,8 @@ const MILESTONE_CODES = ['FOB_COMPLETED', 'SHIPPED', 'ARRIVED_PORT', 'RECEIVED']
 const EVENT_TYPES = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'] as const;
 const DELIVERY_STATUSES = ['PLANNED', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED', 'CANCELLED'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const DATABASE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
-const JSON_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/;
+const DATABASE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})Z$/;
+const JSON_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/;
 const SAFE_VERSION_MAX = 9007199254740990n;
 
 type Row = QueryResultRow;
@@ -320,8 +320,9 @@ function nonEmptyString(value: unknown): string {
 }
 
 function nullableString(value: unknown): string | null {
-  if (value === null) return null;
-  return stringValue(value);
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string') throw internalError();
+  return value;
 }
 
 function integer(value: unknown): number {
@@ -358,7 +359,9 @@ function databaseTime(value: unknown): string | null {
 }
 
 function validDatabaseTime(value: unknown): value is string {
-  if (typeof value !== 'string' || !DATABASE_TIME.test(value)) throw internalError();
+  if (typeof value !== 'string') throw internalError();
+  const match = DATABASE_TIME.exec(value);
+  if (match === null || !validCalendarDateTime(match[1], match[2], match[3], match[4], match[5], match[6])) throw internalError();
   if (!Number.isFinite(Date.parse(value))) throw internalError();
   return true;
 }
@@ -367,9 +370,10 @@ function jsonTime(value: unknown): string {
   if (typeof value !== 'string') throw internalError();
   const match = JSON_TIME.exec(value);
   if (match === null) throw internalError();
-  const fraction = match[2] ?? '';
+  if (!validCalendarDateTime(match[1], match[2], match[3], match[4], match[5], match[6])) throw internalError();
+  const fraction = match[7] ?? '';
   if (fraction.length > 6 && /[1-9]/.test(fraction.slice(6))) throw internalError();
-  const offset = match[3];
+  const offset = match[8];
   if (offset === undefined) throw internalError();
   if (offset !== 'Z') {
     const hours = Number(offset.slice(1, 3));
@@ -383,10 +387,25 @@ function jsonTime(value: unknown): string {
 function timestampMicros(value: string): bigint {
   const match = JSON_TIME.exec(value);
   if (match === null) throw internalError();
+  jsonTime(value);
   const epochMilliseconds = Date.parse(value);
   if (!Number.isFinite(epochMilliseconds)) throw internalError();
-  const fraction = (match[2] ?? '').padEnd(6, '0').slice(0, 6);
+  const fraction = (match[7] ?? '').padEnd(6, '0').slice(0, 6);
   return BigInt(Math.floor(epochMilliseconds / 1000)) * 1_000_000n + BigInt(fraction);
+}
+
+function validCalendarDateTime(yearText: string | undefined, monthText: string | undefined, dayText: string | undefined, hourText: string | undefined, minuteText: string | undefined, secondText: string | undefined): boolean {
+  if (yearText === undefined || monthText === undefined || dayText === undefined || hourText === undefined || minuteText === undefined || secondText === undefined) return false;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  if (!Number.isInteger(year) || year < 1 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false;
+  const leap = year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return day >= 1 && day <= (daysInMonth ?? 0);
 }
 
 function internalError(): DomainProblemError {
