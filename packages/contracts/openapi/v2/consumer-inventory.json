@@ -1,0 +1,33 @@
+{
+  "readOnly": true,
+  "candidateVersion": "2.1.1-review",
+  "affectedFiles": [
+    "apps/web/src/core/session-runtime.ts:372",
+    "apps/web/src/core/types.ts:101",
+    "apps/web/src/core/security.ts:58",
+    "apps/web/src/core/domain-api.ts:165",
+    "apps/web/src/core/contract-adapter.ts:173"
+  ],
+  "nonexistentPaths": [
+    "apps/web/src/pending-command.ts",
+    "apps/web/src/api/href-allowlist.ts",
+    "apps/web/src/query/cache-keys.ts",
+    "apps/web/src/files/bridge.ts"
+  ],
+  "switchPoints": {
+    "sessionRuntime": "apps/web/src/core/session-runtime.ts:372 currently consumes the v1 command-status href; v2 requires apiVersion and versioned href allowlist",
+    "pendingCommand": "apps/web/src/core/types.ts:101 PendingCommand has no apiVersion/statusHref field; v2 recovery needs versioned status and operation identity",
+    "hrefAllowlist": "apps/web/src/core/security.ts:58 is the existing href boundary; v2 inventory/payment resource and command-status paths must be added during runtime promotion",
+    "queryCache": "apps/web/src/core/domain-api.ts:165 is the current cache-key call site; no dedicated versioned query/cache-key module exists",
+    "filesBridge": "No corresponding Files bridge implementation exists in apps/web/src; payment proof remains Files-owned and must be wired during runtime promotion"
+  },
+  "implementationStatus": "artifact-only erratum; FE-IMP-04 and runtime route activation are not started",
+  "contractImpact": {
+    "operationId": "createPaymentV2",
+    "path": "/api/v2/payments",
+    "addedErrorResponse": 404,
+    "responseSchema": "Problem404Mutation",
+    "consumerAction": "handle as an indistinguishable terminal RESOURCE_NOT_FOUND; do not inspect resource identity or detail",
+    "implementationStatus": "no apps/web change in candidate"
+  }
+}
