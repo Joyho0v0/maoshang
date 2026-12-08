@@ -7,6 +7,7 @@ export type DocumentStatus = 'DRAFT' | 'REVIEW_PENDING' | 'APPROVED' | 'FINALIZE
 export type DocumentRelationType = 'REFERENCES' | 'SUPERSEDES' | 'DERIVED_FROM';
 export type DocumentRenderStatus = 'NOT_REQUESTED' | 'QUEUED' | 'RENDERING' | 'SUCCEEDED' | 'FAILED';
 export type DocumentReviewOutcome = 'APPROVED' | 'REJECTED';
+export type DocumentReviewAction = 'SUBMITTED' | 'APPROVED' | 'REJECTED';
 
 export type DocumentErrorCode =
   | 'INVALID_ID'
@@ -67,8 +68,20 @@ export interface DocumentVersion {
   readonly snapshotHash: string | null;
   readonly render: DocumentRender;
   readonly reviewOutcome: DocumentReviewOutcome | null;
+  readonly submittedAt: string | null;
+  readonly submittedBy: UUID | null;
+  readonly reviewedAt: string | null;
+  readonly reviewedBy: UUID | null;
   readonly createdAt: string;
   readonly createdBy: UUID;
+}
+
+export interface DocumentReviewHistoryEntry {
+  readonly action: DocumentReviewAction;
+  readonly versionId: UUID;
+  readonly versionNo: number;
+  readonly actorId: UUID;
+  readonly occurredAt: string;
 }
 
 export interface DocumentRelation {
@@ -96,8 +109,16 @@ export interface DocumentMetadata {
   readonly render: DocumentRender;
   readonly relations: readonly DocumentRelation[];
   readonly versions: readonly DocumentVersion[];
+  readonly relationGraphComplete: true;
+  readonly reviewHistory: readonly DocumentReviewHistoryEntry[];
+  readonly lastSubmittedVersionNo: number | null;
+  readonly lastSubmittedVersionId: UUID | null;
+  readonly lastSubmittedBy: UUID | null;
+  readonly lastSubmittedAt: string | null;
   readonly lastReviewedVersionNo: number | null;
   readonly lastReviewedVersionId: UUID | null;
+  readonly lastReviewedBy: UUID | null;
+  readonly lastReviewedAt: string | null;
   readonly version: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -190,8 +211,8 @@ export function createDocumentMetadata(input: CreateDocumentMetadataInput): Docu
   assertUuid(input.orderId);
   assertUuid(input.versionId);
   assertUuid(input.createdBy);
-  assertOptionalUuid(input.ownerUserId);
-  assertOptionalUuid(input.businessGroupId);
+  const ownerUserId = readNullableUuidInput(input, 'ownerUserId');
+  const businessGroupId = readNullableUuidInput(input, 'businessGroupId');
   const title = validateTitle(input.title);
   validateTimestamp(input.createdAt);
 
@@ -206,6 +227,10 @@ export function createDocumentMetadata(input: CreateDocumentMetadataInput): Docu
     snapshotHash: null,
     render,
     reviewOutcome: null,
+    submittedAt: null,
+    submittedBy: null,
+    reviewedAt: null,
+    reviewedBy: null,
     createdAt: input.createdAt,
     createdBy: input.createdBy,
   };
@@ -217,16 +242,24 @@ export function createDocumentMetadata(input: CreateDocumentMetadataInput): Docu
     type: documentType,
     status: 'DRAFT',
     title,
-    ownerUserId: input.ownerUserId ?? null,
-    businessGroupId: input.businessGroupId ?? null,
+    ownerUserId,
+    businessGroupId,
     number: null,
     currentVersionId: version.id,
     currentVersion: version,
     render,
     relations: [],
     versions: [version],
+    relationGraphComplete: true,
+    reviewHistory: [],
+    lastSubmittedVersionNo: null,
+    lastSubmittedVersionId: null,
+    lastSubmittedBy: null,
+    lastSubmittedAt: null,
     lastReviewedVersionNo: null,
     lastReviewedVersionId: null,
+    lastReviewedBy: null,
+    lastReviewedAt: null,
     version: 1,
     createdAt: input.createdAt,
     updatedAt: input.createdAt,
@@ -246,12 +279,11 @@ export function assertDocumentMetadata(value: unknown): DocumentMetadata {
   assertUuid(value.currentVersionId);
   assertUuid(value.createdBy);
   assertUuid(value.updatedBy);
-  if (Object.prototype.hasOwnProperty.call(value, 'ownerUserId') === false
-    || Object.prototype.hasOwnProperty.call(value, 'businessGroupId') === false) {
-    throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
+  const ownerUserId = readRequiredNullableUuid(value, 'ownerUserId');
+  const businessGroupId = readRequiredNullableUuid(value, 'businessGroupId');
+  if (value.relationGraphComplete !== true) {
+    throw new DocumentInvariantError('RELATION_GRAPH_INCOMPLETE', 'RELATION');
   }
-  const ownerUserId = normalizeOptionalUuid(value.ownerUserId);
-  const businessGroupId = normalizeOptionalUuid(value.businessGroupId);
   const status = assertStatus(value.status);
   const title = validateTitle(value.title);
   const number = value.number === null ? null : validateDocumentNumber(value.number);
@@ -273,9 +305,19 @@ export function assertDocumentMetadata(value: unknown): DocumentMetadata {
     versionIds.add(candidate.id);
     versionNumbers.add(candidate.versionNo);
   }
+  const sortedVersions = [...versions].sort((left, right) => left.versionNo - right.versionNo);
+  const latestVersion = sortedVersions.at(-1);
+  if (latestVersion === undefined) throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
+  for (const [index, candidate] of sortedVersions.entries()) {
+    if (candidate.versionNo !== index + 1) throw new DocumentInvariantError('VERSION_NOT_NEWER', 'INTEGRITY');
+  }
   const currentVersion = versions.find((candidate) => candidate.id === value.currentVersionId);
   if (currentVersion === undefined) throw new DocumentInvariantError('VERSION_NOT_FOUND', 'INTEGRITY');
+  if (currentVersion.versionNo !== latestVersion.versionNo) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
   if (currentVersion.status !== status) throw new DocumentInvariantError('INVALID_STATUS', 'INTEGRITY');
+  if (currentVersion.title !== title) throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
   if (isRecord(value.currentVersion) === false || value.currentVersion.id !== currentVersion.id) {
     throw new DocumentInvariantError('VERSION_NOT_FOUND', 'INTEGRITY');
   }
@@ -287,28 +329,18 @@ export function assertDocumentMetadata(value: unknown): DocumentMetadata {
   if (JSON.stringify(render) !== JSON.stringify(currentVersion.render)) {
     throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
   }
-  const lastReviewedVersionNo = value.lastReviewedVersionNo === null
-    ? null
-    : normalizeDocumentVersionNumber(value.lastReviewedVersionNo);
-  const lastReviewedVersionId = value.lastReviewedVersionId === null
-    ? null
-    : assertAndReturnUuid(value.lastReviewedVersionId);
-  if ((lastReviewedVersionNo === null) !== (lastReviewedVersionId === null)) {
-    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
-  }
-  if (lastReviewedVersionNo !== null) {
-    const reviewedVersion = versions.find((candidate) => candidate.versionNo === lastReviewedVersionNo && candidate.id === lastReviewedVersionId);
-    if (reviewedVersion === undefined || reviewedVersion.reviewOutcome !== 'REJECTED') {
-      throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
-    }
-  }
+  for (const candidate of versions) assertVersionReviewState(candidate);
+  const reviewHistory = assertReviewHistory(value.reviewHistory, versions);
+  assertReviewHistoryMatchesVersions(reviewHistory, versions);
+  const submittedMarker = readReviewMarker(value, 'lastSubmitted', versions, reviewHistory, 'SUBMITTED');
+  const reviewedMarker = readReviewMarker(value, 'lastReviewed', versions, reviewHistory, 'REVIEWED');
 
   const relationInput = value.relations;
   if (Array.isArray(relationInput) === false || relationInput.length > MAX_DOCUMENT_RELATIONS) {
     throw new DocumentInvariantError('RELATION_LIMIT_EXCEEDED', 'RELATION');
   }
   const relations = relationInput.map((relation) => assertDocumentRelation(relation, documentId, documentOrganizationId));
-  validateDocumentRelationGraph(relations, { complete: value.relationGraphComplete !== false });
+  validateDocumentRelationGraph(relations, { complete: true });
 
   return {
     id: value.id,
@@ -326,8 +358,16 @@ export function assertDocumentMetadata(value: unknown): DocumentMetadata {
     render,
     relations,
     versions,
-    lastReviewedVersionNo,
-    lastReviewedVersionId,
+    relationGraphComplete: true,
+    reviewHistory,
+    lastSubmittedVersionNo: submittedMarker.versionNo,
+    lastSubmittedVersionId: submittedMarker.versionId,
+    lastSubmittedBy: submittedMarker.actorId,
+    lastSubmittedAt: submittedMarker.occurredAt,
+    lastReviewedVersionNo: reviewedMarker.versionNo,
+    lastReviewedVersionId: reviewedMarker.versionId,
+    lastReviewedBy: reviewedMarker.actorId,
+    lastReviewedAt: reviewedMarker.occurredAt,
     version,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
@@ -351,8 +391,9 @@ export function updateDocumentDraft(document: DocumentMetadata, changes: UpdateD
   }
   if (Object.keys(changes).length === 0) throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
   const title = changes.title === undefined ? current.title : validateTitle(changes.title);
-  const ownerUserId = changes.ownerUserId === undefined ? current.ownerUserId : changes.ownerUserId;
-  assertOptionalUuid(ownerUserId);
+  const ownerUserId = Object.prototype.hasOwnProperty.call(changes, 'ownerUserId')
+    ? readNullableUuidInput(changes, 'ownerUserId')
+    : current.ownerUserId;
   const version: DocumentVersion = { ...current.currentVersion, title };
   return {
     ...current,
@@ -381,7 +422,7 @@ export function createDocumentVersion(document: DocumentMetadata, input: CreateD
   const versionNo = normalizeDocumentVersionNumber(input.versionNo);
   if (current.versions.some((candidate) => candidate.id === input.id)) throw new DocumentInvariantError('VERSION_DUPLICATE', 'INTEGRITY');
   const maxVersionNo = Math.max(...current.versions.map((candidate) => candidate.versionNo));
-  if (versionNo <= maxVersionNo) throw new DocumentInvariantError('VERSION_NOT_NEWER', 'STATE_CONFLICT');
+  if (versionNo !== maxVersionNo + 1) throw new DocumentInvariantError('VERSION_NOT_NEWER', 'STATE_CONFLICT');
   if (current.lastReviewedVersionNo !== null && versionNo <= current.lastReviewedVersionNo) {
     throw new DocumentInvariantError('VERSION_NOT_NEWER', 'STATE_CONFLICT');
   }
@@ -397,6 +438,10 @@ export function createDocumentVersion(document: DocumentMetadata, input: CreateD
     snapshotHash: input.snapshotHash === undefined || input.snapshotHash === null ? null : validateSnapshotHash(input.snapshotHash),
     render,
     reviewOutcome: null,
+    submittedAt: null,
+    submittedBy: null,
+    reviewedAt: null,
+    reviewedBy: null,
     createdAt: input.createdAt,
     createdBy: input.createdBy,
   };
@@ -431,8 +476,11 @@ export function addDocumentRelation(document: DocumentMetadata, input: AddDocume
     toDocumentId: input.relatedDocumentId,
     relationType: input.relationType,
   };
-  const graph = input.existingRelations === undefined ? [...current.relations, relation] : [...input.existingRelations, relation];
-  validateDocumentRelationGraph(graph, { complete: input.relationGraphComplete !== false });
+  if (input.relationGraphComplete !== true || Array.isArray(input.existingRelations) === false) {
+    throw new DocumentInvariantError('RELATION_GRAPH_INCOMPLETE', 'RELATION');
+  }
+  const graph = [...input.existingRelations, relation];
+  validateDocumentRelationGraph(graph, { complete: true });
   return { ...current, relations: [...current.relations, relation], version: current.version + 1 };
 }
 
@@ -463,7 +511,7 @@ export function validateDocumentRelationGraph(
   relations: readonly DocumentRelation[],
   options: { readonly complete?: boolean } = {},
 ): readonly DocumentRelation[] {
-  if (options.complete === false) throw new DocumentInvariantError('RELATION_GRAPH_INCOMPLETE', 'RELATION');
+  if (options.complete !== true) throw new DocumentInvariantError('RELATION_GRAPH_INCOMPLETE', 'RELATION');
   if (Array.isArray(relations) === false || relations.length > MAX_DOCUMENT_RELATIONS) {
     throw new DocumentInvariantError('RELATION_LIMIT_EXCEEDED', 'RELATION');
   }
@@ -518,12 +566,17 @@ export function assertDocumentRender(value: unknown): DocumentRender {
   if (isRecord(value) === false || isDocumentRenderStatus(value.status) === false) {
     throw new DocumentInvariantError('INVALID_RENDER_STATUS', 'VALIDATION');
   }
+  if (!Object.prototype.hasOwnProperty.call(value, 'fileId')
+    || !Object.prototype.hasOwnProperty.call(value, 'failureCode')
+    || value.fileId === undefined
+    || value.failureCode === undefined) {
+    throw new DocumentInvariantError('INVALID_RENDER_STATUS', 'VALIDATION');
+  }
   if (typeof value.attemptNo !== 'number' || Number.isSafeInteger(value.attemptNo) === false || value.attemptNo < 0) {
     throw new DocumentInvariantError('INVALID_RENDER_STATUS', 'VALIDATION');
   }
-  const fileId = normalizeOptionalUuid(value.fileId);
+  const fileId = value.fileId === null ? null : assertAndReturnUuid(value.fileId);
   const failureCode = value.failureCode;
-  assertOptionalUuid(fileId);
   if (failureCode !== null && (typeof failureCode !== 'string' || failureCode.trim().length === 0)) {
     throw new DocumentInvariantError('INVALID_RENDER_STATUS', 'VALIDATION');
   }
@@ -556,6 +609,10 @@ export function assertDocumentVersion(value: unknown): DocumentVersion {
   const snapshotHash = value.snapshotHash === null ? null : validateSnapshotHash(value.snapshotHash);
   const render = assertDocumentRender(value.render);
   const reviewOutcome = value.reviewOutcome === null ? null : assertReviewOutcome(value.reviewOutcome);
+  const submittedAt = readRequiredNullableTimestamp(value, 'submittedAt');
+  const submittedBy = readRequiredNullableUuid(value, 'submittedBy');
+  const reviewedAt = readRequiredNullableTimestamp(value, 'reviewedAt');
+  const reviewedBy = readRequiredNullableUuid(value, 'reviewedBy');
   if (typeof value.createdAt !== 'string' || value.createdAt.trim().length === 0) throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
   assertUuid(value.createdBy);
   return {
@@ -568,6 +625,10 @@ export function assertDocumentVersion(value: unknown): DocumentVersion {
     snapshotHash,
     render,
     reviewOutcome,
+    submittedAt,
+    submittedBy,
+    reviewedAt,
+    reviewedBy,
     createdAt: value.createdAt,
     createdBy: value.createdBy,
   };
@@ -593,6 +654,125 @@ function assertReviewOutcome(value: unknown): DocumentReviewOutcome {
   return value;
 }
 
+function assertVersionReviewState(version: DocumentVersion): void {
+  const submittedPairComplete = (version.submittedAt === null) === (version.submittedBy === null);
+  const reviewedPairComplete = (version.reviewedAt === null) === (version.reviewedBy === null);
+  if (!submittedPairComplete || !reviewedPairComplete) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  if (version.reviewOutcome === null && version.reviewedAt !== null) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  if (version.reviewOutcome !== null && (version.submittedAt === null || version.reviewedAt === null)) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  if (version.status === 'DRAFT' && version.reviewOutcome === 'APPROVED') {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  if (version.status === 'REVIEW_PENDING' && (version.reviewOutcome !== null || version.submittedAt === null || version.reviewedAt !== null)) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  if ((version.status === 'APPROVED' || version.status === 'FINALIZED' || version.status === 'ISSUED')
+    && (version.reviewOutcome !== 'APPROVED' || version.submittedAt === null || version.reviewedAt === null)) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+}
+
+function assertReviewHistory(value: unknown, versions: readonly DocumentVersion[]): readonly DocumentReviewHistoryEntry[] {
+  if (Array.isArray(value) === false) throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
+  const versionById = new Map(versions.map((version) => [version.id, version]));
+  return value.map((candidate) => {
+    if (isRecord(candidate) === false) throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    if (candidate.action !== 'SUBMITTED' && candidate.action !== 'APPROVED' && candidate.action !== 'REJECTED') {
+      throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    }
+    const versionId = assertAndReturnUuid(candidate.versionId);
+    const version = versionById.get(versionId);
+    const versionNo = normalizeDocumentVersionNumber(candidate.versionNo);
+    if (version === undefined || version.versionNo !== versionNo) {
+      throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    }
+    const actorId = assertAndReturnUuid(candidate.actorId);
+    validateTimestamp(candidate.occurredAt);
+    return {
+      action: candidate.action,
+      versionId,
+      versionNo,
+      actorId,
+      occurredAt: candidate.occurredAt,
+    };
+  });
+}
+
+function assertReviewHistoryMatchesVersions(
+  history: readonly DocumentReviewHistoryEntry[],
+  versions: readonly DocumentVersion[],
+): void {
+  const eventsByVersion = new Map<string, DocumentReviewHistoryEntry[]>();
+  for (const event of history) {
+    const events = eventsByVersion.get(event.versionId) ?? [];
+    if (events.some((candidate) => candidate.action === event.action
+      || (event.action !== 'SUBMITTED' && candidate.action !== 'SUBMITTED'))) {
+      throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    }
+    events.push(event);
+    eventsByVersion.set(event.versionId, events);
+  }
+  for (const version of versions) {
+    const events = eventsByVersion.get(version.id) ?? [];
+    const submitted = events.find((event) => event.action === 'SUBMITTED');
+    const reviewed = events.find((event) => event.action === 'APPROVED' || event.action === 'REJECTED');
+    if (version.submittedBy === null) {
+      if (submitted !== undefined) throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    } else if (submitted === undefined
+      || submitted.actorId !== version.submittedBy
+      || submitted.occurredAt !== version.submittedAt) {
+      throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    }
+    if (version.reviewedBy === null) {
+      if (reviewed !== undefined) throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    } else if (reviewed === undefined
+      || reviewed.action !== version.reviewOutcome
+      || reviewed.actorId !== version.reviewedBy
+      || reviewed.occurredAt !== version.reviewedAt) {
+      throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    }
+    if (reviewed !== undefined && (submitted === undefined || history.indexOf(submitted) > history.indexOf(reviewed))) {
+      throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    }
+  }
+}
+
+function readReviewMarker(
+  value: Record<string, unknown>,
+  prefix: 'lastSubmitted' | 'lastReviewed',
+  versions: readonly DocumentVersion[],
+  history: readonly DocumentReviewHistoryEntry[],
+  kind: 'SUBMITTED' | 'REVIEWED',
+): { readonly versionNo: number | null; readonly versionId: UUID | null; readonly actorId: UUID | null; readonly occurredAt: string | null } {
+  const versionNo = readRequiredNullableVersion(value, `${prefix}VersionNo`);
+  const versionId = readRequiredNullableUuid(value, `${prefix}VersionId`);
+  const actorId = readRequiredNullableUuid(value, `${prefix}By`);
+  const occurredAt = readRequiredNullableTimestamp(value, `${prefix}At`);
+  const values = [versionNo, versionId, actorId, occurredAt];
+  if (values.some((candidate) => candidate === null) && values.some((candidate) => candidate !== null)) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  const events = history.filter((event) => kind === 'SUBMITTED' ? event.action === 'SUBMITTED' : event.action !== 'SUBMITTED');
+  const latest = events.at(-1);
+  if (latest === undefined) {
+    if (values.some((candidate) => candidate !== null)) throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+    return { versionNo: null, versionId: null, actorId: null, occurredAt: null };
+  }
+  if (versionNo !== latest.versionNo || versionId !== latest.versionId || actorId !== latest.actorId || occurredAt !== latest.occurredAt) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  if (versions.every((version) => version.id !== versionId || version.versionNo !== versionNo)) {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  return { versionNo, versionId, actorId, occurredAt };
+}
+
 function validateTitle(value: unknown): string {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > DOCUMENT_TITLE_MAX_LENGTH) {
     throw new DocumentInvariantError('INVALID_TITLE', 'VALIDATION');
@@ -616,14 +796,41 @@ function validateTimestamp(value: unknown): asserts value is string {
   if (typeof value !== 'string' || value.trim().length === 0) throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
 }
 
-function assertOptionalUuid(value: unknown): void {
-  if (value !== undefined && value !== null) assertUuid(value);
+function readNullableUuidInput(record: object, key: string): UUID | null {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor === undefined) return null;
+  if (descriptor.value === null) return null;
+  if (descriptor.value === undefined) throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
+  assertUuid(descriptor.value);
+  return descriptor.value;
 }
 
-function normalizeOptionalUuid(value: unknown): UUID | null {
-  if (value === undefined || value === null) return null;
-  assertUuid(value);
-  return value;
+function readRequiredNullableUuid(record: object, key: string): UUID | null {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor === undefined || descriptor.value === undefined) {
+    throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
+  }
+  if (descriptor.value === null) return null;
+  assertUuid(descriptor.value);
+  return descriptor.value;
+}
+
+function readRequiredNullableVersion(record: object, key: string): number | null {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor === undefined || descriptor.value === undefined) {
+    throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
+  }
+  return descriptor.value === null ? null : normalizeDocumentVersionNumber(descriptor.value);
+}
+
+function readRequiredNullableTimestamp(record: object, key: string): string | null {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor === undefined || descriptor.value === undefined) {
+    throw new DocumentInvariantError('REQUIRED_FIELD', 'VALIDATION');
+  }
+  if (descriptor.value === null) return null;
+  validateTimestamp(descriptor.value);
+  return descriptor.value;
 }
 
 function assertAndReturnUuid(value: unknown): UUID {

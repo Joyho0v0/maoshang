@@ -3,6 +3,7 @@ import {
   assertDocumentRender,
   assertUuid,
   type DocumentMetadata,
+  type DocumentReviewAction,
   type DocumentRenderStatus,
   type DocumentStatus,
   type DocumentVersion,
@@ -75,19 +76,36 @@ export function transitionDocument(
         || (current.lastReviewedVersionNo !== null && current.currentVersion.versionNo <= current.lastReviewedVersionNo)) {
         throw new DocumentInvariantError('REVIEWED_VERSION_REQUIRES_NEW_VERSION', 'STATE_CONFLICT');
       }
-      return replaceCurrentVersion(current, { status: 'REVIEW_PENDING' }, actorId, occurredAt, 'REVIEW_PENDING');
+      return replaceCurrentVersion(
+        current,
+        { status: 'REVIEW_PENDING', submittedAt: occurredAt, submittedBy: actorId },
+        actorId,
+        occurredAt,
+        'REVIEW_PENDING',
+        { lastSubmittedVersionNo: current.currentVersion.versionNo, lastSubmittedVersionId: current.currentVersion.id, lastSubmittedBy: actorId, lastSubmittedAt: occurredAt },
+        { action: 'SUBMITTED' },
+      );
     case 'APPROVE':
       requireStatus(current, 'REVIEW_PENDING');
-      return replaceCurrentVersion(current, { status: 'APPROVED', reviewOutcome: 'APPROVED' }, actorId, occurredAt, 'APPROVED');
+      return replaceCurrentVersion(
+        current,
+        { status: 'APPROVED', reviewOutcome: 'APPROVED', reviewedAt: occurredAt, reviewedBy: actorId },
+        actorId,
+        occurredAt,
+        'APPROVED',
+        { lastReviewedVersionNo: current.currentVersion.versionNo, lastReviewedVersionId: current.currentVersion.id, lastReviewedBy: actorId, lastReviewedAt: occurredAt },
+        { action: 'APPROVED' },
+      );
     case 'REJECT':
       requireStatus(current, 'REVIEW_PENDING');
       return replaceCurrentVersion(
         current,
-        { status: 'DRAFT', reviewOutcome: 'REJECTED' },
+        { status: 'DRAFT', reviewOutcome: 'REJECTED', reviewedAt: occurredAt, reviewedBy: actorId },
         actorId,
         occurredAt,
         'DRAFT',
-        { lastReviewedVersionNo: current.currentVersion.versionNo, lastReviewedVersionId: current.currentVersion.id },
+        { lastReviewedVersionNo: current.currentVersion.versionNo, lastReviewedVersionId: current.currentVersion.id, lastReviewedBy: actorId, lastReviewedAt: occurredAt },
+        { action: 'REJECTED' },
       );
     case 'FINALIZE':
       requireStatus(current, 'APPROVED');
@@ -138,6 +156,12 @@ export function getDocumentStateProjection(document: DocumentMetadata): Document
   const current = assertDocumentMetadata(document);
   switch (current.status) {
     case 'DRAFT':
+      if (current.currentVersion.reviewOutcome === 'REJECTED') {
+        return {
+          capabilities: ['document.createVersion', 'document.void'],
+          allowedTransitions: [descriptor('VOID', 'VOIDED', REASON_REQUIRED)],
+        };
+      }
       return {
         capabilities: ['document.update', 'document.createVersion', 'document.submit', 'document.void'],
         allowedTransitions: [
@@ -218,11 +242,12 @@ export function voidDocument(document: DocumentMetadata, options: DocumentTransi
 
 function replaceCurrentVersion(
   document: DocumentMetadata,
-  patch: Partial<Pick<DocumentVersion, 'status' | 'reviewOutcome'>>,
+  patch: Partial<Pick<DocumentVersion, 'status' | 'reviewOutcome' | 'submittedAt' | 'submittedBy' | 'reviewedAt' | 'reviewedBy'>>,
   actorId: string,
   occurredAt: string,
   status: DocumentStatus,
-  extra: Partial<Pick<DocumentMetadata, 'lastReviewedVersionNo' | 'lastReviewedVersionId'>> = {},
+  extra: Partial<Pick<DocumentMetadata, 'lastSubmittedVersionNo' | 'lastSubmittedVersionId' | 'lastSubmittedBy' | 'lastSubmittedAt' | 'lastReviewedVersionNo' | 'lastReviewedVersionId' | 'lastReviewedBy' | 'lastReviewedAt'>> = {},
+  reviewEvent?: { readonly action: DocumentReviewAction },
 ): DocumentMetadata {
   const version: DocumentVersion = { ...document.currentVersion, ...patch };
   return {
@@ -231,8 +256,21 @@ function replaceCurrentVersion(
     currentVersion: version,
     render: { ...version.render },
     versions: document.versions.map((candidate) => candidate.id === version.id ? version : { ...candidate, render: { ...candidate.render } }),
+    reviewHistory: reviewEvent === undefined ? document.reviewHistory : [...document.reviewHistory, {
+      action: reviewEvent.action,
+      versionId: version.id,
+      versionNo: version.versionNo,
+      actorId,
+      occurredAt,
+    }],
+    lastSubmittedVersionNo: extra.lastSubmittedVersionNo === undefined ? document.lastSubmittedVersionNo : extra.lastSubmittedVersionNo,
+    lastSubmittedVersionId: extra.lastSubmittedVersionId === undefined ? document.lastSubmittedVersionId : extra.lastSubmittedVersionId,
+    lastSubmittedBy: extra.lastSubmittedBy === undefined ? document.lastSubmittedBy : extra.lastSubmittedBy,
+    lastSubmittedAt: extra.lastSubmittedAt === undefined ? document.lastSubmittedAt : extra.lastSubmittedAt,
     lastReviewedVersionNo: extra.lastReviewedVersionNo === undefined ? document.lastReviewedVersionNo : extra.lastReviewedVersionNo,
     lastReviewedVersionId: extra.lastReviewedVersionId === undefined ? document.lastReviewedVersionId : extra.lastReviewedVersionId,
+    lastReviewedBy: extra.lastReviewedBy === undefined ? document.lastReviewedBy : extra.lastReviewedBy,
+    lastReviewedAt: extra.lastReviewedAt === undefined ? document.lastReviewedAt : extra.lastReviewedAt,
     updatedAt: occurredAt,
     updatedBy: actorId,
     version: document.version + 1,

@@ -1,4 +1,11 @@
-import type { DocumentRelation, DocumentRender, DocumentStatus, DocumentType, UUID } from '../domain/document.js';
+import type {
+  DocumentRelation,
+  DocumentRender,
+  DocumentReviewAction,
+  DocumentStatus,
+  DocumentType,
+  UUID,
+} from '../domain/document.js';
 
 export type Version = string;
 export type SourceKind = 'ORDER' | 'CUSTOMER' | 'CATALOG' | 'RECEIVABLES' | 'DELIVERY' | 'DOCUMENT' | 'CONFIGURATION' | 'FILE';
@@ -35,6 +42,14 @@ export interface SourceStamp {
 
 export type DocumentRenderSnapshot = DocumentRender;
 
+export interface DocumentReviewHistorySnapshot {
+  readonly action: DocumentReviewAction;
+  readonly versionId: UUID;
+  readonly versionNo: number;
+  readonly actorId: UUID;
+  readonly occurredAt: string;
+}
+
 export interface DocumentVersionSnapshot {
   readonly organizationId: UUID;
   readonly documentId: UUID;
@@ -48,6 +63,10 @@ export interface DocumentVersionSnapshot {
   readonly content: Readonly<Record<string, unknown>> | null;
   readonly contentHash: string | null;
   readonly reviewOutcome: 'APPROVED' | 'REJECTED' | null;
+  readonly submittedAt: string | null;
+  readonly submittedBy: UUID | null;
+  readonly reviewedAt: string | null;
+  readonly reviewedBy: UUID | null;
   readonly render: DocumentRenderSnapshot;
   readonly createdAt: string;
   readonly createdBy: UUID;
@@ -72,6 +91,16 @@ export interface DocumentMetadataSnapshot {
   readonly currentVersion: DocumentVersionSnapshot;
   readonly render: DocumentRenderSnapshot;
   readonly relations: readonly DocumentRelation[];
+  readonly relationGraphComplete: true;
+  readonly reviewHistory: readonly DocumentReviewHistorySnapshot[];
+  readonly lastSubmittedVersionNo: number | null;
+  readonly lastSubmittedVersionId: UUID | null;
+  readonly lastSubmittedBy: UUID | null;
+  readonly lastSubmittedAt: string | null;
+  readonly lastReviewedVersionNo: number | null;
+  readonly lastReviewedVersionId: UUID | null;
+  readonly lastReviewedBy: UUID | null;
+  readonly lastReviewedAt: string | null;
 }
 
 export interface DocumentRelationCheckSnapshot {
@@ -98,6 +127,11 @@ export interface DocumentMetadataReader {
     input: { readonly documentId: UUID; readonly versionId: UUID },
     view: ReadView,
   ): Promise<ReadResult<DocumentVersionSnapshot>>;
+  loadReviewHistory(
+    context: ReadContext,
+    input: { readonly documentId: UUID },
+    view: ReadView,
+  ): Promise<ReadResult<readonly DocumentReviewHistorySnapshot[]>>;
 }
 
 export interface DocumentRelationReader {

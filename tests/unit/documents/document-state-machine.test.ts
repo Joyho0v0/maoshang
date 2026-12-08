@@ -54,6 +54,43 @@ describe('document state machine', () => {
     expect(() => transitionDocument(document, { action: 'SUBMIT' })).toThrow(/REVIEWED_VERSION_REQUIRES_NEW_VERSION/);
   });
 
+  it('keeps the rejected original read-only in the projection', () => {
+    let document = transitionDocument(createFixture(), { action: 'SUBMIT' });
+    document = transitionDocument(document, { action: 'REJECT', reason: 'Missing tax information' });
+
+    const projection = getDocumentStateProjection(document);
+    expect(projection.capabilities).toEqual(['document.createVersion', 'document.void']);
+    expect(projection.allowedTransitions).toEqual([
+      { action: 'VOID', targetStatus: 'VOIDED', requirements: { reason: true, note: false } },
+    ]);
+  });
+
+  it.each(['QT', 'PI', 'SC', 'CI'] as const)('accepts the closed document type %s', (documentType) => {
+    expect(createDocumentMetadata({
+      id: documentId,
+      organizationId,
+      orderId,
+      documentType,
+      title: 'Typed fixture',
+      ownerUserId: actorId,
+      businessGroupId: null,
+      versionId: firstVersionId,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      createdBy: actorId,
+    }).documentType).toBe(documentType);
+  });
+
+  it('classifies terminal transitions and render failures without mutating the input', () => {
+    const document = createFixture();
+    const failed = updateDocumentRender(document, { status: 'FAILED', attemptNo: 1, failureCode: 'TIMEOUT' });
+    expect(failed.render.status).toBe('FAILED');
+    expect(document.render.status).toBe('NOT_REQUESTED');
+    expect(() => transitionDocument(failed, { action: 'APPROVE' })).toThrow(/INVALID_STATUS/);
+    const voided = transitionDocument(failed, { action: 'VOID', reason: 'Cancelled' });
+    expect(voided.status).toBe('VOIDED');
+    expect(() => transitionDocument(voided, { action: 'VOID', reason: 'Repeated' })).toThrow(/INVALID_STATUS/);
+  });
+
   it('projects only state-valid transitions and capabilities', () => {
     const projection = getDocumentStateProjection(createFixture());
 
