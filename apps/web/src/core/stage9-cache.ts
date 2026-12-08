@@ -96,6 +96,7 @@ export interface Stage9FilesCancelResult {
 export interface Stage9FilesPort {
   registerPanel(input: Stage9FilesPanelRegistration): Stage9FilesPanelHandle;
   cancelPanels(input: Stage9FilesCancelInput): Stage9FilesCancelResult;
+  takeCleanupErrors(): readonly string[];
   dispose(): void;
 }
 
@@ -138,33 +139,50 @@ export function stage9QueryKey(family: EffectFamily, context: Stage9QueryContext
 }
 
 export function createStage9FilesPort(options: Stage9FilesPortOptions): Stage9FilesPort {
+  type CleanupSource = 'epoch' | 'stale-register' | 'handle-dispose' | 'port-dispose' | 'cancel';
+
   interface RegisteredPanel {
     readonly input: Stage9FilesPanelRegistration;
     invalidated: boolean;
   }
 
   const panels = new Map<string, RegisteredPanel>();
+  const cleanupErrors: string[] = [];
+  let disposed = false;
 
-  const invalidate = (panelId: string, entry: RegisteredPanel, errors?: string[]): void => {
+  const recordCleanupError = (
+    source: CleanupSource,
+    operation: 'clear-intent' | 'abort' | 'unsubscribe',
+    panelId: string,
+    error: unknown,
+    output?: string[],
+  ): void => {
+    const errorKind = error instanceof Error ? error.name : typeof error;
+    const diagnostic = `${source}:${operation}:${panelId}:${errorKind}`;
+    cleanupErrors.push(diagnostic);
+    output?.push(diagnostic);
+  };
+
+  const invalidate = (panelId: string, entry: RegisteredPanel, source: CleanupSource, errors?: string[]): void => {
     if (entry.invalidated) return;
     entry.invalidated = true;
     if (panels.get(panelId) === entry) panels.delete(panelId);
     try {
       entry.input.clearIntent();
     } catch (error) {
-      errors?.push(`clear-intent:${panelId}:${error instanceof Error ? error.message : String(error)}`);
+      recordCleanupError(source, 'clear-intent', panelId, error, errors);
     }
     try {
       entry.input.controller.abort();
     } catch (error) {
-      errors?.push(`abort:${panelId}:${error instanceof Error ? error.message : String(error)}`);
+      recordCleanupError(source, 'abort', panelId, error, errors);
     }
   };
 
   const unsubscribeEpoch = options.subscribeEpoch(() => {
     const liveEpoch = options.getCurrentEpoch();
     for (const [panelId, entry] of panels) {
-      if (entry.input.epoch !== liveEpoch) invalidate(panelId, entry);
+      if (entry.input.epoch !== liveEpoch) invalidate(panelId, entry, 'epoch');
     }
   });
 
@@ -172,11 +190,11 @@ export function createStage9FilesPort(options: Stage9FilesPortOptions): Stage9Fi
     registerPanel(input) {
       const entry: RegisteredPanel = { input, invalidated: false };
       if (input.epoch !== options.getCurrentEpoch()) {
-        invalidate(input.panelId, entry);
+        invalidate(input.panelId, entry, 'stale-register');
         return {
           signal: input.controller.signal,
           isCurrent: () => false,
-          dispose: () => invalidate(input.panelId, entry),
+          dispose: () => invalidate(input.panelId, entry, 'handle-dispose'),
         };
       }
       panels.set(input.panelId, entry);
@@ -186,7 +204,7 @@ export function createStage9FilesPort(options: Stage9FilesPortOptions): Stage9Fi
           && !entry.invalidated
           && !input.controller.signal.aborted
           && input.epoch === options.getCurrentEpoch(),
-        dispose: () => invalidate(input.panelId, entry),
+        dispose: () => invalidate(input.panelId, entry, 'handle-dispose'),
       };
     },
     cancelPanels(input) {
@@ -197,13 +215,22 @@ export function createStage9FilesPort(options: Stage9FilesPortOptions): Stage9Fi
         if (panel.domain !== input.domain || panel.epoch !== input.epoch || panel.scopeFingerprint !== input.scopeFingerprint || panel.authzVersion !== input.authzVersion) continue;
         if (input.resourceId !== undefined && panel.resource.resourceId !== input.resourceId) continue;
         cancelledPanels += 1;
-        invalidate(panelId, entry, errors);
+        invalidate(panelId, entry, 'cancel', errors);
       }
       return { cancelledPanels, errors };
     },
+    takeCleanupErrors() {
+      return cleanupErrors.splice(0);
+    },
     dispose() {
-      unsubscribeEpoch();
-      for (const [panelId, entry] of panels) invalidate(panelId, entry);
+      if (disposed) return;
+      disposed = true;
+      try {
+        unsubscribeEpoch();
+      } catch (error) {
+        recordCleanupError('port-dispose', 'unsubscribe', 'epoch-subscription', error);
+      }
+      for (const [panelId, entry] of panels) invalidate(panelId, entry, 'port-dispose');
     },
   };
 }

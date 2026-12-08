@@ -266,6 +266,49 @@ describe('Stage 9 query keys and mutation effects', () => {
     expect(panel.isCurrent()).toBe(false);
   });
 
+  it('exposes one-shot safe cleanup diagnostics for every Files cleanup source', () => {
+    let liveEpoch = 2;
+    let epochListener: ((epoch: number) => void) | undefined;
+    const unsubscribe = vi.fn(() => { throw new Error('unsubscribe contains https://secret.invalid/token'); });
+    const filesPort = createStage9FilesPort({
+      getCurrentEpoch: () => liveEpoch,
+      subscribeEpoch: (listener: (epoch: number) => void) => {
+        epochListener = listener;
+        return unsubscribe;
+      },
+    });
+    const registration = (panelId: string, epoch: number) => {
+      const controller = new AbortController();
+      Object.assign(controller, { abort: () => { throw new Error('abort contains bearer-token'); } });
+      return {
+        panelId, domain: 'tasks' as const, epoch, scopeFingerprint: 'scope-a', authzVersion: 7,
+        resource: { organizationId: 'org-1', resourceType: 'TASK', resourceId: 'task-a', purpose: 'evidence', fileId: 'file-a' },
+        controller, clearIntent: () => { throw new Error('clear contains download-url'); },
+      };
+    };
+
+    filesPort.registerPanel(registration('stale-register', 1));
+    filesPort.registerPanel(registration('handle-dispose', 2)).dispose();
+    filesPort.registerPanel(registration('cancel', 2));
+    const cancelResult = filesPort.cancelPanels({ domain: 'tasks', epoch: 2, scopeFingerprint: 'scope-a', authzVersion: 7 });
+    filesPort.registerPanel(registration('epoch', 2));
+    liveEpoch = 3;
+    epochListener?.(3);
+    filesPort.registerPanel(registration('port-dispose', 3));
+    filesPort.dispose();
+
+    expect(cancelResult.errors.length).toBeGreaterThan(0);
+    const diagnostics = filesPort.takeCleanupErrors();
+    expect(diagnostics.filter((entry) => entry.startsWith('stale-register:'))).toHaveLength(2);
+    expect(diagnostics.filter((entry) => entry.startsWith('handle-dispose:'))).toHaveLength(2);
+    expect(diagnostics.filter((entry) => entry.startsWith('cancel:'))).toHaveLength(2);
+    expect(diagnostics.filter((entry) => entry.startsWith('epoch:'))).toHaveLength(2);
+    expect(diagnostics.filter((entry) => entry.startsWith('port-dispose:'))).toHaveLength(3);
+    expect(diagnostics.join(' ')).not.toMatch(/https:\/\/|bearer-token|download-url/);
+    expect(filesPort.takeCleanupErrors()).toEqual([]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it('drives every catalog operation effect to an actual current-scope QueryClient query', async () => {
     const observedFamilies = new Set<EffectFamily>();
     for (const operation of candidateCatalog.operations.filter((candidate) => candidate.effects !== undefined)) {

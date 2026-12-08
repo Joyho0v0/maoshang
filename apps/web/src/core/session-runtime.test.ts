@@ -842,7 +842,7 @@ describe('SessionRuntime', () => {
     });
     const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
 
-    await expect(runtime.recoverPendingCommand(commandId)).rejects.toMatchObject({ status: 503 });
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toThrow('recovery window has expired');
     expect(request).toHaveBeenCalledTimes(2);
     expect(runtime.pendingCommands.get(commandId)).toMatchObject({
       status: 'failed', state: 'failed-stable', problem: { code: 'RECOVERY_WINDOW_EXPIRED' },

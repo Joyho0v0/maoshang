@@ -539,6 +539,10 @@ export class SessionRuntime {
       if (current?.status === 'succeeded' || (current?.status === 'failed' && current.state === 'failed-stable')) {
         throw error;
       }
+      if (current?.recoveryDeadline !== undefined && this.now() > current.recoveryDeadline) {
+        this.markRecoveryWindowExpired(commandId);
+        throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
+      }
       if (recoveryPhase === 'status-read' || recoveryPhase === 'status-validate') {
         this.pendingCommands.update(commandId, {
           status: 'in-flight',
@@ -577,6 +581,10 @@ export class SessionRuntime {
       }
       if (current.status === 'succeeded' || (current.status === 'failed' && current.state === 'failed-stable')) {
         throw new StaleRecoveryAttemptError();
+      }
+      if (current.recoveryDeadline !== undefined && this.now() > current.recoveryDeadline) {
+        this.markRecoveryWindowExpired(command.id);
+        throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
       }
       this.pendingCommands.update(command.id, {
         status: response.status === 202 ? 'in-flight' : 'succeeded',
@@ -767,6 +775,7 @@ export class SessionRuntime {
     if (this.state.epoch !== stored.sessionEpoch) return false;
     const current = this.pendingCommands.get(commandId);
     if (current === undefined || current.sessionEpoch !== stored.sessionEpoch || current.idempotencyKey !== stored.idempotencyKey || current.operationId !== stored.operationId) return false;
+    if (current.status === 'succeeded' || (current.status === 'failed' && current.state === 'failed-stable')) return false;
     if (current.recoveryAttempts !== undefined && current.recoveryAttempts !== 0) return false;
     return current.recoveryDeadline === undefined || this.now() <= current.recoveryDeadline;
   }
