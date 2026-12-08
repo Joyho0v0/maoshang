@@ -5,8 +5,10 @@ import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi
 import candidateDocument from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json';
 
 import {
+  getStage9CommandStatusOperation,
   getStage9Operation,
   isStage9OperationId,
+  STAGE9_MUTATION_IDS,
   type Stage9OperationId,
 } from './stage9-contract';
 import type { ApiRequest, HttpResponse } from './types';
@@ -38,9 +40,15 @@ export async function requestStage9(
   signal?: AbortSignal,
   baseUrl?: string,
 ): Promise<HttpResponse<unknown>> {
-  if (!isStage9OperationId(request.operationId)) throw new Error(`Unknown Stage 9 candidate operationId: ${request.operationId ?? '(missing)'}`);
+  const commandOperation = getHeader(request.headers, 'X-Command-Operation');
+  const isCandidateCommandStatus = request.operationId === 'getCommandStatusV2'
+    && commandOperation !== undefined
+    && (STAGE9_MUTATION_IDS as readonly string[]).includes(commandOperation);
+  if (!isStage9OperationId(request.operationId) && !isCandidateCommandStatus) {
+    throw new Error(`Unknown Stage 9 candidate operationId: ${request.operationId ?? '(missing)'}`);
+  }
   const operationId = request.operationId as Stage9OperationId;
-  const operation = getStage9Operation(operationId);
+  const operation = isCandidateCommandStatus ? getStage9CommandStatusOperation() : getStage9Operation(operationId);
   const origin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
   const url = new URL(request.href, origin);
   if (url.origin !== origin || !url.pathname.startsWith(`${STAGE9_API_PREFIX}/`)) throw new Error(`Unsafe Stage 9 API href: ${request.href}`);
@@ -116,6 +124,11 @@ function coerceQueryValue(value: string, schema: Readonly<Record<string, unknown
 
 function hasHeader(headers: Readonly<Record<string, string>> | undefined, name: string): boolean {
   return Object.keys(headers ?? {}).some((candidate) => candidate.toLowerCase() === name.toLowerCase());
+}
+
+function getHeader(headers: Readonly<Record<string, string>> | undefined, name: string): string | undefined {
+  const key = Object.keys(headers ?? {}).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : headers?.[key];
 }
 
 function matchPath(template: string, path: string): Record<string, string> | undefined {

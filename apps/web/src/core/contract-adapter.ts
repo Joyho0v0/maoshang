@@ -8,6 +8,7 @@ import {
 import { ApiProblemError, createContractValidator, TransferExecutor, type TransferExecutorOptions } from './web-contract-runtime';
 import type { components } from '../../../../packages/contracts/openapi/generated.js';
 import { frozenOpenApiDocument } from './contract-document';
+import { STAGE9_MUTATION_IDS } from './stage9-contract';
 import type {
   ApiRequest,
   ContractAdapter,
@@ -26,6 +27,13 @@ function isStage9CandidateOperation(operationId: string | undefined): boolean {
   return operationId !== undefined
     && operationId.endsWith('V2')
     && /(Document|Delivery|Task|Workbench|Organization|Grantable)/.test(operationId);
+}
+
+function isStage9CandidateRequest(request: ApiRequest): boolean {
+  if (isStage9CandidateOperation(request.operationId)) return true;
+  if (request.operationId !== 'getCommandStatusV2') return false;
+  const header = Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === 'x-command-operation')?.[1];
+  return header !== undefined && (STAGE9_MUTATION_IDS as readonly string[]).includes(header);
 }
 
 function stage9Mode(): 'fixture' | 'api' | undefined {
@@ -129,7 +137,7 @@ export function createGeneratedContractAdapter(
 
     async request(request: ApiRequest, signal: AbortSignal): Promise<HttpResponse<unknown>> {
       if (request.apiVersion === 'v2') {
-        if (isStage9CandidateOperation(request.operationId)) {
+        if (isStage9CandidateRequest(request)) {
           if (import.meta.env.DEV) {
             const mode = stage9Mode();
             if (mode === 'api') {

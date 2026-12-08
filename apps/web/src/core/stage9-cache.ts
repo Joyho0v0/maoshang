@@ -54,7 +54,10 @@ export function stage9QueryKey(family: EffectFamily, context: Stage9QueryContext
     const identity = Object.fromEntries(Object.entries(normalized).filter(([key]) => key !== 'resourceId'));
     return [namespace.version, namespace.name, suffix, context.resourceId, identity];
   }
-  return [namespace.version, namespace.name, suffix, normalized];
+  const familyIdentity = family === 'source:related' || family === 'tasks:related' ? family : undefined;
+  return familyIdentity === undefined
+    ? [namespace.version, namespace.name, suffix, normalized]
+    : [namespace.version, namespace.name, suffix, familyIdentity, normalized];
 }
 
 function namespaceForFamily(family: EffectFamily): { readonly version: 'v1' | 'v2'; readonly name: string } {

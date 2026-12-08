@@ -77,7 +77,9 @@ export function resolveV2AuthoritativeRequest(href: string): V2AuthoritativeRequ
   const descriptor = AUTHORITATIVE_DESCRIPTORS.find((candidate) => candidate.pattern.test(url.pathname));
   if (descriptor === undefined) throw new Error(`Unsupported v2 authoritative href: ${href}`);
   const match = descriptor.pattern.exec(url.pathname);
-  if (match === null || match[1] === undefined) throw new Error(`Invalid v2 authoritative href: ${href}`);
+  if (match === null || (descriptor.pathParameter !== '' && match[1] === undefined)) {
+    throw new Error(`Invalid v2 authoritative href: ${href}`);
+  }
   const path = url.pathname;
   return {
     apiVersion: 'v2',

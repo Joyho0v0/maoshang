@@ -27,6 +27,7 @@ type CandidateParameter = {
 export type Stage9OperationId = (typeof STAGE9_OPERATION_IDS)[number];
 export type Stage9ReadId = (typeof STAGE9_READ_IDS)[number];
 export type Stage9MutationId = (typeof STAGE9_MUTATION_IDS)[number];
+export type Stage9CommandStatusId = 'getCommandStatusV2';
 
 export const STAGE9_CANDIDATE = {
   candidateVersion: '2.2.0-review',
@@ -98,7 +99,12 @@ export type RequestOf<K extends Stage9OperationId> = Omit<OperationInputMap[K], 
 
 export type ReadInput<K extends Stage9ReadId> = Omit<RequestOf<K>, 'idempotencyKey' | 'etag'>;
 export type ResponseOf<K extends Stage9OperationId> = OperationResponseMap[K];
-export type ResponseDataOf<K extends Stage9OperationId> = ResponseOf<K> extends { readonly data: infer T } ? T : never;
+type ResponseData<T> = T extends { readonly data: infer Data } ? Data : never;
+type ResourceResponseOf<K extends Stage9OperationId> = K extends Stage9MutationId
+  ? Exclude<ResponseOf<K>, { readonly status: 202 }>
+  : ResponseOf<K>;
+export type ResponseDataOf<K extends Stage9OperationId> = ResponseData<ResourceResponseOf<K>>;
+export type ResourceDataOf<K extends Stage9OperationId> = ResponseDataOf<K>;
 
 export interface ResourceResult<T> extends HttpResponse<T> {
   readonly kind: 'resource';
@@ -130,6 +136,12 @@ export function getStage9Operation(operationId: Stage9OperationId): CandidateOpe
   const catalogEntry = candidateCatalog.operations.find((candidate) => candidate.operationId === operationId);
   if (catalogEntry === undefined) throw new Error(`Missing Stage 9 catalog operation: ${operationId}`);
   return { ...operation, permission: catalogEntry.permission };
+}
+
+export function getStage9CommandStatusOperation(): CandidateOperation {
+  const operation = (candidateOperations as unknown as Record<string, CandidateOperation>).getCommandStatusV2;
+  if (operation === undefined) throw new Error('Missing Stage 9 command status operation.');
+  return operation;
 }
 
 export function createStage9Request<K extends Stage9OperationId>(operationId: K, input: RequestOf<K>): ApiRequest {

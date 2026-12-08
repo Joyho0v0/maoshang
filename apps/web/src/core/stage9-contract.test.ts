@@ -7,7 +7,15 @@ import {
   STAGE9_READ_IDS,
   createStage9Request,
   getStage9Operation,
+  type ResourceDataOf,
 } from './stage9-contract';
+
+type MustBeNever<T extends never> = T;
+type CreateTaskPendingDataMustNotBeResource = MustBeNever<
+  Extract<ResourceDataOf<'createTaskV2'>, { operationId: string }>
+>;
+
+void (undefined as unknown as CreateTaskPendingDataMustNotBeResource);
 
 const EXPECTED_OPERATION_IDS = [
   'listDocumentsV2', 'listOrderDocumentsV2', 'createOrderDocumentV2', 'getDocumentV2',
