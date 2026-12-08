@@ -72,6 +72,12 @@ export interface DocumentVersionSnapshot {
   readonly createdBy: UUID;
 }
 
+export interface DocumentVersionHistorySnapshot {
+  /** The provider guarantees that this collection contains every version. */
+  readonly complete: true;
+  readonly versions: readonly DocumentVersionSnapshot[];
+}
+
 export interface DocumentMetadataSnapshot {
   readonly organizationId: UUID;
   readonly id: UUID;
@@ -89,6 +95,9 @@ export interface DocumentMetadataSnapshot {
   readonly createdBy: UUID;
   readonly updatedBy: UUID;
   readonly currentVersion: DocumentVersionSnapshot;
+  /** A complete collection; a partial/outgoing-only read is not valid here. */
+  readonly versions: readonly DocumentVersionSnapshot[];
+  readonly versionHistoryComplete: true;
   readonly render: DocumentRenderSnapshot;
   readonly relations: readonly DocumentRelation[];
   readonly relationGraphComplete: true;
@@ -132,6 +141,11 @@ export interface DocumentMetadataReader {
     input: { readonly documentId: UUID },
     view: ReadView,
   ): Promise<ReadResult<readonly DocumentReviewHistorySnapshot[]>>;
+  loadVersions(
+    context: ReadContext,
+    input: { readonly documentId: UUID },
+    view: ReadView,
+  ): Promise<ReadResult<DocumentVersionHistorySnapshot>>;
 }
 
 export interface DocumentRelationReader {

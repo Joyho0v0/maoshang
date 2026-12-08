@@ -211,8 +211,8 @@ export function createDocumentMetadata(input: CreateDocumentMetadataInput): Docu
   assertUuid(input.orderId);
   assertUuid(input.versionId);
   assertUuid(input.createdBy);
-  const ownerUserId = readNullableUuidInput(input, 'ownerUserId');
-  const businessGroupId = readNullableUuidInput(input, 'businessGroupId');
+  const ownerUserId = readRequiredNullableUuid(input, 'ownerUserId');
+  const businessGroupId = readRequiredNullableUuid(input, 'businessGroupId');
   const title = validateTitle(input.title);
   validateTimestamp(input.createdAt);
 
@@ -386,6 +386,10 @@ export function updateDocumentDraft(document: DocumentMetadata, changes: UpdateD
     throw new DocumentInvariantError('DRAFT_REQUIRED', 'STATE_CONFLICT');
   }
   if (current.currentVersion.reviewOutcome === 'REJECTED'
+    || current.currentVersion.submittedAt !== null
+    || current.currentVersion.submittedBy !== null
+    || current.currentVersion.reviewedAt !== null
+    || current.currentVersion.reviewedBy !== null
     || (current.lastReviewedVersionNo !== null && current.currentVersion.versionNo <= current.lastReviewedVersionNo)) {
     throw new DocumentInvariantError('REVIEWED_VERSION_REQUIRES_NEW_VERSION', 'STATE_CONFLICT');
   }
@@ -667,6 +671,14 @@ function assertVersionReviewState(version: DocumentVersion): void {
     throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
   }
   if (version.status === 'DRAFT' && version.reviewOutcome === 'APPROVED') {
+    throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
+  }
+  if (version.status === 'DRAFT'
+    && version.reviewOutcome === null
+    && (version.submittedAt !== null
+      || version.submittedBy !== null
+      || version.reviewedAt !== null
+      || version.reviewedBy !== null)) {
     throw new DocumentInvariantError('INVALID_SNAPSHOT', 'INTEGRITY');
   }
   if (version.status === 'REVIEW_PENDING' && (version.reviewOutcome !== null || version.submittedAt === null || version.reviewedAt !== null)) {

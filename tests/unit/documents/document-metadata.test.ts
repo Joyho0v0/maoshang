@@ -9,7 +9,11 @@ import {
   validateDocumentRelationGraph,
 } from '../../../apps/api/src/modules/documents/domain/document.js';
 import { transitionDocument } from '../../../apps/api/src/modules/documents/domain/document-state-machine.js';
-import type { DocumentReviewHistorySnapshot } from '../../../apps/api/src/modules/documents/application/documents.ports.js';
+import type {
+  DocumentMetadataSnapshot,
+  DocumentReviewHistorySnapshot,
+  DocumentVersionSnapshot,
+} from '../../../apps/api/src/modules/documents/application/documents.ports.js';
 
 const organizationId = '11111111-1111-4111-8111-111111111111';
 const otherOrganizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -44,6 +48,120 @@ function createFixture() {
     versionId: firstVersionId,
     createdAt: '2026-12-08T00:00:00.000Z',
     createdBy: ownerId,
+  });
+}
+
+function toPortVersion(version: ReturnType<typeof createFixture>['currentVersion']): DocumentVersionSnapshot {
+  return {
+    organizationId: version.organizationId,
+    documentId: version.documentId,
+    id: version.id,
+    versionNo: version.versionNo,
+    status: version.status,
+    title: version.title,
+    schemaVersion: null,
+    templateKey: null,
+    templateVersion: null,
+    content: null,
+    contentHash: version.snapshotHash,
+    reviewOutcome: version.reviewOutcome,
+    submittedAt: version.submittedAt,
+    submittedBy: version.submittedBy,
+    reviewedAt: version.reviewedAt,
+    reviewedBy: version.reviewedBy,
+    render: { ...version.render },
+    createdAt: version.createdAt,
+    createdBy: version.createdBy,
+  };
+}
+
+function toPortSnapshot(document: ReturnType<typeof createFixture>): DocumentMetadataSnapshot {
+  return {
+    organizationId: document.organizationId,
+    id: document.id,
+    orderId: document.orderId,
+    type: document.documentType,
+    status: document.status,
+    title: document.title,
+    ownerUserId: document.ownerUserId,
+    businessGroupId: document.businessGroupId,
+    version: String(document.version),
+    currentVersionId: document.currentVersionId,
+    number: document.number,
+    createdAt: document.createdAt,
+    updatedAt: document.updatedAt,
+    createdBy: document.createdBy,
+    updatedBy: document.updatedBy,
+    currentVersion: toPortVersion(document.currentVersion),
+    versions: document.versions.map(toPortVersion),
+    versionHistoryComplete: true,
+    render: { ...document.render },
+    relations: document.relations.map((relation) => ({ ...relation })),
+    relationGraphComplete: true,
+    reviewHistory: document.reviewHistory.map((event) => ({ ...event })),
+    lastSubmittedVersionNo: document.lastSubmittedVersionNo,
+    lastSubmittedVersionId: document.lastSubmittedVersionId,
+    lastSubmittedBy: document.lastSubmittedBy,
+    lastSubmittedAt: document.lastSubmittedAt,
+    lastReviewedVersionNo: document.lastReviewedVersionNo,
+    lastReviewedVersionId: document.lastReviewedVersionId,
+    lastReviewedBy: document.lastReviewedBy,
+    lastReviewedAt: document.lastReviewedAt,
+  };
+}
+
+function fromPortVersion(version: DocumentVersionSnapshot) {
+  return {
+    organizationId: version.organizationId,
+    documentId: version.documentId,
+    id: version.id,
+    versionNo: version.versionNo,
+    status: version.status,
+    title: version.title,
+    snapshotHash: version.contentHash,
+    render: { ...version.render },
+    reviewOutcome: version.reviewOutcome,
+    submittedAt: version.submittedAt,
+    submittedBy: version.submittedBy,
+    reviewedAt: version.reviewedAt,
+    reviewedBy: version.reviewedBy,
+    createdAt: version.createdAt,
+    createdBy: version.createdBy,
+  };
+}
+
+function fromPortSnapshot(snapshot: DocumentMetadataSnapshot) {
+  return assertDocumentMetadata({
+    id: snapshot.id,
+    organizationId: snapshot.organizationId,
+    orderId: snapshot.orderId,
+    documentType: snapshot.type,
+    type: snapshot.type,
+    status: snapshot.status,
+    title: snapshot.title,
+    ownerUserId: snapshot.ownerUserId,
+    businessGroupId: snapshot.businessGroupId,
+    number: snapshot.number,
+    currentVersionId: snapshot.currentVersionId,
+    currentVersion: fromPortVersion(snapshot.currentVersion),
+    render: { ...snapshot.render },
+    relations: snapshot.relations.map((relation) => ({ ...relation })),
+    versions: snapshot.versions.map(fromPortVersion),
+    relationGraphComplete: snapshot.relationGraphComplete,
+    reviewHistory: snapshot.reviewHistory.map((event) => ({ ...event })),
+    lastSubmittedVersionNo: snapshot.lastSubmittedVersionNo,
+    lastSubmittedVersionId: snapshot.lastSubmittedVersionId,
+    lastSubmittedBy: snapshot.lastSubmittedBy,
+    lastSubmittedAt: snapshot.lastSubmittedAt,
+    lastReviewedVersionNo: snapshot.lastReviewedVersionNo,
+    lastReviewedVersionId: snapshot.lastReviewedVersionId,
+    lastReviewedBy: snapshot.lastReviewedBy,
+    lastReviewedAt: snapshot.lastReviewedAt,
+    version: Number(snapshot.version),
+    createdAt: snapshot.createdAt,
+    updatedAt: snapshot.updatedAt,
+    createdBy: snapshot.createdBy,
+    updatedBy: snapshot.updatedBy,
   });
 }
 
@@ -137,6 +255,80 @@ describe('document metadata domain', () => {
     expect(historyFixture).toEqual([document.reviewHistory[1]]);
   });
 
+  it('rejects a submitted version disguised as a fresh draft and protects its original', () => {
+    const submitted = transitionDocument(createFixture(), {
+      action: 'SUBMIT',
+      actorId: ownerId,
+      occurredAt: '2026-12-08T01:00:00.000Z',
+    });
+    const contradictoryDraft = {
+      ...submitted,
+      status: 'DRAFT' as const,
+      currentVersion: { ...submitted.currentVersion, status: 'DRAFT' as const },
+      versions: submitted.versions.map((version) => ({ ...version, render: { ...version.render } })),
+    };
+    contradictoryDraft.versions = contradictoryDraft.versions.map((version) => version.id === contradictoryDraft.currentVersion.id
+      ? contradictoryDraft.currentVersion
+      : version);
+
+    expect(() => assertDocumentMetadata(contradictoryDraft)).toThrow(/INVALID_SNAPSHOT/);
+    expect(() => updateDocumentDraft(contradictoryDraft, { title: 'Illegal rewrite' })).toThrow(/INVALID_SNAPSHOT|REVIEWED_VERSION_REQUIRES_NEW_VERSION/);
+    expect(submitted.currentVersion.status).toBe('REVIEW_PENDING');
+    expect(submitted.currentVersion.submittedBy).toBe(ownerId);
+  });
+
+  it('requires explicit nullable creation facts while retaining patch omission semantics', () => {
+    const base = {
+      id: documentId,
+      organizationId,
+      orderId,
+      documentType: 'QT' as const,
+      title: 'Nullable facts',
+      versionId: firstVersionId,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      createdBy: ownerId,
+    };
+    expect(createDocumentMetadata({ ...base, ownerUserId: null, businessGroupId: null })).toMatchObject({ ownerUserId: null, businessGroupId: null });
+    expect(() => createDocumentMetadata({ ...base, businessGroupId: null })).toThrow(/REQUIRED_FIELD/);
+    expect(() => createDocumentMetadata({ ...base, ownerUserId: null })).toThrow(/REQUIRED_FIELD/);
+    expect(() => createDocumentMetadata({ ...base, ownerUserId: undefined as never, businessGroupId: null })).toThrow(/REQUIRED_FIELD/);
+    expect(() => createDocumentMetadata({ ...base, ownerUserId: null, businessGroupId: undefined as never })).toThrow(/REQUIRED_FIELD/);
+
+    const document = createFixture();
+    expect(updateDocumentDraft(document, { title: 'Patch without ownership facts' }).ownerUserId).toBe(ownerId);
+  });
+
+  it('round-trips complete port history for a new draft, unreviewed v2, and rejected v2', () => {
+    const newDraft = createFixture();
+    const unreviewedV2 = createDocumentVersion(newDraft, {
+      id: secondVersionId,
+      versionNo: 2,
+      title: 'Unreviewed second draft',
+      createdAt: '2026-12-08T01:00:00.000Z',
+      createdBy: ownerId,
+    });
+    let rejectedV2 = transitionDocument(createFixture(), { action: 'SUBMIT', actorId: ownerId, occurredAt: '2026-12-08T01:00:00.000Z' });
+    rejectedV2 = transitionDocument(rejectedV2, { action: 'REJECT', actorId: reviewerId, occurredAt: '2026-12-08T02:00:00.000Z', reason: 'Needs correction' });
+    rejectedV2 = createDocumentVersion(rejectedV2, {
+      id: secondVersionId,
+      versionNo: 2,
+      title: 'Corrected second draft',
+      createdAt: '2026-12-08T03:00:00.000Z',
+      createdBy: ownerId,
+    });
+
+    for (const document of [newDraft, unreviewedV2, rejectedV2]) {
+      const snapshot = toPortSnapshot(document);
+      expect(snapshot.versionHistoryComplete).toBe(true);
+      expect(snapshot.versions).toHaveLength(document.versions.length);
+      expect(fromPortSnapshot(snapshot)).toEqual(document);
+    }
+    expect(toPortSnapshot(newDraft).reviewHistory).toEqual([]);
+    expect(toPortSnapshot(unreviewedV2).reviewHistory).toEqual([]);
+    expect(toPortSnapshot(rejectedV2).reviewHistory).toHaveLength(2);
+    expect(toPortSnapshot(rejectedV2).versions[0]?.reviewedBy).toBe(reviewerId);
+  });
+
   it('rejects incomplete, cross-organization, self, and cyclic relation graphs', () => {
     const document = createFixture();
     expect(() => addDocumentRelation(document, {
@@ -194,6 +386,37 @@ describe('document metadata domain', () => {
       existingRelations: [bToA],
       relationGraphComplete: true,
     })).toThrow(/RELATION_CYCLE/);
+  });
+
+  it.each([undefined, null, false, 'UNKNOWN'])('rejects non-true relation completeness marker %s', (marker) => {
+    const document = createFixture();
+    expect(() => addDocumentRelation(document, {
+      id: relationId,
+      relatedDocumentId,
+      relatedDocumentOrganizationId: organizationId,
+      relationType: 'REFERENCES',
+      existingRelations: [],
+      relationGraphComplete: marker as never,
+    })).toThrow(/RELATION_GRAPH_INCOMPLETE/);
+  });
+
+  it('accepts a complete DERIVED_FROM relation as a positive closed-set path', () => {
+    const document = createFixture();
+    const updated = addDocumentRelation(document, {
+      id: relationId,
+      relatedDocumentId,
+      relatedDocumentOrganizationId: organizationId,
+      relationType: 'DERIVED_FROM',
+      existingRelations: [],
+      relationGraphComplete: true,
+    });
+    expect(updated.relations).toEqual([{
+      id: relationId,
+      organizationId,
+      fromDocumentId: documentId,
+      toDocumentId: relatedDocumentId,
+      relationType: 'DERIVED_FROM',
+    }]);
   });
 
   it('rejects a long-path supersedes cycle and accepts a complete empty graph', () => {
@@ -310,6 +533,20 @@ describe('document metadata domain', () => {
       createdBy: ownerId,
       organizationId: otherOrganizationId,
     })).toThrow(/VERSION_ORGANIZATION_MISMATCH/);
+    expect(() => createDocumentVersion(document, {
+      id: firstVersionId,
+      versionNo: 2,
+      title: 'Duplicate version id',
+      createdAt: '2026-12-08T01:00:00.000Z',
+      createdBy: ownerId,
+    })).toThrow(/VERSION_DUPLICATE/);
+    expect(() => createDocumentVersion(document, {
+      id: secondVersionId,
+      versionNo: 0,
+      title: 'Invalid version',
+      createdAt: '2026-12-08T01:00:00.000Z',
+      createdBy: ownerId,
+    })).toThrow(/INVALID_VERSION/);
   });
 
   it('rejects a version that belongs to another document or is not newer', () => {

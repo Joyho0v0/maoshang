@@ -5,6 +5,7 @@ import {
   transitionDocument,
   updateDocumentRender,
 } from '../../../apps/api/src/modules/documents/domain/document-state-machine.js';
+import { updateDocumentDraft, createDocumentVersion } from '../../../apps/api/src/modules/documents/domain/document.js';
 
 const organizationId = '11111111-1111-4111-8111-111111111111';
 const orderId = '22222222-2222-4222-8222-222222222222';
@@ -84,11 +85,74 @@ describe('document state machine', () => {
     const document = createFixture();
     const failed = updateDocumentRender(document, { status: 'FAILED', attemptNo: 1, failureCode: 'TIMEOUT' });
     expect(failed.render.status).toBe('FAILED');
+    expect(failed.render).not.toBe(document.render);
+    expect(failed.currentVersion).not.toBe(document.currentVersion);
+    expect(failed.versions[0]).not.toBe(document.versions[0]);
     expect(document.render.status).toBe('NOT_REQUESTED');
     expect(() => transitionDocument(failed, { action: 'APPROVE' })).toThrow(/INVALID_STATUS/);
     const voided = transitionDocument(failed, { action: 'VOID', reason: 'Cancelled' });
     expect(voided.status).toBe('VOIDED');
     expect(() => transitionDocument(voided, { action: 'VOID', reason: 'Repeated' })).toThrow(/INVALID_STATUS/);
+  });
+
+  it('rejects editing submitted, finalized, issued, and voided originals', () => {
+    const submitted = transitionDocument(createFixture(), { action: 'SUBMIT' });
+    expect(() => updateDocumentDraft(submitted, { title: 'Submitted rewrite' })).toThrow(/DRAFT_REQUIRED/);
+    const rejected = transitionDocument(submitted, { action: 'REJECT', reason: 'Needs correction' });
+    expect(() => updateDocumentDraft(rejected, { title: 'Rejected rewrite' })).toThrow(/REVIEWED_VERSION_REQUIRES_NEW_VERSION/);
+
+    const approved = transitionDocument(transitionDocument(createFixture(), { action: 'SUBMIT' }), { action: 'APPROVE' });
+    const finalized = transitionDocument(approved, { action: 'FINALIZE' });
+    const rendered = updateDocumentRender(finalized, {
+      status: 'SUCCEEDED',
+      attemptNo: 1,
+      fileId: '66666666-6666-4666-8666-666666666666',
+    });
+    const issued = transitionDocument(rendered, { action: 'ISSUE' });
+    const voided = transitionDocument(issued, { action: 'VOID', reason: 'Customer cancelled' });
+
+    expect(() => updateDocumentDraft(finalized, { title: 'Finalized rewrite' })).toThrow(/DRAFT_REQUIRED/);
+    expect(() => updateDocumentDraft(issued, { title: 'Issued rewrite' })).toThrow(/DRAFT_REQUIRED/);
+    expect(() => updateDocumentDraft(voided, { title: 'Voided rewrite' })).toThrow(/DRAFT_REQUIRED/);
+    expect(issued.status).toBe('ISSUED');
+    expect(voided.status).toBe('VOIDED');
+  });
+
+  it('accepts ISSUE only after successful rendering and returns an isolated nested result', () => {
+    let document = transitionDocument(createFixture(), { action: 'SUBMIT' });
+    document = transitionDocument(document, { action: 'APPROVE' });
+    document = transitionDocument(document, { action: 'FINALIZE' });
+    expect(() => transitionDocument(document, { action: 'ISSUE' })).toThrow(/INVALID_RENDER_STATUS/);
+    const issued = transitionDocument(updateDocumentRender(document, {
+      status: 'SUCCEEDED',
+      attemptNo: 1,
+      fileId: '66666666-6666-4666-8666-666666666666',
+    }), { action: 'ISSUE' });
+    expect(issued.status).toBe('ISSUED');
+    expect(issued.render.status).toBe('SUCCEEDED');
+    expect(issued.currentVersion.render).not.toBe(document.currentVersion.render);
+  });
+
+  it('preserves the original aggregate after a rejected render update', () => {
+    const document = createFixture();
+    const before = JSON.stringify(document);
+    expect(() => updateDocumentRender(document, { status: 'FAILED', attemptNo: 0, failureCode: 'BAD_ATTEMPT' })).toThrow(/INVALID_RENDER_STATUS/);
+    expect(JSON.stringify(document)).toBe(before);
+  });
+
+  it('keeps higher versions isolated after the review terminal states', () => {
+    let document = transitionDocument(createFixture(), { action: 'SUBMIT' });
+    document = transitionDocument(document, { action: 'REJECT', reason: 'Fix it' });
+    const versioned = createDocumentVersion(document, {
+      id: '77777777-7777-4777-8777-777777777777',
+      versionNo: 2,
+      createdAt: '2026-12-08T01:00:00.000Z',
+      createdBy: actorId,
+    });
+    expect(versioned.versions[0]?.status).toBe('DRAFT');
+    expect(versioned.versions[0]?.reviewOutcome).toBe('REJECTED');
+    expect(versioned.currentVersion.status).toBe('DRAFT');
+    expect(versioned.currentVersion.id).toBe('77777777-7777-4777-8777-777777777777');
   });
 
   it('projects only state-valid transitions and capabilities', () => {
