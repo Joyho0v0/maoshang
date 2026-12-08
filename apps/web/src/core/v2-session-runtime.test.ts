@@ -98,6 +98,47 @@ describe('v2 session runtime isolation', () => {
     expect(requests[2]?.href).toContain('/api/v2/payments/');
   });
 
+  it('keeps a v2 status protocol error unknown until a later legal status response', async () => {
+    let statusReads = 0;
+    const requests: string[] = [];
+    const adapter: ContractAdapter = {
+      bootstrap: async () => ({ authenticated: false }),
+      login: async () => { throw new Error('not used'); },
+      logout: async () => undefined,
+      rotateCsrf: async () => ({ csrfToken: 'v1-token' }),
+      rotateCsrfV2: async () => ({ csrfToken: 'v2-token' }),
+      request: async (request) => {
+        requests.push(request.operationId ?? 'missing');
+        if (request.operationId === 'createPaymentV2') return { status: 202, data: {}, headers: { 'X-Request-ID': 'v2-submit' } };
+        if (request.operationId === 'getCommandStatusV2' && statusReads++ === 0) throw { type: 'about:blank', title: 'Internal error', status: 500, code: 'INTERNAL_SERVER_ERROR' };
+        if (request.operationId === 'getCommandStatusV2') return {
+          status: 200,
+          data: {
+            commandId: 'v2-status-error', operationId: 'createPaymentV2', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z',
+            retryAfterMs: 0, httpStatus: 201, resource: { type: 'PAYMENT', id: 'payment-1', href: '/api/v2/payments/payment-1' }, resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+        return { status: 200, data: { id: 'payment-1' }, headers: {} };
+      },
+    };
+    const runtime = new SessionRuntime(adapter);
+    runtime.observeIdentity({ userId: 'user-1', organizationId: 'org-1', capabilities: ['payment.create', 'payment.read'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
+    await runtime.executeCommand({ apiVersion: 'v2', method: 'POST', href: '/api/v2/payments', operationId: 'createPaymentV2', body: { amount: '1.0000' }, idempotencyKey: 'v2-status-key', etag: '"v1"' });
+    const command = runtime.pendingCommands.list()[0];
+    const commandId = command?.id ?? '';
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toMatchObject({ status: 500 });
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+      id: commandId, idempotencyKey: 'v2-status-key', canonicalBody: '{"amount":"1.0000"}', etag: '"v1"',
+      method: 'POST', href: '/api/v2/payments', operationId: 'createPaymentV2', apiVersion: 'v2',
+      sessionEpoch: runtime.snapshot.epoch, requestId: 'v2-submit', status: 'in-flight', state: 'result-unknown',
+    });
+    await expect(runtime.recoverPendingCommand(commandId)).resolves.toMatchObject({ status: 200, data: { id: 'payment-1' } });
+    expect(requests).toEqual(['createPaymentV2', 'getCommandStatusV2', 'getCommandStatusV2', 'getPaymentV2']);
+  });
+
   it.each(['issueInventoryReservationV2', 'releaseInventoryReservationV2'] as const)('rebuilds a %s terminal result from both safe v2 hrefs without CSRF', async (operationId) => {
     const requests: Array<{ method: string; href: string; operationId?: string; headers?: Record<string, string> }> = [];
     const runtime = new SessionRuntime({

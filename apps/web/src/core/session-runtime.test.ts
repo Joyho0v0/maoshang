@@ -489,6 +489,69 @@ describe('SessionRuntime', () => {
     });
   });
 
+  it.each(['status 500', 'status 403', 'validator range error', 'invalid status payload'] as const)('preserves the pending snapshot after a %s and recovers on a later legal status', async (failureKind) => {
+    const legalStatus = {
+      status: 200,
+      data: {
+        commandId: 'command-status-error', operationId: 'createOrder', state: 'SUCCEEDED',
+        startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z',
+        retryAfterMs: 0, httpStatus: 201,
+        resource: { type: 'ORDER', id: 'order-1', href: '/api/v1/orders/order-1' }, resultHref: null, problem: null,
+      },
+      headers: {},
+    };
+    const failure = failureKind === 'status 500'
+      ? { type: 'about:blank', title: 'Internal error', status: 500, code: 'INTERNAL_SERVER_ERROR' }
+      : failureKind === 'status 403'
+        ? { type: 'about:blank', title: 'Forbidden', status: 403, code: 'PERMISSION_DENIED' }
+        : failureKind === 'validator range error'
+          ? new RangeError('command status validator overflow')
+          : undefined;
+    const request = vi.fn().mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: { 'X-Request-ID': 'submit-request' } });
+    if (failure !== undefined) request.mockRejectedValueOnce(failure);
+    else request.mockResolvedValueOnce({ status: 200, data: { operationId: 'createOrder', state: 'UNKNOWN' }, headers: {} });
+    request
+      .mockResolvedValueOnce(legalStatus)
+      .mockResolvedValueOnce({ status: 200, data: { id: 'order-1' }, headers: {} });
+
+    const runtime = new SessionRuntime(createAdapter({ request }));
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({
+      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { z: 1, a: 2 },
+      idempotencyKey: 'idem-status-error', etag: '"v1"',
+    });
+    const command = runtime.pendingCommands.list()[0];
+    const commandId = command?.id ?? '';
+    const originalIdentity = {
+      id: command?.id,
+      idempotencyKey: command?.idempotencyKey,
+      canonicalBody: command?.canonicalBody,
+      etag: command?.etag,
+      method: command?.method,
+      href: command?.href,
+      operationId: command?.operationId,
+      ...(command?.apiVersion === undefined ? {} : { apiVersion: command.apiVersion }),
+      sessionEpoch: command?.sessionEpoch,
+      createdAt: command?.createdAt,
+      recoveryDeadline: command?.recoveryDeadline,
+      requestId: command?.requestId,
+    };
+
+    if (failureKind === 'invalid status payload') {
+      await expect(runtime.recoverPendingCommand(commandId)).rejects.toThrow('Unknown command status state');
+    } else {
+      await expect(runtime.recoverPendingCommand(commandId)).rejects.toBeDefined();
+    }
+
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+      ...originalIdentity,
+      status: 'in-flight',
+      state: 'result-unknown',
+    });
+    await expect(runtime.recoverPendingCommand(commandId)).resolves.toMatchObject({ status: 200, data: { id: 'order-1' } });
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded', ...originalIdentity });
+  });
+
   it('records stable replay failures as terminal failed commands', async () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: {} })

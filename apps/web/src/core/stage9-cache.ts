@@ -1,4 +1,5 @@
 import candidateCatalog from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-operations.json';
+import type { QueryClient } from '@tanstack/vue-query';
 
 import { STAGE9_MUTATION_IDS, type Stage9MutationId } from './stage9-contract';
 
@@ -28,6 +29,76 @@ export interface Stage9QueryContext {
   readonly authzVersion?: number;
   readonly asOf?: string;
   readonly timeZone?: string;
+}
+
+export type Stage9DependentTaskIds =
+  | { readonly kind: 'known'; readonly ids: readonly string[] }
+  | { readonly kind: 'unknown' | 'redacted' };
+
+export interface Stage9MutationEffectInput {
+  readonly operationId: Stage9MutationId;
+  readonly sessionEpoch: number;
+  readonly currentEpoch: () => number;
+  readonly scopeFingerprint: string;
+  readonly authzVersion: number;
+  readonly resourceId?: string;
+  readonly sourceId?: string;
+  readonly sourceType?: string;
+  readonly orderId?: string;
+  readonly dependentTaskIds?: Stage9DependentTaskIds;
+}
+
+export type Stage9FilesDomain = 'documents' | 'deliveries' | 'tasks';
+
+export interface Stage9FilesResourceTuple {
+  readonly organizationId: string;
+  readonly resourceType: string;
+  readonly resourceId: string;
+  readonly purpose: string;
+  readonly fileId: string;
+}
+
+export interface Stage9FilesPanelRegistration {
+  readonly panelId: string;
+  readonly domain: Stage9FilesDomain;
+  readonly epoch: number;
+  readonly scopeFingerprint: string;
+  readonly authzVersion: number;
+  readonly resource: Stage9FilesResourceTuple;
+  readonly controller: AbortController;
+  readonly clearIntent: () => void;
+}
+
+export interface Stage9FilesPanelHandle {
+  readonly signal: AbortSignal;
+  isCurrent(): boolean;
+  dispose(): void;
+}
+
+export interface Stage9FilesCancelInput {
+  readonly domain: Stage9FilesDomain;
+  readonly epoch: number;
+  readonly scopeFingerprint: string;
+  readonly authzVersion: number;
+  readonly resourceId?: string;
+}
+
+export interface Stage9FilesCancelResult {
+  readonly cancelledPanels: number;
+  readonly errors: readonly string[];
+}
+
+export interface Stage9FilesPort {
+  registerPanel(input: Stage9FilesPanelRegistration): Stage9FilesPanelHandle;
+  cancelPanels(input: Stage9FilesCancelInput): Stage9FilesCancelResult;
+}
+
+export interface Stage9MutationEffectResult {
+  readonly families: readonly EffectFamily[];
+  readonly matchedQueryKeys: readonly (readonly unknown[])[];
+  readonly fallbackDomains: readonly string[];
+  readonly cancelledPanels: number;
+  readonly errors: readonly string[];
 }
 
 const EFFECTS_BY_OPERATION = new Map<string, readonly EffectFamily[]>(
@@ -60,6 +131,121 @@ export function stage9QueryKey(family: EffectFamily, context: Stage9QueryContext
     : [namespace.version, namespace.name, suffix, familyIdentity, normalized];
 }
 
+export function createStage9FilesPort(): Stage9FilesPort {
+  interface RegisteredPanel {
+    readonly input: Stage9FilesPanelRegistration;
+    invalidated: boolean;
+  }
+
+  const panels = new Map<string, RegisteredPanel>();
+
+  return {
+    registerPanel(input) {
+      const entry: RegisteredPanel = { input, invalidated: false };
+      panels.set(input.panelId, entry);
+      return {
+        signal: input.controller.signal,
+        isCurrent: () => panels.get(input.panelId) === entry && !entry.invalidated,
+        dispose: () => {
+          if (panels.get(input.panelId) === entry) panels.delete(input.panelId);
+          entry.invalidated = true;
+        },
+      };
+    },
+    cancelPanels(input) {
+      let cancelledPanels = 0;
+      const errors: string[] = [];
+      for (const [panelId, entry] of panels) {
+        const panel = entry.input;
+        if (panel.domain !== input.domain || panel.epoch !== input.epoch || panel.scopeFingerprint !== input.scopeFingerprint || panel.authzVersion !== input.authzVersion) continue;
+        if (input.resourceId !== undefined && panel.resource.resourceId !== input.resourceId) continue;
+        entry.invalidated = true;
+        panels.delete(panelId);
+        cancelledPanels += 1;
+        try {
+          panel.clearIntent();
+        } catch (error) {
+          errors.push(`clear-intent:${panelId}:${error instanceof Error ? error.message : String(error)}`);
+        }
+        try {
+          panel.controller.abort();
+        } catch (error) {
+          errors.push(`abort:${panelId}:${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      return { cancelledPanels, errors };
+    },
+  };
+}
+
+type Stage9QueryClient = Pick<QueryClient, 'getQueryCache' | 'cancelQueries' | 'invalidateQueries'>;
+
+export async function applyStage9MutationEffects(
+  queryClient: Stage9QueryClient,
+  input: Stage9MutationEffectInput,
+  filesPort?: Stage9FilesPort,
+): Promise<Stage9MutationEffectResult> {
+  const families = stage9MutationEffects(input.operationId);
+  const errors: string[] = [];
+  const fallbackDomains: string[] = [];
+  if (input.currentEpoch() !== input.sessionEpoch) {
+    return {
+      families,
+      matchedQueryKeys: [],
+      fallbackDomains: [],
+      cancelledPanels: 0,
+      errors: ['session-epoch-changed'],
+    };
+  }
+
+  const matched = new Map<string, { family: EffectFamily; queryKey: readonly unknown[] }>();
+  for (const family of families) {
+    if (family === 'tasks:dependents' && input.dependentTaskIds?.kind !== 'known') fallbackDomains.push('tasks:detail');
+    for (const query of queryClient.getQueryCache().findAll()) {
+      if (!queryKeyMatchesFamily(family, query.queryKey)) continue;
+      if (!queryIdentityMatches(query.queryKey, family, input)) continue;
+      const key = query.queryKey;
+      if (!queryTargetMatches(key, family, input)) continue;
+      const serialized = JSON.stringify(key);
+      if (!matched.has(serialized)) matched.set(serialized, { family, queryKey: key });
+    }
+  }
+
+  let cancelledPanels = 0;
+  if (filesPort !== undefined && families.includes('files:authorization')) {
+    const cancellation = filesPort.cancelPanels({
+      domain: domainForOperation(input.operationId),
+      epoch: input.sessionEpoch,
+      scopeFingerprint: input.scopeFingerprint,
+      authzVersion: input.authzVersion,
+      ...(input.resourceId === undefined ? {} : { resourceId: input.resourceId }),
+    });
+    cancelledPanels = cancellation.cancelledPanels;
+    errors.push(...cancellation.errors);
+  }
+
+  for (const { family, queryKey } of matched.values()) {
+    if (input.currentEpoch() !== input.sessionEpoch) {
+      errors.push('session-epoch-changed');
+      break;
+    }
+    try {
+      if (family === 'files:authorization') await queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
+      await queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' });
+    } catch (error) {
+      errors.push(`${family}:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  return {
+    families,
+    matchedQueryKeys: [...matched.values()].map(({ queryKey }) => queryKey),
+    fallbackDomains: [...new Set(fallbackDomains)],
+    cancelledPanels,
+    errors,
+  };
+}
+
 function namespaceForFamily(family: EffectFamily): { readonly version: 'v1' | 'v2'; readonly name: string } {
   if (family === 'audit:events') return { version: 'v1', name: 'audit' };
   if (family.startsWith('documents:') || family === 'orders:documents') return { version: 'v2', name: 'documents' };
@@ -84,4 +270,52 @@ function normalizeValue(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, nested]) => [key, normalizeValue(nested)]));
   }
   return value;
+}
+
+function queryKeyMatchesFamily(family: EffectFamily, queryKey: readonly unknown[]): boolean {
+  const namespace = namespaceForFamily(family);
+  const [, suffix] = family.split(':', 2);
+  if (queryKey[0] !== namespace.version || queryKey[1] !== namespace.name || queryKey[2] !== suffix) return false;
+  return family === 'source:related' || family === 'tasks:related' ? queryKey[3] === family : true;
+}
+
+function queryIdentity(queryKey: readonly unknown[], family: EffectFamily): Record<string, unknown> {
+  const [, suffix] = family.split(':', 2);
+  const value = suffix === 'detail' ? queryKey[4] : family === 'source:related' || family === 'tasks:related' ? queryKey[4] : queryKey[3];
+  return isRecord(value) ? value : {};
+}
+
+function queryIdentityMatches(queryKey: readonly unknown[], family: EffectFamily, input: Stage9MutationEffectInput): boolean {
+  const identity = queryIdentity(queryKey, family);
+  if (identity.scopeFingerprint !== input.scopeFingerprint || identity.authzVersion !== input.authzVersion) return false;
+  if (input.sourceId !== undefined && identity.sourceId !== undefined && identity.sourceId !== input.sourceId) return false;
+  if (input.sourceType !== undefined && identity.sourceType !== undefined && identity.sourceType !== input.sourceType) return false;
+  if (input.orderId !== undefined && identity.orderId !== undefined && identity.orderId !== input.orderId) return false;
+  return true;
+}
+
+function queryTargetMatches(queryKey: readonly unknown[], family: EffectFamily, input: Stage9MutationEffectInput): boolean {
+  const [, suffix] = family.split(':', 2);
+  if (suffix === 'detail') {
+    const resourceId = typeof queryKey[3] === 'string' ? queryKey[3] : undefined;
+    if (resourceId === undefined) return false;
+    if (family === 'tasks:detail' && input.dependentTaskIds !== undefined && input.dependentTaskIds.kind !== 'known') return true;
+    if (family === 'tasks:detail' && input.dependentTaskIds?.kind === 'known') {
+      return new Set([...(input.resourceId === undefined ? [] : [input.resourceId]), ...input.dependentTaskIds.ids]).has(resourceId);
+    }
+    return input.resourceId === undefined || input.resourceId === resourceId;
+  }
+  const identity = queryIdentity(queryKey, family);
+  if (input.resourceId !== undefined && identity.resourceId !== undefined && identity.resourceId !== input.resourceId) return false;
+  return true;
+}
+
+function domainForOperation(operationId: Stage9MutationId): Stage9FilesDomain {
+  if (operationId.includes('Delivery')) return 'deliveries';
+  if (operationId.includes('Document')) return 'documents';
+  return 'tasks';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

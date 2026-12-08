@@ -411,6 +411,7 @@ export class SessionRuntime {
     }
 
     this.pendingCommands.update(commandId, { status: 'in-flight', state: 'querying-status' });
+    let recoveryPhase: RecoveryPhase = 'status-read';
     try {
       while (true) {
         const statusResponse = await this.request({
@@ -422,6 +423,7 @@ export class SessionRuntime {
           requiresCsrf: false,
           headers: { 'X-Command-Operation': stored.operationId },
         });
+        recoveryPhase = 'status-validate';
         const status = parseCommandStatus(statusResponse.data, stored.operationId);
         if (status.state === 'IN_PROGRESS') {
           this.pendingCommands.update(commandId, { state: 'in-progress' });
@@ -431,16 +433,20 @@ export class SessionRuntime {
             throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
           }
           await this.sleep(delay);
+          recoveryPhase = 'status-read';
           continue;
         }
         if (status.state === 'RECOVERY_REQUIRED') {
+          recoveryPhase = 'replay';
           return this.replayPendingCommand(stored);
         }
         if (status.state === 'FAILED') {
+          recoveryPhase = 'terminal';
           const problem = toProblem(status.problem);
           this.pendingCommands.update(commandId, { status: 'failed', state: 'failed-stable', problem });
           throw new PendingCommandFailedError(problem);
         }
+        recoveryPhase = 'status-validate';
         const references = {
           resourceHref: status.resource?.href ?? null,
           resultHref: status.resultHref,
@@ -452,6 +458,7 @@ export class SessionRuntime {
             this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
             return { status: status.httpStatus ?? 200, data: receipt, headers: statusResponse.headers };
           }
+          recoveryPhase = 'hydration';
           const responses: HttpResponse<unknown>[] = [];
           try {
             for (const authoritativeRequest of authoritativeRequests) responses.push(await this.request(authoritativeRequest));
@@ -476,13 +483,20 @@ export class SessionRuntime {
         }
         const href = status.resource?.href ?? status.resultHref;
         if (href === null) throw new PendingCommandRecoveryError('The command succeeded without an authoritative resource reference.');
-        const authoritative = await this.request({ method: 'GET', apiVersion: 'v1', href, requiresCsrf: false });
-        this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
-        return authoritative;
+        recoveryPhase = 'hydration';
+        try {
+          const authoritative = await this.request({ method: 'GET', apiVersion: 'v1', href, requiresCsrf: false });
+          this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+          return authoritative;
+        } catch (hydrationError) {
+          if (this.state.epoch !== stored.sessionEpoch) throw hydrationError;
+          this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+          throw hydrationError;
+        }
       }
     } catch (error) {
       const problem = toProblem(error);
-      if (problem.status === 404 && problem.code === 'COMMAND_NOT_FOUND') {
+      if (stored.apiVersion !== 'v2' && recoveryPhase === 'status-read' && problem.status === 404 && problem.code === 'COMMAND_NOT_FOUND') {
         const current = this.pendingCommands.get(commandId);
         if (current?.recoveryAttempts === 0 || current?.recoveryAttempts === undefined) {
           this.pendingCommands.update(commandId, {
@@ -500,6 +514,16 @@ export class SessionRuntime {
         && current.state === 'failed-stable'
         && current.problem?.code === 'RECOVERY_WINDOW_EXPIRED'
       ) {
+        throw error;
+      }
+      if (recoveryPhase === 'hydration' && current?.status === 'succeeded' && current.state === 'succeeded') {
+        throw error;
+      }
+      if (recoveryPhase === 'status-read' || recoveryPhase === 'status-validate') {
+        this.pendingCommands.update(commandId, {
+          status: 'in-flight',
+          state: 'result-unknown',
+        });
         throw error;
       }
       this.pendingCommands.update(commandId, {
@@ -688,6 +712,8 @@ export class SessionRuntime {
     for (const listener of this.listeners) listener(snapshot);
   }
 }
+
+type RecoveryPhase = 'status-read' | 'status-validate' | 'replay' | 'terminal' | 'hydration';
 
 function canonicalBody(value: unknown): string {
   return typeof value === 'string' ? value : stableStringify(value);
