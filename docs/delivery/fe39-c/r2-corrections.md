@@ -12,7 +12,9 @@
 
 ### 05/P2：历史勘误与实际制品观察
 
-旧 `stage9-l1-r1.md` 中标作 `SHA256` 的 40 字符值 `5b179c5350ce68169d0df8618376cd12b86e126a` 实际是 Git source revision，不是 SHA-256（SHA-256 应为 64 个十六进制字符）。旧报告及原 Review 证据保持原字节，本勘误只在本包账本中说明，不回写历史结论。
+旧 `stage9-consumption.md` 输入栏中的 `5b1795350ce68169d0df8618376cd12b86e126a` 少了一个 `c`；正确 Git revision 是 `5b179c5350ce68169d0df8618376cd12b86e126a`。旧 `stage9-l1-r1.md` 中标作 `SHA256` 的同一 40 字符值实际是 Git source revision，不是 SHA-256（SHA-256 应为 64 个十六进制字符）。旧报告及原 Review 证据保持原字节，本勘误只在本包账本中说明，不回写历史结论。
+
+历史 R1 的行为 RED、修正后的 API 失败和早期缺模块/规范化预期问题继续保持其原作者或 Reviewer 身份；本包只把本次 A 的 RED→GREEN 另列。原作者历史记录中未暴露的 UTC、cwd、exit、skip、CPU/RSS 和 raw log 字节不从 Reviewer 结果倒填，新的命令账本对这类字段显式保留 `null` 和 `unknownReason`。
 
 本包使用只位于 `docs/delivery/fe39-c/r2-*` 的 Vite observer 生成实际 production bundle module manifest；它读取 Rollup 最终 `chunk.modules`，不是按文件名猜测。manifest 的 bytes/SHA256 为 `137704` / `c859680ce1d724b1b3fbc40619dec024cf4fa141f62d7a79d079a13feb83e9a6`。最终标准 API build 仍由原 `apps/web/vite.config` 执行，observer 临时 dist 已删除。
 

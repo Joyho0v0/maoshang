@@ -39,15 +39,15 @@
     },
     {
       "path": "docs/delivery/fe39-c/r2-command-ledger.json",
-      "bytes": 3915,
-      "gitBlob": "d9bbf17d63fd9feccd7f1c5e5421f39589e72f63",
-      "sha256": "9ba866374143c761f5a923df22c5d98d7d04f0fd0b5a37bbc8ba2578b263d6b5"
+      "bytes": 11127,
+      "gitBlob": "10c84264cb355595bab49b76c305913a4d035b86",
+      "sha256": "ddcdc8d6b94933c9e0fabc7bc2d14361a300454d420e57ba3440a2740ca2cbb5"
     },
     {
       "path": "docs/delivery/fe39-c/r2-corrections.md",
-      "bytes": 2669,
-      "gitBlob": "aa92a486836e57e275ba3ae91ad116d3649ee467",
-      "sha256": "287ef3fdbe428b0c867dd1c46ea03b7d8f227303bdc838808ee96ad8517f9b93"
+      "bytes": 3183,
+      "gitBlob": "c01b193bb56d688270caf77dceec9fe6254291cd",
+      "sha256": "8c19dcaf2d59cbed6c247e7d9de77ceb94c4618125f529bce0b5c74de788ccd5"
     },
     {
       "path": "docs/delivery/fe39-c/r2-evidence/production-modules.json",
