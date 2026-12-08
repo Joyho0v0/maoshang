@@ -4,9 +4,10 @@
   "branch": "agent/web/joyho-114",
   "startAncestor": "42d7d3496151c6e54a5b5e0a93a8d24093321c5d",
   "applicationSemanticBase": "a0835711f03fe06c026f1753b2f675e2b46c0d92",
-  "finalCommit": "PENDING_FINAL_DOC_COMMIT",
+  "finalCommit": "3aa9d9a129f88ca149b69acadc95da6defd36388",
   "finalParent": "756b46bf6679629e024834936faa94985f84a07f",
-  "finalTree": "PENDING_FINAL_DOC_TREE",
+  "finalTree": "3453daddf60461e2cfc76a9dcf16bc6a1341110b",
+  "evidenceCommitMeaning": "The finalCommit/finalTree pair is the exact source-plus-implementation-evidence commit; the subsequent binding commit only records this already-verified identity in the index.",
   "implementationSource": { "commit": "756b46bf6679629e024834936faa94985f84a07f", "tree": "28b8336da6ef25c64aae31eac876a7a2711df31a" },
   "changedApplicationFiles": [
     "apps/web/src/core/session-runtime.ts",
