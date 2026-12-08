@@ -1,0 +1,242 @@
+{
+  "schemaVersion": "joyho-114-production-modules-v1",
+  "source": "apps/web/dist",
+  "fileCount": 47,
+  "files": [
+    {
+      "path": "assets/AuditEventsPage-0zkDgMVV.js",
+      "bytes": 11285,
+      "sha256": "bb5909f5839e71f622947f21f3c44dcf43a33cfdb7d79e4ecf5fd6f3db799efe"
+    },
+    {
+      "path": "assets/CapabilityGate.vue_vue_type_script_setup_true_lang-CTKKL87U.js",
+      "bytes": 1539,
+      "sha256": "ab531bc5a334e4ea050e53d259fe89b1edcc22e0196e63c3703a6fc00f35c917"
+    },
+    {
+      "path": "assets/CatalogFormPage-D8ZH4sga.js",
+      "bytes": 9785,
+      "sha256": "ec3ef110834aca8172b429409237391c49bdd64451c725f7006c7f79404da19c"
+    },
+    {
+      "path": "assets/CatalogPage-DrE4LtLy.js",
+      "bytes": 6062,
+      "sha256": "c21f39d6daa1fb6a1b53d49c5fecf152870a99a032935f545c8bce946300fa76"
+    },
+    {
+      "path": "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+      "bytes": 3354,
+      "sha256": "a6798d8b455dfbfa63550f16539da12b74c5cb8ae4e140fa7e27041f760b6f8c"
+    },
+    {
+      "path": "assets/contract-adapter-CtuBrrnG.js",
+      "bytes": 153100,
+      "sha256": "a406a09901b4b049f8853c30ebcc7a11ee0105df9d30937d9dbdf8c28914ed07"
+    },
+    {
+      "path": "assets/contract-runtime-vendor-C1VOXTi9.js",
+      "bytes": 249707,
+      "sha256": "5812a550452b50dc59b41500d50b5b62058ca7fddeb984d80976aa38fd3c97a4"
+    },
+    {
+      "path": "assets/CustomerDetailPage-LENYl8sX.js",
+      "bytes": 8910,
+      "sha256": "166f29261253fc8b85fcd13af6d789288c4f1a1d4bc5fcc2d4481e9a6c46f986"
+    },
+    {
+      "path": "assets/CustomerFormPage-ChKUF2CA.js",
+      "bytes": 5317,
+      "sha256": "3b11044c6e495a7d849b63691c3c70cf155a4cf894e816618ee12afe953e0255"
+    },
+    {
+      "path": "assets/CustomersPage-CtFiOtr8.js",
+      "bytes": 4672,
+      "sha256": "27a22a732b6777f35740341862d18d59aa090999b948517536a7f95187d1ea91"
+    },
+    {
+      "path": "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+      "bytes": 1667,
+      "sha256": "abfb204ba8650e29ba927e24804ae37786113358eaecd9fcae424d75e603fbc3"
+    },
+    {
+      "path": "assets/domain-page-helpers-DauYfM8U.js",
+      "bytes": 5399,
+      "sha256": "18fcd94e7dbce741dfa07409f540f0902ba74a6b99a09558e3d0191120e5f716"
+    },
+    {
+      "path": "assets/EmptyPage-Dqgc6Mjc.js",
+      "bytes": 475,
+      "sha256": "f53dee73c818933c1ff24b2745e77f7d5681aa0911ee7d26511d823cbb1b5793"
+    },
+    {
+      "path": "assets/ErrorPage-BtfFghB1.js",
+      "bytes": 1152,
+      "sha256": "b68a4917f024042ffceb5f233b117a4f3ad5eb46cd35212eb47066ddac5c13fc"
+    },
+    {
+      "path": "assets/form-error-DGQOj9oy.js",
+      "bytes": 49,
+      "sha256": "57523e7f267de878a1e1f2e98236eb9392a6d5b41ec7c603d30afb61500288d7"
+    },
+    {
+      "path": "assets/formatters-D2XKnu9k.js",
+      "bytes": 764,
+      "sha256": "99be828a693c4c933208ceee4227b18eae837358364dfedce57947e205c44788"
+    },
+    {
+      "path": "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+      "bytes": 821,
+      "sha256": "27f261563ae6c53a6194278cb99e1bfd100ee2353f193afe0af63df17f4cccc6"
+    },
+    {
+      "path": "assets/index-CDml5RRG.css",
+      "bytes": 14962,
+      "sha256": "aafe9a284be1438c83ee3dcd486d426243468419e3141f296e48f30aeca35b22"
+    },
+    {
+      "path": "assets/index-DCFqmr8A.js",
+      "bytes": 193578,
+      "sha256": "4702524db4fb3594fa2e72ec61581c253026bec2f8aa7f4f1c4b44f52dd73b30"
+    },
+    {
+      "path": "assets/inventory-api-production-BO_lta36.js",
+      "bytes": 5285,
+      "sha256": "db86bf5df0164320102d9f9408f78620790574e2192559a6f8e7ae5343588a95"
+    },
+    {
+      "path": "assets/InventoryObservationDetailPage-2mqbiUBb.js",
+      "bytes": 2227,
+      "sha256": "fec5938803bb3ff6786db056dc535fc51fc548d084c955ae5b0689a1d4bc7e65"
+    },
+    {
+      "path": "assets/InventoryObservationFormPage-B4goscYJ.js",
+      "bytes": 3815,
+      "sha256": "daa2e73cf72f2e0a8f9edcbbbf0f228497d914a3811683746af27d298e1a8d2c"
+    },
+    {
+      "path": "assets/InventoryOperationDetailPage-D5IuUZyK.js",
+      "bytes": 5366,
+      "sha256": "32282a642a1c5d9708d139d24afd759ed7a6a7830f0cf43e315f9eae17f18044"
+    },
+    {
+      "path": "assets/InventoryOperationFormPage-C2amkN0R.js",
+      "bytes": 11711,
+      "sha256": "4e13550ca58c5e2f2b9d8a6ccacbbeadc2c16e9e5c68a2f5f86d78a2b785fa8a"
+    },
+    {
+      "path": "assets/InventoryPage-BbzG4KwZ.js",
+      "bytes": 14775,
+      "sha256": "37735ecada5a4207d93c88aa5121d5ba6895c6944c201ad997e039ebcfc64f14"
+    },
+    {
+      "path": "assets/InventoryReservationDetailPage-C6dlWYQh.js",
+      "bytes": 9420,
+      "sha256": "83e80c89bd6aecc99414434e0e733ab44f6c1b4034306918f17d867d8dc174b9"
+    },
+    {
+      "path": "assets/LoadingPage-Ds_n0bnr.js",
+      "bytes": 443,
+      "sha256": "029bb96036afd56c816f41a92cf53df0a457e7985efe7fb63687c18fb5c567be"
+    },
+    {
+      "path": "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+      "bytes": 294,
+      "sha256": "dc0d4337db5b6f7cceef5d6f5f0953aaa979849b00ea76d3b6467f9ba89a3897"
+    },
+    {
+      "path": "assets/OrderDetailPage-CkRXZu5U.js",
+      "bytes": 6718,
+      "sha256": "d0082f0b0d5d92a2f2d2527076ca3689c6f4a834b98fed87919c955ca54a7451"
+    },
+    {
+      "path": "assets/OrderFormPage-XJoz85TW.js",
+      "bytes": 10494,
+      "sha256": "ba0e520036630270ba3117a0f2e37951d137e3a5df119cdf543261f759cba63d"
+    },
+    {
+      "path": "assets/OrdersPage-cvjnDyzj.js",
+      "bytes": 4767,
+      "sha256": "8bd9ad3361f3796f8327ef9a3cacdb01e593e1caa1f766a1f11eeee8714b50cb"
+    },
+    {
+      "path": "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+      "bytes": 1414,
+      "sha256": "55084b0d41336bc8297525f59af2b84fa63d77e1777409c34507ef98f00ef6de"
+    },
+    {
+      "path": "assets/PaymentDetailPage-CjYVw9ej.js",
+      "bytes": 8759,
+      "sha256": "b215f29046922f03aef0f95002fec31e9a99584b7913fe4b870bb55b17f8b1cb"
+    },
+    {
+      "path": "assets/PaymentFormPage-CGDfWeEl.js",
+      "bytes": 4211,
+      "sha256": "25dbcde0e89c6a8f34acc0e3f86c6aa56ae4c47909b5694e601110e9e5ffbb3b"
+    },
+    {
+      "path": "assets/PaymentsPage-CxGj6ovy.js",
+      "bytes": 6198,
+      "sha256": "0a24ddbe6434b969938840d10ee0230a1a4ed5afe3ba7334ab3f1e1bc4b51085"
+    },
+    {
+      "path": "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+      "bytes": 880,
+      "sha256": "48ffb602c3eae869ae3c0d341fd8bb9eb123567ee3202034680b847b5ec28d3a"
+    },
+    {
+      "path": "assets/ProductDetailPage-3Z_kKPk0.js",
+      "bytes": 2319,
+      "sha256": "2f039876bdb406c5cc3535fc7dc079cb61b9368bdab435779f84b24d222e37cd"
+    },
+    {
+      "path": "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+      "bytes": 287,
+      "sha256": "827f0a5e0d8bb1653a1dfbb841224253ac695b6b78ee6beebdc824ce7fb7ed30"
+    },
+    {
+      "path": "assets/SkuDetailPage-BgJ1eXEo.js",
+      "bytes": 2710,
+      "sha256": "3963364e71fc29f51f8aac58fda6b1332ea797e9fe3e37a086e8e50043f2b945"
+    },
+    {
+      "path": "assets/useMutation-E-S3SyWc.js",
+      "bytes": 3332,
+      "sha256": "9906dfb88cc33c15bfb324a8132b9cf221281977393d51b1c3f0b7a20845768d"
+    },
+    {
+      "path": "assets/useQuery-BA4aPPBD.js",
+      "bytes": 9414,
+      "sha256": "940b118b5474c18fb00306604bee7a072b82728728cc809db270361747120eba"
+    },
+    {
+      "path": "assets/v2-cache-BBfML-j6.js",
+      "bytes": 1534,
+      "sha256": "14b7452c601578f4ff8be78fda870a571a2aa0b8d1878880cc65ea1bf2a10399"
+    },
+    {
+      "path": "assets/v2-runtime-adapter-D_9gJb_K.js",
+      "bytes": 1447181,
+      "sha256": "6da8ac3fc5f25fc68f3b4f05deb49e2e89c9d9939064f5e0baa9352734209f36"
+    },
+    {
+      "path": "assets/web-v2-client-BpfEECtN.js",
+      "bytes": 146415,
+      "sha256": "3bc5d7457be93c6320cd1bf77d894c0d302ead2efd3003b6591f37e773390336"
+    },
+    {
+      "path": "assets/WorkspacePage-CorAcgp4.js",
+      "bytes": 883,
+      "sha256": "4c1d69474a617daafd0b85f644bf2c2e950f8770eca4dec331cae845e7f5c22b"
+    },
+    {
+      "path": "favicon.svg",
+      "bytes": 296,
+      "sha256": "3536880b13d1ef836bfb21f56e3683dd0df782f24ab74ad532fe25a805f150e8"
+    },
+    {
+      "path": "index.html",
+      "bytes": 608,
+      "sha256": "3b7ff81159e682c33f5e2264265309c0ef1a1b7beb36e6f90459a21d88d9643f"
+    }
+  ]
+}
