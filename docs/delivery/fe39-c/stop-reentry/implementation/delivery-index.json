@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "fe39-c-stop-reentry-implementation-delivery-index-v1",
+  "issue": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "branch": "agent/web/joyho-114",
+  "startAncestor": "42d7d3496151c6e54a5b5e0a93a8d24093321c5d",
+  "applicationSemanticBase": "a0835711f03fe06c026f1753b2f675e2b46c0d92",
+  "finalCommit": "PENDING_FINAL_DOC_COMMIT",
+  "finalParent": "756b46bf6679629e024834936faa94985f84a07f",
+  "finalTree": "PENDING_FINAL_DOC_TREE",
+  "implementationSource": { "commit": "756b46bf6679629e024834936faa94985f84a07f", "tree": "28b8336da6ef25c64aae31eac876a7a2711df31a" },
+  "changedApplicationFiles": [
+    "apps/web/src/core/session-runtime.ts",
+    "apps/web/src/core/session-runtime.test.ts",
+    "apps/web/src/core/stage9-cache.ts",
+    "apps/web/src/core/stage9-cache.test.ts"
+  ],
+  "unchangedAllowedFiles": ["apps/web/src/core/v2-session-runtime.test.ts", "apps/web/src/core/stage9-l1-r1.test.ts"],
+  "newEvidenceRoot": "docs/delivery/fe39-c/stop-reentry/implementation/",
+  "evidence": {
+    "report": "report.md",
+    "corrections": "corrections.md",
+    "commandLedger": "command-ledger.json",
+    "focusedFinal": "evidence/final/focused-final.json",
+    "webFull": "evidence/final/web-full.json",
+    "productionModulesCapture": "evidence/final/production-modules-final.json",
+    "productionModulesManifest": "evidence/final/production-modules-manifest.json"
+  },
+  "protectedSurface": ["types", "client/validator", "adapters", "generated/formal/v1/candidate", "package.json", "package-lock.json", "apps/web/package-lock.json", "pages/routes/global config", "old Review/oracle/r2/preflight evidence"],
+  "notVerified": ["real API", "PG", "browser/E2E", "independent QA", "backend signed artifacts", "B consumption binding", "deployment", "migration", "initialization", "promotion", "business acceptance"],
+  "statusRecommendation": "in_review --no-start"
+}
