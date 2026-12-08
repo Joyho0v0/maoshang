@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "fe39-c-r2-delivery-index-v1",
+  "issueId": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "package": "F-I/A",
+  "sourceRevision": "9c41b0f6d279a3c0a4c2b0f47e7f4ebc91f706fb",
+  "implementationRevision": "1767689ca5320a50a1baf5c515c87614f8ad8e72",
+  "implementationTree": "f61f194e7715447f6a03cc4b4f45429075fe7e10",
+  "indexExcludedFromOwnFileInventory": true,
+  "files": [
+    {
+      "path": "apps/web/src/core/session-runtime.ts",
+      "bytes": 34055,
+      "gitBlob": "e2c89ce1e81dc4ef662eca11cc28aaf8636386dc",
+      "sha256": "b697d85af952346003d74fb9122b1153e587d45666c57b69bc0e4d92ad8d1cbe"
+    },
+    {
+      "path": "apps/web/src/core/session-runtime.test.ts",
+      "bytes": 39177,
+      "gitBlob": "a1979eecbd14ec7353fc1cd2edf9f371cd9432b5",
+      "sha256": "9b63083a3793a97ade2812fd2d4cf27f94fb9d540e67cfe16512872fbba2da9b"
+    },
+    {
+      "path": "apps/web/src/core/v2-session-runtime.test.ts",
+      "bytes": 15438,
+      "gitBlob": "8dc98b433aee8413456de9f21ce3b0538b4c3574",
+      "sha256": "b8c0367b8fbe49cb069ab6cafde61cf5aac73260b1aa99099ae84a7e2a646b0d"
+    },
+    {
+      "path": "apps/web/src/core/stage9-cache.ts",
+      "bytes": 13459,
+      "gitBlob": "1db991706f7293f2eab2f8efa6732551405d86b0",
+      "sha256": "7bb6a737ffb35b3dfcc70fa9914b0f7cbe69aa27e8a568775fddbbdd2c862bc2"
+    },
+    {
+      "path": "apps/web/src/core/stage9-cache.test.ts",
+      "bytes": 10503,
+      "gitBlob": "d73c0ecdd6b3f6170d5f00c81339c7fe00c79b2a",
+      "sha256": "74c156b156f950e8ce9487931e912080ae2ac909c371e26484bea82e12d85925"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-command-ledger.json",
+      "bytes": 3915,
+      "gitBlob": "d9bbf17d63fd9feccd7f1c5e5421f39589e72f63",
+      "sha256": "9ba866374143c761f5a923df22c5d98d7d04f0fd0b5a37bbc8ba2578b263d6b5"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-corrections.md",
+      "bytes": 2669,
+      "gitBlob": "aa92a486836e57e275ba3ae91ad116d3649ee467",
+      "sha256": "287ef3fdbe428b0c867dd1c46ea03b7d8f227303bdc838808ee96ad8517f9b93"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-evidence/production-modules.json",
+      "bytes": 137704,
+      "gitBlob": "cc4061aa0c86db79b1c6c38885b41545cdee4184",
+      "sha256": "c859680ce1d724b1b3fbc40619dec024cf4fa141f62d7a79d079a13feb83e9a6"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-production-observer.config.mts",
+      "bytes": 1587,
+      "gitBlob": "4f4fc8362ef6fa13777848ed75c2d4dd859302d8",
+      "sha256": "5d61c0726d97e19b79eb48608ccc0416d838e047003264f55288eaedce61f0c1"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-summary.md",
+      "bytes": 2159,
+      "gitBlob": "444c1bac5339d6c0ba2c6ef2ff9d7260a5f23329",
+      "sha256": "e77858b49b2cdc75ae44f228e424e3f5138e544c7422a587c24443f883d7fbb8"
+    }
+  ],
+  "protectedPathsUnchanged": [
+    "packages/contracts",
+    "generated artifacts",
+    "package.json and lockfiles",
+    "global pages/router/AppShell/main",
+    "old Review/oracle evidence"
+  ],
+  "evidenceBoundary": {
+    "productionModulesManifest": "docs/delivery/fe39-c/r2-evidence/production-modules.json",
+    "manifestBytes": 137704,
+    "manifestSha256": "c859680ce1d724b1b3fbc40619dec024cf4fa141f62d7a79d079a13feb83e9a6",
+    "observerReadsFinalRollupModules": true,
+    "temporaryBuildOutputRetained": false
+  }
+}
