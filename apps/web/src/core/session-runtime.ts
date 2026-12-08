@@ -295,7 +295,7 @@ export class SessionRuntime {
     }
   }
 
-  async request<T>(request: ApiRequest): Promise<HttpResponse<T>> {
+  async request<T>(request: ApiRequest, dispatchGuard?: () => void): Promise<HttpResponse<T>> {
     const epoch = this.state.epoch;
     const controller = this.trackRequest();
     const deadline = Date.now() + this.requestTimeoutMs;
@@ -310,10 +310,13 @@ export class SessionRuntime {
         try {
           const apiVersion = request.apiVersion ?? 'v1';
           const requiresCsrf = request.requiresCsrf ?? MUTATING_METHODS.has(request.method.toUpperCase());
+          dispatchGuard?.();
           if (apiVersion === 'v2' && requiresCsrf && this.sensitive.get('csrfToken:v2') === undefined) {
             await this.rotateCsrfWithDeadline(epoch, controller.signal, deadline, 'v2');
           }
+          dispatchGuard?.();
           const prepared = this.prepareRequest(request);
+          dispatchGuard?.();
           const response = await this.adapter.request(prepared, controller.signal);
           if (timedOut) throw new RequestTimeoutError();
           if (this.state.epoch !== epoch) throw new SessionEpochChangedError();
@@ -401,6 +404,9 @@ export class SessionRuntime {
     if (stored.status === 'failed' && stored.problem !== undefined) {
       throw new PendingCommandFailedError(stored.problem);
     }
+    if (stored.status === 'succeeded' && stored.state === 'succeeded') {
+      throw new PendingCommandRecoveryError('The pending command has already reached a trusted terminal state.');
+    }
     if (stored.sessionEpoch !== this.state.epoch) throw new SessionEpochChangedError();
     if (stored.recoveryDeadline !== undefined && this.now() > stored.recoveryDeadline) {
       this.markRecoveryWindowExpired(commandId);
@@ -414,6 +420,7 @@ export class SessionRuntime {
     let recoveryPhase: RecoveryPhase = 'status-read';
     try {
       while (true) {
+        this.assertRecoveryReadAllowed(stored);
         const statusResponse = await this.request({
           method: 'GET',
           apiVersion: stored.apiVersion ?? 'v1',
@@ -422,9 +429,11 @@ export class SessionRuntime {
           idempotencyKey: stored.idempotencyKey,
           requiresCsrf: false,
           headers: { 'X-Command-Operation': stored.operationId },
-        });
+        }, () => this.assertRecoveryReadAllowed(stored));
+        this.assertRecoveryReadAllowed(stored);
         recoveryPhase = 'status-validate';
         const status = parseCommandStatus(statusResponse.data, stored.operationId);
+        this.assertRecoveryReadAllowed(stored);
         if (status.state === 'IN_PROGRESS') {
           this.pendingCommands.update(commandId, { state: 'in-progress' });
           const delay = status.retryAfterMs > 0 ? status.retryAfterMs : parseRetryAfter(statusResponse.headers);
@@ -433,16 +442,19 @@ export class SessionRuntime {
             throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
           }
           await this.sleep(delay);
+          this.assertRecoveryReadAllowed(stored);
           recoveryPhase = 'status-read';
           continue;
         }
         if (status.state === 'RECOVERY_REQUIRED') {
           recoveryPhase = 'replay';
-          return this.replayPendingCommand(stored);
+          const current = this.assertRecoveryReadAllowed(stored);
+          return this.replayPendingCommand(current);
         }
         if (status.state === 'FAILED') {
           recoveryPhase = 'terminal';
           const problem = toProblem(status.problem);
+          this.assertRecoveryReadAllowed(stored);
           this.pendingCommands.update(commandId, { status: 'failed', state: 'failed-stable', problem });
           throw new PendingCommandFailedError(problem);
         }
@@ -451,20 +463,25 @@ export class SessionRuntime {
           resourceHref: status.resource?.href ?? null,
           resultHref: status.resultHref,
         };
+        this.assertRecoveryReadAllowed(stored);
         if (stored.apiVersion === 'v2') {
           const authoritativeRequests = resolveV2AuthoritativeRequests(stored.operationId, references);
           const receipt = createSucceededReceipt(stored.operationId, status);
           if (authoritativeRequests.length === 0) {
+            this.assertRecoveryReadAllowed(stored);
             this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
             return { status: status.httpStatus ?? 200, data: receipt, headers: statusResponse.headers };
           }
+          this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
           recoveryPhase = 'hydration';
           const responses: HttpResponse<unknown>[] = [];
           try {
-            for (const authoritativeRequest of authoritativeRequests) responses.push(await this.request(authoritativeRequest));
+            for (const authoritativeRequest of authoritativeRequests) {
+              this.assertHydrationDispatchAllowed(stored);
+              responses.push(await this.request(authoritativeRequest, () => this.assertHydrationDispatchAllowed(stored)));
+            }
           } catch (hydrationError) {
             if (this.state.epoch !== stored.sessionEpoch) throw hydrationError;
-            this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
             return { status: status.httpStatus ?? 200, data: receipt, headers: statusResponse.headers };
           }
           const firstResponse = responses[0];
@@ -478,36 +495,36 @@ export class SessionRuntime {
                   operation: responses[1]?.data,
                 },
               };
-          this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
           return authoritative;
         }
         const href = status.resource?.href ?? status.resultHref;
         if (href === null) throw new PendingCommandRecoveryError('The command succeeded without an authoritative resource reference.');
+        this.assertRecoveryReadAllowed(stored);
+        this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
         recoveryPhase = 'hydration';
         try {
-          const authoritative = await this.request({ method: 'GET', apiVersion: 'v1', href, requiresCsrf: false });
-          this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+          const authoritative = await this.request({ method: 'GET', apiVersion: 'v1', href, requiresCsrf: false }, () => this.assertHydrationDispatchAllowed(stored));
           return authoritative;
         } catch (hydrationError) {
           if (this.state.epoch !== stored.sessionEpoch) throw hydrationError;
-          this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
           throw hydrationError;
         }
       }
     } catch (error) {
       const problem = toProblem(error);
-      if (stored.apiVersion !== 'v2' && recoveryPhase === 'status-read' && problem.status === 404 && problem.code === 'COMMAND_NOT_FOUND') {
+      if (this.isAuthorizedCommandNotFound(error, stored, commandId, recoveryPhase)) {
         const current = this.pendingCommands.get(commandId);
         if (current?.recoveryAttempts === 0 || current?.recoveryAttempts === undefined) {
-          this.pendingCommands.update(commandId, {
+          const claimed = this.pendingCommands.update(commandId, {
             state: 'command-not-found',
             recoveryAttempts: (current?.recoveryAttempts ?? 0) + 1,
           });
-          return this.replayPendingCommand({ ...stored, recoveryAttempts: 1 });
+          if (claimed !== undefined) return this.replayPendingCommand(claimed);
         }
       }
       if (this.state.epoch !== stored.sessionEpoch) throw new SessionEpochChangedError();
       const current = this.pendingCommands.get(commandId);
+      if (error instanceof StaleRecoveryAttemptError) throw error;
       if (
         error instanceof PendingCommandRecoveryError
         && current?.status === 'failed'
@@ -517,6 +534,9 @@ export class SessionRuntime {
         throw error;
       }
       if (recoveryPhase === 'hydration' && current?.status === 'succeeded' && current.state === 'succeeded') {
+        throw error;
+      }
+      if (current?.status === 'succeeded' || (current?.status === 'failed' && current.state === 'failed-stable')) {
         throw error;
       }
       if (recoveryPhase === 'status-read' || recoveryPhase === 'status-validate') {
@@ -536,10 +556,7 @@ export class SessionRuntime {
   }
 
   private async replayPendingCommand(command: PendingCommand): Promise<HttpResponse<unknown>> {
-    if (command.recoveryDeadline !== undefined && this.now() > command.recoveryDeadline) {
-      this.markRecoveryWindowExpired(command.id);
-      throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
-    }
+    this.assertReplayDispatchAllowed(command);
     if (command.href === undefined || command.method === undefined) {
       throw new PendingCommandRecoveryError('The pending command snapshot is incomplete.');
     }
@@ -553,7 +570,14 @@ export class SessionRuntime {
         ...(command.canonicalBody === undefined ? {} : { body: JSON.parse(command.canonicalBody) as unknown }),
         ...(command.etag === undefined ? {} : { etag: command.etag }),
         idempotencyKey: command.idempotencyKey,
-      });
+      }, () => this.assertReplayDispatchAllowed(command));
+      const current = this.pendingCommands.get(command.id);
+      if (current === undefined || current.sessionEpoch !== command.sessionEpoch || current.idempotencyKey !== command.idempotencyKey) {
+        throw new SessionEpochChangedError();
+      }
+      if (current.status === 'succeeded' || (current.status === 'failed' && current.state === 'failed-stable')) {
+        throw new StaleRecoveryAttemptError();
+      }
       this.pendingCommands.update(command.id, {
         status: response.status === 202 ? 'in-flight' : 'succeeded',
         state: response.status === 202 ? 'querying-status' : 'succeeded',
@@ -561,6 +585,14 @@ export class SessionRuntime {
       return response;
     } catch (error) {
       const problem = toProblem(error);
+      const current = this.pendingCommands.get(command.id);
+      if (error instanceof StaleRecoveryAttemptError) throw error;
+      if (current?.status === 'succeeded' || (current?.status === 'failed' && current.state === 'failed-stable')) throw error;
+      if (this.state.epoch !== command.sessionEpoch) throw new SessionEpochChangedError();
+      if (command.recoveryDeadline !== undefined && this.now() > command.recoveryDeadline) {
+        this.markRecoveryWindowExpired(command.id);
+        throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
+      }
       this.pendingCommands.update(command.id, {
         status: isResultUnknownFailure(error, problem) ? 'in-flight' : 'failed',
         state: isResultUnknownFailure(error, problem) ? 'result-unknown' : 'failed-stable',
@@ -700,6 +732,45 @@ export class SessionRuntime {
     }
   }
 
+  private assertRecoveryReadAllowed(stored: PendingCommand): PendingCommand {
+    if (this.state.epoch !== stored.sessionEpoch) throw new SessionEpochChangedError();
+    const current = this.pendingCommands.get(stored.id);
+    if (current === undefined || current.sessionEpoch !== stored.sessionEpoch || current.idempotencyKey !== stored.idempotencyKey || current.operationId !== stored.operationId || current.apiVersion !== stored.apiVersion) {
+      throw new SessionEpochChangedError();
+    }
+    if (current.status === 'succeeded' || (current.status === 'failed' && current.state === 'failed-stable')) {
+      throw new StaleRecoveryAttemptError();
+    }
+    if (current.recoveryDeadline !== undefined && this.now() > current.recoveryDeadline) {
+      this.markRecoveryWindowExpired(current.id);
+      throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
+    }
+    return current;
+  }
+
+  private assertHydrationDispatchAllowed(stored: PendingCommand): void {
+    if (this.state.epoch !== stored.sessionEpoch) throw new SessionEpochChangedError();
+    const current = this.pendingCommands.get(stored.id);
+    if (current === undefined || current.sessionEpoch !== stored.sessionEpoch || current.idempotencyKey !== stored.idempotencyKey) throw new SessionEpochChangedError();
+    if (current.status !== 'succeeded' || current.state !== 'succeeded') throw new StaleRecoveryAttemptError();
+    if (current.recoveryDeadline !== undefined && this.now() > current.recoveryDeadline) throw new PendingCommandRecoveryError('The pending command recovery window has expired.');
+  }
+
+  private assertReplayDispatchAllowed(command: PendingCommand): void {
+    const current = this.assertRecoveryReadAllowed(command);
+    if (current.recoveryAttempts !== command.recoveryAttempts) throw new StaleRecoveryAttemptError();
+  }
+
+  private isAuthorizedCommandNotFound(error: unknown, stored: PendingCommand, commandId: string, phase: RecoveryPhase): boolean {
+    if (stored.apiVersion === 'v2' || phase !== 'status-read' || !(error instanceof ApiProblemError)) return false;
+    if (error.status !== 404 || error.problem.status !== 404 || error.problem.code !== 'COMMAND_NOT_FOUND') return false;
+    if (this.state.epoch !== stored.sessionEpoch) return false;
+    const current = this.pendingCommands.get(commandId);
+    if (current === undefined || current.sessionEpoch !== stored.sessionEpoch || current.idempotencyKey !== stored.idempotencyKey || current.operationId !== stored.operationId) return false;
+    if (current.recoveryAttempts !== undefined && current.recoveryAttempts !== 0) return false;
+    return current.recoveryDeadline === undefined || this.now() <= current.recoveryDeadline;
+  }
+
   private trackRequest(): AbortController {
     const controller = new AbortController();
     this.activeRequests.add(controller);
@@ -714,6 +785,13 @@ export class SessionRuntime {
 }
 
 type RecoveryPhase = 'status-read' | 'status-validate' | 'replay' | 'terminal' | 'hydration';
+
+class StaleRecoveryAttemptError extends Error {
+  constructor() {
+    super('A newer reconciliation already owns the pending command state.');
+    this.name = 'StaleRecoveryAttemptError';
+  }
+}
 
 function canonicalBody(value: unknown): string {
   return typeof value === 'string' ? value : stableStringify(value);

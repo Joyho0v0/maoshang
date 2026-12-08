@@ -75,6 +75,11 @@ export interface Stage9FilesPanelHandle {
   dispose(): void;
 }
 
+export interface Stage9FilesPortOptions {
+  readonly getCurrentEpoch: () => number;
+  readonly subscribeEpoch: (listener: (epoch: number) => void) => () => void;
+}
+
 export interface Stage9FilesCancelInput {
   readonly domain: Stage9FilesDomain;
   readonly epoch: number;
@@ -91,6 +96,7 @@ export interface Stage9FilesCancelResult {
 export interface Stage9FilesPort {
   registerPanel(input: Stage9FilesPanelRegistration): Stage9FilesPanelHandle;
   cancelPanels(input: Stage9FilesCancelInput): Stage9FilesCancelResult;
+  dispose(): void;
 }
 
 export interface Stage9MutationEffectResult {
@@ -131,7 +137,7 @@ export function stage9QueryKey(family: EffectFamily, context: Stage9QueryContext
     : [namespace.version, namespace.name, suffix, familyIdentity, normalized];
 }
 
-export function createStage9FilesPort(): Stage9FilesPort {
+export function createStage9FilesPort(options: Stage9FilesPortOptions): Stage9FilesPort {
   interface RegisteredPanel {
     readonly input: Stage9FilesPanelRegistration;
     invalidated: boolean;
@@ -139,17 +145,48 @@ export function createStage9FilesPort(): Stage9FilesPort {
 
   const panels = new Map<string, RegisteredPanel>();
 
+  const invalidate = (panelId: string, entry: RegisteredPanel, errors?: string[]): void => {
+    if (entry.invalidated) return;
+    entry.invalidated = true;
+    if (panels.get(panelId) === entry) panels.delete(panelId);
+    try {
+      entry.input.clearIntent();
+    } catch (error) {
+      errors?.push(`clear-intent:${panelId}:${error instanceof Error ? error.message : String(error)}`);
+    }
+    try {
+      entry.input.controller.abort();
+    } catch (error) {
+      errors?.push(`abort:${panelId}:${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const unsubscribeEpoch = options.subscribeEpoch(() => {
+    const liveEpoch = options.getCurrentEpoch();
+    for (const [panelId, entry] of panels) {
+      if (entry.input.epoch !== liveEpoch) invalidate(panelId, entry);
+    }
+  });
+
   return {
     registerPanel(input) {
       const entry: RegisteredPanel = { input, invalidated: false };
+      if (input.epoch !== options.getCurrentEpoch()) {
+        invalidate(input.panelId, entry);
+        return {
+          signal: input.controller.signal,
+          isCurrent: () => false,
+          dispose: () => invalidate(input.panelId, entry),
+        };
+      }
       panels.set(input.panelId, entry);
       return {
         signal: input.controller.signal,
-        isCurrent: () => panels.get(input.panelId) === entry && !entry.invalidated,
-        dispose: () => {
-          if (panels.get(input.panelId) === entry) panels.delete(input.panelId);
-          entry.invalidated = true;
-        },
+        isCurrent: () => panels.get(input.panelId) === entry
+          && !entry.invalidated
+          && !input.controller.signal.aborted
+          && input.epoch === options.getCurrentEpoch(),
+        dispose: () => invalidate(input.panelId, entry),
       };
     },
     cancelPanels(input) {
@@ -159,21 +196,14 @@ export function createStage9FilesPort(): Stage9FilesPort {
         const panel = entry.input;
         if (panel.domain !== input.domain || panel.epoch !== input.epoch || panel.scopeFingerprint !== input.scopeFingerprint || panel.authzVersion !== input.authzVersion) continue;
         if (input.resourceId !== undefined && panel.resource.resourceId !== input.resourceId) continue;
-        entry.invalidated = true;
-        panels.delete(panelId);
         cancelledPanels += 1;
-        try {
-          panel.clearIntent();
-        } catch (error) {
-          errors.push(`clear-intent:${panelId}:${error instanceof Error ? error.message : String(error)}`);
-        }
-        try {
-          panel.controller.abort();
-        } catch (error) {
-          errors.push(`abort:${panelId}:${error instanceof Error ? error.message : String(error)}`);
-        }
+        invalidate(panelId, entry, errors);
       }
       return { cancelledPanels, errors };
+    },
+    dispose() {
+      unsubscribeEpoch();
+      for (const [panelId, entry] of panels) invalidate(panelId, entry);
     },
   };
 }
@@ -186,6 +216,7 @@ export async function applyStage9MutationEffects(
   filesPort?: Stage9FilesPort,
 ): Promise<Stage9MutationEffectResult> {
   const families = stage9MutationEffects(input.operationId);
+  const hasDependentEffects = families.includes('tasks:dependents');
   const errors: string[] = [];
   const fallbackDomains: string[] = [];
   if (input.currentEpoch() !== input.sessionEpoch) {
@@ -205,7 +236,7 @@ export async function applyStage9MutationEffects(
       if (!queryKeyMatchesFamily(family, query.queryKey)) continue;
       if (!queryIdentityMatches(query.queryKey, family, input)) continue;
       const key = query.queryKey;
-      if (!queryTargetMatches(key, family, input)) continue;
+      if (!queryTargetMatches(key, family, input, hasDependentEffects)) continue;
       const serialized = JSON.stringify(key);
       if (!matched.has(serialized)) matched.set(serialized, { family, queryKey: key });
     }
@@ -290,17 +321,18 @@ function queryIdentityMatches(queryKey: readonly unknown[], family: EffectFamily
   if (identity.scopeFingerprint !== input.scopeFingerprint || identity.authzVersion !== input.authzVersion) return false;
   if (input.sourceId !== undefined && identity.sourceId !== undefined && identity.sourceId !== input.sourceId) return false;
   if (input.sourceType !== undefined && identity.sourceType !== undefined && identity.sourceType !== input.sourceType) return false;
+  if (input.sourceType !== undefined && !sourceTypeFilterMatches(identity, input.sourceType)) return false;
   if (input.orderId !== undefined && identity.orderId !== undefined && identity.orderId !== input.orderId) return false;
   return true;
 }
 
-function queryTargetMatches(queryKey: readonly unknown[], family: EffectFamily, input: Stage9MutationEffectInput): boolean {
+function queryTargetMatches(queryKey: readonly unknown[], family: EffectFamily, input: Stage9MutationEffectInput, hasDependentEffects: boolean): boolean {
   const [, suffix] = family.split(':', 2);
   if (suffix === 'detail') {
     const resourceId = typeof queryKey[3] === 'string' ? queryKey[3] : undefined;
     if (resourceId === undefined) return false;
-    if (family === 'tasks:detail' && input.dependentTaskIds !== undefined && input.dependentTaskIds.kind !== 'known') return true;
-    if (family === 'tasks:detail' && input.dependentTaskIds?.kind === 'known') {
+    if (family === 'tasks:detail' && hasDependentEffects && (input.dependentTaskIds === undefined || input.dependentTaskIds.kind !== 'known')) return true;
+    if (family === 'tasks:detail' && hasDependentEffects && input.dependentTaskIds?.kind === 'known') {
       return new Set([...(input.resourceId === undefined ? [] : [input.resourceId]), ...input.dependentTaskIds.ids]).has(resourceId);
     }
     return input.resourceId === undefined || input.resourceId === resourceId;
@@ -308,6 +340,14 @@ function queryTargetMatches(queryKey: readonly unknown[], family: EffectFamily, 
   const identity = queryIdentity(queryKey, family);
   if (input.resourceId !== undefined && identity.resourceId !== undefined && identity.resourceId !== input.resourceId) return false;
   return true;
+}
+
+function sourceTypeFilterMatches(identity: Record<string, unknown>, sourceType: string): boolean {
+  const filters = identity.filters;
+  if (!isRecord(filters) || filters['filter[sourceType]'] === undefined) return true;
+  const raw = filters['filter[sourceType]'];
+  const values = Array.isArray(raw) ? raw : [raw];
+  return values.every((value): value is string => typeof value === 'string') && values.includes(sourceType);
 }
 
 function domainForOperation(operationId: Stage9MutationId): Stage9FilesDomain {

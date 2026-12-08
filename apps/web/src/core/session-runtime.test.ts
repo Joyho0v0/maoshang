@@ -618,8 +618,8 @@ describe('SessionRuntime', () => {
     expect(runtime.pendingCommands.get(commandId)).toMatchObject({
       status: 'in-flight',
       state: 'result-unknown',
-      recoveryAttempts: undefined,
     });
+    expect(runtime.pendingCommands.get(commandId)?.recoveryAttempts).toBeUndefined();
   });
 
   it('does not dispatch another status read after an in-progress sleep crosses the original deadline', async () => {
