@@ -823,6 +823,160 @@ describe('SessionRuntime', () => {
     expect(unavailableRuntime.pendingCommands.get(unavailableId)).toMatchObject({ status: 'in-flight', state: 'result-unknown' });
   });
 
+  it('F4-D1 expires a status rejection that arrives after the original recovery deadline', async () => {
+    let now = 99;
+    const request = vi.fn(async (requestInput: { operationId?: string }) => {
+      if (requestInput.operationId === 'createOrder') {
+        return { status: 202, data: { accepted: true }, headers: {} };
+      }
+      now = 101;
+      throw new ApiProblemError(503, {
+        type: 'about:blank', title: 'Status unavailable', status: 503, code: 'STATUS_UNAVAILABLE',
+      });
+    });
+    const runtime = new SessionRuntime(createAdapter({ request }), { now: () => now, recoveryWindowMs: 1 });
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({
+      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
+      idempotencyKey: 'f4-d1',
+    });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toMatchObject({ status: 503 });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+      status: 'failed', state: 'failed-stable', problem: { code: 'RECOVERY_WINDOW_EXPIRED' },
+    });
+  });
+
+  it('F4-D2 expires a sleep rejection that crosses the original recovery deadline', async () => {
+    let now = 99;
+    const request = vi.fn(async (requestInput: { operationId?: string }) => {
+      if (requestInput.operationId === 'createOrder') {
+        return { status: 202, data: { accepted: true }, headers: {} };
+      }
+      return {
+        status: 200,
+        data: {
+          commandId: 'f4-d2', operationId: 'createOrder', state: 'IN_PROGRESS',
+          startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
+          retryAfterMs: 1, httpStatus: null, resource: null, resultHref: null, problem: null,
+        },
+        headers: {},
+      };
+    });
+    const runtime = new SessionRuntime(createAdapter({ request }), {
+      now: () => now,
+      recoveryWindowMs: 1,
+      sleep: async () => {
+        now = 101;
+        throw new Error('sleep interrupted after deadline');
+      },
+    });
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({
+      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
+      idempotencyKey: 'f4-d2',
+    });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toThrow('recovery window has expired');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+      status: 'failed', state: 'failed-stable', problem: { code: 'RECOVERY_WINDOW_EXPIRED' },
+    });
+  });
+
+  it.each([['F4-D3', 201], ['F4-D4', 202]] as const)('%s rejects a late replay response without dispatching another request', async (_signature, lateStatus) => {
+    let now = 99;
+    const request = vi.fn(async (requestInput: { operationId?: string }) => {
+      if (requestInput.operationId === 'createOrder') {
+        if (request.mock.calls.length === 1) return { status: 202, data: { accepted: true }, headers: {} };
+        now = 101;
+        return { status: lateStatus, data: { accepted: true }, headers: {} };
+      }
+      return {
+        status: 200,
+        data: {
+          commandId: 'f4-d3-d4', operationId: 'createOrder', state: 'RECOVERY_REQUIRED',
+          startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
+          retryAfterMs: 0, httpStatus: null, resource: null, resultHref: null, problem: null,
+        },
+        headers: {},
+      };
+    });
+    const runtime = new SessionRuntime(createAdapter({ request }), { now: () => now, recoveryWindowMs: 1 });
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({
+      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
+      idempotencyKey: `f4-d-${lateStatus}`,
+    });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toThrow('recovery window has expired');
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+      status: 'failed', state: 'failed-stable', problem: { code: 'RECOVERY_WINDOW_EXPIRED' },
+    });
+  });
+
+  it('F4-D5 does not claim command-not-found after a newer trusted success', async () => {
+    const status = deferred<never>();
+    const commandNotFound = new ApiProblemError(404, {
+      type: 'about:blank', title: 'Command not found', status: 404, code: 'COMMAND_NOT_FOUND',
+    });
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: {} })
+      .mockImplementationOnce(() => status.promise)
+      .mockResolvedValueOnce({ status: 201, data: { id: 'should-not-replay' }, headers: {} });
+    const runtime = new SessionRuntime(createAdapter({ request }));
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({
+      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
+      idempotencyKey: 'f4-d5',
+    });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    const recovery = runtime.recoverPendingCommand(commandId);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    runtime.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+    const trustedSnapshot = runtime.pendingCommands.get(commandId);
+    status.reject(commandNotFound);
+
+    await expect(recovery).rejects.toBeDefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toEqual(trustedSnapshot);
+  });
+
+  it('F4-D6 does not claim command-not-found after a newer trusted failure', async () => {
+    const status = deferred<never>();
+    const commandNotFound = new ApiProblemError(404, {
+      type: 'about:blank', title: 'Command not found', status: 404, code: 'COMMAND_NOT_FOUND',
+    });
+    const failedProblem = {
+      type: 'about:blank', title: 'Already failed', status: 409, code: 'ALREADY_FAILED',
+    } as const;
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: {} })
+      .mockImplementationOnce(() => status.promise)
+      .mockResolvedValueOnce({ status: 201, data: { id: 'should-not-replay' }, headers: {} });
+    const runtime = new SessionRuntime(createAdapter({ request }));
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({
+      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
+      idempotencyKey: 'f4-d6',
+    });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    const recovery = runtime.recoverPendingCommand(commandId);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    runtime.pendingCommands.update(commandId, { status: 'failed', state: 'failed-stable', problem: failedProblem });
+    const trustedSnapshot = runtime.pendingCommands.get(commandId);
+    status.reject(commandNotFound);
+
+    await expect(recovery).rejects.toBeDefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toEqual(trustedSnapshot);
+  });
+
   it('keeps a connection reset result unknown until the command is reconciled', async () => {
     const request = vi.fn().mockRejectedValueOnce(new TypeError('connection reset'));
     const runtime = new SessionRuntime(createAdapter({ request }));
