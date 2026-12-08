@@ -1,4 +1,7 @@
 import {
+  ApiProblemError,
+} from './web-contract-runtime';
+import {
   CsrfTokenMissingError,
   PendingCommandFailedError,
   SessionEpochChangedError,
@@ -582,7 +585,7 @@ describe('SessionRuntime', () => {
   it('replays a command-not-found result with the exact original identity', async () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: {} })
-      .mockRejectedValueOnce({ type: 'about:blank', title: 'Command not found', status: 404, code: 'COMMAND_NOT_FOUND' })
+      .mockRejectedValueOnce(new ApiProblemError(404, { type: 'about:blank', title: 'Command not found', status: 404, code: 'COMMAND_NOT_FOUND' }))
       .mockResolvedValueOnce({ status: 201, data: { id: 'order-1' }, headers: {} });
     const runtime = new SessionRuntime(createAdapter({ request }));
     await runtime.login({ email: 'sales@example.test', password: 'password' });
@@ -598,6 +601,118 @@ describe('SessionRuntime', () => {
       idempotencyKey: 'idem-not-found',
       etag: '"v1"',
     });
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+  });
+
+  it('does not grant command-not-found replay to a plain problem-shaped error', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: {} })
+      .mockRejectedValueOnce({ type: 'about:blank', title: 'Command not found', status: 404, code: 'COMMAND_NOT_FOUND' });
+    const runtime = new SessionRuntime(createAdapter({ request }));
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({ method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' }, idempotencyKey: 'idem-plain-not-found' });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toBeDefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+      status: 'in-flight',
+      state: 'result-unknown',
+      recoveryAttempts: undefined,
+    });
+  });
+
+  it('does not dispatch another status read after an in-progress sleep crosses the original deadline', async () => {
+    let now = 90;
+    let statusReads = 0;
+    const inProgress = {
+      status: 200,
+      data: {
+        commandId: 'command-deadline-sleep', operationId: 'createOrder', state: 'IN_PROGRESS',
+        startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
+        retryAfterMs: 1, httpStatus: null, resource: null, resultHref: null, problem: null,
+      },
+      headers: {},
+    };
+    const request = vi.fn(async (requestInput: { operationId?: string }) => {
+      if (requestInput.operationId === 'createOrder') return { status: 202, data: { accepted: true }, headers: {} };
+      statusReads += 1;
+      return inProgress;
+    });
+    const runtime = new SessionRuntime(createAdapter({ request }), {
+      now: () => now,
+      recoveryWindowMs: 10,
+      sleep: async (milliseconds) => { now += milliseconds + 10; },
+    });
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({ method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' }, idempotencyKey: 'idem-deadline-sleep' });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toThrow('recovery window has expired');
+    expect(statusReads).toBe(1);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'failed', state: 'failed-stable', problem: { code: 'RECOVERY_WINDOW_EXPIRED' } });
+  });
+
+  it('stops before hydration when a terminal status arrives after the original deadline', async () => {
+    let now = 90;
+    const request = vi.fn(async (requestInput: { operationId?: string }) => {
+      if (requestInput.operationId === 'createOrder') return { status: 202, data: { accepted: true }, headers: {} };
+      now = 101;
+      return {
+        status: 200,
+        data: {
+          commandId: 'command-deadline-terminal', operationId: 'createOrder', state: 'SUCCEEDED',
+          startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z',
+          retryAfterMs: 0, httpStatus: 201, resource: { resourceType: 'ORDER', resourceId: 'order-1', href: '/api/v1/orders/order-1' },
+          resultHref: null, problem: null,
+        },
+        headers: {},
+      };
+    });
+    const runtime = new SessionRuntime(createAdapter({ request }), { now: () => now, recoveryWindowMs: 10 });
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({ method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' }, idempotencyKey: 'idem-deadline-terminal' });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toThrow('recovery window has expired');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'failed', state: 'failed-stable', problem: { code: 'RECOVERY_WINDOW_EXPIRED' } });
+  });
+
+  it('keeps a newer successful reconciliation from being downgraded by an older status rejection', async () => {
+    const firstStatus = deferred<{ status: number; data: unknown; headers: Record<string, string> }>();
+    let statusReads = 0;
+    const request = vi.fn(async (requestInput: { operationId?: string }) => {
+      if (requestInput.operationId === 'createOrder') return { status: 202, data: { accepted: true }, headers: {} };
+      statusReads += 1;
+      if (statusReads === 1) return firstStatus.promise;
+      if (requestInput.operationId === 'getCommandStatus') {
+        return {
+          status: 200,
+          data: {
+            commandId: 'command-race', operationId: 'createOrder', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z',
+            retryAfterMs: 0, httpStatus: 201, resource: { resourceType: 'ORDER', resourceId: 'order-race', href: '/api/v1/orders/order-race' },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      }
+      return { status: 200, data: { id: 'order-race' }, headers: {} };
+    });
+    const runtime = new SessionRuntime(createAdapter({ request }));
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({ method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' }, idempotencyKey: 'idem-race' });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+
+    const olderRecovery = runtime.recoverPendingCommand(commandId);
+    await Promise.resolve();
+    const newerRecovery = runtime.recoverPendingCommand(commandId);
+    await expect(newerRecovery).resolves.toMatchObject({ status: 200, data: { id: 'order-race' } });
+    firstStatus.reject(new Error('late status read failed'));
+    await expect(olderRecovery).rejects.toThrow('late status read failed');
+
     expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded' });
   });
 

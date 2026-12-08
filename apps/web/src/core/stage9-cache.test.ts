@@ -116,6 +116,41 @@ describe('Stage 9 query keys and mutation effects', () => {
     expect(queryClient.getQueryData(taskB)).toEqual({ id: 'task-b' });
   });
 
+  it('treats an omitted dependent ID field as unknown for operations with dependent effects', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const taskA = stage9QueryKey('tasks:detail', { ...cacheContext, resourceId: 'task-a' });
+    const taskB = stage9QueryKey('tasks:detail', { ...cacheContext, resourceId: 'task-b' });
+    queryClient.setQueryData(taskA, { id: 'task-a' });
+    queryClient.setQueryData(taskB, { id: 'task-b' });
+
+    const result = await applyStage9MutationEffects(queryClient, {
+      operationId: 'completeTaskV2', sessionEpoch: 3, currentEpoch: () => 3,
+      scopeFingerprint: 'scope-a', authzVersion: 7, resourceId: 'task-a',
+    });
+
+    expect(result.fallbackDomains).toContain('tasks:detail');
+    expect(queryState(queryClient, taskA)?.isInvalidated).toBe(true);
+    expect(queryState(queryClient, taskB)?.isInvalidated).toBe(true);
+  });
+
+  it('keeps a known-empty dependent set limited to the main task detail', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const taskA = stage9QueryKey('tasks:detail', { ...cacheContext, resourceId: 'task-a' });
+    const taskB = stage9QueryKey('tasks:detail', { ...cacheContext, resourceId: 'task-b' });
+    queryClient.setQueryData(taskA, { id: 'task-a' });
+    queryClient.setQueryData(taskB, { id: 'task-b' });
+
+    const result = await applyStage9MutationEffects(queryClient, {
+      operationId: 'completeTaskV2', sessionEpoch: 3, currentEpoch: () => 3,
+      scopeFingerprint: 'scope-a', authzVersion: 7, resourceId: 'task-a',
+      dependentTaskIds: { kind: 'known', ids: [] },
+    });
+
+    expect(result.fallbackDomains).toEqual([]);
+    expect(queryState(queryClient, taskA)?.isInvalidated).toBe(true);
+    expect(queryState(queryClient, taskB)?.isInvalidated).toBe(false);
+  });
+
   it('does not broaden a task detail mutation when it has no dependent relationship effect', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const taskA = stage9QueryKey('tasks:detail', { ...cacheContext, resourceId: 'task-a' });
@@ -148,11 +183,43 @@ describe('Stage 9 query keys and mutation effects', () => {
     expect(queryState(queryClient, taskRelated)?.isInvalidated).toBe(false);
   });
 
+  it('uses the canonical sourceType filter array to prevent cross-source-family invalidation', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const documentSource = stage9QueryKey('source:related', {
+      ...cacheContext,
+      resourceId: 'task-a',
+      filters: { 'filter[sourceType]': ['DOCUMENT'] },
+    });
+    const deliverySource = stage9QueryKey('source:related', {
+      ...cacheContext,
+      resourceId: 'task-a',
+      filters: { 'filter[sourceType]': ['DELIVERY'] },
+    });
+    const mixedSource = stage9QueryKey('source:related', {
+      ...cacheContext,
+      resourceId: 'task-a',
+      filters: { 'filter[sourceType]': ['DELIVERY', 'DOCUMENT'] },
+    });
+    for (const queryKey of [documentSource, deliverySource, mixedSource]) queryClient.setQueryData(queryKey, { queryKey });
+
+    await applyStage9MutationEffects(queryClient, {
+      operationId: 'createTaskV2', sessionEpoch: 3, currentEpoch: () => 3,
+      scopeFingerprint: 'scope-a', authzVersion: 7, resourceId: 'task-a', sourceId: 'source-1', sourceType: 'DOCUMENT',
+    });
+
+    expect(queryState(queryClient, documentSource)?.isInvalidated).toBe(true);
+    expect(queryState(queryClient, deliverySource)?.isInvalidated).toBe(false);
+    expect(queryState(queryClient, mixedSource)?.isInvalidated).toBe(true);
+  });
+
   it('cancels registered Files work synchronously and blocks late intent writes on authorization effects', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const filesAuthorization = stage9QueryKey('files:authorization', { ...cacheContext, resourceId: 'task-a' });
     queryClient.setQueryData(filesAuthorization, { authorized: true });
-    const filesPort = createStage9FilesPort();
+    const filesPort = createStage9FilesPort(...([{
+      getCurrentEpoch: () => 3,
+      subscribeEpoch: () => () => undefined,
+    }] as never[]));
     const controller = new AbortController();
     const clearIntent = vi.fn();
     const panel = filesPort.registerPanel({
@@ -171,6 +238,32 @@ describe('Stage 9 query keys and mutation effects', () => {
     expect(clearIntent).toHaveBeenCalledOnce();
     expect(panel.isCurrent()).toBe(false);
     expect(queryState(queryClient, filesAuthorization)?.isInvalidated).toBe(true);
+  });
+
+  it('synchronously invalidates old Files handles when the subscribed live epoch changes', () => {
+    let liveEpoch = 3;
+    let epochListener: ((epoch: number) => void) | undefined;
+    const clearIntent = vi.fn();
+    const controller = new AbortController();
+    const filesPort = createStage9FilesPort(...([{
+      getCurrentEpoch: () => liveEpoch,
+      subscribeEpoch: (listener: (epoch: number) => void) => {
+        epochListener = listener;
+        return () => { epochListener = undefined; };
+      },
+    }] as never[]));
+    const panel = filesPort.registerPanel({
+      panelId: 'live-epoch-panel', domain: 'tasks', epoch: 3, scopeFingerprint: 'scope-a', authzVersion: 7,
+      resource: { organizationId: 'org-1', resourceType: 'TASK', resourceId: 'task-a', purpose: 'evidence', fileId: 'file-a' },
+      controller, clearIntent,
+    });
+
+    liveEpoch = 4;
+    epochListener?.(4);
+
+    expect(clearIntent).toHaveBeenCalledOnce();
+    expect(controller.signal.aborted).toBe(true);
+    expect(panel.isCurrent()).toBe(false);
   });
 
   it('drives every catalog operation effect to an actual current-scope QueryClient query', async () => {
