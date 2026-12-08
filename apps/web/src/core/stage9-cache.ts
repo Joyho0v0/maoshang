@@ -152,7 +152,7 @@ export function createStage9FilesPort(options: Stage9FilesPortOptions): Stage9Fi
 
   const recordCleanupError = (
     source: CleanupSource,
-    operation: 'clear-intent' | 'abort' | 'unsubscribe',
+    operation: 'clear' | 'abort' | 'unsubscribe',
     panelId: string,
     error: unknown,
     output?: string[],
@@ -170,7 +170,7 @@ export function createStage9FilesPort(options: Stage9FilesPortOptions): Stage9Fi
     try {
       entry.input.clearIntent();
     } catch (error) {
-      recordCleanupError(source, 'clear-intent', panelId, error, errors);
+      recordCleanupError(source, 'clear', panelId, error, errors);
     }
     try {
       entry.input.controller.abort();
