@@ -216,10 +216,10 @@ describe('Stage 9 query keys and mutation effects', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const filesAuthorization = stage9QueryKey('files:authorization', { ...cacheContext, resourceId: 'task-a' });
     queryClient.setQueryData(filesAuthorization, { authorized: true });
-    const filesPort = createStage9FilesPort(...([{
+    const filesPort = createStage9FilesPort({
       getCurrentEpoch: () => 3,
       subscribeEpoch: () => () => undefined,
-    }] as never[]));
+    });
     const controller = new AbortController();
     const clearIntent = vi.fn();
     const panel = filesPort.registerPanel({
@@ -245,13 +245,13 @@ describe('Stage 9 query keys and mutation effects', () => {
     let epochListener: ((epoch: number) => void) | undefined;
     const clearIntent = vi.fn();
     const controller = new AbortController();
-    const filesPort = createStage9FilesPort(...([{
+    const filesPort = createStage9FilesPort({
       getCurrentEpoch: () => liveEpoch,
       subscribeEpoch: (listener: (epoch: number) => void) => {
         epochListener = listener;
         return () => { epochListener = undefined; };
       },
-    }] as never[]));
+    });
     const panel = filesPort.registerPanel({
       panelId: 'live-epoch-panel', domain: 'tasks', epoch: 3, scopeFingerprint: 'scope-a', authzVersion: 7,
       resource: { organizationId: 'org-1', resourceType: 'TASK', resourceId: 'task-a', purpose: 'evidence', fileId: 'file-a' },
