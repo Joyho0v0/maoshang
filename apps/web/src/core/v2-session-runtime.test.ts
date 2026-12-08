@@ -132,4 +132,74 @@ describe('v2 session runtime isolation', () => {
     expect(requests.map((request) => request.operationId)).toEqual([operationId, 'getCommandStatusV2', 'getInventoryReservationV2', 'getInventoryOperationV2']);
     expect(requests.slice(2).every((request) => request.headers?.['X-CSRF-Token'] === undefined)).toBe(true);
   });
+
+  it('returns a succeeded receipt when a Stage 9 authoritative hydration is forbidden', async () => {
+    const operationId = 'createTaskV2';
+    const requests: string[] = [];
+    const runtime = new SessionRuntime({
+      bootstrap: async () => ({ authenticated: false }),
+      login: async () => { throw new Error('not used'); },
+      logout: async () => undefined,
+      rotateCsrf: async () => ({ csrfToken: 'v1-token' }),
+      rotateCsrfV2: async () => ({ csrfToken: 'v2-token' }),
+      request: async (request) => {
+        requests.push(request.operationId ?? 'missing');
+        if (request.operationId === operationId) return { status: 202, data: {}, headers: {} };
+        if (request.operationId === 'getCommandStatusV2') return {
+          status: 200,
+          data: {
+            commandId: '00000000-0000-4000-8000-000000000511', operationId, state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 201,
+            resource: { resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000512', href: '/api/v2/tasks/00000000-0000-4000-8000-000000000512' },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+        throw { type: 'about:blank', title: 'Forbidden', status: 403, code: 'PERMISSION_DENIED' };
+      },
+    });
+    runtime.observeIdentity({ userId: 'user-1', organizationId: 'org-1', capabilities: ['task.create', 'task.read'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
+    await runtime.executeCommand({ apiVersion: 'v2', method: 'POST', href: '/api/v2/tasks', operationId, body: {}, idempotencyKey: 'idem-task-receipt' });
+    const pending = runtime.pendingCommands.list()[0];
+    const recovered = await runtime.recoverPendingCommand(pending?.id ?? '');
+
+    expect(recovered.data).toEqual({
+      kind: 'succeeded-receipt', operationId, resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000512', resultHref: null, hydration: 'refresh-required',
+    });
+    expect(requests).toEqual([operationId, 'getCommandStatusV2', 'getTaskV2']);
+    expect(runtime.pendingCommands.get(pending?.id ?? '')).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+  });
+
+  it('keeps TaskComment write-only success as a receipt without inventing a GET endpoint', async () => {
+    const operationId = 'createTaskCommentV2';
+    const requests: string[] = [];
+    const runtime = new SessionRuntime({
+      bootstrap: async () => ({ authenticated: false }),
+      login: async () => { throw new Error('not used'); },
+      logout: async () => undefined,
+      rotateCsrf: async () => ({ csrfToken: 'v1-token' }),
+      rotateCsrfV2: async () => ({ csrfToken: 'v2-token' }),
+      request: async (request) => {
+        requests.push(request.operationId ?? 'missing');
+        if (request.operationId === operationId) return { status: 202, data: {}, headers: {} };
+        return {
+          status: 200,
+          data: {
+            commandId: '00000000-0000-4000-8000-000000000513', operationId, state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z', expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 201,
+            resource: { resourceType: 'TASK_COMMENT', resourceId: '00000000-0000-4000-8000-000000000514', href: '/api/v2/tasks/00000000-0000-4000-8000-000000000512/comments/00000000-0000-4000-8000-000000000514' },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      },
+    });
+    runtime.observeIdentity({ userId: 'user-1', organizationId: 'org-1', capabilities: ['task.comment'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
+    await runtime.executeCommand({ apiVersion: 'v2', method: 'POST', href: '/api/v2/tasks/00000000-0000-4000-8000-000000000512/comments', operationId, body: { body: 'hello' }, idempotencyKey: 'idem-comment-receipt' });
+    const pending = runtime.pendingCommands.list()[0];
+    const recovered = await runtime.recoverPendingCommand(pending?.id ?? '');
+
+    expect(recovered.data).toMatchObject({ kind: 'succeeded-receipt', operationId, resourceType: 'TASK_COMMENT', hydration: 'refresh-required' });
+    expect(requests).toEqual([operationId, 'getCommandStatusV2']);
+  });
 });

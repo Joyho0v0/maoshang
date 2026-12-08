@@ -13,6 +13,7 @@ import type {
   SessionIdentity,
   SessionSnapshot,
   SessionUser,
+  SucceededReceipt,
 } from './types';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -446,8 +447,19 @@ export class SessionRuntime {
         };
         if (stored.apiVersion === 'v2') {
           const authoritativeRequests = resolveV2AuthoritativeRequests(stored.operationId, references);
+          const receipt = createSucceededReceipt(stored.operationId, status);
+          if (authoritativeRequests.length === 0) {
+            this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+            return { status: status.httpStatus ?? 200, data: receipt, headers: statusResponse.headers };
+          }
           const responses: HttpResponse<unknown>[] = [];
-          for (const authoritativeRequest of authoritativeRequests) responses.push(await this.request(authoritativeRequest));
+          try {
+            for (const authoritativeRequest of authoritativeRequests) responses.push(await this.request(authoritativeRequest));
+          } catch (hydrationError) {
+            if (this.state.epoch !== stored.sessionEpoch) throw hydrationError;
+            this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+            return { status: status.httpStatus ?? 200, data: receipt, headers: statusResponse.headers };
+          }
           const firstResponse = responses[0];
           if (firstResponse === undefined) throw new PendingCommandRecoveryError('The command has no authoritative response.');
           const authoritative = responses.length === 1
@@ -746,7 +758,8 @@ function createIdentityFingerprint(identity: SessionIdentity): string {
 interface ParsedCommandStatus {
   state: 'IN_PROGRESS' | 'RECOVERY_REQUIRED' | 'SUCCEEDED' | 'FAILED';
   retryAfterMs: number;
-  resource: { href: string } | null;
+  httpStatus: number | null;
+  resource: { href: string; resourceType?: string; resourceId?: string } | null;
   resultHref: string | null;
   problem: ProblemDetails | null;
 }
@@ -757,14 +770,33 @@ function parseCommandStatus(value: unknown, operationId: string): ParsedCommandS
   if (record.operationId !== operationId) throw new PendingCommandRecoveryError('Command status operation does not match the pending command.');
   if (!['IN_PROGRESS', 'RECOVERY_REQUIRED', 'SUCCEEDED', 'FAILED'].includes(String(record.state))) throw new PendingCommandRecoveryError('Unknown command status state.');
   if (typeof record.retryAfterMs !== 'number' || record.retryAfterMs < 0) throw new PendingCommandRecoveryError('Invalid command retry delay.');
+  const httpStatus = record.httpStatus === null ? null : typeof record.httpStatus === 'number' && record.httpStatus >= 100 ? record.httpStatus : undefined;
+  if (httpStatus === undefined) throw new PendingCommandRecoveryError('Invalid command HTTP status.');
   const resource = record.resource;
-  const parsedResource = resource === null ? null : isRecord(resource) && typeof resource.href === 'string' ? { href: resource.href } : undefined;
+  const parsedResource = resource === null ? null : isRecord(resource) && typeof resource.href === 'string'
+    ? {
+        href: resource.href,
+        ...(typeof resource.resourceType === 'string' ? { resourceType: resource.resourceType } : typeof resource.type === 'string' ? { resourceType: resource.type } : {}),
+        ...(typeof resource.resourceId === 'string' ? { resourceId: resource.resourceId } : typeof resource.id === 'string' ? { resourceId: resource.id } : {}),
+      }
+    : undefined;
   if (parsedResource === undefined) throw new PendingCommandRecoveryError('Invalid command resource reference.');
   const resultHref = record.resultHref === null ? null : typeof record.resultHref === 'string' ? record.resultHref : undefined;
   if (resultHref === undefined) throw new PendingCommandRecoveryError('Invalid command result href.');
   const problem = record.problem === null ? null : isProblemDetails(record.problem) ? record.problem : undefined;
   if (problem === undefined) throw new PendingCommandRecoveryError('Invalid command problem.');
-  return { state: record.state as ParsedCommandStatus['state'], retryAfterMs: record.retryAfterMs, resource: parsedResource, resultHref, problem };
+  return { state: record.state as ParsedCommandStatus['state'], retryAfterMs: record.retryAfterMs, httpStatus, resource: parsedResource, resultHref, problem };
+}
+
+function createSucceededReceipt(operationId: string, status: ParsedCommandStatus): SucceededReceipt {
+  return {
+    kind: 'succeeded-receipt',
+    operationId,
+    ...(status.resource?.resourceType === undefined ? {} : { resourceType: status.resource.resourceType }),
+    ...(status.resource?.resourceId === undefined ? {} : { resourceId: status.resource.resourceId }),
+    resultHref: status.resultHref,
+    hydration: 'refresh-required',
+  };
 }
 
 function parseRetryAfter(headers: Record<string, string>): number {

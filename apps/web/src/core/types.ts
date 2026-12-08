@@ -88,6 +88,15 @@ export interface CommandExecutionResponse<T> extends HttpResponse<T> {
   commandId: string;
 }
 
+export interface SucceededReceipt {
+  readonly kind: 'succeeded-receipt';
+  readonly operationId: string;
+  readonly resourceType?: string;
+  readonly resourceId?: string;
+  readonly resultHref: string | null;
+  readonly hydration: 'refresh-required';
+}
+
 export type PendingCommandState =
   | 'submitting'
   | 'querying-status'

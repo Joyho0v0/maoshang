@@ -22,6 +22,18 @@ import type {
 const contractValidator = createContractValidator(frozenOpenApiDocument);
 const API_PREFIX = '/api/v1';
 
+function isStage9CandidateOperation(operationId: string | undefined): boolean {
+  return operationId !== undefined
+    && operationId.endsWith('V2')
+    && /(Document|Delivery|Task|Workbench|Organization|Grantable)/.test(operationId);
+}
+
+function stage9Mode(): 'fixture' | 'api' | undefined {
+  if (!import.meta.env.DEV) return undefined;
+  const mode = import.meta.env.VITE_STAGE9_MODE;
+  return mode === 'fixture' || mode === 'api' ? mode : undefined;
+}
+
 export interface GeneratedContractAdapterOptions {
   readonly baseUrl?: string;
   readonly fetch?: typeof globalThis.fetch;
@@ -117,6 +129,20 @@ export function createGeneratedContractAdapter(
 
     async request(request: ApiRequest, signal: AbortSignal): Promise<HttpResponse<unknown>> {
       if (request.apiVersion === 'v2') {
+        if (isStage9CandidateOperation(request.operationId)) {
+          if (import.meta.env.DEV) {
+            const mode = stage9Mode();
+            if (mode === 'api') {
+              const { requestStage9 } = await import('./stage9-review-adapter');
+              return requestStage9(request, fetchImpl, signal, options.baseUrl);
+            }
+            if (mode === 'fixture') {
+              const { createStage9FixtureAdapter } = await import('./stage9-fixtures');
+              return createStage9FixtureAdapter({ mode }).request(request);
+            }
+          }
+          throw new Error('Stage 9 candidate operations require explicit VITE_STAGE9_MODE=fixture|api in development/test.');
+        }
         const { requestV2 } = await import('./v2-runtime-adapter');
         return requestV2(request, fetchImpl, signal, options.baseUrl);
       }
