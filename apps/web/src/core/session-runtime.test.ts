@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   ApiProblemError,
 } from './web-contract-runtime';
@@ -1120,215 +1123,494 @@ describe('SessionRuntime', () => {
     operationId?: string;
   };
 
+  type I1Check = { id: string; actual: unknown; expected: unknown };
+
   const i1CommandFields = [
     'id', 'idempotencyKey', 'sessionEpoch', 'operationId', 'apiVersion', 'method', 'href',
     'canonicalBody', 'etag', 'createdAt', 'recoveryDeadline', 'recoveryAttempts', 'requestId',
     'status', 'state', 'problem',
   ] as const;
 
+  const i1ImmutableFields = [
+    'id', 'idempotencyKey', 'sessionEpoch', 'operationId', 'apiVersion', 'method', 'href',
+    'canonicalBody', 'etag', 'createdAt', 'recoveryDeadline',
+  ] as const;
+
   function i1Field(value: unknown, present: boolean): unknown {
     if (!present) return { presence: 'absent' };
     if (value === undefined) return { presence: 'undefined' };
-    return { presence: 'value', value };
+    return { presence: 'value', value: structuredClone(value) };
   }
 
   function i1CommandSnapshot(command: unknown): Record<string, unknown> {
-    const record = command !== null && typeof command === 'object' ? command as Record<string, unknown> : {};
-    return Object.fromEntries(i1CommandFields.map((field) => [
+    const source = command !== null && typeof command === 'object' ? command as Record<string, unknown> : {};
+    const copy = structuredClone(source);
+    const fields = Object.fromEntries(i1CommandFields.map((field) => [
       field,
-      i1Field(record[field], Object.prototype.hasOwnProperty.call(record, field)),
+      i1Field(copy[field], Object.prototype.hasOwnProperty.call(copy, field)),
     ]));
+    const nestedObjectsDetached = i1CommandFields.every((field) => {
+      const value = source[field];
+      return value === null || typeof value !== 'object' || copy[field] !== value;
+    });
+    return {
+      fields,
+      capture: {
+        strategy: 'structuredClone',
+        rootDetached: copy !== source,
+        nestedObjectsDetached,
+      },
+    };
   }
 
   function i1PendingSnapshot(runtime: SessionRuntime): unknown[] {
     return runtime.pendingCommands.list().map(i1CommandSnapshot);
   }
 
-  async function i1RequestSnapshot(request: I1RequestInput): Promise<Record<string, unknown>> {
+  function i1SafeHeaders(headers: Record<string, string> | undefined): Record<string, string> | undefined {
+    if (headers === undefined) return undefined;
+    return Object.fromEntries(Object.entries(structuredClone(headers)).map(([name, value]) => [
+      name,
+      /authorization|cookie|csrf/i.test(name) ? '[REDACTED]' : value,
+    ]));
+  }
+
+  function i1RequestSnapshot(request: I1RequestInput): Record<string, unknown> {
     const canonicalBody = request.body === undefined
       ? undefined
       : (typeof request.body === 'string' ? request.body : JSON.stringify(request.body));
-    const bodyDigest = canonicalBody === undefined
-      ? undefined
-      : (await import('node:crypto')).createHash('sha256').update(canonicalBody).digest('hex');
     return {
       apiVersion: request.apiVersion ?? 'v1',
       method: request.method,
       href: request.href,
-      operationId: request.operationId,
-      idempotencyKey: request.idempotencyKey,
-      etag: request.etag,
+      operationId: i1Field(request.operationId, Object.prototype.hasOwnProperty.call(request, 'operationId')),
+      idempotencyKey: i1Field(request.idempotencyKey, Object.prototype.hasOwnProperty.call(request, 'idempotencyKey')),
+      etag: i1Field(request.etag, Object.prototype.hasOwnProperty.call(request, 'etag')),
       body: i1Field(request.body, Object.prototype.hasOwnProperty.call(request, 'body')),
       canonicalBody,
-      canonicalBodySha256: bodyDigest,
-      headers: request.headers,
+      canonicalBodySha256: canonicalBody === undefined
+        ? undefined
+        : createHash('sha256').update(canonicalBody, 'utf8').digest('hex'),
+      headers: i1SafeHeaders(request.headers),
     };
+  }
+
+  function i1RequestKind(request: I1RequestInput, trace: Array<Record<string, unknown>>): string {
+    const method = request.method.toUpperCase();
+    if (method === 'GET' && request.href === '/api/v1/commands/status') return 'status-read-get';
+    if (method === 'GET' && request.href.startsWith('/api/v1/orders/')) return 'hydration-get';
+    if (method === 'GET') return 'other-get';
+    if (method === 'POST' && request.href === '/api/v1/orders') {
+      return trace.some((entry) => entry.kind === 'initial-mutation-post')
+        ? 'replay-mutation-post'
+        : 'initial-mutation-post';
+    }
+    return `unexpected-${method}`;
   }
 
   async function i1Dispatch(
     trace: Array<Record<string, unknown>>,
     runtime: SessionRuntime,
     request: I1RequestInput,
-  ): Promise<void> {
-    trace.push({
+  ): Promise<Record<string, unknown>> {
+    const entry: Record<string, unknown> = {
       phase: 'dispatch',
-      request: await i1RequestSnapshot(request),
-      pendingBefore: i1PendingSnapshot(runtime),
-    });
+      sequence: trace.length + 1,
+      kind: i1RequestKind(request, trace),
+      request: i1RequestSnapshot(request),
+      pendingAtDispatch: i1PendingSnapshot(runtime),
+    };
+    trace.push(entry);
+    return entry;
   }
 
-  async function i1EmitEvidence(
-    signature: string,
-    intent: Record<string, unknown>,
-    trace: Array<Record<string, unknown>>,
+  function i1Settle(
+    entry: Record<string, unknown>,
     runtime: SessionRuntime,
-  ): Promise<void> {
+    now: number,
+    outcome: { response: unknown } | { error: unknown },
+  ): void {
+    entry.adapterSettlement = {
+      now,
+      ...outcome,
+      pendingAtAdapterSettlement: i1PendingSnapshot(runtime),
+    };
+  }
+
+  function i1FirstSnapshot(value: unknown): Record<string, unknown> | undefined {
+    return Array.isArray(value) && value[0] !== null && typeof value[0] === 'object'
+      ? value[0] as Record<string, unknown>
+      : undefined;
+  }
+
+  function i1SnapshotFields(snapshot: Record<string, unknown> | undefined): Record<string, unknown> {
+    return snapshot?.fields !== null && typeof snapshot?.fields === 'object'
+      ? snapshot.fields as Record<string, unknown>
+      : {};
+  }
+
+  function i1FieldValue(snapshot: Record<string, unknown> | undefined, field: string): unknown {
+    return i1SnapshotFields(snapshot)[field] ?? { presence: 'snapshot-missing' };
+  }
+
+  function i1CapturedSnapshots(
+    beforeRecovery: unknown,
+    trace: Array<Record<string, unknown>>,
+    sleepSnapshots: unknown[],
+    afterRecovery: unknown,
+  ): Array<Record<string, unknown> | undefined> {
+    const snapshots: Array<Record<string, unknown> | undefined> = [i1FirstSnapshot(beforeRecovery)];
+    for (const entry of trace) {
+      snapshots.push(i1FirstSnapshot(entry.pendingAtDispatch));
+      const settlement = entry.adapterSettlement;
+      if (settlement !== null && typeof settlement === 'object') {
+        snapshots.push(i1FirstSnapshot((settlement as Record<string, unknown>).pendingAtAdapterSettlement));
+      }
+    }
+    for (const item of sleepSnapshots) {
+      if (item !== null && typeof item === 'object') {
+        const sleep = item as Record<string, unknown>;
+        snapshots.push(i1FirstSnapshot(sleep.pendingBefore));
+        snapshots.push(i1FirstSnapshot(sleep.pendingAfter));
+      } else {
+        snapshots.push(undefined);
+      }
+    }
+    snapshots.push(i1FirstSnapshot(afterRecovery));
+    return snapshots;
+  }
+
+  function i1Identity(snapshot: Record<string, unknown> | undefined): Record<string, unknown> {
+    const fields = i1SnapshotFields(snapshot);
+    return Object.fromEntries(i1ImmutableFields.map((field) => [field, fields[field] ?? { presence: 'snapshot-missing' }]));
+  }
+
+  function i1RequestIntent(request: Record<string, unknown> | undefined): Record<string, unknown> {
+    const actual = request ?? {};
+    return {
+      apiVersion: actual.apiVersion,
+      method: actual.method,
+      href: actual.href,
+      operationId: actual.operationId,
+      idempotencyKey: actual.idempotencyKey,
+      etag: actual.etag,
+      canonicalBody: actual.canonicalBody,
+      canonicalBodySha256: actual.canonicalBodySha256,
+    };
+  }
+
+  function i1StatusHeader(request: Record<string, unknown> | undefined): string | undefined {
+    const headers = request?.headers !== null && typeof request?.headers === 'object'
+      ? request.headers as Record<string, string>
+      : {};
+    return Object.entries(headers).find(([name]) => name.toLowerCase() === 'x-command-operation')?.[1];
+  }
+
+  function i1ChecksFor(
+    signature: string,
+    beforeRecovery: unknown,
+    trace: Array<Record<string, unknown>>,
+    sleepSnapshots: unknown[],
+    afterRecovery: unknown,
+    failure: unknown,
+  ): I1Check[] {
+    const before = i1FirstSnapshot(beforeRecovery);
+    const after = i1FirstSnapshot(afterRecovery);
+    const requests = trace.filter((entry) => entry.phase === 'dispatch');
+    const initial = requests.find((entry) => entry.kind === 'initial-mutation-post');
+    const status = requests.find((entry) => entry.kind === 'status-read-get');
+    const replay = requests.find((entry) => entry.kind === 'replay-mutation-post');
+    const expectedBody = '{"order":"draft"}';
+    const expectedHash = createHash('sha256').update(expectedBody, 'utf8').digest('hex');
+    const expectedMutation = {
+      apiVersion: 'v1', method: 'POST', href: '/api/v1/orders',
+      operationId: { presence: 'value', value: 'createOrder' },
+      idempotencyKey: { presence: 'value', value: signature },
+      etag: { presence: 'value', value: '"v1"' },
+      canonicalBody: expectedBody,
+      canonicalBodySha256: expectedHash,
+    };
+    const expectedStatus = {
+      apiVersion: 'v1', method: 'GET', href: '/api/v1/commands/status',
+      operationId: { presence: 'value', value: 'getCommandStatus' },
+      idempotencyKey: { presence: 'value', value: signature },
+      etag: { presence: 'absent' },
+      canonicalBody: undefined,
+      canonicalBodySha256: undefined,
+    };
+    const requestKinds = requests.map((entry) => entry.kind);
+    const replayExpected = signature.endsWith('D3') || signature.endsWith('D4');
+    const expectedKinds = replayExpected
+      ? ['initial-mutation-post', 'status-read-get', 'replay-mutation-post']
+      : ['initial-mutation-post', 'status-read-get'];
+    const snapshots = i1CapturedSnapshots(beforeRecovery, trace, sleepSnapshots, afterRecovery);
+    const snapshotFieldNames = snapshots.map((snapshot) => Object.keys(i1SnapshotFields(snapshot)).sort());
+    const terminalFields = i1SnapshotFields(after);
+    const failureRecord = failure instanceof Error
+      ? { name: failure.name, message: failure.message }
+      : failure === undefined
+        ? { kind: 'no-error' }
+        : { kind: 'non-error', value: structuredClone(failure) };
+    const attemptField = (snapshot: Record<string, unknown> | undefined): unknown => i1FieldValue(snapshot, 'recoveryAttempts');
+    const normalizedAttempt = (field: unknown): number | 'invalid' => {
+      if (field !== null && typeof field === 'object') {
+        const record = field as Record<string, unknown>;
+        if (record.presence === 'absent') return 0;
+        if (record.presence === 'value' && Number.isInteger(record.value)) return record.value as number;
+      }
+      return 'invalid';
+    };
+    const beforeAttempt = normalizedAttempt(attemptField(before));
+    const replayAtDispatch = i1FirstSnapshot(replay?.pendingAtDispatch);
+    const replayAttempt = normalizedAttempt(attemptField(replayAtDispatch));
+    const finalAttempt = normalizedAttempt(attemptField(after));
+    const attemptTrace = {
+      before: attemptField(before),
+      replayDispatch: replayExpected ? attemptField(replayAtDispatch) : null,
+      final: attemptField(after),
+      valid: replayExpected
+        ? beforeAttempt === 0 && (replayAttempt === beforeAttempt || replayAttempt === beforeAttempt + 1) && finalAttempt === replayAttempt
+        : snapshots.every((snapshot) => normalizedAttempt(attemptField(snapshot)) === 0),
+    };
+    const expectedTerminal = {
+      status: { presence: 'value', value: 'failed' },
+      state: { presence: 'value', value: 'failed-stable' },
+      problem: {
+        presence: 'value',
+        value: {
+          type: 'about:blank', title: 'Pending command recovery window expired', status: 409,
+          code: 'RECOVERY_WINDOW_EXPIRED',
+        },
+      },
+    };
+    const observedTerminal = {
+      status: terminalFields.status,
+      state: terminalFields.state,
+      problem: terminalFields.problem,
+    };
+    const checks: I1Check[] = [
+      {
+        id: 'target-original-deadline-expiry',
+        actual: failureRecord,
+        expected: { name: 'PendingCommandRecoveryError', message: 'The pending command recovery window has expired.' },
+      },
+      {
+        id: 'snapshot-every-pending-field-at-every-phase',
+        actual: snapshotFieldNames,
+        expected: snapshots.map(() => [...i1CommandFields].sort()),
+      },
+      {
+        id: 'every-capture-is-an-independent-deep-copy',
+        actual: snapshots.map((snapshot) => snapshot?.capture),
+        expected: snapshots.map(() => ({ strategy: 'structuredClone', rootDetached: true, nestedObjectsDetached: true })),
+      },
+      {
+        id: 'original-mutation-request-intent',
+        actual: i1RequestIntent(initial?.request as Record<string, unknown> | undefined),
+        expected: expectedMutation,
+      },
+      {
+        id: 'status-read-request-identity-and-classification',
+        actual: i1RequestIntent(status?.request as Record<string, unknown> | undefined),
+        expected: expectedStatus,
+      },
+      {
+        id: 'request-order-and-per-kind-counts',
+        actual: {
+          kinds: requestKinds,
+          initialMutationPosts: requestKinds.filter((kind) => kind === 'initial-mutation-post').length,
+          statusReads: requestKinds.filter((kind) => kind === 'status-read-get').length,
+          replayMutationPosts: requestKinds.filter((kind) => kind === 'replay-mutation-post').length,
+          hydrationGets: requestKinds.filter((kind) => kind === 'hydration-get').length,
+          otherGets: requestKinds.filter((kind) => kind === 'other-get').length,
+          unexpected: requestKinds.filter((kind) => String(kind).startsWith('unexpected-')),
+        },
+        expected: {
+          kinds: expectedKinds, initialMutationPosts: 1, statusReads: 1,
+          replayMutationPosts: replayExpected ? 1 : 0, hydrationGets: 0, otherGets: 0, unexpected: [],
+        },
+      },
+      {
+        id: 'replay-reuses-the-original-intent',
+        actual: replayExpected ? i1RequestIntent(replay?.request as Record<string, unknown> | undefined) : null,
+        expected: replayExpected ? expectedMutation : null,
+      },
+      {
+        id: 'status-operation-header-is-preserved',
+        actual: i1StatusHeader(status?.request as Record<string, unknown> | undefined),
+        expected: 'createOrder',
+      },
+      {
+        id: 'immutable-command-identity-preserved-from-save-through-settle',
+        actual: snapshots.map((snapshot) => i1Identity(snapshot)),
+        expected: snapshots.map(() => i1Identity(before)),
+      },
+      {
+        id: 'attempt-counter-respects-exact-claim-boundary',
+        actual: attemptTrace,
+        expected: { ...attemptTrace, valid: true },
+      },
+      {
+        id: 'expiry-terminal-state-and-problem',
+        actual: observedTerminal,
+        expected: expectedTerminal,
+      },
+      {
+        id: 'original-created-time-and-deadline-are-retained',
+        actual: {
+          createdAt: terminalFields.createdAt,
+          recoveryDeadline: terminalFields.recoveryDeadline,
+        },
+        expected: {
+          createdAt: { presence: 'value', value: 99 },
+          recoveryDeadline: { presence: 'value', value: 100 },
+        },
+      },
+      {
+        id: 'successful-adapter-request-id-is-stable-command-metadata',
+        actual: {
+          savedAfterInitialResponse: i1FieldValue(before, 'requestId'),
+          recoveryAndSettle: snapshots.slice(3).map((snapshot) => i1FieldValue(snapshot, 'requestId')),
+        },
+        expected: {
+          savedAfterInitialResponse: { presence: 'value', value: `${signature}-post-request` },
+          recoveryAndSettle: snapshots.slice(3).map(() => ({ presence: 'value', value: `${signature}-post-request` })),
+        },
+      },
+      {
+        id: 'sleep-continuation-crosses-deadline-only-for-D2',
+        actual: sleepSnapshots.length,
+        expected: signature.endsWith('D2') ? 1 : 0,
+      },
+    ];
+    return checks;
+  }
+
+  function i1EmitEvidence(
+    signature: string,
+    trace: Array<Record<string, unknown>>,
+    beforeRecovery: unknown,
+    sleepSnapshots: unknown[],
+    afterRecovery: unknown,
+    failure: unknown,
+    checks: I1Check[],
+  ): void {
+    const observedChecks = checks.map((check) => ({
+      ...check,
+      passed: isDeepStrictEqual(check.actual, check.expected),
+    }));
     const evidence = {
-      schema: 'fe39-c-f4-i1-diagnostic-v1',
+      schema: 'fe39-c-f4-i1-diagnostic-v2',
       signature,
-      intent,
-      requests: trace.filter((entry) => entry.phase === 'dispatch'),
-      settles: trace.filter((entry) => entry.phase === 'settle'),
-      finalPending: i1PendingSnapshot(runtime),
+      scenario: {
+        nowBefore: 99,
+        recoveryDeadline: 100,
+        continuationAt: 101,
+        originalIntent: {
+          method: 'POST', href: '/api/v1/orders', operationId: 'createOrder',
+          apiVersion: 'v1', idempotencyKey: signature, body: '{"order":"draft"}', etag: '"v1"',
+        },
+      },
+      beforeRecovery,
+      requests: trace,
+      sleepSnapshots,
+      afterRecovery,
+      failure: failure instanceof Error ? { name: failure.name, message: failure.message } : { kind: 'no-error' },
+      checks: observedChecks,
+      summary: {
+        obligations: observedChecks.length,
+        passed: observedChecks.filter((check) => check.passed).length,
+        failed: observedChecks.filter((check) => !check.passed).length,
+      },
     };
     console.log(`F4_I1_EVIDENCE ${JSON.stringify(evidence)}`);
+    for (const check of observedChecks) {
+      expect.soft(check.actual, `${signature}: ${check.id}`).toEqual(check.expected);
+    }
   }
 
-  it('F4-I1-D1 records the full status-503 expiry trace before asserting the deadline guard', async () => {
+  it.each([
+    { signature: 'F4-I1-D1', mode: 'status-reject' },
+    { signature: 'F4-I1-D2', mode: 'sleep-reject' },
+    { signature: 'F4-I1-D3', mode: 'replay-late-201' },
+    { signature: 'F4-I1-D4', mode: 'replay-late-202' },
+  ] as const)('%s preserves identity and stops at the original recovery deadline', async ({ signature, mode }) => {
     let now = 99;
+    let runtime!: SessionRuntime;
     const trace: Array<Record<string, unknown>> = [];
+    const sleepSnapshots: unknown[] = [];
     const request = vi.fn(async (requestInput: I1RequestInput) => {
-      await i1Dispatch(trace, runtime, requestInput);
-      if (requestInput.operationId === 'createOrder') {
-        return { status: 202, data: { accepted: true }, headers: { 'X-Request-ID': 'i1-d1-post' } };
+      const entry = await i1Dispatch(trace, runtime, requestInput);
+      const kind = String(entry.kind);
+      if (kind === 'initial-mutation-post') {
+        const response = { status: 202, data: { accepted: true }, headers: { 'X-Request-ID': `${signature}-post-request` } };
+        i1Settle(entry, runtime, now, { response: structuredClone(response) });
+        return response;
       }
-      now = 101;
-      throw new ApiProblemError(503, {
-        type: 'about:blank', title: 'Status unavailable', status: 503, code: 'STATUS_UNAVAILABLE',
-      });
-    });
-    const runtime = new SessionRuntime(createAdapter({ request }), { now: () => now, recoveryWindowMs: 1 });
-    await runtime.login({ email: 'sales@example.test', password: 'password' });
-    await runtime.executeCommand({
-      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
-      idempotencyKey: 'f4-i1-d1', etag: '"v1"',
-    });
-    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
-    const failure = await runtime.recoverPendingCommand(commandId).catch((error: unknown) => error);
-    trace.push({ phase: 'settle', failure: i1Field(failure, failure !== undefined), pending: i1PendingSnapshot(runtime) });
-    await i1EmitEvidence('F4-I1-D1', {
-      nowBefore: 99, recoveryDeadline: 100, statusError: 'ApiProblemError:503', target: 'expiry',
-    }, trace, runtime);
-
-    expect(failure).toMatchObject({ message: 'The pending command recovery window has expired.' });
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
-      idempotencyKey: 'f4-i1-d1', sessionEpoch: 1, operationId: 'createOrder',
-      method: 'POST', href: '/api/v1/orders', canonicalBody: '{"order":"draft"}', etag: '"v1"',
-      recoveryDeadline: 100, status: 'failed', state: 'failed-stable',
-      problem: { status: 409, code: 'RECOVERY_WINDOW_EXPIRED' },
-    });
-    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).apiVersion).toEqual({ presence: 'absent' });
-    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).recoveryAttempts).toEqual({ presence: 'absent' });
-    expect(trace.filter((entry) => entry.phase === 'dispatch').map((entry) => (entry.request as Record<string, unknown>).method)).toEqual(['POST', 'GET']);
-  });
-
-  it('F4-I1-D2 records the full IN_PROGRESS sleep-expiry trace before asserting the deadline guard', async () => {
-    let now = 99;
-    const trace: Array<Record<string, unknown>> = [];
-    const request = vi.fn(async (requestInput: I1RequestInput) => {
-      await i1Dispatch(trace, runtime, requestInput);
-      if (requestInput.operationId === 'createOrder') {
-        return { status: 202, data: { accepted: true }, headers: { 'X-Request-ID': 'i1-d2-post' } };
+      if (kind === 'status-read-get' && mode === 'status-reject') {
+        now = 101;
+        const error = new ApiProblemError(503, {
+          type: 'about:blank', title: 'Status unavailable', status: 503, code: 'STATUS_UNAVAILABLE',
+        });
+        i1Settle(entry, runtime, now, { error: { name: error.name, message: error.message, status: error.status, code: error.problem.code } });
+        throw error;
       }
-      return {
-        status: 200,
-        data: {
-          commandId: 'i1-d2', operationId: 'createOrder', state: 'IN_PROGRESS',
-          startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
-          retryAfterMs: 1, httpStatus: null, resource: null, resultHref: null, problem: null,
-        },
-        headers: { 'X-Request-ID': 'i1-d2-status' },
-      };
+      if (kind === 'status-read-get' && mode === 'sleep-reject') {
+        const response = {
+          status: 200,
+          data: {
+            commandId: `${signature}-server-command`, operationId: 'createOrder', state: 'IN_PROGRESS',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
+            retryAfterMs: 1, httpStatus: null, resource: null, resultHref: null, problem: null,
+          },
+          headers: { 'X-Request-ID': `${signature}-status-request` },
+        };
+        i1Settle(entry, runtime, now, { response: structuredClone(response) });
+        return response;
+      }
+      if (kind === 'status-read-get' && (mode === 'replay-late-201' || mode === 'replay-late-202')) {
+        const response = {
+          status: 200,
+          data: {
+            commandId: `${signature}-server-command`, operationId: 'createOrder', state: 'RECOVERY_REQUIRED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
+            retryAfterMs: 0, httpStatus: null, resource: null, resultHref: null, problem: null,
+          },
+          headers: { 'X-Request-ID': `${signature}-status-request` },
+        };
+        i1Settle(entry, runtime, now, { response: structuredClone(response) });
+        return response;
+      }
+      if (kind === 'replay-mutation-post' && (mode === 'replay-late-201' || mode === 'replay-late-202')) {
+        now = 101;
+        const response = { status: mode === 'replay-late-201' ? 201 : 202, data: { accepted: true }, headers: { 'X-Request-ID': `${signature}-replay-response` } };
+        i1Settle(entry, runtime, now, { response: structuredClone(response) });
+        return response;
+      }
+      const error = new Error(`Unexpected request kind or scenario: ${kind}/${mode}`);
+      i1Settle(entry, runtime, now, { error: { name: error.name, message: error.message } });
+      throw error;
     });
-    const runtime = new SessionRuntime(createAdapter({ request }), {
+    runtime = new SessionRuntime(createAdapter({ request }), {
       now: () => now,
       recoveryWindowMs: 1,
       sleep: async () => {
+        const nowBefore = now;
+        const beforeSleep = i1PendingSnapshot(runtime);
         now = 101;
+        sleepSnapshots.push(structuredClone({ nowBefore, nowAfter: now, error: 'sleep interrupted after deadline', pendingBefore: beforeSleep, pendingAfter: i1PendingSnapshot(runtime) }));
         throw new Error('sleep interrupted after deadline');
       },
     });
     await runtime.login({ email: 'sales@example.test', password: 'password' });
     await runtime.executeCommand({
       method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
-      idempotencyKey: 'f4-i1-d2', etag: '"v1"',
-    });
-    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
-    const failure = await runtime.recoverPendingCommand(commandId).catch((error: unknown) => error);
-    trace.push({ phase: 'settle', failure: i1Field(failure, failure !== undefined), pending: i1PendingSnapshot(runtime) });
-    await i1EmitEvidence('F4-I1-D2', {
-      nowBefore: 99, recoveryDeadline: 100, status: 'IN_PROGRESS', sleepAt: 101, target: 'expiry',
-    }, trace, runtime);
-
-    expect(failure).toMatchObject({ message: 'The pending command recovery window has expired.' });
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
-      idempotencyKey: 'f4-i1-d2', sessionEpoch: 1, operationId: 'createOrder',
-      recoveryDeadline: 100, status: 'failed', state: 'failed-stable',
-      problem: { status: 409, code: 'RECOVERY_WINDOW_EXPIRED' },
-    });
-    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).recoveryAttempts).toEqual({ presence: 'absent' });
-    expect(trace.filter((entry) => entry.phase === 'dispatch').map((entry) => (entry.request as Record<string, unknown>).method)).toEqual(['POST', 'GET']);
-  });
-
-  it.each([['F4-I1-D3', 201], ['F4-I1-D4', 202]] as const)('%s records the full late replay trace before asserting the deadline guard', async (signature, lateStatus) => {
-    let now = 99;
-    const trace: Array<Record<string, unknown>> = [];
-    const request = vi.fn(async (requestInput: I1RequestInput) => {
-      await i1Dispatch(trace, runtime, requestInput);
-      if (requestInput.operationId === 'createOrder') {
-        if (request.mock.calls.length === 1) {
-          return { status: 202, data: { accepted: true }, headers: { 'X-Request-ID': `${signature}-post` } };
-        }
-        now = 101;
-        return { status: lateStatus, data: { accepted: true }, headers: { 'X-Request-ID': `${signature}-replay` } };
-      }
-      return {
-        status: 200,
-        data: {
-          commandId: signature, operationId: 'createOrder', state: 'RECOVERY_REQUIRED',
-          startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
-          retryAfterMs: 0, httpStatus: null, resource: null, resultHref: null, problem: null,
-        },
-        headers: { 'X-Request-ID': `${signature}-status` },
-      };
-    });
-    const runtime = new SessionRuntime(createAdapter({ request }), { now: () => now, recoveryWindowMs: 1 });
-    await runtime.login({ email: 'sales@example.test', password: 'password' });
-    await runtime.executeCommand({
-      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
       idempotencyKey: signature, etag: '"v1"',
     });
     const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    const beforeRecovery = i1PendingSnapshot(runtime);
     const failure = await runtime.recoverPendingCommand(commandId).catch((error: unknown) => error);
-    trace.push({ phase: 'settle', failure: i1Field(failure, failure !== undefined), pending: i1PendingSnapshot(runtime) });
-    await i1EmitEvidence(signature, {
-      nowBefore: 99, recoveryDeadline: 100, status: 'RECOVERY_REQUIRED', replayStatus: lateStatus,
-      target: 'expiry', replayIntent: { method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' }, etag: '"v1"' },
-    }, trace, runtime);
-
-    expect(failure).toMatchObject({ message: 'The pending command recovery window has expired.' });
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
-      idempotencyKey: signature, sessionEpoch: 1, operationId: 'createOrder',
-      method: 'POST', href: '/api/v1/orders', canonicalBody: '{"order":"draft"}', etag: '"v1"',
-      recoveryDeadline: 100, status: 'failed', state: 'failed-stable',
-      problem: { status: 409, code: 'RECOVERY_WINDOW_EXPIRED' },
-    });
-    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).recoveryAttempts).toEqual({ presence: 'absent' });
-    expect(trace.filter((entry) => entry.phase === 'dispatch').map((entry) => (entry.request as Record<string, unknown>).method)).toEqual(['POST', 'GET', 'POST']);
-    expect((trace[2]?.request as Record<string, unknown>).canonicalBody).toBe('{"order":"draft"}');
-    expect((trace[2]?.request as Record<string, unknown>).etag).toBe('"v1"');
+    const afterRecovery = i1PendingSnapshot(runtime);
+    const checks = i1ChecksFor(signature, beforeRecovery, trace, sleepSnapshots, afterRecovery, failure);
+    i1EmitEvidence(signature, trace, beforeRecovery, sleepSnapshots, afterRecovery, failure, checks);
   });
-});
