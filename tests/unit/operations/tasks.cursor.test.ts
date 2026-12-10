@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { types } from 'pg';
 import { PostgresTasksStore, decodeTaskCursor, encodeTaskCursor } from '../../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import type { AuthorizationPrincipal } from '../../../apps/api/src/modules/identity/domain/authz.js';
@@ -157,7 +157,7 @@ describe('Tasks v2 cursors', () => {
               }),
             };
           }
-          return { rows: [] };
+          throw new Error(`Unexpected SQL in cursor precision fixture: ${sql}`);
         },
       };
       const store = new PostgresTasksStore(pool as never, timePolicy);
@@ -261,6 +261,7 @@ describe('Tasks v2 cursors', () => {
   it.each([
     { name: 'missing', includeKey: false, rawValue: undefined },
     { name: 'malformed', includeKey: true, rawValue: '2026-11-23T00:00:00.123Z' },
+    { name: 'non-string', includeKey: true, rawValue: 123 },
   ])('fails internally for a $name updatedAt key instead of falling back to Date', async ({ includeKey, rawValue }) => {
     const pool = {
       query: async (sql: string) => {
@@ -299,5 +300,111 @@ describe('Tasks v2 cursors', () => {
     await new PostgresTasksStore(pool as never, timePolicy).listTasks(principal, { size: 1, sort: 'updatedAt,id', after: legacyCursor });
     expect(nextPageQuery?.values).toContain(legacyValue);
     expect(nextPageQuery?.values).toContain(firstId);
+  });
+
+  it.each([
+    { sort: 'priority,id', firstPriority: 'LOW', lookaheadPriority: 'MEDIUM', rank: 1 },
+    { sort: '-priority,-id', firstPriority: 'URGENT', lookaheadPriority: 'HIGH', rank: 4 },
+  ] as const)('continues a $sort cursor with the integer priority rank and id', async ({ sort, firstPriority, lookaheadPriority, rank }) => {
+    let nextPageQuery: { sql: string; values: unknown[] } | undefined;
+    const pool = {
+      query: async (sql: string, values: unknown[] = []) => {
+        if (sql.includes('FROM operations.task_dependency')) return { rows: [] };
+        if (sql.includes('FROM operations.task t') && sql.includes('ORDER BY')) {
+          if (sql.includes('::integer OR')) {
+            nextPageQuery = { sql, values };
+            return { rows: [] };
+          }
+          return {
+            rows: [
+              taskRow(firstId, parsedTimestamp('2026-11-23 00:00:00.123456+00'), null, firstPriority),
+              taskRow(lookaheadId, parsedTimestamp('2026-11-23 00:00:00.223456+00'), null, lookaheadPriority),
+            ],
+          };
+        }
+        throw new Error(`Unexpected SQL in priority cursor fixture: ${sql}`);
+      },
+    };
+    const store = new PostgresTasksStore(pool as never, timePolicy);
+    const query = { size: 1, sort };
+
+    const firstPage = await store.listTasks(principal, query);
+    const cursor = firstPage.page.nextCursor;
+    expect(firstPage.page.hasNext).toBe(true);
+    expect(cursor).toEqual(expect.any(String));
+    expect(cursorPayload(cursor as string).value).toBe(rank);
+    expect(cursorPayload(cursor as string).id).toBe(firstId);
+
+    const nextPage = await store.listTasks(principal, { ...query, after: cursor as string });
+    expect(nextPage.page.hasNext).toBe(false);
+    expect(nextPageQuery?.sql).toContain('::integer');
+    expect(nextPageQuery?.values.slice(-3)).toEqual([rank, firstId, 2]);
+  });
+
+  it('rejects modified signatures and every public cursor binding before the next-page SELECT', async () => {
+    const query = { size: 1, sort: 'updatedAt,id', statuses: ['TODO'] as const };
+    let listSelectCount = 0;
+    const pool = {
+      query: async (sql: string) => {
+        if (sql.includes('FROM operations.task_dependency')) return { rows: [] };
+        if (sql.includes('FROM operations.task t') && sql.includes('ORDER BY')) {
+          listSelectCount += 1;
+          if (sql.includes('t.updated_at >')) return { rows: [] };
+          return { rows: [firstId, lookaheadId].map((id) => ({
+            ...taskRow(id, parsedTimestamp('2026-11-23 00:00:00.123456+00'), null),
+            ...(sql.includes('AS cursor_updated_at_utc') ? { cursor_updated_at_utc: '2026-11-23T00:00:00.123456Z' } : {}),
+            ...(sql.includes('AS cursor_due_at_utc') ? { cursor_due_at_utc: null } : {}),
+          })) };
+        }
+        throw new Error(`Unexpected SQL in binding fixture: ${sql}`);
+      },
+    };
+    const store = new PostgresTasksStore(pool as never, timePolicy);
+    const firstPage = await store.listTasks(principal, query);
+    const cursor = firstPage.page.nextCursor as string;
+    const [, encoded] = cursor.split('.');
+    const tokenPayload = JSON.parse(Buffer.from(encoded ?? '', 'base64url').toString('utf8')) as { bindingHash: string };
+    const fullBinding = {
+      operation: 'listTasksV2',
+      resource: 'TASKS',
+      organization: principal.organizationId,
+      actor: principal.userId,
+      authzVersion: principal.authzVersion,
+      scope: [['TASK', 'TASK', 'ALL_ORG', []]],
+      timeZone: 'Asia/Shanghai',
+      asOf: '2026-11-23T12:00:00.000Z',
+      query: { size: 1, sort: 'updatedAt,id', statuses: ['TODO'] },
+    };
+    expect(tokenPayload.bindingHash).toBe(createHash('sha256').update(JSON.stringify(fullBinding)).digest('hex'));
+
+    const [, payloadSegment, signature] = cursor.split('.');
+    const replacement = signature?.endsWith('A') ? 'B' : 'A';
+    const changedSignature = `v2.${payloadSegment}.${signature?.slice(0, -1)}${replacement}`;
+    const rejectedRequests: Array<() => Promise<unknown>> = [
+      () => store.listTasks(principal, { ...query, after: changedSignature }),
+      () => store.listTasks({ ...principal, organizationId: '00000000-0000-4000-8000-000000000099' }, { ...query, after: cursor }),
+      () => store.listTasks({ ...principal, userId: '00000000-0000-4000-8000-000000000099' }, { ...query, after: cursor }),
+      () => store.listTasks({ ...principal, authzVersion: principal.authzVersion + 1 }, { ...query, after: cursor }),
+      () => {
+        const scopes = new Map(principal.scopes);
+        scopes.set('TASK', { resourceType: 'TASK', scopeType: 'OWN', groupIds: [] });
+        return store.listTasks({ ...principal, scopes }, { ...query, after: cursor });
+      },
+      () => store.listTasks(principal, { ...query, statuses: ['COMPLETED'] as const, after: cursor }),
+      () => store.listTasks(principal, { ...query, size: 2, after: cursor }),
+      () => store.listTasks(principal, { ...query, sort: '-updatedAt,-id', after: cursor }),
+      () => new PostgresTasksStore(pool as never, { ...timePolicy, timeZoneForOrganization: async () => 'America/New_York' })
+        .listTasks(principal, { ...query, after: cursor }),
+    ];
+
+    const firstPageSelectCount = listSelectCount;
+    for (const rejectedRequest of rejectedRequests) {
+      await expect(rejectedRequest()).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+      expect(listSelectCount).toBe(firstPageSelectCount);
+    }
+
+    const equivalentQuery = await store.listTasks(principal, { ...query, statuses: ['TODO', 'TODO'] as const, after: cursor });
+    expect(equivalentQuery.page.hasNext).toBe(false);
+    expect(listSelectCount).toBe(firstPageSelectCount + 1);
   });
 });

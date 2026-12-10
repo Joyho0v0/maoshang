@@ -127,7 +127,7 @@ describe('Tasks activity pagination', () => {
               })),
             };
           }
-          return { rows: [] };
+          throw new Error(`Unexpected SQL in activity precision fixture: ${sql}`);
         },
       };
       const store = new PostgresTasksStore({} as never);
@@ -169,10 +169,16 @@ describe('Tasks activity pagination', () => {
     const sameTimestamp = '2026-11-23 00:00:00.123456+00';
     const parentTask = { organization_id: organizationId, assignee_user_id: null, owner_group_id: ownerGroupId };
     let nextPageQuery: { sql: string; values: unknown[] } | undefined;
+    let parentTaskSelectCount = 0;
+    let activityListSelectCount = 0;
     const executor = {
       query: async (sql: string, values: unknown[] = []) => {
-        if (sql.includes('FROM operations.task t')) return { rows: [parentTask] };
+        if (sql.includes('FROM operations.task t')) {
+          parentTaskSelectCount += 1;
+          return { rows: [{ ...parentTask, id: values[1] as string }] };
+        }
         if (sql.includes('FROM operations.task_activity a')) {
+          activityListSelectCount += 1;
           if (/a\.occurred_at\s*[<>]/.test(sql)) {
             nextPageQuery = { sql, values };
             return { rows: [] };
@@ -191,7 +197,7 @@ describe('Tasks activity pagination', () => {
             ...(sql.includes('AS cursor_occurred_at_utc') ? { cursor_occurred_at_utc: '2026-11-23T00:00:00.123456Z' } : {}),
           })) };
         }
-        return { rows: [] };
+        throw new Error(`Unexpected SQL in activity binding fixture: ${sql}`);
       },
     };
     const principal: AuthorizationPrincipal = {
@@ -219,5 +225,12 @@ describe('Tasks activity pagination', () => {
     expect(nextPageQuery?.values).toContain(firstId);
     expect(finalPage?.page.hasNext).toBe(false);
     expect(finalPage?.page.nextCursor).toBeNull();
+
+    const activitySelectsBeforeOtherTask = activityListSelectCount;
+    const parentSelectsBeforeOtherTask = parentTaskSelectCount;
+    await expect(store.listActivity(executor as never, principal, '00000000-0000-4000-8000-000000000099', { size: 1, sort: 'occurredAt,id', after: cursor as string }))
+      .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(parentTaskSelectCount).toBe(parentSelectsBeforeOtherTask + 1);
+    expect(activityListSelectCount).toBe(activitySelectsBeforeOtherTask);
   });
 });
