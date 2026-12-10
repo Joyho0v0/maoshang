@@ -63,6 +63,12 @@ def main():
     if not argv or Path(args.label).name != args.label:
         parser.error('a command and a single path-component label are required')
     cwd = Path(args.cwd).resolve()
+    stats_path = None
+    if args.stats_json:
+        requested_stats = Path(args.stats_json)
+        stats_path = (requested_stats if requested_stats.is_absolute() else cwd / requested_stats).resolve()
+        if stats_path.exists():
+            parser.error('statistics file already exists; use a fresh result path: ' + str(stats_path))
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     metadata = out / (args.label + '.json')
@@ -104,24 +110,31 @@ def main():
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     started = time.monotonic()
     peak, samples, observed = 0, 0, None
+    code, launch_error = None, None
     with raw.open('wb') as stream:
-        process = subprocess.Popen(argv, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, preexec_fn=child_setup)
-        while process.poll() is None:
-            peak = max(peak, group_rss(process.pid))
-            samples += 1
-            try:
-                observed = sorted(os.sched_getaffinity(process.pid))
-            except ProcessLookupError:
-                pass
-            time.sleep(0.05)
-        code = process.wait()
+        try:
+            process = subprocess.Popen(argv, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, preexec_fn=child_setup)
+        except (OSError, subprocess.SubprocessError) as error:
+            launch_error = {'type': type(error).__name__, 'message': str(error),
+                            'errno': getattr(error, 'errno', None)}
+        else:
+            while process.poll() is None:
+                peak = max(peak, group_rss(process.pid))
+                samples += 1
+                try:
+                    observed = sorted(os.sched_getaffinity(process.pid))
+                except ProcessLookupError:
+                    pass
+                time.sleep(0.05)
+            code = process.wait()
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     errors = []
+    if launch_error is not None:
+        errors.append('child launch failed: ' + launch_error['message'])
     stats = None
     stats_binding = None
-    if args.stats_json:
+    if stats_path is not None:
         try:
-            stats_path = Path(args.stats_json).resolve()
             stats = statistics(stats_path)
             stats_binding = digest(stats_path)
             if stats.get('otherStatuses'):
@@ -131,7 +144,8 @@ def main():
     if observed is None or len(observed) > 2 or samples == 0 or peak > record['rssLimitBytes']:
         errors.append('resource observation missing or outside requested bounds')
     record.update(state='COMPLETE', utcEnd=utc(), durationSeconds=time.monotonic() - started,
-                  childExitCode=code if code >= 0 else None, signal=-code if code < 0 else None,
+                  childExitCode=code if code is not None and code >= 0 else None,
+                  signal=-code if code is not None and code < 0 else None, launchError=launch_error,
                   observedCpuAffinity=observed, rssSamples=samples, peakGroupRssBytes=peak,
                   cpuUserSeconds=after.ru_utime - before.ru_utime,
                   cpuSystemSeconds=after.ru_stime - before.ru_stime,
