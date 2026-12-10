@@ -7,9 +7,19 @@ import type { TaskReferencePolicy, TaskTimePolicy } from '../../apps/api/src/mod
 import { PostgresTasksStore } from '../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 
 const PROFILE = 'joyho40-lb3-04-rd-v1';
-const PROFILE_SELECTED = process.env.TASKS_RD_PG_PROFILE === PROFILE;
+function selectRDPgProfile(profile: string | undefined): boolean {
+  if (profile === undefined) return false;
+  if (profile !== PROFILE) throw new Error(`TASKS_RD_PG_PROFILE must equal ${PROFILE} when set.`);
+  return true;
+}
+
+const PROFILE_SELECTED = selectRDPgProfile(process.env.TASKS_RD_PG_PROFILE);
 const DATABASE_URL = process.env.DATABASE_URL;
 const RUNNER_DATABASE = process.env.INTEGRATION_ISOLATED_DATABASE;
+// run-isolated.ts truncates this file’s normalized name to an 18-character slug.
+const RUNNER_FILE_SLUG = 'tasks_pagination_l';
+const RUNNER_DATABASE_PATTERN = new RegExp(`^be_imp_04_i\\d+_p\\d+_[0-9a-f]{8}_${RUNNER_FILE_SLUG}$`);
+const VALID_RUNNER_DATABASE = `be_imp_04_i7_p12345_0123abcd_${RUNNER_FILE_SLUG}`;
 const MIGRATION_MANIFEST_SHA256 = 'a9d1c0fa594bfc61bc1d672495b96bde97f06c7c31558fd894321279e868dc45';
 
 const MIGRATIONS = [
@@ -159,6 +169,9 @@ function assertDatabaseTarget(databaseUrl: string | undefined, runnerDatabase: s
   if (databaseUrl === undefined || databaseUrl.length === 0) throw new Error('DATABASE_URL is required for the explicit R-D profile.');
   if (runnerDatabase === undefined || !/^[A-Za-z0-9_-]{1,63}$/.test(runnerDatabase)) throw new Error('INTEGRATION_ISOLATED_DATABASE is missing or is not a PostgreSQL identifier.');
   if (['postgres', 'template0', 'template1'].includes(runnerDatabase.toLowerCase())) throw new Error('The R-D test refuses a shared PostgreSQL database.');
+  if (!RUNNER_DATABASE_PATTERN.test(runnerDatabase)) {
+    throw new Error('INTEGRATION_ISOLATED_DATABASE was not generated for this integration file.');
+  }
 
   let url: URL;
   try {
@@ -405,11 +418,23 @@ describe('R-D frozen target and migration inputs', () => {
     expect(sources).toHaveLength(18);
   });
 
+  it('accepts only this file’s runner-generated database name before connecting', () => {
+    const validUrl = `postgres://rd:secret@127.0.0.1:5432/${VALID_RUNNER_DATABASE}`;
+    expect(assertDatabaseTarget(validUrl, VALID_RUNNER_DATABASE).pathname).toBe(`/${VALID_RUNNER_DATABASE}`);
+
+    expect(() => assertDatabaseTarget('postgres://rd:secret@127.0.0.1:5432/it_tasks_rd', 'it_tasks_rd'))
+      .toThrow('generated for this integration file');
+    const otherFileDatabase = 'be_imp_04_i7_p12345_0123abcd_audit_sort_postgres';
+    expect(() => assertDatabaseTarget(`postgres://rd:secret@127.0.0.1:5432/${otherFileDatabase}`, otherFileDatabase))
+      .toThrow('generated for this integration file');
+  });
+
   it('rejects a mismatched or overridden isolated database target before connection', () => {
-    expect(assertDatabaseTarget('postgres://rd:secret@127.0.0.1:5432/it_tasks_rd', 'it_tasks_rd').hostname).toBe('127.0.0.1');
-    expect(() => assertDatabaseTarget('postgres://rd:secret@203.0.113.8:5432/it_tasks_rd', 'it_tasks_rd')).toThrow('loopback');
-    expect(() => assertDatabaseTarget('postgres://rd:secret@127.0.0.1:5432/other_db', 'it_tasks_rd')).toThrow('does not match');
-    expect(() => assertDatabaseTarget('postgres://rd:secret@127.0.0.1:5432/it_tasks_rd?host=203.0.113.8', 'it_tasks_rd')).toThrow('override');
+    const databaseUrl = `postgres://rd:secret@127.0.0.1:5432/${VALID_RUNNER_DATABASE}`;
+    expect(assertDatabaseTarget(databaseUrl, VALID_RUNNER_DATABASE).hostname).toBe('127.0.0.1');
+    expect(() => assertDatabaseTarget(`postgres://rd:secret@203.0.113.8:5432/${VALID_RUNNER_DATABASE}`, VALID_RUNNER_DATABASE)).toThrow('loopback');
+    expect(() => assertDatabaseTarget('postgres://rd:secret@127.0.0.1:5432/other_db', VALID_RUNNER_DATABASE)).toThrow('does not match');
+    expect(() => assertDatabaseTarget(`${databaseUrl}?host=203.0.113.8`, VALID_RUNNER_DATABASE)).toThrow('override');
   });
 });
 
