@@ -94,7 +94,7 @@ describe('LB-01 first-round remediation regressions', () => {
     const pool = { query: async (statement: string) => {
       calls += 1;
       if (!statement.startsWith('SELECT t.*')) return { rows: [] };
-      return { rows: calls === 1 ? [taskRow({ due_at: new Date('2026-11-23T00:10:00.000Z') }), taskRow({ id: '00000000-0000-4000-8000-000000000005', due_at: new Date('2026-11-23T00:20:00.000Z') })] : [] };
+      return { rows: calls === 1 ? [taskRow({ due_at: new Date('2026-11-23T00:10:00.000Z'), cursor_due_at_utc: '2026-11-23T00:10:00.000000Z', cursor_updated_at_utc: '2026-11-23T00:00:00.000000Z' }), taskRow({ id: '00000000-0000-4000-8000-000000000005', due_at: new Date('2026-11-23T00:20:00.000Z'), cursor_due_at_utc: '2026-11-23T00:20:00.000000Z', cursor_updated_at_utc: '2026-11-23T00:00:00.000000Z' })] : [] };
     } } as never;
     const store = new PostgresTasksStore(pool, { timeZoneForOrganization: async () => 'Asia/Shanghai', nowForOrganization: async () => now });
     const first = await store.listTasks(principal, { size: 1, sort: 'dueAt,id' });
