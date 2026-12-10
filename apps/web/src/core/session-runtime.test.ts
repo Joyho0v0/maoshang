@@ -1543,7 +1543,6 @@ describe('SessionRuntime', () => {
     { signature: 'F4-I1-D4', mode: 'replay-late-202' },
   ] as const)('%s preserves identity and stops at the original recovery deadline', async ({ signature, mode }) => {
     let now = 99;
-    let runtime!: SessionRuntime;
     const trace: Array<Record<string, unknown>> = [];
     const sleepSnapshots: unknown[] = [];
     const request = vi.fn(async (requestInput: I1RequestInput) => {
@@ -1598,7 +1597,7 @@ describe('SessionRuntime', () => {
       i1Settle(entry, runtime, now, { error: { name: error.name, message: error.message } });
       throw error;
     });
-    runtime = new SessionRuntime(createAdapter({ request }), {
+    const runtime = new SessionRuntime(createAdapter({ request }), {
       now: () => now,
       recoveryWindowMs: 1,
       sleep: async () => {
