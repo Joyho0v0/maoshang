@@ -9,6 +9,10 @@ import subprocess
 
 TEST_PATH = "apps/web/src/core/session-runtime.test.ts"
 MARKER = b"  type I1RequestInput = {"
+HELPER_IMPORTS = (
+    b"import { createHash } from 'node:crypto';\n"
+    b"import { isDeepStrictEqual } from 'node:util';\n\n"
+)
 
 def git(root: Path, *args: str) -> bytes:
     return subprocess.check_output(["git", "-C", str(root), *args])
@@ -51,9 +55,14 @@ def main() -> int:
         parser.error("overlay source test differs from its committed source revision")
     if committed_test.count(MARKER) != 1:
         parser.error("committed test must contain exactly one D1-D4 overlay marker")
-    overlay = committed_test[committed_test.index(MARKER):]
-    if not overlay.endswith(b"  });\n});\n"):
+    for import_line in (b"import { createHash } from 'node:crypto';\n",
+                        b"import { isDeepStrictEqual } from 'node:util';\n"):
+        if committed_test.count(import_line) != 1:
+            parser.error("committed D1-D4 source must contain each local helper import exactly once")
+    overlay_block = committed_test[committed_test.index(MARKER):]
+    if not overlay_block.endswith(b"  });\n});\n"):
         parser.error("overlay must close its final test and the enclosing SessionRuntime suite")
+    overlay = HELPER_IMPORTS + overlay_block
 
     diagnostics = []
     for name, revision_arg, copy_arg in (
@@ -87,7 +96,11 @@ def main() -> int:
                           "gitExecutableBitMatches": True})
         if source_test is None or not source_test.endswith(b"});\n"):
             parser.error(f"frozen test source for {name} lacks its suite terminator")
-        combined_test = source_test[:-4] + overlay
+        for import_line in (b"import { createHash } from 'node:crypto';\n",
+                            b"import { isDeepStrictEqual } from 'node:util';\n"):
+            if import_line in source_test:
+                parser.error(f"frozen test already contains a D1-D4 helper import: {name}")
+        combined_test = HELPER_IMPORTS + source_test[:-4] + overlay_block
         test_path = copy_root / TEST_PATH
         test_path.write_bytes(combined_test)
         diagnostics.append({
@@ -102,6 +115,8 @@ def main() -> int:
                 "sourcePath": TEST_PATH,
                 "sourceGitBlob": git(root, "rev-parse", f"{source_revision}:{TEST_PATH}").decode().strip(),
                 "path": str(test_path.relative_to(root)),
+                "helperImportsBytes": len(HELPER_IMPORTS),
+                "helperImportsSha256": sha(HELPER_IMPORTS),
                 "frozenBaseBytes": len(source_test),
                 "frozenBaseSha256": sha(source_test),
                 "overlayBytes": len(overlay),

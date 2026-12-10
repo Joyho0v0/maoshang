@@ -20,6 +20,8 @@ def main() -> int:
     parser.add_argument("--repo-root", required=True)
     parser.add_argument("--subject-revision", required=True)
     parser.add_argument("--candidate-revision", required=True)
+    parser.add_argument("--subject-copy", required=True)
+    parser.add_argument("--candidate-copy", required=True)
     parser.add_argument("--manifest", required=True)
     args = parser.parse_args()
     root = Path(args.repo_root).resolve()
@@ -28,13 +30,13 @@ def main() -> int:
         parser.error("manifest already exists; use a new evidence path")
 
     copies = []
-    for name, revision_arg in (("subject-33fd", args.subject_revision),
-                               ("candidate-682", args.candidate_revision)):
+    for name, revision_arg, copy_arg in (("subject-33fd", args.subject_revision, args.subject_copy),
+                                         ("candidate-682", args.candidate_revision, args.candidate_copy)):
         revision = git(root, "rev-parse", revision_arg).decode().strip()
         relative = "tsconfig.base.json"
         content = git(root, "show", f"{revision}:{relative}")
-        target = (root / "docs/delivery/fe39-c/stop-reentry/implementation/"
-                  f"fourth-fail-reentry/candidate-intake-remedy/diagnostics/{name}/{relative}")
+        copy_root = Path(copy_arg).resolve()
+        target = copy_root / relative
         if target.exists() and target.read_bytes() != content:
             parser.error(f"refusing to overwrite differing diagnostic config: {target}")
         target.parent.mkdir(parents=True, exist_ok=True)

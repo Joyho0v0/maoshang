@@ -40,6 +40,24 @@
       "raw": "i1-red-33fd-20261210-retry1.log",
       "statistics": "i1-red-33fd-20261210-retry1-results.json",
       "observed": "After adding the root config and explicit app vite config, esbuild reported unexpected EOF in the appended diagnostic test block: the outer describe closure was missing. No test cases executed."
+    },
+    {
+      "id": "subject-red-r2-helper-import-failure",
+      "result": "HARNESS_FAILURE_BEFORE_EVIDENCE",
+      "exitCode": 1,
+      "collector": "i1-red-33fd-r2-20261210.json",
+      "raw": "i1-red-33fd-r2-20261210.log",
+      "statistics": "i1-red-33fd-r2-20261210-results.json",
+      "observed": "All four selected tests stopped before trace emission because the injected overlay omitted the createHash and isDeepStrictEqual imports from the source file."
+    },
+    {
+      "id": "subject-red-r3-url-classification-failure",
+      "result": "HARNESS_FAILURE_BEFORE_EVIDENCE",
+      "exitCode": 1,
+      "collector": "i1-red-33fd-r3-20261210.json",
+      "raw": "i1-red-33fd-r3-20261210.log",
+      "statistics": "i1-red-33fd-r3-20261210-results.json",
+      "observed": "All four selected tests reached an actual POST but the test classifier compared href to a relative path while runtime prepareRequest supplies an absolute safe URL. No F4 evidence line was emitted."
     }
   ],
   "interpretation": "Neither subject attempt is behavior RED. Both harness failures remain separate and preserved."

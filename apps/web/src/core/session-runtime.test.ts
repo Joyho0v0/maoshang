@@ -1195,12 +1195,19 @@ describe('SessionRuntime', () => {
     };
   }
 
+  function i1ExpectedHref(href: string): string {
+    const appOrigin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
+    return new URL(href, appOrigin).toString();
+  }
+
   function i1RequestKind(request: I1RequestInput, trace: Array<Record<string, unknown>>): string {
     const method = request.method.toUpperCase();
-    if (method === 'GET' && request.href === '/api/v1/commands/status') return 'status-read-get';
-    if (method === 'GET' && request.href.startsWith('/api/v1/orders/')) return 'hydration-get';
+    const appOrigin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
+    const pathname = new URL(request.href, appOrigin).pathname;
+    if (method === 'GET' && pathname === '/api/v1/commands/status') return 'status-read-get';
+    if (method === 'GET' && pathname.startsWith('/api/v1/orders/')) return 'hydration-get';
     if (method === 'GET') return 'other-get';
-    if (method === 'POST' && request.href === '/api/v1/orders') {
+    if (method === 'POST' && pathname === '/api/v1/orders') {
       return trace.some((entry) => entry.kind === 'initial-mutation-post')
         ? 'replay-mutation-post'
         : 'initial-mutation-post';
@@ -1323,7 +1330,7 @@ describe('SessionRuntime', () => {
     const expectedBody = '{"order":"draft"}';
     const expectedHash = createHash('sha256').update(expectedBody, 'utf8').digest('hex');
     const expectedMutation = {
-      apiVersion: 'v1', method: 'POST', href: '/api/v1/orders',
+      apiVersion: 'v1', method: 'POST', href: i1ExpectedHref('/api/v1/orders'),
       operationId: { presence: 'value', value: 'createOrder' },
       idempotencyKey: { presence: 'value', value: signature },
       etag: { presence: 'value', value: '"v1"' },
@@ -1331,7 +1338,7 @@ describe('SessionRuntime', () => {
       canonicalBodySha256: expectedHash,
     };
     const expectedStatus = {
-      apiVersion: 'v1', method: 'GET', href: '/api/v1/commands/status',
+      apiVersion: 'v1', method: 'GET', href: i1ExpectedHref('/api/v1/commands/status'),
       operationId: { presence: 'value', value: 'getCommandStatus' },
       idempotencyKey: { presence: 'value', value: signature },
       etag: { presence: 'absent' },
