@@ -52,8 +52,8 @@ def main() -> int:
     if committed_test.count(MARKER) != 1:
         parser.error("committed test must contain exactly one D1-D4 overlay marker")
     overlay = committed_test[committed_test.index(MARKER):]
-    if not overlay.endswith(b"  });\n"):
-        parser.error("overlay does not end with the enclosing SessionRuntime suite")
+    if not overlay.endswith(b"  });\n});\n"):
+        parser.error("overlay must close its final test and the enclosing SessionRuntime suite")
 
     diagnostics = []
     for name, revision_arg, copy_arg in (
@@ -78,11 +78,13 @@ def main() -> int:
             elif local_bytes != content:
                 parser.error(f"diagnostic source differs from {name}:{revision}:{repository_path}")
             actual_mode = stat.S_IMODE(local_path.stat().st_mode)
-            expected_mode = int(mode, 8) & 0o777
-            if actual_mode != expected_mode:
+            expected_exec = int(mode, 8) & 0o111
+            if actual_mode & 0o111 != expected_exec:
                 parser.error(f"diagnostic mode differs from {name}:{repository_path}")
             files.append({"path": repository_path, "mode": mode, "gitBlob": blob,
-                          "bytes": len(content), "sha256": sha(content)})
+                          "bytes": len(content), "sha256": sha(content),
+                          "filesystemMode": format(actual_mode, "04o"),
+                          "gitExecutableBitMatches": True})
         if source_test is None or not source_test.endswith(b"});\n"):
             parser.error(f"frozen test source for {name} lacks its suite terminator")
         combined_test = source_test[:-4] + overlay

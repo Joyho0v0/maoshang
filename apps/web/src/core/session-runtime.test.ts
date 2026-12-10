@@ -1614,3 +1614,4 @@ describe('SessionRuntime', () => {
     const checks = i1ChecksFor(signature, beforeRecovery, trace, sleepSnapshots, afterRecovery, failure);
     i1EmitEvidence(signature, trace, beforeRecovery, sleepSnapshots, afterRecovery, failure, checks);
   });
+});
