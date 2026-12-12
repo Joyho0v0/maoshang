@@ -36,6 +36,8 @@ function createAdapter(overrides: Partial<ContractAdapter> = {}): ContractAdapte
 }
 
 describe('application router', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it('lazy loads the workspace route and preserves an explicit loading route', async () => {
     const router = createAppRouter(createMemoryHistory());
 
@@ -137,6 +139,70 @@ describe('application router', () => {
     await denied.push('/tasks/task-1');
     await denied.isReady();
     expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
+  it('only registers the Stage 9 task route for explicit local modes', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('MODE', 'development');
+    vi.stubEnv('VITE_STAGE9_MODE', '');
+    const noMode = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 3,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['task.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 3,
+        },
+      },
+    });
+    await noMode.push('/tasks/task-1');
+    await noMode.isReady();
+    expect(noMode.currentRoute.value.name).toBe('workspace');
+
+    vi.stubEnv('VITE_STAGE9_MODE', 'other');
+    const invalidMode = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 3,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['task.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 3,
+        },
+      },
+    });
+    await invalidMode.push('/tasks/task-1');
+    await invalidMode.isReady();
+    expect(invalidMode.currentRoute.value.name).toBe('workspace');
+
+    for (const mode of ['fixture', 'api'] as const) {
+      vi.stubEnv('VITE_STAGE9_MODE', mode);
+      const router = createAppRouter(createMemoryHistory(), {
+        snapshot: {
+          status: 'authenticated',
+          epoch: 3,
+          identity: {
+            userId: 'user-1',
+            organizationId: 'org-1',
+            capabilities: ['task.read'],
+            scopeSummary: {},
+            authzVersion: 1,
+            serverSessionEpoch: 3,
+          },
+        },
+      });
+      await router.push('/tasks/task-1');
+      await router.isReady();
+      expect(router.currentRoute.value.name).toBe('task-detail');
+      expect(router.currentRoute.value.meta.requiredCapability).toBe('task.read');
+    }
   });
 
   it('does not expose Audit while session bootstrap is still pending', async () => {

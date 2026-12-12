@@ -1,6 +1,8 @@
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
+import { DomainApiError } from './domain-api';
 import type { Stage9FixtureResponses } from './stage9-fixtures';
+import type { ApiRequest, HttpResponse } from './types';
 
 export const taskDetailFixture: components['schemas']['TaskV2'] = {
   id: '00000000-0000-4000-8000-000000000901',
@@ -74,6 +76,42 @@ export const taskActivityFixture: components['schemas']['ActivityPageV2'] = {
 };
 
 export const TASK_READ_FIXTURE_RESPONSES = {
-  getTaskV2: { status: 200, data: taskDetailFixture, headers: {} },
-  listTaskActivityV2: { status: 200, data: taskActivityFixture, headers: {} },
+  getTaskV2: (request: ApiRequest) => taskReadFixtureResponse(request, 'getTaskV2'),
+  listTaskActivityV2: (request: ApiRequest) => taskReadFixtureResponse(request, 'listTaskActivityV2'),
 } satisfies Stage9FixtureResponses;
+
+function taskReadFixtureResponse(
+  request: ApiRequest,
+  operationId: 'getTaskV2' | 'listTaskActivityV2',
+): HttpResponse<unknown> {
+  const pathname = new URL(request.href, 'http://localhost').pathname;
+  const pattern = operationId === 'getTaskV2'
+    ? /^\/api\/v2\/tasks\/([^/]+)$/
+    : /^\/api\/v2\/tasks\/([^/]+)\/activity$/;
+  const match = pathname.match(pattern);
+  let requestedTaskId: string | undefined;
+  try {
+    requestedTaskId = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+  } catch {
+    requestedTaskId = undefined;
+  }
+
+  if (requestedTaskId !== taskDetailFixture.id) {
+    throw new DomainApiError({
+      problem: {
+        type: 'urn:autoflow:problem:resource-not-found',
+        title: 'Resource not found',
+        status: 404,
+        code: 'RESOURCE_NOT_FOUND',
+        requestId: '77777777-7777-4777-8777-777777777777',
+        retryable: false,
+      },
+    });
+  }
+
+  return {
+    status: 200,
+    data: operationId === 'getTaskV2' ? taskDetailFixture : taskActivityFixture,
+    headers: {},
+  };
+}

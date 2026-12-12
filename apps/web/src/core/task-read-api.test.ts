@@ -1,6 +1,9 @@
 import type { SessionRuntime } from './session-runtime';
 import type { ApiRequest, HttpResponse } from './types';
 import { createTaskReadApi, taskPageStateForError } from './task-read-api';
+import { createStage9FixtureAdapter } from './stage9-fixtures';
+import { createStage9Request } from './stage9-contract';
+import { TASK_READ_FIXTURE_RESPONSES, taskActivityFixture, taskDetailFixture } from './task-read-fixtures';
 
 describe('Task read API', () => {
   it('uses only the versioned task detail and activity GET operations', async () => {
@@ -38,5 +41,28 @@ describe('Task read API', () => {
     expect(taskPageStateForError({
       type: 'about:blank', title: 'Task read failed', status,
     })).toBe(expected);
+  });
+
+  it.each([
+    ['getTaskV2', taskDetailFixture],
+    ['listTaskActivityV2', taskActivityFixture],
+  ] as const)('matches the %s fixture by requested task ID and hides unknown IDs', async (operationId, expectedData) => {
+    const adapter = createStage9FixtureAdapter({ mode: 'fixture', responses: TASK_READ_FIXTURE_RESPONSES });
+    const readTask = (taskId: string) => adapter.request(createStage9Request(operationId, {
+      pathParams: { taskId },
+    }));
+
+    const known = await readTask(taskDetailFixture.id);
+    expect(known.status).toBe(200);
+    expect(known.data).toEqual(expectedData);
+
+    await expect(readTask('00000000-0000-4000-8000-000000000999')).rejects.toMatchObject({
+      status: 404,
+      problem: {
+        code: 'RESOURCE_NOT_FOUND',
+        title: 'Resource not found',
+        retryable: false,
+      },
+    });
   });
 });
