@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "result": "INCOMPLETE",
+  "generatedAt": "2026-12-12T13:30:20.232Z",
+  "candidate": {
+    "frontend": {
+      "commit": "18e5dbd64fbe423ead490aaea4286961e95237a0",
+      "tree": "f473a97af3d77b6bd39d5a0ae0e6725869a00d83",
+      "mode": "VITE_STAGE9_MODE=api"
+    },
+    "backend": {
+      "commit": "08afe0f956e64588fcfb948f448fba1ffe846021",
+      "tree": "8830882212f69f5aa646a0c627b7c405d773031e",
+      "bundleSha256": "313e23432edf896666371e375d72a51a387ad0cffdf3be309695124a798ed04f"
+    },
+    "migrationManifestSha256": "a9d1c0fa594bfc61bc1d672495b96bde97f06c7c31558fd894321279e868dc45",
+    "node": "v22.22.3",
+    "npm": "11.6.2",
+    "rootLockSha256": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c",
+    "webLockSha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+    "exports": {
+      "frontend": {
+        "base_commit": "18e5dbd64fbe423ead490aaea4286961e95237a0",
+        "base_tree": "f473a97af3d77b6bd39d5a0ae0e6725869a00d83",
+        "composite_tree": "f473a97af3d77b6bd39d5a0ae0e6725869a00d83"
+      },
+      "backend": {
+        "base_commit": "08afe0f956e64588fcfb948f448fba1ffe846021",
+        "base_tree": "8830882212f69f5aa646a0c627b7c405d773031e",
+        "composite_tree": "8830882212f69f5aa646a0c627b7c405d773031e"
+      }
+    },
+    "taskOverlaySha256": [
+      "6c3584b54c4580bc956a3dfd374c63f40b8d9ae9d9e87d5002d93d1370f82be3  api-server.ts",
+      "e801a25e9ba82597f1cc83604d5113829c1671d58cd7ac4b0cbe4f0c40667990  smoke.mjs",
+      "019dfa7c5ac48199861dd1a65daf810a82f521b61a38d84802f9317aa0332230  vite.qa.config.mjs",
+      "e3cc1ca62892587a39592246d1a8f548e350cb9d8c47bd34a60953f028913fc8  seed-fixture.sql",
+      "b045528deba8160e2eb9893b4321fcf2c3c149f1bf3e70ba7a205c83361d4b96  candidates.json",
+      "a9d1c0fa594bfc61bc1d672495b96bde97f06c7c31558fd894321279e868dc45  migrations.sha256",
+      "09eea03b1907a3943a025f738f6a79d0416bb79e91e1cd23e05ee5ffd67b7b19  lifecycle.sh",
+      "2e236d430675f2132641a7ac2199fb9924ee6f75b0a2af7f755288aae3295a64  migration-evidence.mjs"
+    ]
+  },
+  "runtime": {
+    "postgres": {
+      "version": "16.15",
+      "imageId": "sha256:74d436cb49d3398cf7b5d7b33635d43623d9e4da4b93c22db453f7d5d81181b1",
+      "database": "joyho150_tasks",
+      "applicationRole": "task_runtime (NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOBYPASSRLS)"
+    },
+    "listeners": {
+      "origin": "http://127.0.0.1:31704",
+      "apiPort": 31703,
+      "webPort": 31704,
+      "postgresPort": 31705
+    },
+    "fixture": {
+      "organizations": 2,
+      "groups": 3,
+      "identities": 5,
+      "noReadTaskPermission": 0,
+      "scopedGroupBindings": 1,
+      "emptyGroupBindings": 0
+    },
+    "persisted": null,
+    "migrations": null
+  },
+  "dependencyPreflight": {
+    "backend": {
+      "ready": true,
+      "node": "v22.22.3",
+      "npm": "11.6.2",
+      "tools": [
+        "tsx"
+      ]
+    },
+    "frontend": {
+      "ready": true,
+      "node": "v22.22.3",
+      "npm": "11.6.2",
+      "tools": [
+        "vite"
+      ]
+    }
+  },
+  "smoke": null,
+  "syntheticAccess": {
+    "admin": "org 1701 ALL_ORG with task.read/task.create",
+    "scoped": "org 1701 GROUP_SET {group 1703} with task.read",
+    "empty-group-set": "org 1701 GROUP_SET {} with task.read",
+    "no-task-read": "org 1701 ALL_ORG without task.read",
+    "other-organization": "org 1702 ALL_ORG with task.read/task.create"
+  },
+  "cleanup": {
+    "postgres_data_removed": true,
+    "database_roles_and_database_removed": true,
+    "listeners_after_stop_empty": true,
+    "systemd_main_pid": 0,
+    "systemd_cgroup_removed": true,
+    "container_carrier_removed": true,
+    "exact_exports_cleaned": true,
+    "private_root_removed": true,
+    "lifecycle_exit": 1,
+    "lease": {
+      "generation": 2,
+      "lock_held": false,
+      "scope": "host-local"
+    },
+    "leaseExit": 1,
+    "receiptStagingRemoved": true,
+    "privateRootRemoved": true
+  }
+}

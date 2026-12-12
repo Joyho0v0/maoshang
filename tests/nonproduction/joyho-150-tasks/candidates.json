@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "frontend": {
+    "commit": "18e5dbd64fbe423ead490aaea4286961e95237a0",
+    "tree": "f473a97af3d77b6bd39d5a0ae0e6725869a00d83",
+    "validatorSha256": "e1bb01cedad2ccd8b35a86a495956595a2e807146d6d023b54364ef8fa721ac1",
+    "mode": "VITE_STAGE9_MODE=api"
+  },
+  "backend": {
+    "commit": "08afe0f956e64588fcfb948f448fba1ffe846021",
+    "tree": "8830882212f69f5aa646a0c627b7c405d773031e",
+    "parent": "cc69d39d1e2b7e009de2b23d87dc8cd5bac6d56a",
+    "reviewedBase": "4808b76730c3aad55976f56f5231e4c82a793377",
+    "bundleSha256": "313e23432edf896666371e375d72a51a387ad0cffdf3be309695124a798ed04f",
+    "reviewContractSha256": "5b0a6596af0feabb40f1892bf8259e6f0191e71b84fb7905d42ae93093547419"
+  },
+  "migrations": {
+    "first": "001_foundation.sql",
+    "last": "018_documents_operations_integrity.sql",
+    "count": 18,
+    "manifestSha256": "a9d1c0fa594bfc61bc1d672495b96bde97f06c7c31558fd894321279e868dc45"
+  },
+  "dependencies": {
+    "node": "v22.22.3",
+    "npm": "11.6.2",
+    "rootLockSha256": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c",
+    "webLockSha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4"
+  },
+  "runtime": {
+    "apiPort": 31703,
+    "webPort": 31704,
+    "postgresPort": 31705,
+    "postgresMajorMinor": "16.15",
+    "origin": "http://127.0.0.1:31704"
+  }
+}
