@@ -25,6 +25,8 @@ const documentIssuedId = '00000000-0000-4000-8000-000000001a43';
 const documentOutsideScopeId = '00000000-0000-4000-8000-000000001a44';
 const deliveryId = '00000000-0000-4000-8000-000000001a51';
 const outsideScopeDeliveryId = '00000000-0000-4000-8000-000000001a52';
+const requestStartTodayTaskId = '00000000-0000-4000-8000-0010000000a1';
+const requestStartUpcomingTaskId = '00000000-0000-4000-8000-0010000000a2';
 type Session = { cookie: string; csrf: string };
 type Result = { status: number; headers: Headers; body: Record<string, unknown> };
 
@@ -37,6 +39,8 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
   let noWorkbench: Session | undefined;
   let emptyGroup: Session | undefined;
   let previousTimeZones: string | undefined;
+  let controlledRequestStart: string | undefined;
+  let onWorkbenchRequestStart: (() => void) | undefined;
 
   beforeAll(async () => {
     if (databaseUrl === undefined) return;
@@ -52,6 +56,11 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
         { username: 'workbench-no-permission@example.test', subject: 'workbench-no-permission', passwordHash: hashControlledPassword('pw') },
         { username: 'workbench-empty-group@example.test', subject: 'workbench-empty-group', passwordHash: hashControlledPassword('pw') },
       ]),
+      workbenchRequestClock: () => {
+        const instant = controlledRequestStart === undefined ? new Date() : new Date(controlledRequestStart);
+        onWorkbenchRequestStart?.();
+        return instant;
+      },
       localBusinessContract: 'JOYHO40_LOCAL',
     });
     await app.listen(0, '127.0.0.1');
@@ -95,11 +104,115 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
     const deliveries = response.body.deliveries as { blocked: { items: Array<Record<string, unknown>> }; milestonesDue: { items: Array<Record<string, unknown>> }; openExceptions: { items: Array<Record<string, unknown>> } };
     expect(deliveries.blocked.items.map((item) => item.id)).toEqual([deliveryId]);
     expect(deliveries.blocked.items[0]).toMatchObject({ milestone: 'SHIPPED', plannedAt: '2026-12-13T06:00:00.000000Z' });
+    expect(deliveries.milestonesDue).toMatchObject({ count: 1, items: [{ id: deliveryId, milestone: 'SHIPPED', plannedAt: '2026-12-13T06:00:00.000000Z' }] });
     const documents = response.body.documents as Record<string, { items: Array<Record<string, unknown>> }>;
     expect(Object.values(documents).flatMap((bucket) => bucket.items).map((item) => item.id)).not.toContain(documentOutsideScopeId);
 
     const v1 = await request(requireBaseUrl(baseUrl), '/api/v1/auth/sessions/current', requireSession(viewer));
     expect(v1.status).toBe(200);
+  });
+
+  it('uses successful issuance facts for the local seven-day window, order, and per-document count', async () => {
+    const testPool = requirePool(pool);
+    const ids = Array.from({ length: 25 }, () => randomUUID());
+    const asOf = '2026-12-13T12:00:00Z';
+    const seeded: Array<{ id: string; versionId: string }> = [];
+    try {
+      const insertIssued = async (index: number, issuedAt: string, updatedAt: string): Promise<string> => {
+        const id = ids[index];
+        if (id === undefined) throw new Error('Missing issued document fixture id');
+        const versionId = await seedDocument(testPool, id, 'ISSUED', 'SUCCEEDED', `WB-ISSUED-${index}`, viewerId, updatedAt);
+        seeded.push({ id, versionId });
+        await seedDocumentTransition(testPool, id, versionId, issuedAt);
+        return id;
+      };
+
+      const atAsOf = await insertIssued(0, asOf, asOf);
+      const mostRecentlyIssued = await insertIssued(1, '2026-12-12T10:00:00Z', '2026-12-12T11:00:00Z');
+      const oldestIncluded = await insertIssued(2, '2026-12-06T16:00:00Z', '2026-12-07T08:00:00Z');
+      const excludedBeforeWindow = await insertIssued(3, '2026-12-06T15:59:59.999Z', '2026-12-07T08:00:00Z');
+      const excludedAfterAsOf = await insertIssued(4, '2026-12-13T12:00:00.001Z', '2026-12-13T12:01:00Z');
+      const noSuccessfulTransition = ids[5];
+      if (noSuccessfulTransition === undefined) throw new Error('Missing unissued document fixture id');
+      await seedDocument(testPool, noSuccessfulTransition, 'ISSUED', 'SUCCEEDED', 'WB-ISSUED-WITHOUT-FACT');
+
+      for (let index = 0; index < 17; index += 1) {
+        const day = String(9 + Math.floor(index / 6)).padStart(2, '0');
+        const hour = String(8 + (index % 6)).padStart(2, '0');
+        await insertIssued(index + 6, `2026-12-${day}T${hour}:00:00Z`, asOf);
+      }
+
+      const repeatedChannelDocument = seeded.find((entry) => entry.id === mostRecentlyIssued);
+      if (repeatedChannelDocument === undefined) throw new Error('Missing repeated-channel document fixture');
+      await testPool.query(
+        `INSERT INTO documents.issue_attempt (id,organization_id,version_id,channel,recipient_fingerprint,status) VALUES
+         ($1,$2,$3,'EMAIL','buyer-a','SENT'),($4,$2,$3,'EMAIL','buyer-b','SENT'),($5,$2,$3,'PORTAL','buyer-a','SENT')`,
+        [randomUUID(), organizationId, repeatedChannelDocument.versionId, randomUUID(), randomUUID()],
+      );
+
+      const response = await request(requireBaseUrl(baseUrl), `/api/v2/workbench/summary?asOf=${encodeURIComponent(asOf)}`, requireSession(viewer));
+      expect(response.status).toBe(200);
+      const recentlyIssued = (response.body.documents as { recentlyIssued: { count: number; items: Array<Record<string, unknown>> } }).recentlyIssued;
+      expect(recentlyIssued.count).toBe(21);
+      expect(recentlyIssued.items).toHaveLength(20);
+      expect(recentlyIssued.items.slice(0, 2).map((item) => item.id)).toEqual([atAsOf, mostRecentlyIssued]);
+      // The exact lower-bound fact contributes to count but is the 21st card, beyond the item cap.
+      expect(recentlyIssued.items.some((item) => item.id === oldestIncluded)).toBe(false);
+      expect(recentlyIssued.items.some((item) => item.id === excludedBeforeWindow)).toBe(false);
+      expect(recentlyIssued.items.some((item) => item.id === excludedAfterAsOf)).toBe(false);
+      expect(recentlyIssued.items.some((item) => item.id === noSuccessfulTransition)).toBe(false);
+      const olderButRecentlyUpdated = recentlyIssued.items.find((item) => item.id === documentIssuedId);
+      expect(olderButRecentlyUpdated).toMatchObject({ updatedAt: '2026-12-13T11:00:00.000000Z' });
+      expect(recentlyIssued.items.findIndex((item) => item.id === documentIssuedId)).toBeGreaterThan(2);
+    } finally {
+      await testPool.query('UPDATE documents.document SET current_version_id=NULL WHERE id=ANY($1::uuid[])', [ids]);
+      await testPool.query('DELETE FROM documents.issue_attempt WHERE version_id IN (SELECT id FROM documents.document_version WHERE document_id=ANY($1::uuid[]))', [ids]);
+      await testPool.query('DELETE FROM documents.document_transition WHERE document_id=ANY($1::uuid[])', [ids]);
+      await testPool.query('DELETE FROM documents.document_version WHERE document_id=ANY($1::uuid[])', [ids]);
+      await testPool.query('DELETE FROM documents.document WHERE id=ANY($1::uuid[])', [ids]);
+    }
+  });
+
+  it('fails the authorized summary when a current version belongs to another visible document', async () => {
+    const testPool = requirePool(pool);
+    const versions = await testPool.query<{ review_version_id: string; render_version_id: string }>(
+      `SELECT review.current_version_id AS review_version_id, render.current_version_id AS render_version_id
+         FROM documents.document review CROSS JOIN documents.document render
+        WHERE review.id=$1 AND render.id=$2`,
+      [documentReviewId, documentRenderId],
+    );
+    const versionsRow = versions.rows[0];
+    if (versionsRow === undefined) throw new Error('Workbench document versions were not seeded');
+    await testPool.query('UPDATE documents.document SET current_version_id=$1 WHERE id=$2', [versionsRow.render_version_id, documentReviewId]);
+    try {
+      const response = await request(requireBaseUrl(baseUrl), '/api/v2/workbench/summary?asOf=2026-12-13T12%3A00%3A00Z', requireSession(viewer));
+      expect(response.status).toBe(500);
+      expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+    } finally {
+      await testPool.query('UPDATE documents.document SET current_version_id=$1 WHERE id=$2', [versionsRow.review_version_id, documentReviewId]);
+    }
+  });
+
+  it('freezes default asOf at request entry when processing crosses local midnight', async () => {
+    const testPool = requirePool(pool);
+    const beforeMidnight = '2026-12-12T15:59:59.999Z';
+    const afterMidnight = '2026-12-12T16:00:00.001Z';
+    await seedTask(testPool, requestStartTodayTaskId, 'Before local midnight', viewerId, '2026-12-12T15:59:59.998Z', groupId);
+    await seedTask(testPool, requestStartUpcomingTaskId, 'At next local day', viewerId, '2026-12-12T16:00:00Z', groupId);
+    controlledRequestStart = beforeMidnight;
+    onWorkbenchRequestStart = () => { controlledRequestStart = afterMidnight; };
+    try {
+      const response = await request(requireBaseUrl(baseUrl), '/api/v2/workbench/summary', requireSession(viewer));
+      expect(response.status).toBe(200);
+      expect(response.body.asOf).toBe('2026-12-12T15:59:59.999000Z');
+      const tasks = response.body.tasks as { today: { items: Array<{ id: string }> }; upcoming: { items: Array<{ id: string }> } };
+      expect(tasks.today.items.map((item) => item.id)).toContain(requestStartTodayTaskId);
+      expect(tasks.upcoming.items.map((item) => item.id)).toContain(requestStartUpcomingTaskId);
+    } finally {
+      controlledRequestStart = undefined;
+      onWorkbenchRequestStart = undefined;
+      await testPool.query('DELETE FROM operations.task WHERE id=ANY($1::uuid[])', [[requestStartTodayTaskId, requestStartUpcomingTaskId]]);
+    }
   });
 
   it('enforces the top-level permission, omits unauthorized sections, and preserves authorized empty group scopes', async () => {
@@ -124,10 +237,20 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
   it('uses the requested IANA zone for a 23-hour daylight-saving day boundary', async () => {
     const testPool = requirePool(pool);
     const ids = ['00000000-0000-4000-8000-001000000081', '00000000-0000-4000-8000-001000000082', '00000000-0000-4000-8000-001000000083', '00000000-0000-4000-8000-001000000084'];
+    const deliveryBoundaryIds = [
+      '00000000-0000-4000-8000-000000001a57',
+      '00000000-0000-4000-8000-000000001a58',
+      '00000000-0000-4000-8000-000000001a59',
+      '00000000-0000-4000-8000-000000001a5a',
+    ];
     await seedTask(testPool, ids[0] as string, 'DST before local day', viewerId, '2026-03-08T04:59:59.999Z', groupId);
     await seedTask(testPool, ids[1] as string, 'DST local day starts', viewerId, '2026-03-08T05:00:00Z', groupId);
     await seedTask(testPool, ids[2] as string, 'DST jump', viewerId, '2026-03-08T07:00:00Z', groupId);
     await seedTask(testPool, ids[3] as string, 'DST next local day', viewerId, '2026-03-09T04:00:00Z', groupId);
+    await seedDelivery(testPool, deliveryBoundaryIds[0] as string, groupId, 'PLANNED', '2026-03-08T04:59:59.999Z');
+    await seedDelivery(testPool, deliveryBoundaryIds[1] as string, groupId, 'PLANNED', '2026-03-08T05:00:00Z');
+    await seedDelivery(testPool, deliveryBoundaryIds[2] as string, groupId, 'IN_PROGRESS', '2026-03-08T07:00:00Z');
+    await seedDelivery(testPool, deliveryBoundaryIds[3] as string, groupId, 'IN_PROGRESS', '2026-03-09T04:00:00Z');
     try {
       const response = await request(
         requireBaseUrl(baseUrl),
@@ -140,6 +263,14 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
       expect(tasks.overdue.items.map((item) => item.id)).toContain(ids[0]);
       expect(tasks.today.items.map((item) => item.id)).toEqual(expect.arrayContaining([ids[1], ids[2]]));
       expect(tasks.upcoming.items.map((item) => item.id)).toContain(ids[3]);
+      const deliveries = response.body.deliveries as { milestonesDue: { count: number; items: Array<{ id: string; milestone: string; plannedAt: string | null }> } };
+      expect(deliveries.milestonesDue.count).toBe(2);
+      expect(deliveries.milestonesDue.items).toEqual(expect.arrayContaining([
+        { id: deliveryBoundaryIds[1], status: 'PLANNED', milestone: 'SHIPPED', plannedAt: '2026-03-08T05:00:00.000000Z', href: `/api/v2/deliveries/${deliveryBoundaryIds[1]}` },
+        { id: deliveryBoundaryIds[2], status: 'IN_PROGRESS', milestone: 'SHIPPED', plannedAt: '2026-03-08T07:00:00.000000Z', href: `/api/v2/deliveries/${deliveryBoundaryIds[2]}` },
+      ]));
+      expect(deliveries.milestonesDue.items.map((item) => item.id)).not.toContain(deliveryBoundaryIds[0]);
+      expect(deliveries.milestonesDue.items.map((item) => item.id)).not.toContain(deliveryBoundaryIds[3]);
     } finally {
       await testPool.query('DELETE FROM operations.task WHERE id=ANY($1::uuid[])', [ids]);
     }
@@ -240,10 +371,14 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,'WORKBENCH-ORDER',$4,$5,'USD','FULFILLED','CLOSED',0,1)`, [orderId, organizationId, customerId, viewerId, groupId]);
   await seedDocument(pool, documentReviewId, 'REVIEW_PENDING', 'SUCCEEDED', 'WB-REVIEW');
   await seedDocument(pool, documentRenderId, 'APPROVED', 'FAILED', 'WB-RENDER');
-  await seedDocument(pool, documentIssuedId, 'ISSUED', 'SUCCEEDED', 'WB-ISSUED');
+  await seedDocument(pool, documentIssuedId, 'ISSUED', 'SUCCEEDED', 'WB-ISSUED', viewerId, '2026-12-13T11:00:00Z', '2026-12-08T10:00:00Z');
   await seedDocument(pool, documentOutsideScopeId, 'REVIEW_PENDING', 'SUCCEEDED', 'WB-OUTSIDE', topOnlyId);
-  await seedDelivery(pool, deliveryId, groupId, 'BLOCKED');
-  await seedDelivery(pool, outsideScopeDeliveryId, otherGroupId, 'BLOCKED');
+  await seedDelivery(pool, deliveryId, groupId, 'BLOCKED', '2026-12-13T06:00:00Z');
+  await seedDelivery(pool, outsideScopeDeliveryId, otherGroupId, 'BLOCKED', '2026-12-13T06:00:00Z');
+  await seedDelivery(pool, '00000000-0000-4000-8000-000000001a53', groupId, 'PLANNED', '2026-12-12T15:59:59.999Z');
+  await seedDelivery(pool, '00000000-0000-4000-8000-000000001a54', groupId, 'IN_PROGRESS', '2026-12-13T16:00:00Z');
+  await seedDelivery(pool, '00000000-0000-4000-8000-000000001a55', groupId, 'CANCELLED', '2026-12-13T06:00:00Z');
+  await seedDelivery(pool, '00000000-0000-4000-8000-000000001a56', groupId, 'COMPLETED', null);
   await pool.query(`INSERT INTO operations.delivery_exception (id,organization_id,delivery_id,category,severity,summary,reported_by) VALUES ('00000000-0000-4000-8000-001000000301',$1,$2,'DELAY','HIGH','Workbench exception',$3)`, [organizationId, deliveryId, viewerId]);
   for (let index = 1; index <= 22; index += 1) {
     const id = `00000000-0000-4000-8000-001000000${String(index).padStart(3, '0')}`;
@@ -255,18 +390,46 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by) VALUES ('00000000-0000-4000-8000-001000000098',$1,$2,'MANUAL','FOREIGN','Foreign task','Asia/Shanghai','HIGH','TODO',0,'MANUAL_ACTION',1,$3,$3)`, [foreignOrganizationId, foreignGroupId, foreignUserId]);
 }
 
-async function seedDocument(pool: pg.Pool, id: string, status: string, renderStatus: string, number: string, ownerUserId = viewerId): Promise<void> {
+async function seedDocument(
+  pool: pg.Pool,
+  id: string,
+  status: string,
+  renderStatus: string,
+  number: string,
+  ownerUserId = viewerId,
+  updatedAt = '2026-12-13T05:00:00Z',
+  issuedAt?: string,
+): Promise<string> {
   const versionId = randomUUID();
-  await pool.query(`INSERT INTO documents.document (id,organization_id,order_id,document_type,status,owner_user_id,owner_group_id,document_number,created_by,updated_by,updated_at) VALUES ($1,$2,$3,'QT',$4,$5,$6,$7,$8,$8,'2026-12-13T05:00:00Z')`, [id, organizationId, orderId, status, ownerUserId, groupId, number, viewerId]);
+  await pool.query(`INSERT INTO documents.document (id,organization_id,order_id,document_type,status,owner_user_id,owner_group_id,document_number,created_by,updated_by,updated_at) VALUES ($1,$2,$3,'QT',$4,$5,$6,$7,$8,$8,$9)`, [id, organizationId, orderId, status, ownerUserId, groupId, number, viewerId, updatedAt]);
   await pool.query(`INSERT INTO documents.document_version (id,organization_id,document_id,version_no,status,template_key,template_version,schema_version,snapshot,content_hash,render_status,created_by) VALUES ($1,$2,$3,1,$4,'workbench-test',1,1,'{}'::jsonb,'fixture-hash',$5,$6)`, [versionId, organizationId, id, status, renderStatus, viewerId]);
   await pool.query(`UPDATE documents.document SET current_version_id=$1 WHERE id=$2`, [versionId, id]);
+  if (issuedAt !== undefined) await seedDocumentTransition(pool, id, versionId, issuedAt);
+  return versionId;
 }
 
-async function seedDelivery(pool: pg.Pool, id: string, ownerGroupId: string, status: string): Promise<void> {
-  const order = id === deliveryId ? orderId : '00000000-0000-4000-8000-001000000302';
+async function seedDocumentTransition(pool: pg.Pool, documentId: string, versionId: string, issuedAt: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO documents.document_transition (id,organization_id,document_id,version_id,from_status,to_status,command,actor_user_id,request_id,created_at)
+     VALUES ($1,$2,$3,$4,'FINALIZED','ISSUED','issue',$5,$6,$7)`,
+    [randomUUID(), organizationId, documentId, versionId, viewerId, randomUUID(), issuedAt],
+  );
+}
+
+async function seedDelivery(pool: pg.Pool, id: string, ownerGroupId: string, status: string, shippedPlannedAt: string | null): Promise<void> {
+  const order = id === deliveryId ? orderId : randomUUID();
   if (order !== orderId) await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`, [order, organizationId, customerId, `WORKBENCH-${id.slice(-4)}`, viewerId, ownerGroupId]);
-  await pool.query(`INSERT INTO operations.delivery (id,organization_id,order_id,owner_user_id,owner_group_id,status,current_milestone,created_by,updated_by) VALUES ($1,$2,$3,$4,$5,$6,'SHIPPED',$4,$4)`, [id, organizationId, order, viewerId, ownerGroupId, status]);
-  await pool.query(`INSERT INTO operations.delivery_milestone (id,organization_id,delivery_id,code,sequence_no,status,planned_at) VALUES ($1,$2,$3,'SHIPPED',1,'PENDING','2026-12-13T06:00:00Z')`, [randomUUID(), organizationId, id]);
+  const completed = status === 'COMPLETED';
+  const milestoneStatuses = completed ? ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED'] : ['COMPLETED', 'PENDING', 'PENDING', 'PENDING'];
+  await pool.query(`INSERT INTO operations.delivery (id,organization_id,order_id,owner_user_id,owner_group_id,status,current_milestone,created_by,updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$4,$4)`, [id, organizationId, order, viewerId, ownerGroupId, status, completed ? 'RECEIVED' : 'FOB_COMPLETED']);
+  await pool.query(
+    `INSERT INTO operations.delivery_milestone (id,organization_id,delivery_id,code,sequence_no,status,planned_at,actual_at,completed_by) VALUES
+      ($1,$5,$6,'FOB_COMPLETED',1,$7,'2026-12-04T00:00:00Z','2026-12-04T00:00:00Z',$8),
+      ($2,$5,$6,'SHIPPED',2,$9,$10,CASE WHEN $9='COMPLETED' THEN '2026-12-05T00:00:00Z'::timestamptz ELSE NULL END,CASE WHEN $9='COMPLETED' THEN $8 ELSE NULL END),
+      ($3,$5,$6,'ARRIVED_PORT',3,$11,NULL,CASE WHEN $11='COMPLETED' THEN '2026-12-06T00:00:00Z'::timestamptz ELSE NULL END,CASE WHEN $11='COMPLETED' THEN $8 ELSE NULL END),
+      ($4,$5,$6,'RECEIVED',4,$12,NULL,CASE WHEN $12='COMPLETED' THEN '2026-12-07T00:00:00Z'::timestamptz ELSE NULL END,CASE WHEN $12='COMPLETED' THEN $8 ELSE NULL END)`,
+    [randomUUID(), randomUUID(), randomUUID(), randomUUID(), organizationId, id, milestoneStatuses[0], viewerId, milestoneStatuses[1], shippedPlannedAt, milestoneStatuses[2], milestoneStatuses[3]],
+  );
 }
 
 async function seedTask(pool: pg.Pool, id: string, title: string, assignee: string | null, dueAt: string | null, ownerGroup: string): Promise<void> {

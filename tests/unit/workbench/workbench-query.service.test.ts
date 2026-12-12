@@ -57,6 +57,14 @@ describe('WorkbenchQueryService', () => {
     expect(result.appliedScope).toBe('OWN');
   });
 
+  it('uses the request-entry instant as default asOf and gives explicit asOf precedence', async () => {
+    const store = new FakeStore();
+    const service = new WorkbenchQueryService(store, { timeZoneForOrganization: async () => 'Asia/Shanghai' });
+    await service.getSummary(principal(), {}, '2026-12-12T15:59:59.999Z');
+    await service.getSummary(principal(), { asOf: '2026-12-11T12:00:00Z' }, '2026-12-12T16:00:00.001Z');
+    expect(store.inputs.map((input) => input.asOf)).toEqual(['2026-12-12T15:59:59.999Z', '2026-12-11T12:00:00Z']);
+  });
+
   it.each([
     ['impossible calendar date', { asOf: '2026-02-30T12:00:00Z' }],
     ['timestamp without offset', { asOf: '2026-12-13T12:00:00' }],

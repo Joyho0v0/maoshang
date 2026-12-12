@@ -17,7 +17,7 @@ export interface WorkbenchSectionScopes {
 
 export interface WorkbenchSummaryReadInput {
   readonly principal: AuthorizationPrincipal;
-  readonly asOf?: string;
+  readonly asOf: string;
   readonly timeZone: string;
   readonly sectionScopes: WorkbenchSectionScopes;
 }

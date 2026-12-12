@@ -23,7 +23,7 @@ import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2
 import { createV2RuntimeValidator as createLocalV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
 import type { BusinessContractProfile } from './modules/v2/local-business-contract.js';
 
-export async function createApp(options: { config?: RuntimeConfig; env?: Record<string, string | undefined>; authenticationProvider?: AuthenticationProvider; localBusinessContract?: BusinessContractProfile } = {}): Promise<NestFastifyApplication> {
+export async function createApp(options: { config?: RuntimeConfig; env?: Record<string, string | undefined>; authenticationProvider?: AuthenticationProvider; localBusinessContract?: BusinessContractProfile; workbenchRequestClock?: () => Date } = {}): Promise<NestFastifyApplication> {
   const config = options.config ?? loadRuntimeConfig(options.env);
   if (options.localBusinessContract === 'JOYHO40_LOCAL' && config.nodeEnv !== 'development' && config.nodeEnv !== 'test') throw new Error(config.nodeEnv === 'production' ? 'JOYHO40_LOCAL business contract is not allowed in production.' : 'JOYHO40_LOCAL business contract is allowed only in development and test.');
   const contractDocument = parse(await readFile(join(process.cwd(), 'packages/contracts/openapi/openapi.yaml'), 'utf8')) as Record<string, unknown>;
@@ -32,6 +32,11 @@ export async function createApp(options: { config?: RuntimeConfig; env?: Record<
   const v2ContractValidator = options.localBusinessContract === 'JOYHO40_LOCAL' ? createLocalV2RuntimeValidator(v2ContractDocument) : createV2RuntimeValidator(v2ContractDocument);
   const app = await NestFactory.create<NestFastifyApplication>(AppModule.register(config, contractValidator, v2ContractValidator, options.authenticationProvider, options.localBusinessContract), new FastifyAdapter({ logger: false }));
   await app.register(cookie as unknown as Parameters<typeof app.register>[0]);
+  app.getHttpAdapter().getInstance().addHook('onRequest', async (request) => {
+    if (request.method.toUpperCase() !== 'GET' || request.url.split('?', 1)[0] !== '/api/v2/workbench/summary') return;
+    const startedAt = (options.workbenchRequestClock ?? (() => new Date()))();
+    (request as typeof request & { workbenchRequestStartedAt?: string }).workbenchRequestStartedAt = startedAt.toISOString();
+  });
   app.setGlobalPrefix('api/v1', { exclude: [{ path: 'api/v2/{*path}', method: RequestMethod.ALL }] });
   app.useGlobalFilters(new ProblemExceptionFilter(contractValidator, v2ContractValidator, options.localBusinessContract ?? 'FORMAL_V2'));
   app.useGlobalGuards(app.get(AuthenticationGuard), app.get(RequestSafetyGuard));

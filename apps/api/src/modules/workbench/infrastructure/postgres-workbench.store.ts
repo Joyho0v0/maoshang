@@ -17,6 +17,7 @@ interface BucketRow extends QueryResultRow {
   readonly name: string;
   readonly count: number;
   readonly items: unknown;
+  readonly source_valid?: boolean;
 }
 
 type BucketItem = Record<string, string | null>;
@@ -34,9 +35,9 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
       await client.query("SET LOCAL statement_timeout = '5s'");
       const clock = await client.query<ClockRow>(
         `SELECT to_char(transaction_timestamp() AT TIME ZONE 'UTC','${UTC_TEXT}') AS generated_at,
-                to_char(COALESCE($1::timestamptz, transaction_timestamp()) AT TIME ZONE 'UTC','${UTC_TEXT}') AS as_of,
+                to_char($1::timestamptz AT TIME ZONE 'UTC','${UTC_TEXT}') AS as_of,
                 EXISTS(SELECT 1 FROM pg_timezone_names WHERE name=$2) AS timezone_valid`,
-        [input.asOf ?? null, input.timeZone],
+        [input.asOf, input.timeZone],
       );
       const clockRow = clock.rows[0];
       if (clockRow === undefined) throw internalError();
@@ -47,7 +48,7 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
         asOf: clockRow.as_of,
         timeZone: input.timeZone,
         ...(input.sectionScopes.documents === undefined ? {} : {
-          documents: await this.readDocuments(client, input),
+          documents: await this.readDocuments(client, input, clockRow.as_of),
         }),
         ...(input.sectionScopes.deliveries === undefined ? {} : {
           deliveries: await this.readDeliveries(client, input, clockRow.as_of),
@@ -67,18 +68,30 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
     }
   }
 
-  private async readDocuments(client: PoolClient, input: WorkbenchSummaryReadInput): Promise<NonNullable<WorkbenchSummaryData['documents']>> {
+  private async readDocuments(client: PoolClient, input: WorkbenchSummaryReadInput, asOf: string): Promise<NonNullable<WorkbenchSummaryData['documents']>> {
     const scope = buildScopePredicate(input.principal, {
       organizationColumn: 'd.organization_id', ownerColumn: 'd.owner_user_id', groupColumn: 'd.owner_group_id',
     }, 'DOCUMENT');
+    const timeZoneParam = scope.params.length + 1;
+    const asOfParam = scope.params.length + 2;
     const rows = await client.query<BucketRow>(`
-      WITH scoped AS (
-        SELECT d.id,d.document_type,d.status,d.document_number,d.updated_at,
-               v.render_status
-          FROM documents.document d
+      WITH bounds AS (
+        SELECT ((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date - 6)::timestamp AT TIME ZONE $${timeZoneParam}::text) AS window_start,
+               $${asOfParam}::timestamptz AS as_of
+      ), scoped AS (
+        SELECT d.id,d.document_type,d.status,d.document_number,d.updated_at,d.current_version_id,
+               v.id AS matching_version_id,v.render_status,
+               (SELECT max(t.created_at)
+                  FROM documents.document_transition t
+                 WHERE t.organization_id=d.organization_id AND t.document_id=d.id AND t.to_status='ISSUED'
+                   AND t.created_at>=bounds.window_start AND t.created_at<=bounds.as_of) AS issued_at
+          FROM documents.document d CROSS JOIN bounds
           LEFT JOIN documents.document_version v
-            ON v.organization_id=d.organization_id AND v.id=d.current_version_id
+            ON v.organization_id=d.organization_id AND v.id=d.current_version_id AND v.document_id=d.id
          WHERE ${scope.sql}
+      ), integrity AS (
+        SELECT COALESCE(bool_or(current_version_id IS NOT NULL AND matching_version_id IS NULL),false) AS invalid_current_version
+          FROM scoped
       ), classified AS (
         SELECT 'reviewPending'::text AS name,
                jsonb_build_object('id',id,'type',document_type,'status',status,
@@ -97,16 +110,19 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
         SELECT 'recentlyIssued',jsonb_build_object('id',id,'type',document_type,'status',status,
                  'title',COALESCE(NULLIF(document_number,''),document_type || ' ' || left(id::text,8)),
                  'updatedAt',to_char(updated_at AT TIME ZONE 'UTC','${UTC_TEXT}'),
-                 'href','/api/v2/documents/' || id::text),updated_at,id
-          FROM scoped WHERE status='ISSUED'
+                 'href','/api/v2/documents/' || id::text),issued_at,id
+          FROM scoped WHERE status='ISSUED' AND issued_at IS NOT NULL
       ), ranked AS (
         SELECT name,item,count(*) OVER(PARTITION BY name)::int AS full_count,
                row_number() OVER(PARTITION BY name ORDER BY sort_at DESC,id DESC) AS position
           FROM classified
       ), bucket_names(name) AS (VALUES ('reviewPending'),('renderFailed'),('recentlyIssued'))
       SELECT b.name,COALESCE(max(r.full_count),0)::int AS count,
-             COALESCE(jsonb_agg(r.item ORDER BY r.position) FILTER(WHERE r.position<=20),'[]'::jsonb) AS items
-        FROM bucket_names b LEFT JOIN ranked r ON r.name=b.name GROUP BY b.name ORDER BY b.name`, [...scope.params]);
+             COALESCE(jsonb_agg(r.item ORDER BY r.position) FILTER(WHERE r.position<=20),'[]'::jsonb) AS items,
+             NOT i.invalid_current_version AS source_valid
+        FROM bucket_names b CROSS JOIN integrity i LEFT JOIN ranked r ON r.name=b.name
+       GROUP BY b.name,i.invalid_current_version ORDER BY b.name`, [...scope.params, input.timeZone, asOf]);
+    if (rows.rows.some((row) => row.source_valid !== true)) throw internalError();
     return bucketResult(rows.rows, DOCUMENT_BUCKETS) as NonNullable<WorkbenchSummaryData['documents']>;
   }
 
@@ -117,26 +133,29 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
     const timeZoneParam = scope.params.length + 1;
     const asOfParam = scope.params.length + 2;
     const rows = await client.query<BucketRow>(`
-      WITH scoped AS (
-        SELECT d.id,d.status,
-               COALESCE(d.current_milestone,cm.code) AS milestone,
-               cm.planned_at,
-               d.updated_at,
+      WITH bounds AS (
+        SELECT ((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date)::timestamp AT TIME ZONE $${timeZoneParam}::text) AS day_start,
+               (((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date + 1)::timestamp) AT TIME ZONE $${timeZoneParam}::text) AS next_day
+      ), scoped AS (
+        SELECT d.id,d.status,d.updated_at,
+               CASE WHEN next_pending.code IS NULL THEN current_milestone.code ELSE next_pending.code END AS milestone,
+               CASE WHEN next_pending.code IS NULL THEN current_milestone.planned_at ELSE next_pending.planned_at END AS planned_at,
+               next_pending.code AS due_milestone,next_pending.planned_at AS due_planned_at,
                EXISTS(SELECT 1 FROM operations.delivery_exception e
                        WHERE e.organization_id=d.organization_id AND e.delivery_id=d.id
-                         AND e.status IN ('OPEN','ACKNOWLEDGED')) AS has_open_exception,
-               EXISTS(SELECT 1 FROM operations.delivery_milestone m
-                       WHERE m.organization_id=d.organization_id AND m.delivery_id=d.id
-                         AND m.code=COALESCE(d.current_milestone,cm.code) AND m.status='PENDING'
-                         AND m.planned_at >= ((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date)::timestamp AT TIME ZONE $${timeZoneParam}::text)
-                         AND m.planned_at < (((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date + 1)::timestamp) AT TIME ZONE $${timeZoneParam}::text)) AS milestone_due
-          FROM operations.delivery d
+                         AND e.status IN ('OPEN','ACKNOWLEDGED')) AS has_open_exception
+          FROM operations.delivery d CROSS JOIN bounds
           LEFT JOIN LATERAL (
             SELECT m.code,m.planned_at FROM operations.delivery_milestone m
-             WHERE m.organization_id=d.organization_id AND m.delivery_id=d.id
-             ORDER BY CASE WHEN m.code=d.current_milestone THEN 0 ELSE 1 END,m.sequence_no,m.id
+             WHERE m.organization_id=d.organization_id AND m.delivery_id=d.id AND m.status='PENDING'
+             ORDER BY m.sequence_no,m.id
              LIMIT 1
-          ) cm ON TRUE
+          ) next_pending ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT m.code,m.planned_at FROM operations.delivery_milestone m
+             WHERE m.organization_id=d.organization_id AND m.delivery_id=d.id AND m.code=d.current_milestone
+             LIMIT 1
+          ) current_milestone ON TRUE
          WHERE ${scope.sql}
       ), classified AS (
         SELECT 'blocked'::text AS name,
@@ -146,10 +165,12 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
                updated_at AS sort_at,id
           FROM scoped WHERE status='BLOCKED'
         UNION ALL
-        SELECT 'milestonesDue',jsonb_build_object('id',id,'status',status,'milestone',milestone,
-                 'plannedAt',CASE WHEN planned_at IS NULL THEN NULL ELSE to_char(planned_at AT TIME ZONE 'UTC','${UTC_TEXT}') END,
-                 'href','/api/v2/deliveries/' || id::text),planned_at,id
-          FROM scoped WHERE milestone_due
+        SELECT 'milestonesDue',jsonb_build_object('id',id,'status',status,'milestone',due_milestone,
+                 'plannedAt',CASE WHEN due_planned_at IS NULL THEN NULL ELSE to_char(due_planned_at AT TIME ZONE 'UTC','${UTC_TEXT}') END,
+                 'href','/api/v2/deliveries/' || id::text),due_planned_at,id
+          FROM scoped,bounds
+         WHERE status NOT IN ('COMPLETED','CANCELLED') AND due_milestone IS NOT NULL
+           AND due_planned_at>=day_start AND due_planned_at<next_day
         UNION ALL
         SELECT 'openExceptions',jsonb_build_object('id',id,'status',status,'milestone',milestone,
                  'plannedAt',CASE WHEN planned_at IS NULL THEN NULL ELSE to_char(planned_at AT TIME ZONE 'UTC','${UTC_TEXT}') END,

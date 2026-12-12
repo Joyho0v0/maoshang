@@ -19,10 +19,11 @@ export class WorkbenchQueryService {
     if (timeZonePolicy === null || typeof timeZonePolicy !== 'object' || typeof timeZonePolicy.timeZoneForOrganization !== 'function') throw internalError();
   }
 
-  async getSummary(principal: AuthorizationPrincipal, query: WorkbenchSummaryQuery): Promise<WorkbenchSummaryApi> {
+  async getSummary(principal: AuthorizationPrincipal, query: WorkbenchSummaryQuery, requestStartedAt = new Date().toISOString()): Promise<WorkbenchSummaryApi> {
     if (principal === null || principal === undefined) throw new DomainProblemError('AUTHENTICATION_REQUIRED', 401);
     if (principal.status !== 'ACTIVE' || !principal.permissions?.has('workbench.read')) throw new DomainProblemError('PERMISSION_DENIED', 403);
-    if (query.asOf !== undefined && !isValidDateTime(query.asOf)) throw invalidQuery('asOf');
+    const asOf = query.asOf ?? requestStartedAt;
+    if (!isValidDateTime(asOf)) throw invalidQuery('asOf');
 
     const configuredTimeZone = query.timeZone ?? await this.timeZonePolicy.timeZoneForOrganization(principal.organizationId);
     if (!isValidTimeZone(configuredTimeZone)) throw invalidQuery('timeZone');
@@ -37,7 +38,7 @@ export class WorkbenchQueryService {
 
     const data = await this.store.readSummary({
       principal,
-      ...(query.asOf === undefined ? {} : { asOf: query.asOf }),
+      asOf,
       timeZone: configuredTimeZone,
       sectionScopes,
     });
