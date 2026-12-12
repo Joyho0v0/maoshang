@@ -14,6 +14,8 @@ export const LOCAL_TASK_OPERATION_IDS = [
   'reassignTaskV2',
 ] as const;
 
+export const LOCAL_WORKBENCH_OPERATION_IDS = ['getWorkbenchSummaryV2'] as const;
+
 export type LocalTaskOperationId = (typeof LOCAL_TASK_OPERATION_IDS)[number];
 
 export interface LocalTaskOperation {

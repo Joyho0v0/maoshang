@@ -37,11 +37,12 @@ const FIXED_BOOTSTRAP_FILES = new Set([
   'tasks-api.integration.test.ts',
   'tasks-migrations-live-postgres.test.ts',
   'delivery-get-http-postgres.test.ts',
+  'workbench-summary-http-postgres.test.ts',
 ]);
 
 export function bootstrapForIntegrationFile(fileName: string): string[] {
   if (!FIXED_BOOTSTRAP_FILES.has(fileName)) return [];
-  if (fileName === 'tasks-api.integration.test.ts' || fileName === 'tasks-migrations-live-postgres.test.ts' || fileName === 'delivery-get-http-postgres.test.ts') return MIGRATION_FILES.map(([number]) => number);
+  if (fileName === 'tasks-api.integration.test.ts' || fileName === 'tasks-migrations-live-postgres.test.ts' || fileName === 'delivery-get-http-postgres.test.ts' || fileName === 'workbench-summary-http-postgres.test.ts') return MIGRATION_FILES.map(([number]) => number);
   return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts' || fileName === 'api.test.ts' || fileName === 'service-principal-worker-postgres.test.ts'
     ? MIGRATION_FILES.map(([number]) => number)
     : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010' && number !== '011' && number !== '012' && number !== '013' && number !== '014' && number !== '015' && number !== '016' && number !== '017' && number !== '018').map(([number]) => number);

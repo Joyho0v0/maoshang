@@ -4,6 +4,7 @@ import { AppModule } from '../../apps/api/src/app.module.js';
 import type { ContractValidator } from '../../packages/contracts/openapi/runtime-validator.js';
 import type { RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { TasksV2Controller } from '../../apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.js';
+import { WorkbenchV2Controller } from '../../apps/api/src/modules/workbench/transport/workbench-v2.controller.js';
 
 describe('API module provider wiring', () => {
   it('uses an explicit factory for the configurable in-memory test store', () => {
@@ -19,5 +20,7 @@ describe('API module provider wiring', () => {
 
     expect(formal.controllers ?? []).not.toContain(TasksV2Controller);
     expect(local.controllers ?? []).toContain(TasksV2Controller);
+    expect(formal.controllers ?? []).not.toContain(WorkbenchV2Controller);
+    expect(local.controllers ?? []).toContain(WorkbenchV2Controller);
   });
 });

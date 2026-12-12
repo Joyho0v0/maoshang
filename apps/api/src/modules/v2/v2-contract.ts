@@ -3,7 +3,7 @@ import { operations, type OperationId, type OperationInputMap } from '../../../.
 import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.3-review/client.js';
 import type { RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { buildProblem, normalizeRequestId, ProblemError } from '../../common/http/problem.js';
-import { LOCAL_TASK_OPERATION_IDS, type BusinessContractProfile } from './local-business-contract.js';
+import { LOCAL_TASK_OPERATION_IDS, LOCAL_WORKBENCH_OPERATION_IDS, type BusinessContractProfile } from './local-business-contract.js';
 
 type V2Parameter = { readonly name: string; readonly in: 'path' | 'query' | 'header'; readonly required?: boolean; readonly schema?: object };
 type V2ResponseContract = { readonly schema?: string; readonly headers?: Readonly<Record<string, { readonly required?: boolean; readonly schema?: object }>> };
@@ -14,7 +14,7 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
   const path = route.replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
   const formal = (Object.values(operations) as V2Operation[]).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
   if (formal !== undefined || profile !== 'JOYHO40_LOCAL') return formal;
-  const localOperationIds = [...LOCAL_TASK_OPERATION_IDS, 'getDeliveryV2'] as const;
+  const localOperationIds = [...LOCAL_TASK_OPERATION_IDS, 'getDeliveryV2', ...LOCAL_WORKBENCH_OPERATION_IDS] as const;
   return localOperationIds.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
 }
 
