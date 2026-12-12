@@ -28,6 +28,17 @@ app.use(VueQueryPlugin, { queryClient: sessionRuntime.queryClient });
 sessionRuntime.subscribe((snapshot) => sessionStore.setSnapshot(snapshot));
 
 async function start(): Promise<void> {
+  if (import.meta.env.DEV) {
+    const taskRead = await import('./core/task-read-api');
+    app.provide(taskRead.TASK_READ_API_KEY, taskRead.createTaskReadApi(sessionRuntime));
+  }
+  if (import.meta.env.DEV && import.meta.env.VITE_STAGE9_MODE === 'fixture') {
+    const [fixtureAdapter, taskFixtures] = await Promise.all([
+      import('./core/stage9-fixtures'),
+      import('./core/task-read-fixtures'),
+    ]);
+    fixtureAdapter.configureStage9FixtureResponses(taskFixtures.TASK_READ_FIXTURE_RESPONSES);
+  }
   const domainApi = import.meta.env.MODE === 'production'
     ? createProductionDomainApi(sessionRuntime)
     : (await import('./core/domain-fixtures')).createFixtureDomainApi({ scenario: fixtureScenario() });

@@ -14,6 +14,11 @@ const forbiddenMarkers = [
   '00000000-0000-4000-8000-000000000301',
   'SO-NEW',
   'fixture-next',
+  'Fixture-only task detail',
+  '仅本地任务活动',
+  'TASK_READ_FIXTURE_RESPONSES',
+  '/tasks/:taskId',
+  'task-detail',
 ];
 
 async function listFiles(directory) {
@@ -30,6 +35,7 @@ async function listFiles(directory) {
 const files = await listFiles(distDirectory);
 const violations = [];
 for (const file of files) {
+  if (file.includes('TaskDetailRoute-')) violations.push(`${file}: Stage 9 task detail route chunk`);
   const source = await readFile(file, 'utf8');
   for (const marker of forbiddenMarkers) {
     if (source.includes(marker)) violations.push(`${file}: ${marker}`);

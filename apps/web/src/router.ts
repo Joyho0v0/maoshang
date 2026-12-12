@@ -6,6 +6,7 @@ type RouteSessionRuntime = Pick<SessionRuntime, 'snapshot'> & Partial<Pick<Sessi
 
 export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRuntime) {
   const includeUiHarness = import.meta.env.DEV || import.meta.env.MODE === 'test';
+  const includeStage9TaskDetail = import.meta.env.DEV || import.meta.env.MODE === 'test';
 
   const router = createRouter({
     history,
@@ -172,6 +173,12 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
         meta: { requiredCapability: 'payment.read' },
         component: () => import('./pages/PaymentDetailPage.vue'),
       },
+      ...(includeStage9TaskDetail ? [{
+        path: '/tasks/:taskId',
+        name: 'task-detail',
+        meta: { requiredCapability: 'task.read' },
+        component: () => import('./pages/TaskDetailRoute.vue'),
+      }] : []),
       {
         path: '/admin/audit',
         name: 'audit',

@@ -100,6 +100,45 @@ describe('application router', () => {
     expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
   });
 
+  it('requires task.read for the task detail route and its direct URL', async () => {
+    const allowed = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 3,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['task.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 3,
+        },
+      },
+    });
+    await allowed.push('/tasks/task-1');
+    await allowed.isReady();
+    expect(allowed.currentRoute.value.name).toBe('task-detail');
+    expect(allowed.currentRoute.value.meta.requiredCapability).toBe('task.read');
+
+    const denied = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 3,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['customer.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 3,
+        },
+      },
+    });
+    await denied.push('/tasks/task-1');
+    await denied.isReady();
+    expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
   it('does not expose Audit while session bootstrap is still pending', async () => {
     const router = createAppRouter(createMemoryHistory(), {
       snapshot: { status: 'bootstrapping', epoch: 3 },
