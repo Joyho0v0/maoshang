@@ -196,8 +196,7 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
     const asOfParam = scope.params.length + 2;
     const rows = await client.query<BucketRow>(`
       WITH bounds AS (
-        SELECT (($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date)::timestamp AT TIME ZONE $${timeZoneParam}::text AS day_start,
-               (((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date + 1)::timestamp) AT TIME ZONE $${timeZoneParam}::text) AS next_day
+        SELECT (($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date) AS local_day
       ), scoped AS (
         SELECT t.id,t.status,t.priority,t.title,t.due_at,t.assignee_user_id,t.updated_at
           FROM operations.task t
@@ -208,15 +207,18 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
                  'dueAt',CASE WHEN due_at IS NULL THEN NULL ELSE to_char(due_at AT TIME ZONE 'UTC','${UTC_TEXT}') END,
                  'href','/api/v2/tasks/' || id::text) AS item,
                due_at AS sort_at,id
-          FROM scoped,bounds WHERE status IN ('TODO','IN_PROGRESS') AND due_at>=day_start AND due_at<next_day
+          FROM scoped,bounds WHERE status IN ('TODO','IN_PROGRESS')
+            AND (due_at AT TIME ZONE $${timeZoneParam}::text)::date=bounds.local_day
         UNION ALL
         SELECT 'upcoming',jsonb_build_object('id',id,'status',status,'priority',priority,'title',title,
                  'dueAt',to_char(due_at AT TIME ZONE 'UTC','${UTC_TEXT}'),'href','/api/v2/tasks/' || id::text),due_at,id
-          FROM scoped,bounds WHERE status IN ('TODO','IN_PROGRESS') AND due_at>=next_day
+          FROM scoped,bounds WHERE status IN ('TODO','IN_PROGRESS')
+            AND (due_at AT TIME ZONE $${timeZoneParam}::text)::date>bounds.local_day
         UNION ALL
         SELECT 'overdue',jsonb_build_object('id',id,'status',status,'priority',priority,'title',title,
                  'dueAt',to_char(due_at AT TIME ZONE 'UTC','${UTC_TEXT}'),'href','/api/v2/tasks/' || id::text),due_at,id
-          FROM scoped,bounds WHERE status IN ('TODO','IN_PROGRESS') AND due_at<day_start
+          FROM scoped,bounds WHERE status IN ('TODO','IN_PROGRESS')
+            AND (due_at AT TIME ZONE $${timeZoneParam}::text)::date<bounds.local_day
         UNION ALL
         SELECT 'unassigned',jsonb_build_object('id',id,'status',status,'priority',priority,'title',title,
                  'dueAt',CASE WHEN due_at IS NULL THEN NULL ELSE to_char(due_at AT TIME ZONE 'UTC','${UTC_TEXT}') END,

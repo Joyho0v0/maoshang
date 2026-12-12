@@ -263,6 +263,49 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
     }
   });
 
+  it('buckets task due dates by Havana local date across the repeated midnight', async () => {
+    const testPool = requirePool(pool);
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    await seedTask(testPool, ids[0] as string, 'Havana previous-day final instant', viewerId, '2026-11-01T03:59:59.999Z', groupId);
+    await seedTask(testPool, ids[1] as string, 'Havana first midnight occurrence', viewerId, '2026-11-01T04:30:00Z', groupId);
+    await seedTask(testPool, ids[2] as string, 'Havana second midnight occurrence', viewerId, '2026-11-01T05:30:00Z', groupId);
+    const url = requireBaseUrl(baseUrl);
+    try {
+      const beforeRollback = await request(
+        url,
+        '/api/v2/workbench/summary?asOf=2026-11-01T03%3A59%3A59.999Z&timeZone=America%2FHavana',
+        requireSession(viewer),
+      );
+      expect(beforeRollback.status).toBe(200);
+      const beforeTasks = beforeRollback.body.tasks as {
+        today: { count: number; items: Array<{ id: string }> };
+        upcoming: { count: number; items: Array<{ id: string }> };
+        overdue: { count: number; items: Array<{ id: string }> };
+      };
+      expect(beforeTasks.today).toMatchObject({ count: 1, items: [{ id: ids[0] }] });
+      expect(beforeTasks.upcoming.count).toBeGreaterThanOrEqual(2);
+      expect(beforeTasks.upcoming.items.map((item) => item.id)).toEqual(expect.arrayContaining([ids[1], ids[2]]));
+      expect(beforeTasks.overdue).toEqual({ count: 0, items: [] });
+
+      const afterRollback = await request(
+        url,
+        '/api/v2/workbench/summary?asOf=2026-11-01T05%3A30%3A01Z&timeZone=America%2FHavana',
+        requireSession(viewer),
+      );
+      expect(afterRollback.status).toBe(200);
+      const afterTasks = afterRollback.body.tasks as {
+        today: { count: number; items: Array<{ id: string }> };
+        upcoming: { count: number; items: Array<{ id: string }> };
+        overdue: { count: number; items: Array<{ id: string }> };
+      };
+      expect(afterTasks.today).toMatchObject({ count: 2, items: [{ id: ids[1] }, { id: ids[2] }] });
+      for (const id of ids) expect(afterTasks.upcoming.items.map((item) => item.id)).not.toContain(id);
+      expect(afterTasks.overdue).toMatchObject({ count: 1, items: [{ id: ids[0] }] });
+    } finally {
+      await testPool.query('DELETE FROM operations.task WHERE id=ANY($1::uuid[])', [ids]);
+    }
+  });
+
   it('enforces the top-level permission, omits unauthorized sections, and preserves authorized empty group scopes', async () => {
     const url = requireBaseUrl(baseUrl);
     const denied = await request(url, '/api/v2/workbench/summary', requireSession(noWorkbench));
