@@ -1,0 +1,6 @@
+started_at=2026-12-12T02:15:05Z
+cwd=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree
+argv=node apps/web/scripts/verify-production-boundary.mjs apps/web/dist
+Production UI harness boundary passed: 47 bundle files checked.
+finished_at=2026-12-12T02:15:05Z
+exit_code=0
