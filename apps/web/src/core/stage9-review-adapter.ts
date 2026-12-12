@@ -1,0 +1,151 @@
+// @ts-expect-error The accepted emitted candidate client has no declaration file by design.
+import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review-client-location-r1/client.mjs';
+// @ts-expect-error The accepted emitted candidate validator has no declaration file by design.
+import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs';
+import signedRuntimeDocument from '../../../../packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/runtime-document.json';
+
+import {
+  getStage9CommandStatusOperation,
+  getStage9Operation,
+  isStage9OperationId,
+  STAGE9_MUTATION_IDS,
+  type Stage9OperationId,
+} from './stage9-contract';
+import type { ApiRequest, HttpResponse } from './types';
+
+const STAGE9_API_PREFIX = '/api/v2';
+const signedValidator = createV2RuntimeValidator(signedRuntimeDocument as Record<string, unknown>);
+type RuntimeValidator = ReturnType<typeof createV2RuntimeValidator>;
+
+export interface Stage9ReviewAdapterOptions {
+  readonly mode: 'api';
+  readonly baseUrl?: string;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly document?: Record<string, unknown>;
+}
+
+export interface Stage9ReviewAdapter {
+  request(request: ApiRequest, signal?: AbortSignal): Promise<HttpResponse<unknown>>;
+}
+
+export function createStage9ReviewAdapter(options: Stage9ReviewAdapterOptions): Stage9ReviewAdapter {
+  if (options.mode !== 'api') throw new Error('Stage 9 review adapter requires explicit api mode.');
+  const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const runtimeValidator = options.document === undefined
+    ? signedValidator
+    : createV2RuntimeValidator(options.document);
+  return {
+    request: (request, signal) => requestStage9(request, fetchImpl, signal, options.baseUrl, runtimeValidator),
+  };
+}
+
+export async function requestStage9(
+  request: ApiRequest,
+  fetchImpl: typeof globalThis.fetch,
+  signal?: AbortSignal,
+  baseUrl?: string,
+  runtimeValidator: RuntimeValidator = signedValidator,
+): Promise<HttpResponse<unknown>> {
+  const commandOperation = getHeader(request.headers, 'X-Command-Operation');
+  const isCandidateCommandStatus = request.operationId === 'getCommandStatusV2'
+    && commandOperation !== undefined
+    && (STAGE9_MUTATION_IDS as readonly string[]).includes(commandOperation);
+  if (!isStage9OperationId(request.operationId) && !isCandidateCommandStatus) {
+    throw new Error(`Unknown Stage 9 candidate operationId: ${request.operationId ?? '(missing)'}`);
+  }
+  const operationId = request.operationId as Stage9OperationId;
+  const operation = isCandidateCommandStatus ? getStage9CommandStatusOperation() : getStage9Operation(operationId);
+  const origin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
+  const url = new URL(request.href, origin);
+  if (url.origin !== origin || !url.pathname.startsWith(`${STAGE9_API_PREFIX}/`)) throw new Error(`Unsafe Stage 9 API href: ${request.href}`);
+  const path = url.pathname.slice(STAGE9_API_PREFIX.length) || '/';
+  const pathParams = matchPath(operation.path, path);
+  if (pathParams === undefined || operation.method.toLowerCase() !== request.method.toLowerCase()) {
+    throw new Error(`Stage 9 operationId ${operationId} does not match ${request.method} ${path}.`);
+  }
+  const query = collectQuery(url.searchParams, operation.parameters ?? []);
+  const body = request.body === undefined ? undefined : typeof request.body === 'string' ? JSON.parse(request.body) as unknown : request.body;
+  const headers = {
+    ...(request.headers ?? {}),
+    ...(request.idempotencyKey === undefined || hasHeader(request.headers, 'Idempotency-Key') ? {} : { 'Idempotency-Key': request.idempotencyKey }),
+    ...(request.etag === undefined || hasHeader(request.headers, 'If-Match') ? {} : { 'If-Match': request.etag }),
+  };
+  const input = {
+    ...(Object.keys(pathParams).length > 0 ? { pathParams } : {}),
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+    headers,
+    ...(body === undefined ? {} : { body }),
+  };
+  const clientOptions = {
+    baseUrl: baseUrl === undefined ? STAGE9_API_PREFIX : baseUrl.replace(/\/api\/v1\/?$/, STAGE9_API_PREFIX),
+    validator: runtimeValidator,
+    fetch: async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
+      const requestInit: RequestInit = { ...init };
+      if (signal !== undefined) requestInit.signal = signal;
+      return fetchImpl(inputUrl, requestInit);
+    },
+  };
+  const client = new GeneratedV2Client(clientOptions);
+  return client.call(operationId, input as never) as Promise<HttpResponse<unknown>>;
+}
+
+function collectQuery(
+  searchParams: URLSearchParams,
+  parameters: readonly { readonly name: string; readonly in: string; readonly schema?: Readonly<Record<string, unknown>> }[],
+): Record<string, string | number | boolean | readonly (string | number | boolean)[]> {
+  const allowed = new Map(parameters.filter((parameter) => parameter.in === 'query').map((parameter) => [parameter.name, parameter]));
+  const raw = new Map<string, string[]>();
+  for (const [name, value] of searchParams.entries()) {
+    if (!allowed.has(name)) throw new Error(`Unknown Stage 9 query parameter: ${name}`);
+    const values = raw.get(name) ?? [];
+    values.push(value);
+    raw.set(name, values);
+  }
+  const query: Record<string, string | number | boolean | readonly (string | number | boolean)[]> = {};
+  for (const [name, values] of raw) {
+    const parameter = allowed.get(name);
+    if (parameter === undefined) throw new Error(`Unknown Stage 9 query parameter: ${name}`);
+    const schema = parameter.schema ?? {};
+    if (values.length > 1 && schema.type !== 'array') throw new Error(`Repeated scalar query parameter: ${name}`);
+    if (schema.type === 'array') {
+      if (new Set(values).size !== values.length) throw new Error(`Duplicate array query parameter: ${name}`);
+      query[name] = values.map((value) => coerceQueryValue(value, schema.items as Readonly<Record<string, unknown>> | undefined, name));
+    } else query[name] = coerceQueryValue(values[0] ?? '', schema, name);
+  }
+  return query;
+}
+
+function coerceQueryValue(value: string, schema: Readonly<Record<string, unknown>> | undefined, name: string): string | number | boolean {
+  if (schema?.type === 'integer' || schema?.type === 'number') {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || !Number.isInteger(numeric)) throw new Error(`Invalid numeric query parameter: ${name}`);
+    return numeric;
+  }
+  if (schema?.type === 'boolean') {
+    if (value !== 'true' && value !== 'false') throw new Error(`Invalid boolean query parameter: ${name}`);
+    return value === 'true';
+  }
+  return value;
+}
+
+function hasHeader(headers: Readonly<Record<string, string>> | undefined, name: string): boolean {
+  return Object.keys(headers ?? {}).some((candidate) => candidate.toLowerCase() === name.toLowerCase());
+}
+
+function getHeader(headers: Readonly<Record<string, string>> | undefined, name: string): string | undefined {
+  const key = Object.keys(headers ?? {}).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : headers?.[key];
+}
+
+function matchPath(template: string, path: string): Record<string, string> | undefined {
+  const names: string[] = [];
+  const pattern = template.split('/').map((segment) => {
+    if (segment.startsWith('{') && segment.endsWith('}')) {
+      names.push(segment.slice(1, -1));
+      return '([^/]+)';
+    }
+    return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }).join('/');
+  const result = new RegExp(`^${pattern}$`).exec(path);
+  return result === null ? undefined : Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(result[index + 1] ?? '')]));
+}

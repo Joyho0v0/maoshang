@@ -1,0 +1,23 @@
+{
+  "schema": "fe39-c-f4-i1-workspace-config-v1",
+  "copies": [
+    {
+      "name": "subject-33fd",
+      "productionRevision": "33fd507f586cabad37b359a9b24e4467d825ff14",
+      "sourcePath": "tsconfig.base.json",
+      "sourceGitBlob": "92609446b65bd2a24d5f3fe1c4d571914504f47b",
+      "targetPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/tsconfig.base.json",
+      "bytes": 322,
+      "sha256": "9a2b304935dfd08115da2af1041c77d844a9da04e377814860e3fb7074960b42"
+    },
+    {
+      "name": "candidate-682",
+      "productionRevision": "682db1b216fb5438e0b01580690070f57bc8a928",
+      "sourcePath": "tsconfig.base.json",
+      "sourceGitBlob": "92609446b65bd2a24d5f3fe1c4d571914504f47b",
+      "targetPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682/tsconfig.base.json",
+      "bytes": 322,
+      "sha256": "9a2b304935dfd08115da2af1041c77d844a9da04e377814860e3fb7074960b42"
+    }
+  ]
+}

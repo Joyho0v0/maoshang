@@ -1,0 +1,83 @@
+{
+  "schema": "fe39-c-f4-p2-evidence-errata-v1",
+  "baselineRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+  "appendOnly": true,
+  "sourceArtifacts": [
+    {
+      "label": "original-I2-ledger",
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i2/i2-correction-ledger.json",
+      "gitBlob": "eed51070669a6393a146502a5c9d64c714abd47a",
+      "gitMode": "100644",
+      "bytes": 9474,
+      "sha256": "f8e402a77b04e28a36cc052776d2b29412c4146ca3875a7984ef60563e658a78",
+      "preservedUnmodified": true
+    },
+    {
+      "label": "original-I4-ledger",
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i4/i4-phase-ledger.json",
+      "gitBlob": "5349509610aaf695b596b333cdee62a1df950d32",
+      "gitMode": "100644",
+      "bytes": 79567,
+      "sha256": "a97c2f459e2205ba80b62d604676b8a32ce8b9f579a52cf408d5500a403d02cd",
+      "preservedUnmodified": true
+    }
+  ],
+  "provenance": {
+    "issueId": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+    "sourceLeaderReviewCommentId": "01a2607f-afb0-7dd7-93a3-0f2a70de0738",
+    "authorActivationCommentId": "01a26083-7cc7-7194-9542-c50cdc658c9d",
+    "authenticatedAuthorRunId": "01a256bb-82bc-737e-914e-990e3a7da09c",
+    "verifiedTriggerComment": {
+      "id": "01a256bb-8297-73db-9b02-dbfabf767e0a",
+      "parentCommentId": "01a2569f-4b63-7b7d-b9f6-e54f8184ba9b",
+      "createdAtUtc": "2026-12-08T17:37:38Z",
+      "recordVerifiedViaIssueCommentHistory": true,
+      "runAssociationSource": "Leader review and activation comments; Leader states authenticated runs verified this trigger mapping."
+    }
+  },
+  "corrections": [
+    {
+      "id": "P2-02-E2-intake-trigger",
+      "sourceArtifact": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i2/i2-correction-ledger.json",
+      "sourcePointer": "/items/1/correctedFacts/intakeTriggerCommentId",
+      "originalRecordedValue": "01a2568d-701f-7922-8154-9d270aa496da",
+      "correctedValue": "01a256bb-8297-73db-9b02-dbfabf767e0a",
+      "authorRunId": "01a256bb-82bc-737e-914e-990e3a7da09c",
+      "preservedUnknowns": [
+        "numericChildExit",
+        "explicitChildCwd",
+        "CPU/RSS/resource telemetry"
+      ],
+      "originalLedgerRewritten": false
+    },
+    {
+      "id": "P3-I4-seq245-scope",
+      "sourceArtifact": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i4/i4-phase-ledger.json",
+      "sourceRecord": {
+        "callSeq": 245,
+        "resultSeq": 246,
+        "platformRun": "01a256f0-44bf-771d-ae9d-03ca27ed5e43",
+        "sourcePointer": "evidence/inputs/author-run-extract.json:/messages/36"
+      },
+      "classification": {
+        "kind": "focused execution",
+        "fileCount": 4,
+        "files": [
+          "src/core/session-runtime.test.ts",
+          "src/core/stage9-cache.test.ts",
+          "src/core/v2-session-runtime.test.ts",
+          "src/core/stage9-l1-r1.test.ts"
+        ],
+        "passed": 77,
+        "failed": 0,
+        "skippedOrPending": 0,
+        "caseFilterFlagPresent": false,
+        "numericChildExit": 0
+      },
+      "originalCommandAndStatisticsRewritten": false
+    }
+  ],
+  "scope": "Static evidence preservation and errata only; no behavior tests, build, boundary or application checks rerun."
+}
