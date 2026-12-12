@@ -1,0 +1,417 @@
+{
+  "schemaVersion": "joyho-114-g5-historical-ledger-audit-v1",
+  "source": "docs/delivery/fe39-c/r2-joyho-114-g5/r2-command-ledger.json",
+  "sourceSha256": "6cff5aeebb7dc17fc230b4084deb8fa174d52f9e2fe6334143ac8c48353fdf41",
+  "sourceRevision": "17d66394a1ed13c4ddf6f0973922a2a4986bf55f",
+  "commandCount": 25,
+  "missingStartUtcCount": 5,
+  "missingEndUtcCount": 25,
+  "missingSourceRevisionCount": 25,
+  "missingInputDigestsCount": 25,
+  "commands": [
+    {
+      "id": "adapter-discovery-missing-root-ajv",
+      "startedAtUtc": "2026-12-12T01:45:07Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-red-no-root-deps.log.gz",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "injected-document-red",
+      "startedAtUtc": "2026-12-12T01:46:38Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-red-with-deps.log.gz",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "adapter-initial-green",
+      "startedAtUtc": "2026-12-12T01:47:22Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-initial-green.log.gz",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "matrix-harness-iteration-1",
+      "startedAtUtc": "2026-12-12T01:59:21Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-matrix-harness-r1.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "matrix-targeted-debug",
+      "startedAtUtc": null,
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-matrix-targeted-debug.log.gz",
+      "missing": {
+        "startUtc": true,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "matrix-targeted-operation-probe",
+      "startedAtUtc": "2026-12-12T02:02:06Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-targeted.log.gz",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "matrix-harness-iteration-2",
+      "startedAtUtc": "2026-12-12T02:02:22Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-matrix-harness-r2.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "adapter-matrix-final",
+      "startedAtUtc": "2026-12-12T02:05:02Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/adapter-matrix-green.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "web-full-single-worker",
+      "startedAtUtc": "2026-12-12T02:07:13Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/web-full.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "typecheck-first-attempt",
+      "startedAtUtc": null,
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/typecheck.log",
+      "missing": {
+        "startUtc": true,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "typecheck-final",
+      "startedAtUtc": null,
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/typecheck-r2.log",
+      "missing": {
+        "startUtc": true,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "web-lint",
+      "startedAtUtc": null,
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/lint.log",
+      "missing": {
+        "startUtc": true,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "production-build",
+      "startedAtUtc": "2026-12-12T02:13:02Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/production-build.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "production-boundary",
+      "startedAtUtc": "2026-12-12T02:15:05Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/production-boundary.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "production-observer-build",
+      "startedAtUtc": "2026-12-12T02:15:41Z",
+      "endUtc": null,
+      "cwd": "apps/web",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/production-observer-build.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "production-module-membership-script-first-attempt",
+      "startedAtUtc": "2026-12-12T02:17:09Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/production-module-membership.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "production-module-membership-final",
+      "startedAtUtc": "2026-12-12T02:17:40Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/production-module-membership-r2.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "composition-verifier-missing-generator-object",
+      "startedAtUtc": "2026-12-12T02:25:44Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/composition-verification.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "composition-verifier-canonical-build-hash-correction",
+      "startedAtUtc": "2026-12-12T02:26:36Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/composition-verification-r2.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "composition-verifier-intermediate-pass",
+      "startedAtUtc": "2026-12-12T02:27:11Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/composition-verification-r3.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "root-web-dependency-preflight",
+      "startedAtUtc": "2026-12-12T02:29:28Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": [
+        "evidence/root-dependency-preflight.json",
+        "evidence/web-dependency-preflight.json"
+      ],
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "composition-verifier-implementation-commit",
+      "startedAtUtc": "2026-12-12T02:30:34Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/composition-verification-r4.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "composition-verifier-delivery-copy-fallback",
+      "startedAtUtc": "2026-12-12T02:33:11Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/composition-verification-r5.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "composition-verifier-after-scratch-cleanup",
+      "startedAtUtc": "2026-12-12T02:38:46Z",
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "evidence/composition-verification-final.log",
+      "missing": {
+        "startUtc": false,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    },
+    {
+      "id": "git-diff-check",
+      "startedAtUtc": null,
+      "endUtc": null,
+      "cwd": ".",
+      "sourceRevision": null,
+      "inputDigests": null,
+      "raw": "captured in run output; no standalone file",
+      "missing": {
+        "startUtc": true,
+        "endUtc": true,
+        "sourceRevision": true,
+        "inputDigests": true
+      },
+      "reason": "The immutable prior ledger does not persist this value; terminal output and filesystem timestamps cannot establish it reliably."
+    }
+  ],
+  "handling": "Prior ledger, command records, and raw logs remain unchanged. Unknown historical values are reported as missing rather than reconstructed."
+}

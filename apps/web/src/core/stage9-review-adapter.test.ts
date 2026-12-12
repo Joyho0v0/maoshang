@@ -180,6 +180,28 @@ function responseHeaders(requestId = FIXED_UUID): HeadersInit {
   return { 'X-Request-ID': requestId, 'Cache-Control': 'no-store' };
 }
 
+function jsonResponse(value: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { ...responseHeaders(), 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+function recordedRequest(input: RequestInfo | URL, init?: RequestInit) {
+  const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  return {
+    method: (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase(),
+    pathname: url.pathname,
+    search: url.search,
+    idempotencyKey: headers.get('Idempotency-Key'),
+    operationId: headers.get('X-Command-Operation'),
+    requestId: headers.get('X-Request-ID'),
+    etag: headers.get('If-Match'),
+    body: init?.body ?? (input instanceof Request ? input.body : undefined),
+  };
+}
+
 function problem(status: 502 | 503, operationId: string, requestId: string): Record<string, unknown> {
   if (status === 502) {
     return {
@@ -353,6 +375,562 @@ describe('Stage 9 review adapter', () => {
       if (cause === 'timeout') expect(recordedMutation?.init?.signal?.aborted).toBe(true);
       expect(statusReads).toBe(1);
       expect(runtime.pendingCommands.get(commandId ?? '')).toMatchObject({ status: 'failed', state: 'failed-stable' });
+    },
+  );
+
+  it.each(STAGE9_MUTATION_IDS.flatMap((operationId) => FAILURE_CAUSES.map((cause) => [operationId, cause] as const)))(
+    'recovers %s from %s to a signed success through the runtime and generated client',
+    async (operationId, cause) => {
+      vi.stubEnv('VITE_STAGE9_MODE', 'api');
+      const idempotencyKey = `fib-success:${operationId}:${cause}`;
+      const request = mutationRequest(operationId, idempotencyKey);
+      const clockAtStart = 1_800_000_000_000;
+      const statusCalls: ReturnType<typeof recordedRequest>[] = [];
+      const mutationCalls: ReturnType<typeof recordedRequest>[] = [];
+      const hydrationCalls: ReturnType<typeof recordedRequest>[] = [];
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const call = recordedRequest(input, init);
+        if (call.pathname === '/api/v2/auth/csrf') {
+          return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+        }
+        if (call.pathname === '/api/v2/commands/status') {
+          statusCalls.push(call);
+          return jsonResponse(commandStatus(operationId, 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+        }
+        if (call.method === request.method.toUpperCase() && call.pathname === new URL(request.href, 'http://localhost').pathname) {
+          mutationCalls.push(call);
+          if (cause === 'timeout') {
+            return new Promise<Response>((_resolve, reject) => {
+              const signal = init?.signal;
+              if (signal === undefined || signal === null) {
+                reject(new Error('Controlled mutation did not receive an AbortSignal.'));
+                return;
+              }
+              const rejectOnAbort = () => reject(new DOMException('Controlled mutation timeout.', 'AbortError'));
+              signal.addEventListener('abort', rejectOnAbort, { once: true });
+              if (signal.aborted) rejectOnAbort();
+            });
+          }
+          if (cause === '202') {
+            return jsonResponse(commandStatus(operationId, 'IN_PROGRESS'), 202, {
+              'Content-Location': '/api/v2/commands/status', 'Retry-After': '1',
+            });
+          }
+          const status = cause === '502' ? 502 : 503;
+          const requestId = FIXED_UUID;
+          return new Response(JSON.stringify(problem(status, operationId, requestId)), {
+            status,
+            headers: {
+              ...responseHeaders(requestId),
+              'Content-Type': 'application/problem+json',
+              ...(status === 503 ? { 'Retry-After': '1', 'Content-Location': '/api/v2/commands/status' } : {}),
+            },
+          });
+        }
+        if (call.method === 'GET') {
+          hydrationCalls.push(call);
+          return new Response(JSON.stringify({
+            type: 'urn:autoflow:problem:forbidden', title: 'Hydration forbidden', status: 403,
+            code: 'FORBIDDEN', requestId: FIXED_UUID, retryable: false,
+          }), { status: 403, headers: { ...responseHeaders(), 'Content-Type': 'application/problem+json' } });
+        }
+        throw new Error(`Unexpected ${call.method} ${call.pathname} in the success-recovery matrix.`);
+      });
+      const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), {
+        now: () => clockAtStart,
+        recoveryWindowMs: 60_000,
+        requestTimeoutMs: 25,
+      });
+      runtime.observeIdentity({
+        userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+        scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+      });
+      await runtime.rotateCsrfV2();
+
+      let commandId: string | undefined;
+      if (cause === '202') {
+        const accepted = await runtime.executeCommand(request);
+        expect(accepted.status).toBe(202);
+        commandId = accepted.commandId;
+      } else {
+        await expect(runtime.executeCommand(request)).rejects.toBeDefined();
+        commandId = runtime.pendingCommands.list()[0]?.id;
+      }
+      expect(commandId).toBeDefined();
+      const original = structuredClone(runtime.pendingCommands.get(commandId ?? '')!);
+      expect(original).toMatchObject({
+        idempotencyKey,
+        operationId,
+        apiVersion: 'v2',
+        method: request.method,
+        href: request.href,
+        sessionEpoch: 1,
+        createdAt: clockAtStart,
+        recoveryDeadline: clockAtStart + 60_000,
+        ...(request.etag === undefined ? {} : { etag: request.etag }),
+        status: 'in-flight',
+        state: cause === '202' ? 'querying-status' : 'result-unknown',
+      });
+      expect(original.requestId).toBe(cause === '202' ? FIXED_UUID : undefined);
+      if (cause === '502' || cause === '503') {
+        expect(original.problem).toMatchObject({ requestId: FIXED_UUID, status: cause === '502' ? 502 : 503 });
+      }
+      expect(original.recoveryAttempts ?? 0).toBe(0);
+
+      const recovered = await runtime.recoverPendingCommand(commandId ?? '');
+      expect(recovered.data).toMatchObject({ kind: 'succeeded-receipt', operationId, hydration: 'refresh-required' });
+      expect(runtime.pendingCommands.get(commandId ?? '')).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+      expect(statusCalls).toHaveLength(1);
+      expect(statusCalls[0]).toMatchObject({
+        method: 'GET', pathname: '/api/v2/commands/status', search: '',
+        idempotencyKey, operationId, requestId: expect.any(String),
+      });
+      expect(statusCalls[0]?.requestId).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(mutationCalls).toHaveLength(1);
+      expect(mutationCalls[0]).toMatchObject({
+        method: request.method.toUpperCase(),
+        pathname: new URL(request.href, 'http://localhost').pathname,
+        idempotencyKey,
+        etag: request.etag ?? null,
+        requestId: expect.any(String),
+      });
+      expect(mutationCalls.filter((call) => call.method === 'POST')).toHaveLength(request.method.toUpperCase() === 'POST' ? 1 : 0);
+      if (request.body === undefined) expect(mutationCalls[0]?.body).toBeUndefined();
+      else expect(JSON.parse(String(mutationCalls[0]?.body))).toEqual(request.body);
+      const recoveredSnapshot = runtime.pendingCommands.get(commandId ?? '');
+      expect(recoveredSnapshot).toMatchObject({
+        idempotencyKey,
+        operationId,
+        sessionEpoch: original.sessionEpoch,
+        createdAt: original.createdAt,
+        recoveryDeadline: original.recoveryDeadline,
+      });
+      expect(recoveredSnapshot?.requestId).toBe(original.requestId);
+      expect(recoveredSnapshot?.recoveryAttempts ?? 0).toBe(original.recoveryAttempts ?? 0);
+      const taskCommentMutation = operationId === 'createTaskCommentV2' || operationId === 'detachTaskCommentAttachmentV2';
+      expect(hydrationCalls).toHaveLength(taskCommentMutation ? 0 : 1);
+      if (!taskCommentMutation) {
+        expect(hydrationCalls[0]).toMatchObject({ method: 'GET', requestId: expect.any(String) });
+        expect(hydrationCalls[0]?.pathname).toMatch(/^\/api\/v2\//);
+      }
+      if (cause === 'timeout') expect(mutationCalls[0]?.requestId).toMatch(/^[0-9a-f-]{36}$/i);
+    },
+  );
+
+  it.each(STAGE9_MUTATION_IDS.flatMap((operationId) => STATUS_STATES.map((state) => [operationId, state] as const)))(
+    'advances %s through runtime recovery state %s',
+    async (operationId, initialState) => {
+      vi.stubEnv('VITE_STAGE9_MODE', 'api');
+      const idempotencyKey = `fib-state:${operationId}:${initialState}`;
+      const request = mutationRequest(operationId, idempotencyKey);
+      const statusCalls: ReturnType<typeof recordedRequest>[] = [];
+      const mutationCalls: ReturnType<typeof recordedRequest>[] = [];
+      const hydrationCalls: ReturnType<typeof recordedRequest>[] = [];
+      let statusRead = 0;
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const call = recordedRequest(input, init);
+        if (call.pathname === '/api/v2/auth/csrf') {
+          return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+        }
+        if (call.pathname === '/api/v2/commands/status') {
+          statusCalls.push(call);
+          statusRead += 1;
+          const state = statusRead === 1 ? initialState : 'SUCCEEDED';
+          const headers = {
+            'Content-Location': '/api/v2/commands/status',
+            ...(state === 'IN_PROGRESS' || state === 'RECOVERY_REQUIRED' ? { 'Retry-After': '1' } : {}),
+          };
+          return jsonResponse(commandStatus(operationId, state), 200, headers);
+        }
+        if (call.pathname === new URL(request.href, 'http://localhost').pathname && call.method === request.method.toUpperCase()) {
+          mutationCalls.push(call);
+          return jsonResponse(commandStatus(operationId, 'IN_PROGRESS'), 202, {
+            'Content-Location': '/api/v2/commands/status', 'Retry-After': '1',
+          });
+        }
+        if (call.method === 'GET') {
+          hydrationCalls.push(call);
+          return new Response(JSON.stringify({
+            type: 'urn:autoflow:problem:forbidden', title: 'Hydration forbidden', status: 403,
+            code: 'FORBIDDEN', requestId: FIXED_UUID, retryable: false,
+          }), { status: 403, headers: { ...responseHeaders(), 'Content-Type': 'application/problem+json' } });
+        }
+        throw new Error(`Unexpected ${call.method} ${call.pathname} in the status-state matrix.`);
+      });
+      const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), {
+        now: () => 1_800_000_000_000,
+        recoveryWindowMs: 60_000,
+        requestTimeoutMs: 500,
+        sleep: async () => {},
+      });
+      runtime.observeIdentity({
+        userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+        scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+      });
+      await runtime.rotateCsrfV2();
+      const accepted = await runtime.executeCommand(request);
+      expect(accepted.status).toBe(202);
+      const commandId = accepted.commandId ?? '';
+      const original = structuredClone(runtime.pendingCommands.get(commandId)!);
+      expect(original).toMatchObject({
+        idempotencyKey,
+        operationId,
+        sessionEpoch: 1,
+        createdAt: 1_800_000_000_000,
+        recoveryDeadline: 1_800_000_060_000,
+        requestId: FIXED_UUID,
+      });
+      expect(original.recoveryAttempts ?? 0).toBe(0);
+
+      if (initialState === 'FAILED') {
+        await expect(runtime.recoverPendingCommand(commandId)).rejects.toMatchObject({ name: 'PendingCommandFailedError' });
+        expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'failed', state: 'failed-stable' });
+      } else if (initialState === 'RECOVERY_REQUIRED') {
+        const replayed = await runtime.recoverPendingCommand(commandId);
+        expect(replayed.status).toBe(202);
+        const completed = await runtime.recoverPendingCommand(commandId);
+        expect(completed.data).toMatchObject({ kind: 'succeeded-receipt', operationId });
+        expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+      } else {
+        const completed = await runtime.recoverPendingCommand(commandId);
+        expect(completed.data).toMatchObject({ kind: 'succeeded-receipt', operationId });
+        expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+      }
+
+      const taskCommentMutation = operationId === 'createTaskCommentV2' || operationId === 'detachTaskCommentAttachmentV2';
+      expect(statusCalls).toHaveLength(initialState === 'IN_PROGRESS' || initialState === 'RECOVERY_REQUIRED' ? 2 : 1);
+      expect(statusCalls.every((call) => call.method === 'GET'
+        && call.pathname === '/api/v2/commands/status'
+        && call.idempotencyKey === idempotencyKey
+        && call.operationId === operationId
+        && /^[0-9a-f-]{36}$/i.test(call.requestId ?? ''))).toBe(true);
+      const replayCount = initialState === 'RECOVERY_REQUIRED' ? 2 : 1;
+      expect(mutationCalls).toHaveLength(replayCount);
+      expect(mutationCalls.filter((call) => call.method === 'POST')).toHaveLength(request.method.toUpperCase() === 'POST' ? replayCount : 0);
+      for (const call of mutationCalls) {
+        expect(call.method).toBe(request.method.toUpperCase());
+        expect(call.pathname).toBe(new URL(request.href, 'http://localhost').pathname);
+        expect(call.idempotencyKey).toBe(idempotencyKey);
+        expect(call.etag).toBe(request.etag ?? null);
+        expect(call.requestId).toMatch(/^[0-9a-f-]{36}$/i);
+        if (request.body === undefined) expect(call.body).toBeUndefined();
+        else expect(JSON.parse(String(call.body))).toEqual(request.body);
+      }
+      if (initialState === 'RECOVERY_REQUIRED') {
+        expect(mutationCalls[1]).toMatchObject({ method: mutationCalls[0]?.method, pathname: mutationCalls[0]?.pathname, idempotencyKey, etag: request.etag ?? null });
+        expect(mutationCalls[1]?.body).toBe(mutationCalls[0]?.body);
+      }
+      const recoveredSnapshot = runtime.pendingCommands.get(commandId)!;
+      expect(recoveredSnapshot).toMatchObject({
+        idempotencyKey: original.idempotencyKey,
+        operationId: original.operationId,
+        sessionEpoch: original.sessionEpoch,
+        createdAt: original.createdAt,
+        recoveryDeadline: original.recoveryDeadline,
+      });
+      expect(recoveredSnapshot.requestId).toBe(original.requestId);
+      expect(recoveredSnapshot.recoveryAttempts ?? 0).toBe(original.recoveryAttempts ?? 0);
+      const shouldHydrate = initialState !== 'FAILED' && !taskCommentMutation;
+      expect(hydrationCalls).toHaveLength(shouldHydrate ? 1 : 0);
+      if (shouldHydrate) {
+        expect(hydrationCalls[0]).toMatchObject({ method: 'GET', requestId: expect.any(String) });
+        expect(hydrationCalls[0]?.pathname).toMatch(/^\/api\/v2\//);
+      }
+    },
+  );
+
+  it.each(STAGE9_MUTATION_IDS)('preserves the %s snapshot after cross-operation status rejection, then recovers same-key', async (operationId) => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const otherOperationId = STAGE9_MUTATION_IDS[(STAGE9_MUTATION_IDS.indexOf(operationId) + 1) % STAGE9_MUTATION_IDS.length];
+    if (otherOperationId === undefined) throw new Error('Stage 9 mutation list must not be empty.');
+    const idempotencyKey = `fib-cross-recover:${operationId}`;
+    const request = mutationRequest(operationId, idempotencyKey);
+    const statusCalls: ReturnType<typeof recordedRequest>[] = [];
+    const mutationCalls: ReturnType<typeof recordedRequest>[] = [];
+    let statusRead = 0;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.pathname === '/api/v2/commands/status') {
+        statusCalls.push(call);
+        statusRead += 1;
+        const responseOperation = statusRead === 1 ? otherOperationId : operationId;
+        return jsonResponse(commandStatus(responseOperation, 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+      }
+      if (call.pathname === new URL(request.href, 'http://localhost').pathname && call.method === request.method.toUpperCase()) {
+        mutationCalls.push(call);
+        return jsonResponse(commandStatus(operationId, 'IN_PROGRESS'), 202, {
+          'Content-Location': '/api/v2/commands/status', 'Retry-After': '1',
+        });
+      }
+      if (call.method === 'GET') {
+        return new Response(JSON.stringify({
+          type: 'urn:autoflow:problem:forbidden', title: 'Hydration forbidden', status: 403,
+          code: 'FORBIDDEN', requestId: FIXED_UUID, retryable: false,
+        }), { status: 403, headers: { ...responseHeaders(), 'Content-Type': 'application/problem+json' } });
+      }
+      throw new Error(`Unexpected ${call.method} ${call.pathname} in the cross-operation recovery matrix.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), {
+      now: () => 1_800_000_000_000,
+      recoveryWindowMs: 60_000,
+      requestTimeoutMs: 500,
+    });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+    const accepted = await runtime.executeCommand(request);
+    const commandId = accepted.commandId ?? '';
+    const original = structuredClone(runtime.pendingCommands.get(commandId)!);
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toThrow('CommandStatus operationId must match X-Command-Operation');
+    const afterRejectedStatus = runtime.pendingCommands.get(commandId)!;
+    expect({ ...afterRejectedStatus, state: original.state, status: original.status }).toEqual(original);
+    expect(afterRejectedStatus).toMatchObject({ state: 'result-unknown', status: 'in-flight' });
+    expect(original).toMatchObject({ sessionEpoch: 1, createdAt: 1_800_000_000_000, recoveryDeadline: 1_800_000_060_000, idempotencyKey, operationId });
+    expect(original.requestId).toBe(FIXED_UUID);
+    expect(original.recoveryAttempts ?? 0).toBe(0);
+
+    const repaired = await runtime.recoverPendingCommand(commandId);
+    expect(repaired.data).toMatchObject({ kind: 'succeeded-receipt', operationId });
+    expect(statusCalls).toHaveLength(2);
+    expect(statusCalls.every((call) => call.method === 'GET'
+      && call.pathname === '/api/v2/commands/status'
+      && call.idempotencyKey === idempotencyKey
+      && call.operationId === operationId
+      && /^[0-9a-f-]{36}$/i.test(call.requestId ?? ''))).toBe(true);
+    expect(mutationCalls).toHaveLength(1);
+    expect(mutationCalls.filter((call) => call.method === 'POST')).toHaveLength(request.method.toUpperCase() === 'POST' ? 1 : 0);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+  });
+
+  const STATUS_REJECTION_SCENARIOS = ['bad-json', 'missing-header', 'cross-operation', 'status-403', 'status-500', 'network'] as const;
+
+  it.each(STATUS_REJECTION_SCENARIOS)('keeps the original snapshot after %s status-read failure and recovers same key', async (scenario) => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const operationId = 'createDocumentVersionV2';
+    const idempotencyKey = `fib-u-recovery:${scenario}`;
+    const request = mutationRequest(operationId, idempotencyKey);
+    const statusCalls: ReturnType<typeof recordedRequest>[] = [];
+    const mutationCalls: ReturnType<typeof recordedRequest>[] = [];
+    let statusRead = 0;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.pathname === '/api/v2/commands/status') {
+        statusCalls.push(call);
+        statusRead += 1;
+        if (statusRead > 1) {
+          return jsonResponse(commandStatus(operationId, 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+        }
+        if (scenario === 'bad-json') {
+          return new Response('{', { status: 200, headers: { ...responseHeaders(), 'Content-Type': 'application/json', 'Content-Location': '/api/v2/commands/status' } });
+        }
+        if (scenario === 'missing-header') return jsonResponse(commandStatus(operationId, 'SUCCEEDED'));
+        if (scenario === 'cross-operation') {
+          return jsonResponse(commandStatus('createTaskV2', 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+        }
+        if (scenario === 'network') throw new TypeError('Controlled status GET disconnected.');
+        const status = scenario === 'status-403' ? 403 : 500;
+        return new Response(JSON.stringify({
+          type: 'urn:autoflow:problem:status-read-rejected', title: 'Status read rejected', status,
+          code: 'INTERNAL_ERROR', requestId: FIXED_UUID, retryable: false,
+        }), { status, headers: { ...responseHeaders(), 'Content-Type': 'application/problem+json' } });
+      }
+      if (call.pathname === new URL(request.href, 'http://localhost').pathname && call.method === request.method.toUpperCase()) {
+        mutationCalls.push(call);
+        return jsonResponse(commandStatus(operationId, 'IN_PROGRESS'), 202, {
+          'Content-Location': '/api/v2/commands/status', 'Retry-After': '1',
+        });
+      }
+      if (call.method === 'GET') {
+        return new Response(JSON.stringify({
+          type: 'urn:autoflow:problem:forbidden', title: 'Hydration forbidden', status: 403,
+          code: 'FORBIDDEN', requestId: FIXED_UUID, retryable: false,
+        }), { status: 403, headers: { ...responseHeaders(), 'Content-Type': 'application/problem+json' } });
+      }
+      throw new Error(`Unexpected ${call.method} ${call.pathname} in status rejection recovery.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), {
+      now: () => 1_800_000_000_000,
+      recoveryWindowMs: 60_000,
+      requestTimeoutMs: 500,
+    });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+    const accepted = await runtime.executeCommand(request);
+    const commandId = accepted.commandId ?? '';
+    const original = structuredClone(runtime.pendingCommands.get(commandId)!);
+
+    await expect(runtime.recoverPendingCommand(commandId)).rejects.toBeDefined();
+    const afterRejectedStatus = runtime.pendingCommands.get(commandId)!;
+    expect({ ...afterRejectedStatus, state: original.state, status: original.status }).toEqual(original);
+    expect(afterRejectedStatus).toMatchObject({ status: 'in-flight', state: 'result-unknown' });
+    expect(original).toMatchObject({
+      idempotencyKey, operationId, apiVersion: 'v2', method: request.method, href: request.href,
+      sessionEpoch: 1, createdAt: 1_800_000_000_000, recoveryDeadline: 1_800_000_060_000,
+      requestId: FIXED_UUID,
+    });
+    expect(original.recoveryAttempts ?? 0).toBe(0);
+    expect(mutationCalls).toHaveLength(1);
+    expect(statusCalls).toHaveLength(1);
+    expect(statusCalls[0]).toMatchObject({ method: 'GET', pathname: '/api/v2/commands/status', idempotencyKey, operationId });
+    expect(statusCalls[0]?.requestId).toMatch(/^[0-9a-f-]{36}$/i);
+
+    const recovered = await runtime.recoverPendingCommand(commandId);
+    expect(recovered.data).toMatchObject({ kind: 'succeeded-receipt', operationId, resourceType: 'DOCUMENT_VERSION', hydration: 'refresh-required' });
+    expect(statusCalls).toHaveLength(2);
+    expect(statusCalls.every((call) => call.method === 'GET'
+      && call.pathname === '/api/v2/commands/status'
+      && call.idempotencyKey === idempotencyKey
+      && call.operationId === operationId
+      && /^[0-9a-f-]{36}$/i.test(call.requestId ?? ''))).toBe(true);
+    expect(mutationCalls).toHaveLength(1);
+    expect(mutationCalls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+  });
+
+  it('hydrates a successful DocumentVersion command through its own GET operation', async () => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const operationId = 'createDocumentVersionV2';
+    const idempotencyKey = 'fib-t7-document-version';
+    const request = mutationRequest(operationId, idempotencyKey);
+    const calls: ReturnType<typeof recordedRequest>[] = [];
+    const sourceVersion = fixtures.joyho40.positive.find((fixture) => fixture.id === 'document-response')?.value.currentVersion;
+    if (!isRecord(sourceVersion)) throw new Error('The signed DocumentVersion fixture is unavailable.');
+    const version = { ...sourceVersion, id: FIXED_UUID, documentId: FIXED_UUID };
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      calls.push(call);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.pathname === new URL(request.href, 'http://localhost').pathname && call.method === 'POST') {
+        return jsonResponse(commandStatus(operationId, 'IN_PROGRESS'), 202, {
+          'Content-Location': '/api/v2/commands/status', 'Retry-After': '1',
+        });
+      }
+      if (call.pathname === '/api/v2/commands/status') {
+        return jsonResponse(commandStatus(operationId, 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+      }
+      if (call.method === 'GET') return jsonResponse(version);
+      throw new Error(`Unexpected ${call.method} ${call.pathname} in DocumentVersion hydration.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+    const accepted = await runtime.executeCommand(request);
+    const recovered = await runtime.recoverPendingCommand(accepted.commandId ?? '');
+    expect(recovered.data).toMatchObject({ id: FIXED_UUID, documentId: FIXED_UUID });
+    const versionGet = calls.find((call) => call.method === 'GET' && call.pathname.includes('/versions/'));
+    expect(versionGet).toMatchObject({
+      method: 'GET', pathname: `/api/v2/documents/${FIXED_UUID}/versions/${FIXED_UUID}`,
+    });
+    expect(calls.filter((call) => call.pathname === '/api/v2/commands/status')).toHaveLength(1);
+    expect(calls.some((call) => call.method === 'GET' && call.pathname === `/api/v2/documents/${FIXED_UUID}`)).toBe(false);
+  });
+
+  it.each(['forbidden', 'offline'] as const)('returns a DocumentVersion receipt after %s hydration', async (failure) => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const operationId = 'createDocumentVersionV2';
+    const idempotencyKey = `fib-version-hydration:${failure}`;
+    const request = mutationRequest(operationId, idempotencyKey);
+    const calls: ReturnType<typeof recordedRequest>[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      calls.push(call);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.pathname === new URL(request.href, 'http://localhost').pathname && call.method === 'POST') {
+        return jsonResponse(commandStatus(operationId, 'IN_PROGRESS'), 202, {
+          'Content-Location': '/api/v2/commands/status', 'Retry-After': '1',
+        });
+      }
+      if (call.pathname === '/api/v2/commands/status') {
+        return jsonResponse(commandStatus(operationId, 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+      }
+      if (call.method === 'GET' && failure === 'offline') throw new TypeError('Controlled DocumentVersion hydration disconnected.');
+      if (call.method === 'GET') {
+        return new Response(JSON.stringify({
+          type: 'urn:autoflow:problem:forbidden', title: 'Hydration forbidden', status: 403,
+          code: 'FORBIDDEN', requestId: FIXED_UUID, retryable: false,
+        }), { status: 403, headers: { ...responseHeaders(), 'Content-Type': 'application/problem+json' } });
+      }
+      throw new Error(`Unexpected ${call.method} ${call.pathname} in DocumentVersion receipt test.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+    const accepted = await runtime.executeCommand(request);
+    const recovered = await runtime.recoverPendingCommand(accepted.commandId ?? '');
+    expect(recovered.data).toMatchObject({
+      kind: 'succeeded-receipt', operationId, resourceType: 'DOCUMENT_VERSION',
+      resourceId: FIXED_UUID, resultHref: `/api/v2/documents/${FIXED_UUID}/versions/${FIXED_UUID}`,
+      hydration: 'refresh-required',
+    });
+    const versionGets = calls.filter((call) => call.method === 'GET' && call.pathname.includes('/versions/'));
+    expect(versionGets).toHaveLength(1);
+    expect(versionGets[0]?.pathname).toBe(`/api/v2/documents/${FIXED_UUID}/versions/${FIXED_UUID}`);
+    expect(calls.some((call) => call.method === 'GET' && /^\/api\/v2\/documents\/[^/]+$/.test(call.pathname))).toBe(false);
+    expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+  });
+
+  it.each(['createTaskCommentV2', 'detachTaskCommentAttachmentV2'] as const)(
+    'keeps %s as a TaskComment receipt without hydrating the comment or parent Task',
+    async (operationId) => {
+      vi.stubEnv('VITE_STAGE9_MODE', 'api');
+      const request = mutationRequest(operationId, `fib-task-comment:${operationId}`);
+      const calls: ReturnType<typeof recordedRequest>[] = [];
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const call = recordedRequest(input, init);
+        calls.push(call);
+        if (call.pathname === '/api/v2/auth/csrf') {
+          return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+        }
+        if (call.pathname === new URL(request.href, 'http://localhost').pathname && call.method === request.method.toUpperCase()) {
+          return jsonResponse(commandStatus(operationId, 'IN_PROGRESS'), 202, {
+            'Content-Location': '/api/v2/commands/status', 'Retry-After': '1',
+          });
+        }
+        if (call.pathname === '/api/v2/commands/status') {
+          return jsonResponse(commandStatus(operationId, 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+        }
+        if (call.method === 'GET') throw new Error(`Unexpected TaskComment hydration GET ${call.pathname}.`);
+        throw new Error(`Unexpected ${call.method} ${call.pathname} in TaskComment receipt test.`);
+      });
+      const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+      runtime.observeIdentity({
+        userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+        scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+      });
+      await runtime.rotateCsrfV2();
+      const accepted = await runtime.executeCommand(request);
+      const recovered = await runtime.recoverPendingCommand(accepted.commandId ?? '');
+      expect(recovered.data).toMatchObject({
+        kind: 'succeeded-receipt', operationId, resourceType: 'TASK_COMMENT',
+        resourceId: FIXED_UUID, hydration: 'refresh-required',
+      });
+      expect(calls.filter((call) => call.method === 'GET')).toHaveLength(1);
+      expect(calls.filter((call) => call.method === 'GET')[0]?.pathname).toBe('/api/v2/commands/status');
+      expect(calls.some((call) => call.method === 'GET' && /^\/api\/v2\/tasks\/[^/]+$/.test(call.pathname))).toBe(false);
+      expect(calls.some((call) => call.method === 'GET' && call.pathname.includes('/comments/'))).toBe(false);
+      expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({ status: 'succeeded', state: 'succeeded' });
     },
   );
 

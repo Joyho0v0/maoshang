@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "joyho-114-g5-remediation-ledger-v1",
+  "issue": "JOYHO-114",
+  "attemptId": "01a2682c-7881-79b1-9194-04f394668846",
+  "validation": {
+    "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c",
+    "node": "v22.22.3",
+    "npm": "11.6.2",
+    "lockSha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+    "resourcePolicy": "initial CPU <= 2; process-group RSS <= 4 GiB; command execution remains serial"
+  },
+  "commands": [
+    {
+      "schemaVersion": "joyho-114-g5-remediation-command-v1",
+      "id": "locked-dependency-preflight",
+      "kind": "dependency_preflight",
+      "argv": [
+        "/usr/bin/python3",
+        "/media/dongli911/Software2/ZhuYunhao/ops/maoshang-flow/dependency_preflight.py",
+        "--cwd",
+        "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c",
+        "--lock-sha256",
+        "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+        "--lock",
+        "apps/web/package-lock.json",
+        "--package-dir",
+        "apps/web",
+        "--node-bin",
+        "/home/dongli911/.nvm/versions/node/v22.22.3/bin",
+        "--tool",
+        "vitest",
+        "--tool",
+        "tsx"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c",
+      "startedAtUtc": "2026-12-12T03:24:19.261668Z",
+      "endedAtUtc": "2026-12-12T03:24:19.374999Z",
+      "wallSeconds": 0.113316,
+      "exitCode": 2,
+      "signal": null,
+      "sourceRevision": "17d66394a1ed13c4ddf6f0973922a2a4986bf55f",
+      "sourceTree": "8039ea16ce5f841084ff2e25f24947f3294d1459",
+      "overlaySha256": "ff4f7d5fd8b11fea2d671572ac641449c39aee288cbb81d900ebb4aae47b9f79",
+      "compositeTree": "2ee5578180d0e2f390c2289573649be06b63f243",
+      "lock": "apps/web/package-lock.json",
+      "expectedLockSha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+      "actualLockSha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+      "nodeBin": "/home/dongli911/.nvm/versions/node/v22.22.3/bin",
+      "node": "v22.22.3",
+      "npm": "11.6.2",
+      "stdout": "dependency-preflight.stdout.json",
+      "stderr": "dependency-preflight.stderr.log",
+      "stdoutSha256": "9206225df8ee7732e82e4f3cdf968b3ead5c5a6a14baf315a904de0c23752833",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "cpuUserSeconds": 0.08,
+      "cpuSystemSeconds": 0.03,
+      "maxChildRssKiB": 60776,
+      "result": "blocked_by_missing_locked_tools"
+    }
+  ]
+}

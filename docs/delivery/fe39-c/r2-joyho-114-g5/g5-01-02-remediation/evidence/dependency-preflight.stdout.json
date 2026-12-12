@@ -1,0 +1,33 @@
+{
+  "kind": "maoshang-dependency-preflight-v1",
+  "at": "2026-12-12T03:24:19.284654+00:00",
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c",
+  "ready": false,
+  "tools": {},
+  "errors": [
+    {
+      "kind": "missing_dependency",
+      "tool": "vitest",
+      "detail": "Error: Cannot find module 'vitest/package.json'\nRequire stack:\n- /media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c/apps/web/package.json\n"
+    },
+    {
+      "kind": "missing_dependency",
+      "tool": "tsx",
+      "detail": "Error: Cannot find module 'tsx/package.json'\nRequire stack:\n- /media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c/apps/web/package.json\n"
+    }
+  ],
+  "lock": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c/apps/web/package-lock.json",
+  "lock_sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+  "expected_lock_sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+  "node": "v22.22.3",
+  "npm": "11.6.2",
+  "package_cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-01a2682c/apps/web",
+  "repair_request": {
+    "owner": "devops",
+    "stage": "environment",
+    "blocking_scope": "this validation package only",
+    "action": "Prepare dependencies for this exact lock and pinned Node/npm in the private validation copy; rerun this preflight and target discovery before returning to the original author.",
+    "cache_policy": "Reuse only a verified cache bound to the same lock SHA-256, platform and Node/npm. Otherwise inspect existing package-manager cache; any approved install uses the existing domestic-mirror/proxy policy.",
+    "network_performed": false
+  }
+}
