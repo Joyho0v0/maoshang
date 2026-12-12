@@ -103,6 +103,8 @@ describe('application router', () => {
   });
 
   it('requires task.read for the task detail route and its direct URL', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
     const allowed = createAppRouter(createMemoryHistory(), {
       snapshot: {
         status: 'authenticated',
@@ -139,6 +141,31 @@ describe('application router', () => {
     await denied.push('/tasks/task-1');
     await denied.isReady();
     expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
+  it('does not register Tasks for test mode without an explicit local mode', async () => {
+    vi.stubEnv('MODE', 'test');
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', '');
+    const router = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 3,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['task.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 1,
+        },
+      },
+    });
+
+    await router.push('/tasks/task-1');
+    await router.isReady();
+
+    expect(router.currentRoute.value.name).toBe('workspace');
   });
 
   it('only registers the Stage 9 task route for explicit local modes', async () => {

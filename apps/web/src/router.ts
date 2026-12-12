@@ -6,10 +6,12 @@ type RouteSessionRuntime = Pick<SessionRuntime, 'snapshot'> & Partial<Pick<Sessi
 
 export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRuntime) {
   const includeUiHarness = import.meta.env.DEV || import.meta.env.MODE === 'test';
-  const stage9Mode = import.meta.env.DEV ? import.meta.env.VITE_STAGE9_MODE : undefined;
-  const includeStage9TaskDetail = import.meta.env.MODE === 'test'
-    || stage9Mode === 'fixture'
-    || stage9Mode === 'api';
+  const configuredStage9Mode = import.meta.env.VITE_STAGE9_MODE;
+  const stage9Mode = import.meta.env.DEV
+    && (configuredStage9Mode === 'fixture' || configuredStage9Mode === 'api')
+    ? configuredStage9Mode
+    : undefined;
+  const includeStage9TaskDetail = stage9Mode !== undefined;
 
   const router = createRouter({
     history,
