@@ -437,7 +437,17 @@ describe('v2 Inventory / Receivables 2.1.1 Payment 404 erratum frozen artifact',
     expect(manifest.documentSha256).toBe(sha256(await text('document.json')));
     expect(manifest.generatedTypesSha256).toBe(sha256(types));
     expect(manifest.generatedClientSha256).toBe(sha256(client));
+    const clientMjs = await text('client.mjs');
+    expect(manifest.generatedClientMjsSha256).toBe(sha256(clientMjs));
+    expect(manifest.candidateDigests).toMatchObject({ generatedClient: manifest.generatedClientSha256, generatedClientMjs: manifest.generatedClientMjsSha256 });
     expect(manifest.newV2).toMatchObject({ openapiSha256: manifest.openapiSha256, documentSha256: manifest.documentSha256, generatedTypesSha256: manifest.generatedTypesSha256, generatedClientSha256: manifest.generatedClientSha256 });
+    expect(manifest.newV2.generatedClientMjsSha256).toBe(manifest.generatedClientMjsSha256);
+    expect(manifest.originalFrozenClientDigests).toEqual({
+      sourceCommit: '1fd1349743f7e277e4b9654b80aa05884aa48d42',
+      generatedClientSha256: '81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0',
+      generatedClientMjsSha256: '63670ec2653bc2e1e37d9eed81e83c1e82744f1f8ac661aaede4793826d6cb06',
+      supersededBy: 'FE39-Q A4 CommandStatus HTTP 200 validation correction',
+    });
     expect(client).toContain('"createPaymentV2"');
     expect(client).toContain('Problem404');
   });
@@ -504,6 +514,60 @@ describe('v2 Inventory / Receivables 2.1.1 Payment 404 erratum frozen artifact',
     await expect(client(202, wrongOperation, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store', 'Content-Location': '/api/v2/commands/status', 'Retry-After': '1' }).call('releaseInventoryReservationV2', { pathParams: { reservationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, headers: commandHeaders, body: releaseBody })).rejects.toThrow(/operationId must match/);
     await expect(client(502, fixtures.valid.problemDependencyFailure, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store' }).call('issueInventoryReservationV2', { pathParams: { reservationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, headers: commandHeaders, body: issueBody })).rejects.toMatchObject({ status: 502 });
     await expect(client(200, fixtures.inventoryReceivables.paymentDetail, { 'X-Request-ID': uuid, 'Cache-Control': 'no-store', ETag: '"v2"', 'Content-Location': '/api/v2/payments/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }).call('reviewPaymentV2', { pathParams: { paymentId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }, headers: commandHeaders, body: { action: 'APPROVE' } })).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('passes both declared CommandStatus 401 Problems through without applying the 200 success gate', async () => {
+    const document = JSON.parse(await text('document.json')) as Record<string, unknown>;
+    const fixtures = await json('fixtures.json');
+    const validator = createV2RuntimeValidator(document);
+    const requestId = '77777777-7777-4777-8777-777777777777';
+    const input = { headers: { 'Idempotency-Key': 'status-auth-check', 'X-Command-Operation': 'createOrderV2' as const, 'X-Request-ID': requestId } };
+    let sentRequestId: string | null = null;
+    const makeClient = (status: number, payload: unknown, responseHeaders: Record<string, string> = { 'X-Request-ID': requestId, 'Cache-Control': 'no-store' }) => new GeneratedV2Client({
+      validator,
+      fetch: async (_url, init) => {
+        sentRequestId = new Headers(init?.headers).get('X-Request-ID');
+        return new Response(JSON.stringify(payload), { status, headers: responseHeaders });
+      },
+    });
+
+    for (const code of ['AUTHENTICATION_REQUIRED', 'SESSION_EXPIRED']) {
+      const payload = {
+        type: 'urn:autoflow:problem:auth',
+        title: code === 'SESSION_EXPIRED' ? 'Session expired' : 'Authentication required',
+        status: 401,
+        code,
+        requestId,
+        retryable: false,
+      };
+      expect(validator.validate('Problem401', payload)).toBe(true);
+      const error = await makeClient(401, payload).call('getCommandStatusV2', input).then(() => { throw new Error('expected 401 problem'); }, (value: unknown) => value as { status: number; problem: unknown; headers: Record<string, string> });
+      expect(sentRequestId).toBe(requestId);
+      expect(error).toMatchObject({ status: 401, problem: payload, headers: { 'X-Request-ID': requestId, 'Cache-Control': 'no-store' } });
+      expect(error.problem).toEqual(payload);
+      await expect(makeClient(401, { ...payload, status: 403 }).call('getCommandStatusV2', input)).rejects.toThrow(/Problem status must match HTTP status/);
+      await expect(makeClient(401, { ...payload, requestId: '88888888-8888-4888-8888-888888888888' }).call('getCommandStatusV2', input)).rejects.toThrow(/Problem requestId must match X-Request-ID/);
+      await expect(makeClient(401, { ...payload, retryable: true }).call('getCommandStatusV2', input)).rejects.toThrow(/Invalid response schema Problem401/);
+    }
+
+    const success = { ...fixtures.valid.commandInProgress, operationId: 'createOrderV2' };
+    const successHeaders = { 'X-Request-ID': requestId, 'Cache-Control': 'no-store', 'Content-Location': '/api/v2/commands/status', 'Retry-After': '1' };
+    await expect(makeClient(200, success, successHeaders).call('getCommandStatusV2', input)).resolves.toMatchObject({ status: 200 });
+    await expect(makeClient(200, { ...success, operationId: 'updateOrderV2' }, successHeaders).call('getCommandStatusV2', input)).rejects.toThrow(/operationId must match/);
+    const withoutRetryAfter = Object.fromEntries(Object.entries(successHeaders).filter(([name]) => name !== 'Retry-After'));
+    await expect(makeClient(200, success, withoutRetryAfter).call('getCommandStatusV2', input)).rejects.toThrow(/Retry-After/);
+    const withoutContentLocation = Object.fromEntries(Object.entries(successHeaders).filter(([name]) => name !== 'Content-Location'));
+    await expect(makeClient(200, success, withoutContentLocation).call('getCommandStatusV2', input)).rejects.toThrow(/Content-Location/);
+
+    const problemCases = [
+      [404, { type: 'urn:autoflow:problem:not-found', title: 'Command not found', status: 404, code: 'COMMAND_NOT_FOUND', requestId, retryable: false }],
+      [502, { type: 'urn:autoflow:problem:dependency-failure', title: 'Dependency failure', status: 502, code: 'DEPENDENCY_FAILURE', requestId, retryable: true }],
+      [503, { type: 'urn:autoflow:problem:dependency-unavailable', title: 'Dependency unavailable', status: 503, code: 'DEPENDENCY_UNAVAILABLE', requestId, retryable: true }],
+    ] as const;
+    for (const [status, payload] of problemCases) {
+      expect(validator.validate(`Problem${status}`, payload)).toBe(true);
+      await expect(makeClient(status, payload).call('getCommandStatusV2', input)).rejects.toMatchObject({ status, problem: payload, headers: { 'X-Request-ID': requestId, 'Cache-Control': 'no-store' } });
+    }
   });
 
   it('executes the payment-create 403/409 response union and rejects false replay headers', async () => {
