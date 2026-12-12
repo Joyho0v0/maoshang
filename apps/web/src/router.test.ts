@@ -143,6 +143,58 @@ describe('application router', () => {
     expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
   });
 
+  it.each(['fixture', 'api'] as const)('exposes the Delivery detail route in explicit %s mode and guards it with delivery.read', async (mode) => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', mode);
+    const allowed = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 4,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['delivery.read'],
+          scopeSummary: {},
+          authzVersion: 2,
+          serverSessionEpoch: 4,
+        },
+      },
+    });
+    await allowed.push('/deliveries/00000000-0000-4000-8000-000000000950');
+    await allowed.isReady();
+    expect(allowed.currentRoute.value.name).toBe('delivery-detail');
+    expect(allowed.currentRoute.value.meta.requiredCapability).toBe('delivery.read');
+
+    const denied = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 4,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['customer.read'],
+          scopeSummary: {},
+          authzVersion: 2,
+          serverSessionEpoch: 4,
+        },
+      },
+    });
+    await denied.push('/deliveries/00000000-0000-4000-8000-000000000950');
+    await denied.isReady();
+    expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
+  it('does not register the Delivery detail route without an explicit Stage 9 mode', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', '');
+    const router = createAppRouter(createMemoryHistory());
+
+    await router.push('/deliveries/00000000-0000-4000-8000-000000000950');
+    await router.isReady();
+
+    expect(router.currentRoute.value.name).toBe('workspace');
+  });
+
   it('does not register Tasks for test mode without an explicit local mode', async () => {
     vi.stubEnv('MODE', 'test');
     vi.stubEnv('DEV', true);
