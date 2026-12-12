@@ -3,6 +3,7 @@ import { DomainProblemError } from '../../../apps/api/src/common/http/domain-err
 import type { AuthorizationPrincipal, DataScopeGrant } from '../../../apps/api/src/modules/identity/domain/authz.js';
 import { DeliveryReadService } from '../../../apps/api/src/modules/operations/delivery/application/delivery-read.service.js';
 import type { DeliveryDetailApi, DeliveryReadStore } from '../../../apps/api/src/modules/operations/delivery/application/delivery-read.ports.js';
+import { v2OperationForRequest } from '../../../apps/api/src/modules/v2/v2-contract.js';
 
 const deliveryId = '11111111-1111-4111-8111-111111111111';
 const organizationId = '22222222-2222-4222-8222-222222222222';
@@ -60,6 +61,17 @@ async function rejected(work: () => Promise<unknown>): Promise<unknown> {
 }
 
 describe('Delivery read service', () => {
+  it('resolves the signed local detail contract without exposing it in the formal profile', () => {
+    const request = {
+      method: 'GET',
+      url: `/api/v2/deliveries/${deliveryId}`,
+      routeOptions: { url: '/api/v2/deliveries/:deliveryId' },
+    };
+
+    expect(v2OperationForRequest(request as never, 'JOYHO40_LOCAL')?.operationId).toBe('getDeliveryV2');
+    expect(v2OperationForRequest(request as never, 'FORMAL_V2')).toBeUndefined();
+  });
+
   it('requires the active session capability before reading the resource', async () => {
     const store = storeReturning(response());
     const service = new DeliveryReadService(store);
@@ -129,5 +141,20 @@ describe('Delivery read service', () => {
 
     expect(error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
     expect(store.getDelivery).toHaveBeenCalledWith(expect.anything(), uuidV7);
+  });
+
+  it('normalizes a valid uppercase UUID before querying and comparing the scoped row', async () => {
+    const uppercaseId = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    const lowercaseId = uppercaseId.toLowerCase();
+    const value = { ...response(), id: lowercaseId };
+    const store = storeReturning(value);
+    const service = new DeliveryReadService(store);
+
+    await expect(service.getDelivery(
+      principal({ scope: { resourceType: 'DELIVERY', scopeType: 'ALL_ORG', groupIds: [] } }),
+      uppercaseId,
+    )).resolves.toEqual(value);
+
+    expect(store.getDelivery).toHaveBeenCalledWith(expect.anything(), lowercaseId);
   });
 });

@@ -21,13 +21,14 @@ export class DeliveryReadService {
       throw new DomainProblemError('PERMISSION_DENIED', 403);
     }
     if (!UUID.test(deliveryId)) throw new DomainProblemError('VALIDATION_FAILED', 400);
+    const normalizedDeliveryId = deliveryId.toLowerCase();
     if (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) {
       throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     }
 
-    const detail = await this.store.getDelivery(principal, deliveryId);
+    const detail = await this.store.getDelivery(principal, normalizedDeliveryId);
     if (detail === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
-    if (detail === null || detail.id !== deliveryId || detail.organizationId !== principal.organizationId) {
+    if (detail === null || detail.id !== normalizedDeliveryId || detail.organizationId !== principal.organizationId) {
       throw internalError();
     }
     return detail;

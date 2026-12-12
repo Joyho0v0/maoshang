@@ -15,19 +15,12 @@ const noReadId = '00000000-0000-4000-8000-000000001811';
 const outOfScopeId = '00000000-0000-4000-8000-000000001812';
 const ownerId = '00000000-0000-4000-8000-000000001813';
 const otherOrgViewerId = '00000000-0000-4000-8000-000000001814';
-const deliveryId = '00000000-0000-4000-8000-000000001820';
+const deliveryId = '0000000a-0000-4000-8000-00000000182a';
 const foreignDeliveryId = '00000000-0000-4000-8000-000000001821';
 const orderId = '00000000-0000-4000-8000-000000001830';
 const otherOrderId = '00000000-0000-4000-8000-000000001831';
 const customerId = '00000000-0000-4000-8000-000000001840';
 const otherCustomerId = '00000000-0000-4000-8000-000000001841';
-const milestoneIds = [
-  '00000000-0000-4000-8000-000000001850',
-  '00000000-0000-4000-8000-000000001851',
-  '00000000-0000-4000-8000-000000001852',
-  '00000000-0000-4000-8000-000000001853',
-] as const;
-
 type Session = { cookie: string; csrf: string };
 type JsonRecord = Record<string, unknown>;
 type HttpResult = { statusCode: number; headers: Headers; body: JsonRecord };
@@ -35,7 +28,9 @@ type HttpResult = { statusCode: number; headers: Headers; body: JsonRecord };
 describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', () => {
   let pool: pg.Pool | undefined;
   let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let formalApp: Awaited<ReturnType<typeof createApp>> | undefined;
   let baseUrl: string | undefined;
+  let formalBaseUrl: string | undefined;
   let viewer: Session | undefined;
   let noRead: Session | undefined;
   let outOfScope: Session | undefined;
@@ -57,6 +52,9 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     });
     await app.listen(0, '127.0.0.1');
     baseUrl = await app.getUrl();
+    formalApp = await createApp({ config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'f'.repeat(32) } });
+    await formalApp.listen(0, '127.0.0.1');
+    formalBaseUrl = await formalApp.getUrl();
     viewer = await login(baseUrl, 'delivery-viewer@example.test');
     noRead = await login(baseUrl, 'delivery-no-read@example.test');
     outOfScope = await login(baseUrl, 'delivery-out-of-scope@example.test');
@@ -64,6 +62,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
   });
 
   afterAll(async () => {
+    if (formalApp !== undefined) await formalApp.close();
     if (app !== undefined) await app.close();
     if (pool !== undefined) await pool.end();
   });
@@ -73,8 +72,11 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const before = await deliveryFacts(requirePool(pool), deliveryId);
     const requestId = '00000000-0000-4000-8000-000000001890';
 
+    const uppercaseResponse = await request(client, 'GET', `/api/v2/deliveries/${deliveryId.toUpperCase()}`, requireSession(viewer), { 'x-request-id': requestId });
     const response = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(viewer), { 'x-request-id': requestId });
 
+    expect(uppercaseResponse.statusCode).toBe(200);
+    expect(uppercaseResponse.body).toEqual(response.body);
     expect(response.statusCode).toBe(200);
     expect(response.headers.get('etag')).toBe('"v1"');
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -125,8 +127,36 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(grants.rows.map((row) => row.code)).toEqual(['delivery.read']);
   });
 
+  it('validates GET query and headers against the local operation and keeps the route out of the formal profile', async () => {
+    const client = requireHttp(baseUrl);
+    const session = requireSession(viewer);
+    const before = await deliveryFacts(requirePool(pool), deliveryId);
+
+    const unknownQuery = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}?unexpected=value`, session);
+    expect(unknownQuery.statusCode).toBe(400);
+    expect(unknownQuery.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(unknownQuery.body.violations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER' }),
+    ]));
+
+    const unknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session, { 'x-undeclared-test': 'unexpected' });
+    expect(unknownHeader.statusCode).toBe(400);
+    expect(unknownHeader.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(unknownHeader.body.violations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+    ]));
+
+    const formalRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/deliveries/${deliveryId}`);
+    expect(formalRoute.statusCode).toBe(404);
+    expect(await deliveryFacts(requirePool(pool), deliveryId)).toEqual(before);
+  });
+
   it('returns 403 without delivery.read and hidden 404 for out-of-scope, cross-organization, and absent ids', async () => {
     const client = requireHttp(baseUrl);
+    const before = {
+      local: await deliveryFacts(requirePool(pool), deliveryId),
+      foreign: await deliveryFacts(requirePool(pool), foreignDeliveryId),
+    };
     const noPermission = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(noRead));
     expect(noPermission.statusCode).toBe(403);
     expect(noPermission.body).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
@@ -141,6 +171,10 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     }
     expect(hidden.body).toMatchObject({ code: crossOrganization.body.code, status: crossOrganization.body.status });
     expect(crossOrganization.body).toMatchObject({ code: absent.body.code, status: absent.body.status });
+    expect({
+      local: await deliveryFacts(requirePool(pool), deliveryId),
+      foreign: await deliveryFacts(requirePool(pool), foreignDeliveryId),
+    }).toEqual(before);
   });
 });
 
@@ -185,6 +219,7 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
 
 async function seedDelivery(pool: pg.Pool, orgId: string, id: string, order: string, owner: string, group: string, profileSuffix: string): Promise<void> {
   await pool.query(`INSERT INTO operations.delivery (id,organization_id,order_id,owner_user_id,owner_group_id,status,current_milestone,version,created_by,updated_by,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,'PLANNED','FOB_COMPLETED',1,$4,$4,'2026-12-04T00:00:00Z','2026-12-04T00:00:00Z')`, [id, orgId, order, owner, group]);
+  const milestoneIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()] as const;
   await pool.query(`INSERT INTO operations.delivery_milestone (id,organization_id,delivery_id,code,sequence_no,status,planned_at,actual_at,location,note,completed_by) VALUES ($1,$5,$6,'FOB_COMPLETED',1,'COMPLETED',NULL,'2026-12-04T00:00:00.123456Z',NULL,NULL,$7),($2,$5,$6,'SHIPPED',2,'PENDING',NULL,NULL,NULL,NULL,NULL),($3,$5,$6,'ARRIVED_PORT',3,'PENDING',NULL,NULL,NULL,NULL,NULL),($4,$5,$6,'RECEIVED',4,'PENDING',NULL,NULL,NULL,NULL,NULL)`, [...milestoneIds, orgId, id, owner]);
   const capture = {
     profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'FOB_CAPTURE', organizationId: orgId, deliveryId: id, orderId: order,
@@ -226,10 +261,11 @@ async function request(
   extraHeaders: Record<string, string> = {},
   payload?: JsonRecord,
 ): Promise<HttpResult> {
-  const headers: Record<string, string> = { accept: 'application/json', origin: baseUrl, ...extraHeaders };
+  const isV2Get = method.toUpperCase() === 'GET' && path.startsWith('/api/v2/');
+  const headers: Record<string, string> = isV2Get ? { ...extraHeaders } : { accept: 'application/json', origin: baseUrl, ...extraHeaders };
   if (session !== undefined) {
     headers.cookie = session.cookie;
-    headers['x-csrf-token'] = session.csrf;
+    if (!isV2Get) headers['x-csrf-token'] = session.csrf;
   }
   const body = payload === undefined ? undefined : JSON.stringify(payload);
   if (body !== undefined) headers['content-type'] = 'application/json';
