@@ -145,7 +145,19 @@ function referenceLabel(value: { readonly visibility: 'VISIBLE' | 'REDACTED'; re
 }
 
 function timestamp(value: string | null): string {
-  return value ?? '—';
+  if (value === null) return '—';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}:${part('second')} UTC`;
 }
 
 function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {

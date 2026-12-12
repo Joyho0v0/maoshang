@@ -109,6 +109,33 @@ describe('DeliveryDetailRoute', () => {
     wrapper.unmount();
   });
 
+  it('does not read after authorization is revoked between the route guard and component mount', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
+    const runtime = createSessionRuntime();
+    const router = createAppRouter(createMemoryHistory(), { get snapshot() { return runtime.snapshot; } });
+    const api: DeliveryReadApi = { getDelivery: vi.fn() };
+    await router.push(`/deliveries/${deliveryDetailFixture.id}`);
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe('delivery-detail');
+
+    runtime.observeIdentity(identity('org-1', 2, []), user);
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient: runtime.queryClient }]],
+        provide: { 'session-runtime': runtime, [DELIVERY_READ_API_KEY]: api },
+      },
+    });
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe(`/deliveries/${deliveryDetailFixture.id}`);
+    expect(wrapper.text()).toContain('当前身份无权访问');
+    expect(wrapper.text()).not.toContain('本地验证订单 950');
+    expect(api.getDelivery).not.toHaveBeenCalled();
+    wrapper.unmount();
+    vi.unstubAllEnvs();
+  });
+
   it('renders the fetched milestones and visible references while omitting redacted values and write controls', async () => {
     const api: DeliveryReadApi = { getDelivery: vi.fn().mockResolvedValue(deliveryDetailFixture) };
     const mounted = createMountedPage(api);
@@ -117,12 +144,37 @@ describe('DeliveryDetailRoute', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('本地验证订单 950'));
 
     expect(wrapper.text()).toContain('本地合成里程碑');
+    expect(wrapper.text()).toContain('2026-12-11 08:00:00 UTC');
+    expect(wrapper.findAll('time').map((time) => time.attributes('datetime')))
+      .toContain('2026-12-11T08:00:00Z');
+    expect(wrapper.text()).toContain('—');
     expect(wrapper.text()).toContain('已隐藏');
     expect(wrapper.text()).not.toContain('00000000-0000-4000-8000-000000000952');
     expect(wrapper.text()).not.toContain('undefined');
     expect(wrapper.find('button').exists()).toBe(false);
     expect(api.getDelivery).toHaveBeenCalledTimes(1);
     expect(api.getDelivery).toHaveBeenCalledWith(deliveryDetailFixture.id);
+    wrapper.unmount();
+  });
+
+  it('hides the current and late delivery detail immediately when authorization is revoked', async () => {
+    const pendingDelivery = deferred<DeliveryV2>();
+    const api: DeliveryReadApi = { getDelivery: vi.fn().mockReturnValue(pendingDelivery.promise) };
+    const mounted = createMountedPage(api);
+    const wrapper = await mounted.mount();
+    await vi.waitFor(() => expect(api.getDelivery).toHaveBeenCalledTimes(1));
+
+    mounted.runtime.observeIdentity(identity('org-1', 2, []), user);
+    await flushPromises();
+    expect(wrapper.text()).toContain('当前身份无权访问');
+    expect(wrapper.text()).not.toContain('本地验证订单 950');
+    expect(api.getDelivery).toHaveBeenCalledTimes(1);
+
+    pendingDelivery.resolve(deliveryDetailFixture);
+    await flushPromises();
+    expect(wrapper.text()).toContain('当前身份无权访问');
+    expect(wrapper.text()).not.toContain('本地验证订单 950');
+    expect(api.getDelivery).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
 

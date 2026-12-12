@@ -4,7 +4,7 @@ import { pageStateForError, toDomainApiError, type DomainPageState } from './dom
 import { stage9QueryKey } from './stage9-cache';
 import { createStage9Request } from './stage9-contract';
 import { stableStringify } from './security';
-import type { SessionRuntime } from './session-runtime';
+import { SessionEpochChangedError, type SessionRuntime } from './session-runtime';
 import type { SessionIdentity, SessionSnapshot } from './types';
 
 export type DeliveryV2 = components['schemas']['DeliveryV2'];
@@ -23,6 +23,7 @@ export const DELIVERY_READ_API_KEY = Symbol('delivery-read-api');
 
 export function deliveryReadSessionContext(snapshot: SessionSnapshot): DeliveryReadSessionContext | undefined {
   if (snapshot.status !== 'authenticated' || snapshot.identity === undefined) return undefined;
+  if (!snapshot.identity.capabilities.includes('delivery.read')) return undefined;
   return {
     sessionEpoch: snapshot.epoch,
     scopeFingerprint: deliveryReadScopeFingerprint(snapshot.identity),
@@ -49,12 +50,25 @@ export function deliveryReadQueryKey(deliveryId: string, context: DeliveryReadSe
   ];
 }
 
-export function createDeliveryReadApi(runtime: Pick<SessionRuntime, 'request'>): DeliveryReadApi {
+export function createDeliveryReadApi(runtime: Pick<SessionRuntime, 'request' | 'snapshot'>): DeliveryReadApi {
   return {
     async getDelivery(deliveryId): Promise<DeliveryV2> {
+      const context = deliveryReadSessionContext(runtime.snapshot);
+      if (context === undefined) throw new SessionEpochChangedError();
+      const assertCurrentAccess = () => {
+        const current = deliveryReadSessionContext(runtime.snapshot);
+        if (current === undefined
+          || current.sessionEpoch !== context.sessionEpoch
+          || current.scopeFingerprint !== context.scopeFingerprint
+          || current.authzVersion !== context.authzVersion) {
+          throw new SessionEpochChangedError();
+        }
+      };
+      assertCurrentAccess();
       const response = await runtime.request<DeliveryV2>(createStage9Request('getDeliveryV2', {
         pathParams: { deliveryId },
-      }));
+      }), assertCurrentAccess);
+      assertCurrentAccess();
       return response.data;
     },
   };

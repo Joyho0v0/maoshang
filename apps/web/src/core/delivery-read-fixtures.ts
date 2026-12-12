@@ -16,7 +16,7 @@ export const deliveryDetailFixture: components['schemas']['DeliveryV2'] = {
   },
   owner: { visibility: 'REDACTED', id: null, label: null },
   ownerGroup: { visibility: 'REDACTED', id: null, label: null },
-  status: 'IN_PROGRESS',
+  status: 'BLOCKED',
   currentMilestone: 'SHIPPED',
   milestones: [
     { code: 'FOB_COMPLETED', status: 'COMPLETED', plannedAt: null, actualAt: '2026-12-10T08:00:00Z', location: '上海', note: null },

@@ -1,6 +1,7 @@
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
 import { DomainApiError } from './domain-api';
+import { deliveryDetailFixture } from './delivery-read-fixtures';
 import type { Stage9FixtureResponses } from './stage9-fixtures';
 
 type WorkbenchSummaryV2 = components['schemas']['WorkbenchSummaryV2'];
@@ -10,7 +11,9 @@ type WorkbenchTasksSection = NonNullable<WorkbenchSummaryV2['tasks']>;
 
 const fixtureTaskId = '00000000-0000-4000-8000-000000000901';
 const fixtureDocumentId = '00000000-0000-4000-8000-000000000942';
-const fixtureDeliveryId = '00000000-0000-4000-8000-000000000943';
+const fixtureDeliveryMilestone = deliveryDetailFixture.milestones.find(
+  ({ code }) => code === deliveryDetailFixture.currentMilestone,
+);
 
 function emptyBucket() {
   return { count: 0, items: [] };
@@ -52,11 +55,11 @@ export const WORKBENCH_SUMMARY_FIXTURE: WorkbenchSummaryV2 = {
     blocked: {
       count: 2,
       items: [{
-        id: fixtureDeliveryId,
-        status: 'BLOCKED',
-        milestone: 'SHIPPED',
-        plannedAt: '2026-12-13T00:00:00Z',
-        href: `/api/v2/deliveries/${fixtureDeliveryId}`,
+        id: deliveryDetailFixture.id,
+        status: deliveryDetailFixture.status,
+        milestone: deliveryDetailFixture.currentMilestone,
+        plannedAt: fixtureDeliveryMilestone?.plannedAt ?? null,
+        href: `/api/v2/deliveries/${deliveryDetailFixture.id}`,
       }],
     },
   },
