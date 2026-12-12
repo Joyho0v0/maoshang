@@ -34,15 +34,23 @@ async function start(): Promise<void> {
     ? configuredStage9Mode
     : undefined;
   if (stage9Mode !== undefined) {
-    const taskRead = await import('./core/task-read-api');
+    const [taskRead, workspace] = await Promise.all([
+      import('./core/task-read-api'),
+      import('./core/workspace-api'),
+    ]);
     app.provide(taskRead.TASK_READ_API_KEY, taskRead.createTaskReadApi(sessionRuntime));
+    app.provide(workspace.WORKSPACE_API_KEY, workspace.createWorkspaceApi(sessionRuntime));
   }
   if (stage9Mode === 'fixture') {
-    const [fixtureAdapter, taskFixtures] = await Promise.all([
+    const [fixtureAdapter, taskFixtures, workspaceFixtures] = await Promise.all([
       import('./core/stage9-fixtures'),
       import('./core/task-read-fixtures'),
+      import('./core/workspace-fixtures'),
     ]);
-    fixtureAdapter.configureStage9FixtureResponses(taskFixtures.TASK_READ_FIXTURE_RESPONSES);
+    fixtureAdapter.configureStage9FixtureResponses({
+      ...taskFixtures.TASK_READ_FIXTURE_RESPONSES,
+      ...workspaceFixtures.WORKBENCH_FIXTURE_RESPONSES,
+    });
   }
   const domainApi = import.meta.env.MODE === 'production'
     ? createProductionDomainApi(sessionRuntime)
