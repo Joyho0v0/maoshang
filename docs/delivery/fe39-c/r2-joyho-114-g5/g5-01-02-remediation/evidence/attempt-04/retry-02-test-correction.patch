@@ -1,0 +1,25 @@
+diff --git a/apps/web/src/core/stage9-review-adapter.test.ts b/apps/web/src/core/stage9-review-adapter.test.ts
+index 2e1ea0e6..e69f9264 100644
+--- a/apps/web/src/core/stage9-review-adapter.test.ts
++++ b/apps/web/src/core/stage9-review-adapter.test.ts
+@@ -822,7 +822,7 @@ describe('Stage 9 review adapter', () => {
+       if (call.pathname === '/api/v2/commands/status') {
+         return jsonResponse(commandStatus(operationId, 'SUCCEEDED'), 200, { 'Content-Location': '/api/v2/commands/status' });
+       }
+-      if (call.method === 'GET') return jsonResponse(version);
++      if (call.method === 'GET') return jsonResponse(version, 200, { ETag: '"v1"' });
+       throw new Error(`Unexpected ${call.method} ${call.pathname} in DocumentVersion hydration.`);
+     });
+     const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+@@ -926,8 +926,9 @@ describe('Stage 9 review adapter', () => {
+         kind: 'succeeded-receipt', operationId, resourceType: 'TASK_COMMENT',
+         resourceId: FIXED_UUID, hydration: 'refresh-required',
+       });
+-      expect(calls.filter((call) => call.method === 'GET')).toHaveLength(1);
+-      expect(calls.filter((call) => call.method === 'GET')[0]?.pathname).toBe('/api/v2/commands/status');
++      const getCalls = calls.filter((call) => call.method === 'GET');
++      expect(getCalls.map((call) => call.pathname).sort()).toEqual(['/api/v2/auth/csrf', '/api/v2/commands/status']);
++      expect(getCalls.filter((call) => call.pathname === '/api/v2/commands/status')).toHaveLength(1);
+       expect(calls.some((call) => call.method === 'GET' && /^\/api\/v2\/tasks\/[^/]+$/.test(call.pathname))).toBe(false);
+       expect(calls.some((call) => call.method === 'GET' && call.pathname.includes('/comments/'))).toBe(false);
+       expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({ status: 'succeeded', state: 'succeeded' });

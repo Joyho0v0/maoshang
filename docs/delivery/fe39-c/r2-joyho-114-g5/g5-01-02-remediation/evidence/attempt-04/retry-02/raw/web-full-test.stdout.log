@@ -1,0 +1,13 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run --maxWorkers=1 --no-file-parallelism
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web
+
+
+ Test Files  46 passed (46)
+      Tests  1009 passed (1009)
+   Start at  11:56:50
+   Duration  47.50s (transform 1.85s, setup 169ms, import 8.44s, tests 26.68s, environment 9.09s)
+

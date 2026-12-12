@@ -1,0 +1,195 @@
+{
+  "run_id": "01a2684e-8e21-7dbb-a846-739ad330d244",
+  "candidate_tree": "650ce5b9bb8bd719314656da6a1653cd57d9d482",
+  "lock_sha256": {
+    "package-lock.json": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c",
+    "apps/web/package-lock.json": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4"
+  },
+  "test_sha256": "f5127408fa075f340d53fa889de99d78e154b9917f6cf7f2fc30e13411a87589",
+  "execution_generation": "2",
+  "steps": [
+    {
+      "label": "node-version",
+      "argv": [
+        "node",
+        "--version"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c",
+      "start_utc": "2026-12-12T03:34:38.855134+00:00",
+      "end_utc": "2026-12-12T03:34:38.857976+00:00",
+      "exit": 0,
+      "user_cpu_seconds": "0.00",
+      "system_cpu_seconds": "0.00",
+      "peak_rss_kib": "19200",
+      "stdout_sha256": "28d5d468fcfe77594f84d719d1550610e3ff0904f1601e7d0e93325244965451",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "npm-version",
+      "argv": [
+        "npm",
+        "--version"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c",
+      "start_utc": "2026-12-12T03:34:38.857999+00:00",
+      "end_utc": "2026-12-12T03:34:38.900526+00:00",
+      "exit": 0,
+      "user_cpu_seconds": "0.04",
+      "system_cpu_seconds": "0.00",
+      "peak_rss_kib": "61064",
+      "stdout_sha256": "6652f34fa7bd3c33105c7b13666aee5fab7bc2918c24aea60d213e26f08cb468",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "root-npm-ci",
+      "argv": [
+        "npm",
+        "ci",
+        "--offline",
+        "--no-audit",
+        "--no-fund",
+        "--cache",
+        "/media/dongli911/Software2/.mf-tmp/f-pivme47p/dep-01a2684e-NoH4rF/npm-c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c-node22.22.3-npm11.6.2-linux-x64"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c",
+      "start_utc": "2026-12-12T03:34:38.995162+00:00",
+      "end_utc": "2026-12-12T03:34:40.423143+00:00",
+      "exit": 0,
+      "user_cpu_seconds": "1.76",
+      "system_cpu_seconds": "0.70",
+      "peak_rss_kib": "428072",
+      "stdout_sha256": "e284a8dcef129eace6cc5fbc33e04b492b9680863d7c738c8d49b1cf75480c9e",
+      "stderr_sha256": "882076ede3a8982166553bb7d36896c689c0e4c283bba18720ac0bcfd4cf3284"
+    },
+    {
+      "label": "web-npm-ci",
+      "argv": [
+        "npm",
+        "ci",
+        "--offline",
+        "--no-audit",
+        "--no-fund",
+        "--cache",
+        "/media/dongli911/Software2/.mf-tmp/f-pivme47p/dep-01a2684e-NoH4rF/npm-67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4-node22.22.3-npm11.6.2-linux-x64"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web",
+      "start_utc": "2026-12-12T03:34:40.480955+00:00",
+      "end_utc": "2026-12-12T03:34:41.540742+00:00",
+      "exit": 0,
+      "user_cpu_seconds": "1.33",
+      "system_cpu_seconds": "0.54",
+      "peak_rss_kib": "345664",
+      "stdout_sha256": "7f95fc2ccdd97b27e6f45b0a985559f9005566b5baf0a3eff362261471de7485",
+      "stderr_sha256": "5355ce2c89281eae03e83a6d34be30d1ff993a2974be229c872245a4e6ea1b41"
+    },
+    {
+      "label": "dependency-preflight",
+      "argv": [
+        "python3",
+        "/media/dongli911/Software2/ZhuYunhao/ops/maoshang-flow/dependency_preflight.py",
+        "--cwd",
+        "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c",
+        "--lock",
+        "apps/web/package-lock.json",
+        "--package-dir",
+        "apps/web",
+        "--lock-sha256",
+        "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c",
+      "start_utc": "2026-12-12T03:34:41.540779+00:00",
+      "end_utc": "2026-12-12T03:34:41.647118+00:00",
+      "exit": 0,
+      "user_cpu_seconds": "0.08",
+      "system_cpu_seconds": "0.02",
+      "peak_rss_kib": "60324",
+      "stdout_sha256": "ae5fbe4316f3eb17aee70e1a23a75982f82b4cd02c4c102ce3be2ade50e4c0df",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "target-discovery",
+      "argv": [
+        "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web/node_modules/.bin/vitest",
+        "list",
+        "--config",
+        "vite.config.ts",
+        "--maxWorkers=1",
+        "--json",
+        "src/core/stage9-review-adapter.test.ts"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web",
+      "start_utc": "2026-12-12T03:34:41.648383+00:00",
+      "end_utc": "2026-12-12T03:35:00.405986+00:00",
+      "exit": 0,
+      "user_cpu_seconds": "22.95",
+      "system_cpu_seconds": "3.52",
+      "peak_rss_kib": "579412",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "node": "v22.22.3",
+  "npm": "11.6.2",
+  "cache_coverage": {
+    "root": [
+      285,
+      285
+    ],
+    "web": [
+      348,
+      348
+    ]
+  },
+  "preflight": {
+    "kind": "maoshang-dependency-preflight-v1",
+    "at": "2026-12-12T03:34:41.559264+00:00",
+    "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c",
+    "ready": true,
+    "tools": {
+      "vitest": {
+        "version": "4.1.12",
+        "package": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web/node_modules/vitest/package.json",
+        "executables": [
+          "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web/node_modules/vitest/vitest.mjs"
+        ]
+      },
+      "tsx": {
+        "version": "4.23.15",
+        "package": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/node_modules/tsx/package.json",
+        "executables": [
+          "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/node_modules/tsx/dist/cli.mjs"
+        ]
+      }
+    },
+    "errors": [],
+    "lock": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web/package-lock.json",
+    "lock_sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+    "expected_lock_sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+    "node": "v22.22.3",
+    "npm": "11.6.2",
+    "package_cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web"
+  },
+  "discovery": {
+    "argv": [
+      "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web/node_modules/.bin/vitest",
+      "list",
+      "src/core/stage9-review-adapter.test.ts",
+      "--config",
+      "vite.config.ts",
+      "--maxWorkers=1",
+      "--json=/media/dongli911/Software2/.mf-tmp/f-pivme47p/dep-01a2684e-NoH4rF/target-cases.json"
+    ],
+    "cwd": "/media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web",
+    "start_utc": "2026-12-12T03:35:30.314261+00:00",
+    "end_utc": "2026-12-12T03:35:31.783661+00:00",
+    "exit": 0,
+    "cases": 662,
+    "files": 1,
+    "user_cpu_seconds": "1.92",
+    "system_cpu_seconds": "0.30",
+    "peak_rss_kib": "549128",
+    "json_sha256": "48891aba3d83957b16423f2a19d0d7f0cb0b40000180e7a2cab92a4a266358d8",
+    "recovered_cli_output": "First Vitest --json consumed the target path as output filename. Restored indexed bytes before rerunning with an explicit output path."
+  },
+  "verified_inputs_after": true
+}

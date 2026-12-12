@@ -1,0 +1,17 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run --maxWorkers=1 --no-file-parallelism
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/joyho114-g5-validation-03-01a2682c/apps/web
+
+ ❯ src/core/stage9-review-adapter.test.ts (662 tests | 3 failed) 22172ms
+     × hydrates a successful DocumentVersion command through its own GET operation 10ms
+     × keeps createTaskCommentV2 as a TaskComment receipt without hydrating the comment or parent Task 4ms
+     × keeps detachTaskCommentAttachmentV2 as a TaskComment receipt without hydrating the comment or parent Task 3ms
+
+ Test Files  1 failed | 45 passed (46)
+      Tests  3 failed | 1006 passed (1009)
+   Start at  11:46:22
+   Duration  47.70s (transform 1.91s, setup 167ms, import 8.75s, tests 26.57s, environment 9.08s)
+

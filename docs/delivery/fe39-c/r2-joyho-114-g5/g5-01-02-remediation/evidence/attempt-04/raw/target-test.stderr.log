@@ -1,0 +1,4 @@
+usage: prepare_workspace.py [-h] [--source SOURCE] [--base BASE] --out OUT
+                            [--node-bin NODE_BIN] [--overlay OVERLAY]
+                            [--allow ALLOW] [--cleanup] [--run ...]
+prepare_workspace.py: error: unrecognized arguments: -- src/core/stage9-review-adapter.test.ts --maxWorkers=1 --no-file-parallelism

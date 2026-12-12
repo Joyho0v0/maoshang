@@ -1,0 +1,75 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > hydrates a successful DocumentVersion command through its own GET operation
+AssertionError: expected { kind: 'succeeded-receipt', …(5) } to match object { …(2) }
+(6 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "documentId": "11111111-1111-4111-8111-111111111111",
+-   "id": "11111111-1111-4111-8111-111111111111",
++   "hydration": "refresh-required",
++   "kind": "succeeded-receipt",
++   "operationId": "createDocumentVersionV2",
++   "resourceId": "11111111-1111-4111-8111-111111111111",
++   "resourceType": "DOCUMENT_VERSION",
++   "resultHref": "/api/v2/documents/11111111-1111-4111-8111-111111111111/versions/11111111-1111-4111-8111-111111111111",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:836:28
+    834|     const accepted = await runtime.executeCommand(request);
+    835|     const recovered = await runtime.recoverPendingCommand(accepted.com…
+    836|     expect(recovered.data).toMatchObject({ id: FIXED_UUID, documentId:…
+       |                            ^
+    837|     const versionGet = calls.find((call) => call.method === 'GET' && c…
+    838|     expect(versionGet).toMatchObject({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps createTaskCommentV2 as a TaskComment receipt without hydrating the comment or parent Task
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachTaskCommentAttachmentV2 as a TaskComment receipt without hydrating the comment or parent Task
+AssertionError: expected [ { method: 'GET', …(7) }, …(1) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ src/core/stage9-review-adapter.test.ts:929:61
+    927|         resourceId: FIXED_UUID, hydration: 'refresh-required',
+    928|       });
+    929|       expect(calls.filter((call) => call.method === 'GET')).toHaveLeng…
+       |                                                             ^
+    930|       expect(calls.filter((call) => call.method === 'GET')[0]?.pathnam…
+    931|       expect(calls.some((call) => call.method === 'GET' && /^\/api\/v2…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+Command exited with non-zero status 1
+	Command being timed: "taskset -c 0,1 npm --prefix apps/web test -- --maxWorkers=1 --no-file-parallelism"
+	User time (seconds): 35.13
+	System time (seconds): 4.15
+	Percent of CPU this job got: 81%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:48.09
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 586356
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2390840
+	Voluntary context switches: 29638
+	Involuntary context switches: 4611
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 69192
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1
