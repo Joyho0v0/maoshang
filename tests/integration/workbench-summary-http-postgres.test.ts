@@ -173,6 +173,54 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
     }
   });
 
+  it('buckets due milestones by Havana local date across the repeated midnight', async () => {
+    const testPool = requirePool(pool);
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    await seedDelivery(testPool, ids[0] as string, groupId, 'PLANNED', '2026-11-01T03:59:59.999Z');
+    await seedDelivery(testPool, ids[1] as string, groupId, 'PLANNED', '2026-11-01T04:30:00Z');
+    await seedDelivery(testPool, ids[2] as string, groupId, 'IN_PROGRESS', '2026-11-01T05:30:00Z');
+
+    const beforeRollback = await request(
+      requireBaseUrl(baseUrl),
+      '/api/v2/workbench/summary?asOf=2026-11-01T03%3A59%3A59.999Z&timeZone=America%2FHavana',
+      requireSession(viewer),
+    );
+    expect(beforeRollback.status).toBe(200);
+    const octoberThirtyFirst = (beforeRollback.body.deliveries as { milestonesDue: { count: number; items: Array<{ id: string }> } }).milestonesDue;
+    expect(octoberThirtyFirst.count).toBe(1);
+    expect(octoberThirtyFirst.items.map((item) => item.id)).toEqual([ids[0]]);
+
+    const afterRollback = await request(
+      requireBaseUrl(baseUrl),
+      '/api/v2/workbench/summary?asOf=2026-11-01T05%3A30%3A01Z&timeZone=America%2FHavana',
+      requireSession(viewer),
+    );
+    expect(afterRollback.status).toBe(200);
+    const novemberFirst = (afterRollback.body.deliveries as { milestonesDue: { count: number; items: Array<{ id: string }> } }).milestonesDue;
+    expect(novemberFirst.count).toBe(2);
+    expect(novemberFirst.items.map((item) => item.id)).toEqual(ids.slice(1).reverse());
+  });
+
+  it('includes both repeated-midnight local dates in the Havana seven-day issuance window', async () => {
+    const testPool = requirePool(pool);
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    const issuedAt = ['2026-11-01T03:59:59.999Z', '2026-11-01T04:30:00Z', '2026-11-01T05:30:00Z'];
+    for (const [index, id] of ids.entries()) {
+      const versionId = await seedDocument(testPool, id, 'ISSUED', 'SUCCEEDED', `WB-HAVANA-${index}`);
+      await seedDocumentTransition(testPool, id, versionId, issuedAt[index] as string);
+    }
+
+    const response = await request(
+      requireBaseUrl(baseUrl),
+      '/api/v2/workbench/summary?asOf=2026-11-07T15%3A00%3A00Z&timeZone=America%2FHavana',
+      requireSession(viewer),
+    );
+    expect(response.status).toBe(200);
+    const recentlyIssued = (response.body.documents as { recentlyIssued: { count: number; items: Array<{ id: string }> } }).recentlyIssued;
+    expect(recentlyIssued.count).toBe(2);
+    expect(recentlyIssued.items.map((item) => item.id)).toEqual(ids.slice(1).reverse());
+  });
+
   it('fails the authorized summary when a current version belongs to another visible document', async () => {
     const testPool = requirePool(pool);
     const versions = await testPool.query<{ review_version_id: string; render_version_id: string }>(

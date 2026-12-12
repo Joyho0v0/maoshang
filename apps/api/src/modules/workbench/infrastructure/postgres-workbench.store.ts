@@ -76,7 +76,7 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
     const asOfParam = scope.params.length + 2;
     const rows = await client.query<BucketRow>(`
       WITH bounds AS (
-        SELECT ((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date - 6)::timestamp AT TIME ZONE $${timeZoneParam}::text) AS window_start,
+        SELECT (($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date - 6) AS window_start_date,
                $${asOfParam}::timestamptz AS as_of
       ), scoped AS (
         SELECT d.id,d.document_type,d.status,d.document_number,d.updated_at,d.current_version_id,
@@ -84,7 +84,8 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
                (SELECT max(t.created_at)
                   FROM documents.document_transition t
                  WHERE t.organization_id=d.organization_id AND t.document_id=d.id AND t.to_status='ISSUED'
-                   AND t.created_at>=bounds.window_start AND t.created_at<=bounds.as_of) AS issued_at
+                   AND (t.created_at AT TIME ZONE $${timeZoneParam}::text)::date>=bounds.window_start_date
+                   AND t.created_at<=bounds.as_of) AS issued_at
           FROM documents.document d CROSS JOIN bounds
           LEFT JOIN documents.document_version v
             ON v.organization_id=d.organization_id AND v.id=d.current_version_id AND v.document_id=d.id
@@ -134,8 +135,7 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
     const asOfParam = scope.params.length + 2;
     const rows = await client.query<BucketRow>(`
       WITH bounds AS (
-        SELECT ((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date)::timestamp AT TIME ZONE $${timeZoneParam}::text) AS day_start,
-               (((($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date + 1)::timestamp) AT TIME ZONE $${timeZoneParam}::text) AS next_day
+        SELECT (($${asOfParam}::timestamptz AT TIME ZONE $${timeZoneParam}::text)::date) AS local_day
       ), scoped AS (
         SELECT d.id,d.status,d.updated_at,
                CASE WHEN next_pending.code IS NULL THEN current_milestone.code ELSE next_pending.code END AS milestone,
@@ -170,7 +170,7 @@ export class PostgresWorkbenchStore implements WorkbenchReadStore {
                  'href','/api/v2/deliveries/' || id::text),due_planned_at,id
           FROM scoped,bounds
          WHERE status NOT IN ('COMPLETED','CANCELLED') AND due_milestone IS NOT NULL
-           AND due_planned_at>=day_start AND due_planned_at<next_day
+           AND (due_planned_at AT TIME ZONE $${timeZoneParam}::text)::date=bounds.local_day
         UNION ALL
         SELECT 'openExceptions',jsonb_build_object('id',id,'status',status,'milestone',milestone,
                  'plannedAt',CASE WHEN planned_at IS NULL THEN NULL ELSE to_char(planned_at AT TIME ZONE 'UTC','${UTC_TEXT}') END,
