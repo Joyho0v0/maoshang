@@ -266,14 +266,31 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
   it('buckets task due dates by Havana local date across the repeated midnight', async () => {
     const testPool = requirePool(pool);
     const ids = [randomUUID(), randomUUID(), randomUUID()];
-    await seedTask(testPool, ids[0] as string, 'Havana previous-day final instant', viewerId, '2026-11-01T03:59:59.999Z', groupId);
-    await seedTask(testPool, ids[1] as string, 'Havana first midnight occurrence', viewerId, '2026-11-01T04:30:00Z', groupId);
-    await seedTask(testPool, ids[2] as string, 'Havana second midnight occurrence', viewerId, '2026-11-01T05:30:00Z', groupId);
+    const repeatedTaskIds: string[] = [ids[1] as string, ids[2] as string];
     const url = requireBaseUrl(baseUrl);
+    const beforeUrl = '/api/v2/workbench/summary?asOf=2026-11-01T03%3A59%3A59.999Z&timeZone=America%2FHavana';
+    const afterUrl = '/api/v2/workbench/summary?asOf=2026-11-01T05%3A30%3A01Z&timeZone=America%2FHavana';
+    const baselineBefore = await request(url, beforeUrl, requireSession(viewer));
+    expect(baselineBefore.status).toBe(200);
+    const baselineBeforeTasks = baselineBefore.body.tasks as {
+      today: { count: number };
+      upcoming: { count: number };
+      overdue: { count: number };
+    };
+    const baselineAfter = await request(url, afterUrl, requireSession(viewer));
+    expect(baselineAfter.status).toBe(200);
+    const baselineAfterTasks = baselineAfter.body.tasks as {
+      today: { count: number };
+      upcoming: { count: number };
+      overdue: { count: number };
+    };
     try {
+      await seedTask(testPool, ids[0] as string, 'Havana previous-day final instant', viewerId, '2026-11-01T03:59:59.999Z', groupId);
+      await seedTask(testPool, ids[1] as string, 'Havana first midnight occurrence', viewerId, '2026-11-01T04:30:00Z', groupId);
+      await seedTask(testPool, ids[2] as string, 'Havana second midnight occurrence', viewerId, '2026-11-01T05:30:00Z', groupId);
       const beforeRollback = await request(
         url,
-        '/api/v2/workbench/summary?asOf=2026-11-01T03%3A59%3A59.999Z&timeZone=America%2FHavana',
+        beforeUrl,
         requireSession(viewer),
       );
       expect(beforeRollback.status).toBe(200);
@@ -282,14 +299,16 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
         upcoming: { count: number; items: Array<{ id: string }> };
         overdue: { count: number; items: Array<{ id: string }> };
       };
-      expect(beforeTasks.today).toMatchObject({ count: 1, items: [{ id: ids[0] }] });
-      expect(beforeTasks.upcoming.count).toBeGreaterThanOrEqual(2);
-      expect(beforeTasks.upcoming.items.map((item) => item.id)).toEqual(expect.arrayContaining([ids[1], ids[2]]));
-      expect(beforeTasks.overdue).toEqual({ count: 0, items: [] });
+      expect(beforeTasks.today.count).toBe(baselineBeforeTasks.today.count + 1);
+      expect(beforeTasks.today.items.map((item) => item.id)).toContain(ids[0]);
+      expect(beforeTasks.upcoming.count).toBe(baselineBeforeTasks.upcoming.count + 2);
+      expect(beforeTasks.upcoming.items.map((item) => item.id).filter((id) => repeatedTaskIds.includes(id))).toEqual(repeatedTaskIds);
+      expect(beforeTasks.overdue.count).toBe(baselineBeforeTasks.overdue.count);
+      for (const id of ids) expect(beforeTasks.overdue.items.map((item) => item.id)).not.toContain(id);
 
       const afterRollback = await request(
         url,
-        '/api/v2/workbench/summary?asOf=2026-11-01T05%3A30%3A01Z&timeZone=America%2FHavana',
+        afterUrl,
         requireSession(viewer),
       );
       expect(afterRollback.status).toBe(200);
@@ -298,9 +317,12 @@ describe.skipIf(databaseUrl === undefined)('getWorkbenchSummaryV2 HTTP and Postg
         upcoming: { count: number; items: Array<{ id: string }> };
         overdue: { count: number; items: Array<{ id: string }> };
       };
-      expect(afterTasks.today).toMatchObject({ count: 2, items: [{ id: ids[1] }, { id: ids[2] }] });
+      expect(afterTasks.today.count).toBe(baselineAfterTasks.today.count + 2);
+      expect(afterTasks.today.items.map((item) => item.id).filter((id) => repeatedTaskIds.includes(id))).toEqual(repeatedTaskIds);
+      expect(afterTasks.upcoming.count).toBe(baselineAfterTasks.upcoming.count);
       for (const id of ids) expect(afterTasks.upcoming.items.map((item) => item.id)).not.toContain(id);
-      expect(afterTasks.overdue).toMatchObject({ count: 1, items: [{ id: ids[0] }] });
+      expect(afterTasks.overdue.count).toBe(baselineAfterTasks.overdue.count + 1);
+      expect(afterTasks.overdue.items.map((item) => item.id)).toContain(ids[0]);
     } finally {
       await testPool.query('DELETE FROM operations.task WHERE id=ANY($1::uuid[])', [ids]);
     }
