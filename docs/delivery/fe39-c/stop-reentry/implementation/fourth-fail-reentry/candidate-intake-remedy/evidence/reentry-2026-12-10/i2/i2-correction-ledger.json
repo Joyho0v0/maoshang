@@ -1,0 +1,243 @@
+{
+  "schema": "fe39-c-f4-i2-append-only-corrections-v1",
+  "asOfUtc": "2026-12-10",
+  "sourceRevision": "b1df25738fe55ce62d8fdd527cf7b4f33c093c1a",
+  "oldEvidenceModified": false,
+  "oldEvidenceRewritten": false,
+  "sourceArtifacts": {
+    "disposition": {
+      "revision": "b1df25738fe55ce62d8fdd527cf7b4f33c093c1a",
+      "path": "docs/architecture/fe39-c-recovery-r2-design/stop-review/fourth-fail/candidate-intake-disposition/evidence-remedy.md",
+      "bytes": 10439,
+      "sha256": "ed40aeabc2b53e63de41f12715f0df09025a6039cbc7cb98d6d814170a52706c",
+      "gitBlob": "6a86645bb5a93d3b42d4bb24e9a815ab9037d634"
+    },
+    "reviewStaticMessages": {
+      "revision": "0ff857570637ca0336db6bb92d422bbed4c22295",
+      "path": "docs/reviews/fe39-c-stop-reentry/evidence/seal-static-original-messages.json",
+      "bytes": 7753,
+      "sha256": "92922d553db368657d2b667c00c1b8b7e7c097e4ff392e59300a89040d2dcbf3",
+      "gitBlob": "c813cb885e41a8c64ce23652ea3c538f9b7968a7"
+    },
+    "reviewSealIntake": {
+      "revision": "0ff857570637ca0336db6bb92d422bbed4c22295",
+      "path": "docs/reviews/fe39-c-stop-reentry/inputs/leader-seal-review-intake.json",
+      "bytes": 3353,
+      "sha256": "b97b03416c91358b48314bc55b2562585f318b9f0b124a55d8d6bdc8f3883c0d",
+      "gitBlob": "f06fbcbe132746afb22133a7e816ec43f18ad8ed"
+    },
+    "aAuthorExtractGzip": {
+      "revision": "989777b66350cf0528213a1de730632b31444a72",
+      "path": "docs/reviews/fe39-fi-a/inputs/fia-author-evidence-extract.json.gz",
+      "bytes": 95399,
+      "sha256": "f45dc90f535227405cd5dc2c16fd085b5274228c59e08aaebf4ab671e1838fdd",
+      "gitBlob": "adc22879e3c72955f996f76a826e1fde150014b6"
+    },
+    "currentRunPhases": {
+      "revision": "b1df25738fe55ce62d8fdd527cf7b4f33c093c1a",
+      "path": "docs/architecture/fe39-c-recovery-r2-design/stop-review/fourth-fail/candidate-intake-disposition/evidence/current-run-phases.json",
+      "bytes": 68029,
+      "sha256": "905e05e74ad113d380b7e5fa61012578f0a7ba4171227b0dd2e9284d3002430b",
+      "gitBlob": "6994640a42ffbebc0b2ac93edae58666b7d1490f"
+    },
+    "authorRunExtract": {
+      "revision": "b1df25738fe55ce62d8fdd527cf7b4f33c093c1a",
+      "path": "docs/architecture/fe39-c-recovery-r2-design/stop-review/fourth-fail/candidate-intake-disposition/evidence/inputs/author-run-extract.json",
+      "bytes": 119217,
+      "sha256": "c9b6f0a9abc4e41f7cf7d845c1c11faa01961bafdca3abf6e3263022ba082b62",
+      "gitBlob": "abe1c7843a3c6b98d26321f65feea0035258c08b"
+    },
+    "runMap": {
+      "revision": "6ffed7e8b54beead16e0441b2bff536a7c4e4303",
+      "path": "docs/delivery/fe39-c/stop-reentry/implementation/intake-completion/run-map.json",
+      "bytes": 2035,
+      "sha256": "5575eee9008bd05a8f785dab9455d8a84262f71c8d9172974dabd7d7c4d74c18",
+      "gitBlob": "98e81b5aecde2842c7583c9dd5c88d33aa40438d"
+    },
+    "staticVerification": {
+      "revision": "6ffed7e8b54beead16e0441b2bff536a7c4e4303",
+      "path": "docs/delivery/fe39-c/stop-reentry/implementation/intake-completion/static-verification.json",
+      "bytes": 2263,
+      "sha256": "a7b807336761cc566033563705ea9deae7cf08792a114fe1baebec5650f55836",
+      "gitBlob": "57e499241c559a08534d233bce4600f26d65b0c0"
+    },
+    "r1Corrections": {
+      "revision": "6ffed7e8b54beead16e0441b2bff536a7c4e4303",
+      "path": "docs/delivery/fe39-c/stop-reentry/implementation/corrections.md",
+      "bytes": 2319,
+      "sha256": "218094029a50fe0484da7149e8a1d152195cb083c4d200d6df2668ad35efc1cf",
+      "gitBlob": "9d663c7ae1ac3562ac040b9ab49ffe972f77df54"
+    },
+    "f4Corrections": {
+      "revision": "6ffed7e8b54beead16e0441b2bff536a7c4e4303",
+      "path": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/corrections.md",
+      "bytes": 2090,
+      "sha256": "ea13d49f71424c1a3bfea2675974af45773dc81114b46c6cdb305b1c191702f3",
+      "gitBlob": "6da57e6ec1bdb5349b2cd42e8dbed0e2da7f8073"
+    }
+  },
+  "copiedSourceArtifacts": [
+    {
+      "revision": "b1df25738fe55ce62d8fdd527cf7b4f33c093c1a",
+      "path": "docs/architecture/fe39-c-recovery-r2-design/stop-review/fourth-fail/candidate-intake-disposition/evidence-remedy.md",
+      "bytes": 10439,
+      "sha256": "ed40aeabc2b53e63de41f12715f0df09025a6039cbc7cb98d6d814170a52706c",
+      "gitBlob": "6a86645bb5a93d3b42d4bb24e9a815ab9037d634",
+      "copiedTo": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i2/source/evidence-remedy.md"
+    }
+  ],
+  "items": [
+    {
+      "id": "E1",
+      "original": {
+        "artifact": "runMap",
+        "pointer": "/intakeCompletionRun/id",
+        "wrongValue": "01a256b5-08e5-7641-b7be-91f9860dbd64"
+      },
+      "correctedFacts": {
+        "wrongRunRole": "Leader seal run, 2026-12-08T17:30:35Z–17:40:09Z",
+        "authorRunId": "01a256bb-82bc-737e-914e-990e3a7da09c",
+        "authorRunWindowUtc": [
+          "2026-12-08T17:37:40Z",
+          "2026-12-08T17:46:33Z"
+        ],
+        "authorRunTerminal": "completed/error=null",
+        "preservedValidSelfTestRunId": "01a2569f-4b7b-7ee3-900e-4eecc04192d4",
+        "additionalCorrectionTypo": {
+          "artifact": "f4Corrections",
+          "lineNumbers": [
+            7
+          ],
+          "value": "01a256b5-64c8-7dd0-9ead-972efb20333",
+          "classification": "separate newly introduced typo; not the historical original UUID"
+        }
+      },
+      "authenticatedSources": [
+        "disposition"
+      ],
+      "newCorrectionFileOnly": true
+    },
+    {
+      "id": "E2",
+      "original": {
+        "artifact": "staticVerification",
+        "pointer": "/sourceForPlatformFacts"
+      },
+      "correctedFacts": {
+        "authorRunId": "01a256bb-82bc-737e-914e-990e3a7da09c",
+        "author": "professional Web frontend developer",
+        "intakeTriggerCommentId": "01a2568d-701f-7922-8154-9d270aa496da",
+        "messageSequences": [
+          49,
+          50,
+          55,
+          56
+        ],
+        "verified": "36/36 paths and mismatch=0; 33fd parent tree valid",
+        "unknown": [
+          "numericChildExit",
+          "explicitChildCwd",
+          "CPU/RSS/resource telemetry"
+        ]
+      },
+      "authenticatedSources": [
+        "reviewStaticMessages",
+        "reviewSealIntake",
+        "disposition"
+      ],
+      "newCorrectionFileOnly": true
+    },
+    {
+      "id": "E3",
+      "original": {
+        "artifact": "r1Corrections",
+        "locator": "R1 run 01a255cd-8a28-79ed-a244-2d513d1beb0c, seq 128–129"
+      },
+      "correctedFacts": {
+        "role": "original author run, not a Reviewer run",
+        "observations": "8 FAIL + 3 contract PASS",
+        "scope": "historic R1 evidence; not this intake or a Reviewer rerun"
+      },
+      "authenticatedSources": [
+        "disposition"
+      ],
+      "newCorrectionFileOnly": true
+    },
+    {
+      "id": "E4",
+      "original": {
+        "artifact": "aAuthorExtractGzip",
+        "runId": "01a25634-14aa-71fc-bfdc-220b53c1c2dd",
+        "sequences": [
+          124,
+          128
+        ]
+      },
+      "correctedFacts": {
+        "sessionRuntime": "4 status-snapshot assertion failures",
+        "stage9Cache": "4 harness errors (missing export / is not a function)",
+        "v2SessionRecovery": "1 recovery failure",
+        "visibleTotal": "different categories retained as session=4/cache=4/v2=1; do not call all nine valid product/cache RED",
+        "sourceBoundary": "output_truncated=true; missing detail cannot be reconstructed or merged with later D1–D4 evidence"
+      },
+      "authenticatedSources": [
+        "aAuthorExtractGzip",
+        "disposition"
+      ],
+      "newCorrectionFileOnly": true
+    },
+    {
+      "id": "E5",
+      "original": {
+        "artifact": "aAuthorExtractGzip",
+        "runId": "01a25634-14aa-71fc-bfdc-220b53c1c2dd",
+        "sequences": [
+          186,
+          188
+        ]
+      },
+      "correctedFacts": {
+        "seq186": "4 files / 62 PASS, author evidence",
+        "seq188": "46 files / 330 PASS, author evidence",
+        "numericExit": "unknown where the original message did not expose it; do not substitute this run's 345/338 counts or Reviewer output"
+      },
+      "authenticatedSources": [
+        "aAuthorExtractGzip",
+        "disposition"
+      ],
+      "newCorrectionFileOnly": true
+    },
+    {
+      "id": "E6",
+      "original": {
+        "artifact": "aAuthorExtractGzip",
+        "runId": "01a25634-14aa-71fc-bfdc-220b53c1c2dd",
+        "sequences": [
+          190,
+          201,
+          203,
+          205
+        ]
+      },
+      "correctedFacts": {
+        "sequenceMeaning": {
+          "190": "typecheck",
+          "201": "corrected lint result",
+          "203": "build result",
+          "205": "boundary result; 47 files"
+        },
+        "limits": [
+          "message timestamps do not establish child start/end",
+          "numeric child exits and resource telemetry remain unknown when not exposed",
+          "file list is not a production chunk.modules graph"
+        ]
+      },
+      "authenticatedSources": [
+        "aAuthorExtractGzip",
+        "disposition"
+      ],
+      "newCorrectionFileOnly": true
+    }
+  ],
+  "interpretation": "These are author-authored appended corrections. They do not alter original files, erase historical process defects, or claim missing telemetry was recovered."
+}

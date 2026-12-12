@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "testedSource": {
+    "branch": "agent/web/joyho-114",
+    "base": "40b20fc9fe1424541a41dc18b9597a98be45aa95",
+    "parent": "40b20fc9fe1424541a41dc18b9597a98be45aa95",
+    "final": "43f803be840bc6fc775285c1421a63b6cdfa1ea4",
+    "tree": "91de5619b61d74c32ca0b74c5c252f1c810316ce"
+  },
+  "fileManifestScope": "All remediation package files except this index",
+  "files": [
+    {
+      "path": "command-ledger.json",
+      "bytes": 4240,
+      "sha256": "a934fb25c993ad3a3d1e52853964d12eb5e1348f3a2429e6ec0f044442e91f1d"
+    },
+    {
+      "path": "evidence/lint-after-fix.log.gz",
+      "bytes": 74,
+      "sha256": "d947448eff38c6ca037f5e6e1a60c20216ccd0d6e6776dbb5a94115d78be51f5"
+    },
+    {
+      "path": "evidence/lint-after-fix.meta.txt",
+      "bytes": 254,
+      "sha256": "61eb10647a49750ae696d6b367570749a1cb847d47ee7b46c897b5bac373046d"
+    },
+    {
+      "path": "evidence/lint-after-fix.time.txt",
+      "bytes": 771,
+      "sha256": "f65d219924b9dbcb5844eeb8dc1af31dcb0c7ba43065a9a1e773cc7462ec393d"
+    },
+    {
+      "path": "evidence/lint-before-fix.log.gz",
+      "bytes": 265,
+      "sha256": "4abf154ab855cc458ef015b18070a770465a2103795cc3d57005d097355f1255"
+    },
+    {
+      "path": "evidence/lint-before-fix.meta.txt",
+      "bytes": 254,
+      "sha256": "68d330eaff4a41d3ae9e875c5d3bc467a881681eed2dd2e785d605ff457c01c2"
+    },
+    {
+      "path": "evidence/lint-before-fix.time.txt",
+      "bytes": 812,
+      "sha256": "e8517d06f77b7c41eaa87839007104ca77bea6284cd7384aa5976cca318e61b9"
+    },
+    {
+      "path": "evidence/root-npm-ci.log.gz",
+      "bytes": 249,
+      "sha256": "61edc43005c12596cfb6708129efa5066b53108116bd91133b3786723a8c7a16"
+    },
+    {
+      "path": "evidence/root-npm-ci.meta.txt",
+      "bytes": 268,
+      "sha256": "a9dcb6d5128f4f707e4231809028ae34a7797e7a2fba74056ce691497b2e93a8"
+    },
+    {
+      "path": "evidence/root-npm-ci.time.txt",
+      "bytes": 790,
+      "sha256": "7d9c746efe71fc07c68511f0a7a3c7ad905ca507c7a6483a3fad4704775d8bbe"
+    },
+    {
+      "path": "evidence/typecheck.log.gz",
+      "bytes": 73,
+      "sha256": "68301e058a601ce4dbdbfc4abd4d4ca5738c118a1b87c40ccdaac3e0be5e684e"
+    },
+    {
+      "path": "evidence/typecheck.meta.txt",
+      "bytes": 298,
+      "sha256": "f8559093e6ac4873b92fc19ae0961ed8aa029de6c5dd2c20b5962c98889d9ca8"
+    },
+    {
+      "path": "evidence/typecheck.time.txt",
+      "bytes": 781,
+      "sha256": "6613c244d28afd0c272b15a3b8a4a87ce87009cd8a2fb3ceb19c0b8165f8d90b"
+    },
+    {
+      "path": "evidence/web-full.log.gz",
+      "bytes": 305,
+      "sha256": "f742e4bd051d0b04d07373f437a5f2cf449d9a03859736a4564ccede34a25965"
+    },
+    {
+      "path": "evidence/web-full.meta.txt",
+      "bytes": 290,
+      "sha256": "05dbf3e7fe6419cd933c1128844a8629ebfa966bf726809e5e4a3c358a72244b"
+    },
+    {
+      "path": "evidence/web-full.time.txt",
+      "bytes": 814,
+      "sha256": "65361877d780c51fe20e4a77ace13f0263ed8cc845737d186af6bc014f8734fb"
+    },
+    {
+      "path": "evidence/web-npm-ci.log.gz",
+      "bytes": 353,
+      "sha256": "e76d95d7c2328cf0b8420b973f83e3a6f7dc83119c81dda517bfdaa19448d001"
+    },
+    {
+      "path": "evidence/web-npm-ci.meta.txt",
+      "bytes": 286,
+      "sha256": "8fecaf423aeb8f5f4c345450e755e84e96ba1f6176f12061a65477a4d4962de4"
+    },
+    {
+      "path": "evidence/web-npm-ci.time.txt",
+      "bytes": 807,
+      "sha256": "016fe34cace18c80d0272fc3eb404de92ccaa2d9a2feacc72a5e54a5a0d572c8"
+    },
+    {
+      "path": "report.md",
+      "bytes": 1873,
+      "sha256": "b5d9cee9e1edb4842fd7d40150302422283cf96c08a2984d01f2d884bee905d2"
+    }
+  ]
+}

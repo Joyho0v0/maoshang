@@ -1,0 +1,37 @@
+
+> @autoflow/web@0.1.0 typecheck
+> vue-tsc --noEmit
+
+src/core/stage9-review-adapter.test.ts(171,19): error TS18048: 'succeeded' is possibly 'undefined'.
+src/core/stage9-review-adapter.test.ts(266,9): error TS2375: Type '{ init: RequestInit | undefined; url: string; }' is not assignable to type '{ readonly init?: RequestInit; readonly url: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+  Types of property 'init' are incompatible.
+    Type 'RequestInit | undefined' is not assignable to type 'RequestInit'.
+      Type 'undefined' is not assignable to type 'RequestInit'.
+src/core/stage9-review-adapter.test.ts(275,13): error TS18047: 'signal' is possibly 'null'.
+src/core/stage9-review-adapter.test.ts(276,17): error TS18047: 'signal' is possibly 'null'.
+src/core/stage9-review-adapter.test.ts(389,35): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+Command exited with non-zero status 2
+	Command being timed: "taskset -c 0,1 python3 /media/dongli911/Software2/ZhuYunhao/ops/maoshang-flow/execution_lease.py run --key maoshang/fe/joyho-114/9055b3cc-fib/validation --owner 01a267d0-c11b-74be-b0dd-84edb6fafe09 --expected-generation 9 -- npm --prefix apps/web run typecheck"
+	User time (seconds): 30.88
+	System time (seconds): 1.24
+	Percent of CPU this job got: 138%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:23.14
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3110984
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1
+	Minor (reclaiming a frame) page faults: 833342
+	Voluntary context switches: 11665
+	Involuntary context switches: 5301
+	Swaps: 0
+	File system inputs: 208
+	File system outputs: 104
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 2

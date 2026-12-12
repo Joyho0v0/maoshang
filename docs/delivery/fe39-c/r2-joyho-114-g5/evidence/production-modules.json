@@ -1,0 +1,3055 @@
+{
+  "schemaVersion": "joyho-114-fib-production-modules-v1",
+  "chunks": [
+    {
+      "fileName": "assets/AuditEventsPage-0zkDgMVV.js",
+      "isEntry": false,
+      "imports": [
+        "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/AuditEventsPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/AuditEventsPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 18128,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/CursorPager.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 1099,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/CapabilityGate.vue_vue_type_script_setup_true_lang-CTKKL87U.js",
+      "isEntry": false,
+      "imports": [
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/capabilities.ts",
+          "renderedLength": 495,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/CapabilityGate.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 1795,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/CatalogFormPage-D8ZH4sga.js",
+      "isEntry": false,
+      "imports": [
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useMutation-E-S3SyWc.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CatalogFormPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CatalogFormPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 18197,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/CatalogPage-DrE4LtLy.js",
+      "isEntry": false,
+      "imports": [
+        "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+        "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CatalogPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CatalogPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 9900,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+      "isEntry": false,
+      "imports": [
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_",
+        "a",
+        "c"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/ConflictDialog.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 1785,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/Dialog.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 3316,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/focus-management.ts",
+          "renderedLength": 1346,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/contract-adapter-CtuBrrnG.js",
+      "isEntry": false,
+      "imports": [
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [
+        "assets/v2-runtime-adapter-D_9gJb_K.js",
+        "assets/v2-runtime-adapter-D_9gJb_K.js"
+      ],
+      "exports": [
+        "createGeneratedContractAdapter"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/contract-adapter.ts",
+          "renderedLength": 10182,
+          "removedExports": [
+            "createContractAdapter",
+            "createMockContractAdapter",
+            "createTransferExecutor"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/contract-document.ts",
+          "renderedLength": 44,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/stage9-contract.ts",
+          "renderedLength": 921,
+          "removedExports": [
+            "DELIVERY_OPERATION_IDS",
+            "DOCUMENT_OPERATION_IDS",
+            "STAGE9_CANDIDATE",
+            "STAGE9_OPERATION_IDS",
+            "STAGE9_READ_IDS",
+            "TASK_OPERATION_IDS",
+            "createStage9Request",
+            "encodeStage9Query",
+            "getStage9CommandStatusOperation",
+            "getStage9Operation",
+            "isStage9OperationId"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/web-v1-client.ts",
+          "renderedLength": 12230,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/packages/contracts/openapi/openapi.yaml?raw",
+          "renderedLength": 140179,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/contract-runtime-vendor-C1VOXTi9.js",
+      "isEntry": false,
+      "imports": [],
+      "dynamicImports": [],
+      "exports": [
+        "A",
+        "a",
+        "b",
+        "p"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv-formats/dist/formats.js",
+          "renderedLength": 12806,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv-formats/dist/formats.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv-formats/dist/index.js",
+          "renderedLength": 1714,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv-formats/dist/index.js?commonjs-es-import",
+          "renderedLength": 108,
+          "removedExports": [
+            "__moduleExports"
+          ]
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv-formats/dist/index.js?commonjs-module",
+          "renderedLength": 25,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv-formats/dist/limit.js",
+          "renderedLength": 3159,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv-formats/dist/limit.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/2020.js",
+          "renderedLength": 3174,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/2020.js?commonjs-es-import",
+          "renderedLength": 122,
+          "removedExports": [
+            "__moduleExports"
+          ]
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/2020.js?commonjs-module",
+          "renderedLength": 26,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/ajv.js",
+          "renderedLength": 3061,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/ajv.js?commonjs-es-import",
+          "renderedLength": 112,
+          "removedExports": [
+            "__moduleExports"
+          ]
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/ajv.js?commonjs-module",
+          "renderedLength": 24,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/codegen/code.js",
+          "renderedLength": 5110,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/codegen/code.js?commonjs-exports",
+          "renderedLength": 16,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/codegen/index.js",
+          "renderedLength": 24693,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/codegen/index.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/codegen/scope.js",
+          "renderedLength": 5610,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/codegen/scope.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/errors.js",
+          "renderedLength": 6167,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/errors.js?commonjs-exports",
+          "renderedLength": 16,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/index.js",
+          "renderedLength": 10430,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/index.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/names.js",
+          "renderedLength": 1557,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/names.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/ref_error.js",
+          "renderedLength": 668,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/ref_error.js?commonjs-exports",
+          "renderedLength": 19,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/resolve.js",
+          "renderedLength": 5252,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/resolve.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/rules.js",
+          "renderedLength": 1013,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/rules.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/util.js",
+          "renderedLength": 7258,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/util.js?commonjs-exports",
+          "renderedLength": 14,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/applicability.js",
+          "renderedLength": 1033,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/applicability.js?commonjs-exports",
+          "renderedLength": 23,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/boolSchema.js",
+          "renderedLength": 1727,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/boolSchema.js?commonjs-exports",
+          "renderedLength": 20,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/dataType.js",
+          "renderedLength": 8764,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/dataType.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/defaults.js",
+          "renderedLength": 1598,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/defaults.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/index.js",
+          "renderedLength": 21280,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/index.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/keyword.js",
+          "renderedLength": 5928,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/keyword.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/subschema.js",
+          "renderedLength": 4070,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/compile/validate/subschema.js?commonjs-exports",
+          "renderedLength": 19,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/core.js",
+          "renderedLength": 26564,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/core.js?commonjs-exports",
+          "renderedLength": 16,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/data.json",
+          "renderedLength": 569,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/data.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/index.js",
+          "renderedLength": 1041,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/index.js?commonjs-exports",
+          "renderedLength": 26,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json",
+          "renderedLength": 1429,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json",
+          "renderedLength": 664,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json",
+          "renderedLength": 1318,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json",
+          "renderedLength": 618,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json",
+          "renderedLength": 810,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json",
+          "renderedLength": 663,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json",
+          "renderedLength": 1898,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/schema.json",
+          "renderedLength": 2124,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/schema.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-draft-07.json",
+          "renderedLength": 2904,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/refs/json-schema-draft-07.json?commonjs-proxy",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/equal.js",
+          "renderedLength": 370,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/equal.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/ucs2length.js",
+          "renderedLength": 948,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/ucs2length.js?commonjs-exports",
+          "renderedLength": 20,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/uri.js",
+          "renderedLength": 288,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/uri.js?commonjs-exports",
+          "renderedLength": 13,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/validation_error.js",
+          "renderedLength": 500,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/runtime/validation_error.js?commonjs-exports",
+          "renderedLength": 26,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js",
+          "renderedLength": 2137,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js?commonjs-exports",
+          "renderedLength": 25,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js",
+          "renderedLength": 4598,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js?commonjs-exports",
+          "renderedLength": 30,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/allOf.js",
+          "renderedLength": 860,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/allOf.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/anyOf.js",
+          "renderedLength": 439,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/anyOf.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/contains.js",
+          "renderedLength": 3867,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/contains.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependencies.js",
+          "renderedLength": 3523,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependencies.js?commonjs-exports",
+          "renderedLength": 22,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js",
+          "renderedLength": 527,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js?commonjs-exports",
+          "renderedLength": 26,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/if.js",
+          "renderedLength": 2562,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/if.js?commonjs-exports",
+          "renderedLength": 13,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/index.js",
+          "renderedLength": 1849,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/index.js?commonjs-exports",
+          "renderedLength": 20,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/items.js",
+          "renderedLength": 2121,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/items.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/items2020.js",
+          "renderedLength": 1185,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/items2020.js?commonjs-exports",
+          "renderedLength": 19,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/not.js",
+          "renderedLength": 858,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/not.js?commonjs-exports",
+          "renderedLength": 13,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/oneOf.js",
+          "renderedLength": 2388,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/oneOf.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js",
+          "renderedLength": 3473,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js?commonjs-exports",
+          "renderedLength": 27,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js",
+          "renderedLength": 493,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js?commonjs-exports",
+          "renderedLength": 21,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/properties.js",
+          "renderedLength": 2340,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/properties.js?commonjs-exports",
+          "renderedLength": 22,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js",
+          "renderedLength": 1386,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js?commonjs-exports",
+          "renderedLength": 23,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/thenElse.js",
+          "renderedLength": 553,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/applicator/thenElse.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/code.js",
+          "renderedLength": 6344,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/code.js?commonjs-exports",
+          "renderedLength": 14,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/core/id.js",
+          "renderedLength": 331,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/core/id.js?commonjs-exports",
+          "renderedLength": 12,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/core/index.js",
+          "renderedLength": 464,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/core/index.js?commonjs-exports",
+          "renderedLength": 14,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/core/ref.js",
+          "renderedLength": 5408,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/core/ref.js?commonjs-exports",
+          "renderedLength": 13,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/discriminator/index.js",
+          "renderedLength": 5083,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/discriminator/index.js?commonjs-exports",
+          "renderedLength": 23,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/discriminator/types.js",
+          "renderedLength": 390,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/discriminator/types.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/draft2020.js",
+          "renderedLength": 968,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/draft2020.js?commonjs-exports",
+          "renderedLength": 19,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/draft7.js",
+          "renderedLength": 706,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/draft7.js?commonjs-exports",
+          "renderedLength": 16,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js",
+          "renderedLength": 1446,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js?commonjs-exports",
+          "renderedLength": 23,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js",
+          "renderedLength": 2158,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js?commonjs-exports",
+          "renderedLength": 20,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/index.js",
+          "renderedLength": 601,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/index.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js",
+          "renderedLength": 691,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js?commonjs-exports",
+          "renderedLength": 25,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js",
+          "renderedLength": 469,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js?commonjs-exports",
+          "renderedLength": 22,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/format/format.js",
+          "renderedLength": 4497,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/format/format.js?commonjs-exports",
+          "renderedLength": 16,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/format/index.js",
+          "renderedLength": 318,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/format/index.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/metadata.js",
+          "renderedLength": 544,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/metadata.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/next.js",
+          "renderedLength": 510,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/next.js?commonjs-exports",
+          "renderedLength": 14,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/index.js",
+          "renderedLength": 504,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/index.js?commonjs-exports",
+          "renderedLength": 21,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js",
+          "renderedLength": 1776,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js?commonjs-exports",
+          "renderedLength": 26,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js",
+          "renderedLength": 2854,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js?commonjs-exports",
+          "renderedLength": 31,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/const.js",
+          "renderedLength": 954,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/const.js?commonjs-exports",
+          "renderedLength": 16,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/dependentRequired.js",
+          "renderedLength": 572,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/dependentRequired.js?commonjs-exports",
+          "renderedLength": 27,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/enum.js",
+          "renderedLength": 2019,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/enum.js?commonjs-exports",
+          "renderedLength": 15,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/index.js",
+          "renderedLength": 1290,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/index.js?commonjs-exports",
+          "renderedLength": 20,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitContains.js",
+          "renderedLength": 639,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitContains.js?commonjs-exports",
+          "renderedLength": 23,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitItems.js",
+          "renderedLength": 984,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitItems.js?commonjs-exports",
+          "renderedLength": 20,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitLength.js",
+          "renderedLength": 1268,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitLength.js?commonjs-exports",
+          "renderedLength": 21,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitNumber.js",
+          "renderedLength": 1178,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitNumber.js?commonjs-exports",
+          "renderedLength": 21,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitProperties.js",
+          "renderedLength": 1063,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/limitProperties.js?commonjs-exports",
+          "renderedLength": 25,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/multipleOf.js",
+          "renderedLength": 1157,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/multipleOf.js?commonjs-exports",
+          "renderedLength": 20,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/pattern.js",
+          "renderedLength": 1450,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/pattern.js?commonjs-exports",
+          "renderedLength": 17,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/required.js",
+          "renderedLength": 3368,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/required.js?commonjs-exports",
+          "renderedLength": 18,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js",
+          "renderedLength": 3201,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js?commonjs-exports",
+          "renderedLength": 21,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/fast-deep-equal/index.js",
+          "renderedLength": 1385,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/fast-uri/index.js",
+          "renderedLength": 26818,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/fast-uri/index.js?commonjs-module",
+          "renderedLength": 28,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/fast-uri/lib/schemes.js",
+          "renderedLength": 7776,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/fast-uri/lib/utils.js",
+          "renderedLength": 23509,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/json-schema-traverse/index.js",
+          "renderedLength": 2726,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/json-schema-traverse/index.js?commonjs-module",
+          "renderedLength": 39,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/compose-collection.js",
+          "renderedLength": 3095,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/compose-doc.js",
+          "renderedLength": 1317,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/compose-node.js",
+          "renderedLength": 3753,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/compose-scalar.js",
+          "renderedLength": 3071,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/composer.js",
+          "renderedLength": 8147,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/resolve-block-map.js",
+          "renderedLength": 4566,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/resolve-block-scalar.js",
+          "renderedLength": 7368,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/resolve-block-seq.js",
+          "renderedLength": 1548,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/resolve-end.js",
+          "renderedLength": 1214,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/resolve-flow-collection.js",
+          "renderedLength": 8343,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/resolve-flow-scalar.js",
+          "renderedLength": 7230,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/resolve-props.js",
+          "renderedLength": 5525,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/util-contains-newline.js",
+          "renderedLength": 1021,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/util-empty-scalar-position.js",
+          "renderedLength": 782,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/util-flow-indent-check.js",
+          "renderedLength": 401,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/compose/util-map-includes.js",
+          "renderedLength": 352,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/doc/anchors.js",
+          "renderedLength": 2100,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/doc/applyReviver.js",
+          "renderedLength": 1896,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/doc/createNode.js",
+          "renderedLength": 2870,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/doc/directives.js",
+          "renderedLength": 6078,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/doc/Document.js",
+          "renderedLength": 12256,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/errors.js",
+          "renderedLength": 1949,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/index.js",
+          "renderedLength": 0,
+          "removedExports": [
+            "CST"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/log.js",
+          "renderedLength": 128,
+          "removedExports": [
+            "debug"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/addPairToJSMap.js",
+          "renderedLength": 2008,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/Alias.js",
+          "renderedLength": 3736,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/Collection.js",
+          "renderedLength": 4856,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/identity.js",
+          "renderedLength": 1373,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/Node.js",
+          "renderedLength": 1171,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/Pair.js",
+          "renderedLength": 867,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/Scalar.js",
+          "renderedLength": 553,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/toJS.js",
+          "renderedLength": 1203,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/YAMLMap.js",
+          "renderedLength": 4603,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/nodes/YAMLSeq.js",
+          "renderedLength": 3252,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/parse/cst-scalar.js",
+          "renderedLength": 0,
+          "removedExports": [
+            "createScalarToken",
+            "resolveAsScalar",
+            "setScalarValue"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/parse/cst-stringify.js",
+          "renderedLength": 0,
+          "removedExports": [
+            "stringify"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/parse/cst-visit.js",
+          "renderedLength": 0,
+          "removedExports": [
+            "visit"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/parse/cst.js",
+          "renderedLength": 1804,
+          "removedExports": [
+            "isCollection",
+            "isScalar",
+            "prettyToken"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/parse/lexer.js",
+          "renderedLength": 24057,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/parse/line-counter.js",
+          "renderedLength": 1393,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/parse/parser.js",
+          "renderedLength": 35297,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/public-api.js",
+          "renderedLength": 1611,
+          "removedExports": [
+            "parseAllDocuments",
+            "stringify"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/common/map.js",
+          "renderedLength": 321,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/common/null.js",
+          "renderedLength": 363,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/common/seq.js",
+          "renderedLength": 322,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/common/string.js",
+          "renderedLength": 329,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/core/bool.js",
+          "renderedLength": 536,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/core/float.js",
+          "renderedLength": 1246,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/core/int.js",
+          "renderedLength": 1249,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/core/schema.js",
+          "renderedLength": 160,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/json/schema.js",
+          "renderedLength": 1725,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/Schema.js",
+          "renderedLength": 1243,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/tags.js",
+          "renderedLength": 2208,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/binary.js",
+          "renderedLength": 2175,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/bool.js",
+          "renderedLength": 706,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/float.js",
+          "renderedLength": 1356,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/int.js",
+          "renderedLength": 2019,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/merge.js",
+          "renderedLength": 2351,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/omap.js",
+          "renderedLength": 2183,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/pairs.js",
+          "renderedLength": 2485,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/schema.js",
+          "renderedLength": 268,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/set.js",
+          "renderedLength": 2819,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/timestamp.js",
+          "renderedLength": 3583,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/foldFlowLines.js",
+          "renderedLength": 4730,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/stringify.js",
+          "renderedLength": 4098,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/stringifyCollection.js",
+          "renderedLength": 5350,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/stringifyComment.js",
+          "renderedLength": 665,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/stringifyDocument.js",
+          "renderedLength": 2767,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/stringifyNumber.js",
+          "renderedLength": 748,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/stringifyPair.js",
+          "renderedLength": 5021,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/stringify/stringifyString.js",
+          "renderedLength": 13000,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/dist/visit.js",
+          "renderedLength": 5248,
+          "removedExports": [
+            "visitAsync"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/yaml/browser/index.js",
+          "renderedLength": 0,
+          "removedExports": [
+            "default"
+          ]
+        },
+        {
+          "id": "\u0000commonjsHelpers.js",
+          "renderedLength": 140,
+          "removedExports": [
+            "commonjsGlobal",
+            "getAugmentedNamespace",
+            "getDefaultExportFromNamespaceIfNotNamed",
+            "getDefaultExportFromNamespaceIfPresent"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "assets/CustomerDetailPage-LENYl8sX.js",
+      "isEntry": false,
+      "imports": [
+        "assets/CapabilityGate.vue_vue_type_script_setup_true_lang-CTKKL87U.js",
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useMutation-E-S3SyWc.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CustomerDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CustomerDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 17152,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/CustomerFormPage-ChKUF2CA.js",
+      "isEntry": false,
+      "imports": [
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useMutation-E-S3SyWc.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CustomerFormPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CustomerFormPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 9107,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/CustomersPage-CtFiOtr8.js",
+      "isEntry": false,
+      "imports": [
+        "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CustomersPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/CustomersPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 7819,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+      "isEntry": false,
+      "imports": [
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/DataTable.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 3631,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/domain-page-helpers-DauYfM8U.js",
+      "isEntry": false,
+      "imports": [
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "l",
+        "p",
+        "q",
+        "r",
+        "u"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/url-state.ts",
+          "renderedLength": 4373,
+          "removedExports": [
+            "isAllowedUrlStateKey",
+            "parseUrlState"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/domain-page-helpers.ts",
+          "renderedLength": 3726,
+          "removedExports": [
+            "isPendingMutation",
+            "problemTitle",
+            "readName",
+            "resolveMutation"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "assets/EmptyPage-Dqgc6Mjc.js",
+      "isEntry": false,
+      "imports": [
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/EmptyPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/EmptyPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 446,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/ErrorPage-BtfFghB1.js",
+      "isEntry": false,
+      "imports": [
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/ErrorPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/ErrorPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 1483,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/form-error-DGQOj9oy.js",
+      "isEntry": false,
+      "imports": [],
+      "dynamicImports": [],
+      "exports": [
+        "f"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/form-error.ts",
+          "renderedLength": 58,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/formatters-D2XKnu9k.js",
+      "isEntry": false,
+      "imports": [],
+      "dynamicImports": [],
+      "exports": [
+        "a",
+        "b",
+        "c",
+        "f"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/formatters.ts",
+          "renderedLength": 1305,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+      "isEntry": false,
+      "imports": [
+        "assets/form-error-DGQOj9oy.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/FormErrorSummary.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 1511,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/index-DCFqmr8A.js",
+      "isEntry": true,
+      "imports": [
+        "assets/contract-runtime-vendor-C1VOXTi9.js"
+      ],
+      "dynamicImports": [
+        "assets/AuditEventsPage-0zkDgMVV.js",
+        "assets/CatalogFormPage-D8ZH4sga.js",
+        "assets/CatalogFormPage-D8ZH4sga.js",
+        "assets/CatalogFormPage-D8ZH4sga.js",
+        "assets/CatalogFormPage-D8ZH4sga.js",
+        "assets/CatalogPage-DrE4LtLy.js",
+        "assets/CustomerDetailPage-LENYl8sX.js",
+        "assets/CustomerFormPage-ChKUF2CA.js",
+        "assets/CustomerFormPage-ChKUF2CA.js",
+        "assets/CustomersPage-CtFiOtr8.js",
+        "assets/EmptyPage-Dqgc6Mjc.js",
+        "assets/ErrorPage-BtfFghB1.js",
+        "assets/InventoryObservationDetailPage-2mqbiUBb.js",
+        "assets/InventoryObservationFormPage-B4goscYJ.js",
+        "assets/InventoryOperationDetailPage-D5IuUZyK.js",
+        "assets/InventoryOperationFormPage-C2amkN0R.js",
+        "assets/InventoryOperationFormPage-C2amkN0R.js",
+        "assets/InventoryOperationFormPage-C2amkN0R.js",
+        "assets/InventoryPage-BbzG4KwZ.js",
+        "assets/InventoryReservationDetailPage-C6dlWYQh.js",
+        "assets/LoadingPage-Ds_n0bnr.js",
+        "assets/OrderDetailPage-CkRXZu5U.js",
+        "assets/OrderFormPage-XJoz85TW.js",
+        "assets/OrderFormPage-XJoz85TW.js",
+        "assets/OrdersPage-cvjnDyzj.js",
+        "assets/PaymentDetailPage-CjYVw9ej.js",
+        "assets/PaymentFormPage-CGDfWeEl.js",
+        "assets/PaymentsPage-CxGj6ovy.js",
+        "assets/ProductDetailPage-3Z_kKPk0.js",
+        "assets/SkuDetailPage-BgJ1eXEo.js",
+        "assets/WorkspacePage-CorAcgp4.js",
+        "assets/contract-adapter-CtuBrrnG.js",
+        "assets/inventory-api-production-BO_lta36.js"
+      ],
+      "exports": [
+        "$",
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G",
+        "H",
+        "I",
+        "J",
+        "K",
+        "L",
+        "M",
+        "N",
+        "O",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z",
+        "_",
+        "a",
+        "a0",
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6",
+        "a7",
+        "a8",
+        "a9",
+        "aa",
+        "ab",
+        "ac",
+        "ad",
+        "ae",
+        "af",
+        "ag",
+        "ah",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "k",
+        "l",
+        "m",
+        "n",
+        "o",
+        "p",
+        "q",
+        "r",
+        "s",
+        "t",
+        "u",
+        "v",
+        "w",
+        "x",
+        "y",
+        "z"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/index.html",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/environmentManager.js",
+          "renderedLength": 1159,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/focusManager.js",
+          "renderedLength": 3327,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/infiniteQueryBehavior.js",
+          "renderedLength": 3991,
+          "removedExports": [
+            "hasNextPage",
+            "hasPreviousPage"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/mutation.js",
+          "renderedLength": 9702,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/mutationCache.js",
+          "renderedLength": 7036,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/notifyManager.js",
+          "renderedLength": 3764,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/onlineManager.js",
+          "renderedLength": 2799,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/query.js",
+          "renderedLength": 18544,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/queryCache.js",
+          "renderedLength": 7089,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/queryClient.js",
+          "renderedLength": 29820,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/removable.js",
+          "renderedLength": 1411,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/retryer.js",
+          "renderedLength": 4737,
+          "removedExports": [
+            "isCancelledError"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/subscribable.js",
+          "renderedLength": 1759,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/timeoutManager.js",
+          "renderedLength": 4535,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/utils.js",
+          "renderedLength": 6203,
+          "removedExports": [
+            "keepPreviousData"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/mutationCache.js",
+          "renderedLength": 525,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/queryCache.js",
+          "renderedLength": 523,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/queryClient.js",
+          "renderedLength": 4174,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/utils.js",
+          "renderedLength": 3950,
+          "removedExports": [
+            "toValueDeep"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/vueQueryPlugin.js",
+          "renderedLength": 1120,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@vue/shared/dist/shared.esm-bundler.js",
+          "renderedLength": 9178,
+          "removedExports": [
+            "PatchFlagNames",
+            "PatchFlags",
+            "ShapeFlags",
+            "SlotFlags",
+            "cssVarNameEscapeSymbolsRE",
+            "escapeHtml",
+            "escapeHtmlComment",
+            "genCacheKey",
+            "genPropsAccessExp",
+            "generateCodeFrame",
+            "getEscapedCssVarName",
+            "isBooleanAttr",
+            "isBuiltInDirective",
+            "isGloballyAllowed",
+            "isGloballyWhitelisted",
+            "isHTMLTag",
+            "isKnownHtmlAttr",
+            "isKnownMathMLAttr",
+            "isKnownSvgAttr",
+            "isMathMLTag",
+            "isRegExp",
+            "isRenderableAttrValue",
+            "isSSRSafeAttrName",
+            "isSVGTag",
+            "isVoidTag",
+            "normalizeCssVarValue",
+            "normalizeProps",
+            "propsToAttrMap",
+            "slotFlagsText",
+            "stringifyStyle",
+            "toNumber"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/pinia/dist/pinia.mjs",
+          "renderedLength": 10027,
+          "removedExports": [
+            "acceptHMRUpdate",
+            "disposePinia",
+            "getActivePinia",
+            "mapActions",
+            "mapGetters",
+            "mapState",
+            "mapStores",
+            "mapWritableState",
+            "setMapStoreSuffix",
+            "skipHydrate",
+            "storeToRefs"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vue-router/dist/devtools-EWN81iOl.mjs",
+          "renderedLength": 15255,
+          "removedExports": [
+            "A",
+            "K",
+            "N",
+            "Y",
+            "a",
+            "o",
+            "s",
+            "t",
+            "v"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vue-router/dist/vue-router.mjs",
+          "renderedLength": 44542,
+          "removedExports": [
+            "NavigationFailureType",
+            "createMemoryHistory",
+            "createWebHashHistory",
+            "loadRouteLocation",
+            "onBeforeRouteLeave",
+            "onBeforeRouteUpdate"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vue/node_modules/@vue/reactivity/dist/reactivity.esm-bundler.js",
+          "renderedLength": 46150,
+          "removedExports": [
+            "EffectFlags",
+            "ReactiveFlags",
+            "TrackOpTypes",
+            "TriggerOpTypes",
+            "WatchErrorCodes",
+            "customRef",
+            "effect",
+            "enableTracking",
+            "getCurrentWatcher",
+            "onEffectCleanup",
+            "stop",
+            "toRef",
+            "toValue",
+            "triggerRef"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vue/node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js",
+          "renderedLength": 128023,
+          "removedExports": [
+            "BaseTransition",
+            "BaseTransitionPropsValidators",
+            "DeprecationTypes",
+            "ErrorCodes",
+            "ErrorTypeStrings",
+            "KeepAlive",
+            "Suspense",
+            "Teleport",
+            "assertNumber",
+            "compatUtils",
+            "createHydrationRenderer",
+            "createPropsRestProxy",
+            "createSlots",
+            "defineAsyncComponent",
+            "defineEmits",
+            "defineExpose",
+            "defineModel",
+            "defineOptions",
+            "defineProps",
+            "defineSlots",
+            "devtools",
+            "getTransitionRawChildren",
+            "hydrateOnIdle",
+            "hydrateOnInteraction",
+            "hydrateOnMediaQuery",
+            "hydrateOnVisible",
+            "initCustomFormatter",
+            "isMemoSame",
+            "isRuntimeOnly",
+            "mergeDefaults",
+            "mergeModels",
+            "popScopeId",
+            "pushScopeId",
+            "registerRuntimeCompiler",
+            "resolveComponent",
+            "resolveDirective",
+            "resolveFilter",
+            "resolveTransitionHooks",
+            "setDevtoolsHook",
+            "ssrUtils",
+            "toHandlers",
+            "transformVNodeArgs",
+            "useAttrs",
+            "useId",
+            "useModel",
+            "useSlots",
+            "useTemplateRef",
+            "useTransitionState",
+            "warn",
+            "watchEffect",
+            "watchPostEffect",
+            "watchSyncEffect",
+            "withAsyncContext",
+            "withDefaults",
+            "withMemo",
+            "withScopeId"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vue/node_modules/@vue/runtime-dom/dist/runtime-dom.esm-bundler.js",
+          "renderedLength": 24201,
+          "removedExports": [
+            "Transition",
+            "TransitionGroup",
+            "VueElement",
+            "createSSRApp",
+            "defineCustomElement",
+            "defineSSRCustomElement",
+            "hydrate",
+            "initDirectivesForSSR",
+            "render",
+            "useCssModule",
+            "useCssVars",
+            "useHost",
+            "useShadowRoot",
+            "vModelDynamic",
+            "vModelRadio",
+            "vShow"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/App.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 295,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/app-startup.ts",
+          "renderedLength": 264,
+          "removedExports": [
+            "bootstrapSessionBeforeRouter"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/audit-api.ts",
+          "renderedLength": 3244,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/domain-api.ts",
+          "renderedLength": 8393,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/inventory-api.ts",
+          "renderedLength": 2931,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/lazy-adapter.ts",
+          "renderedLength": 1057,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/security.ts",
+          "renderedLength": 1841,
+          "removedExports": [
+            "createSignedTransferClient",
+            "createSignedTransferRequest"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/session-runtime.ts",
+          "renderedLength": 35224,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/session-store.ts",
+          "renderedLength": 207,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/v2-authoritative-descriptors.ts",
+          "renderedLength": 4717,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/web-contract-runtime.ts",
+          "renderedLength": 17352,
+          "removedExports": [
+            "TransferExecutor"
+          ]
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/main.ts",
+          "renderedLength": 1223,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/router.ts",
+          "renderedLength": 9661,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/styles.css",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/AppShell.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 6891,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/GlobalErrorBoundary.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 1121,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000vite/modulepreload-polyfill.js",
+          "renderedLength": 1280,
+          "removedExports": []
+        },
+        {
+          "id": "\u0000vite/preload-helper.js",
+          "renderedLength": 2206,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/inventory-api-production-BO_lta36.js",
+      "isEntry": false,
+      "imports": [
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/web-v2-client-BpfEECtN.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "createProductionInventoryApi"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/inventory-api-production.ts",
+          "renderedLength": 4771,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/v2-contract.ts",
+          "renderedLength": 3326,
+          "removedExports": [
+            "INVENTORY_RECEIVABLE_OPERATION_IDS"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "assets/InventoryObservationDetailPage-2mqbiUBb.js",
+      "isEntry": false,
+      "imports": [
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryObservationDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryObservationDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 3647,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/InventoryObservationFormPage-B4goscYJ.js",
+      "isEntry": false,
+      "imports": [
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryObservationFormPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryObservationFormPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 6423,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/InventoryOperationDetailPage-D5IuUZyK.js",
+      "isEntry": false,
+      "imports": [
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+        "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js",
+        "assets/v2-cache-BBfML-j6.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryOperationDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryOperationDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 9876,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/InventoryOperationFormPage-C2amkN0R.js",
+      "isEntry": false,
+      "imports": [
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryOperationFormPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryOperationFormPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 20815,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/InventoryPage-BbzG4KwZ.js",
+      "isEntry": false,
+      "imports": [
+        "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js",
+        "assets/v2-cache-BBfML-j6.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 27325,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/InventoryReservationDetailPage-C6dlWYQh.js",
+      "isEntry": false,
+      "imports": [
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+        "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js",
+        "assets/v2-cache-BBfML-j6.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryReservationDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/InventoryReservationDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 18973,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/LoadingPage-Ds_n0bnr.js",
+      "isEntry": false,
+      "imports": [
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/LoadingPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/LoadingPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 438,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+      "isEntry": false,
+      "imports": [
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/MoneyText.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 393,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/OrderDetailPage-CkRXZu5U.js",
+      "isEntry": false,
+      "imports": [
+        "assets/CapabilityGate.vue_vue_type_script_setup_true_lang-CTKKL87U.js",
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useMutation-E-S3SyWc.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/OrderDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/OrderDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 12260,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/OrderFormPage-XJoz85TW.js",
+      "isEntry": false,
+      "imports": [
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useMutation-E-S3SyWc.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/OrderFormPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/OrderFormPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 20042,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/OrdersPage-cvjnDyzj.js",
+      "isEntry": false,
+      "imports": [
+        "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+        "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/OrdersPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/OrdersPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 7736,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+      "isEntry": false,
+      "imports": [
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/PageState.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 2584,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/PaymentDetailPage-CjYVw9ej.js",
+      "isEntry": false,
+      "imports": [
+        "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js",
+        "assets/v2-cache-BBfML-j6.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/PaymentDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/PaymentDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 16104,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/PaymentFormPage-CGDfWeEl.js",
+      "isEntry": false,
+      "imports": [
+        "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/form-error-DGQOj9oy.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/PaymentFormPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/PaymentFormPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 7208,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/PaymentsPage-CxGj6ovy.js",
+      "isEntry": false,
+      "imports": [
+        "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+        "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js",
+        "assets/v2-cache-BBfML-j6.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/PaymentsPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/PaymentsPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 10357,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+      "isEntry": false,
+      "imports": [
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/ProblemSummary.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 1694,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/ProductDetailPage-3Z_kKPk0.js",
+      "isEntry": false,
+      "imports": [
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/ProductDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/ProductDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 4106,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+      "isEntry": false,
+      "imports": [
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "_"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/ui/QuantityText.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 394,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/SkuDetailPage-BgJ1eXEo.js",
+      "isEntry": false,
+      "imports": [
+        "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/domain-page-helpers-DauYfM8U.js",
+        "assets/formatters-D2XKnu9k.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/SkuDetailPage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/SkuDetailPage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 4570,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/useMutation-E-S3SyWc.js",
+      "isEntry": false,
+      "imports": [
+        "assets/index-DCFqmr8A.js",
+        "assets/useQuery-BA4aPPBD.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "u"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/mutationObserver.js",
+          "renderedLength": 6467,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/useMutation.js",
+          "renderedLength": 1208,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/useQuery-BA4aPPBD.js",
+      "isEntry": false,
+      "imports": [
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "a",
+        "u"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/query-core/build/modern/queryObserver.js",
+          "renderedLength": 21299,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/useBaseQuery.js",
+          "renderedLength": 2771,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/useQuery.js",
+          "renderedLength": 115,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/@tanstack/vue-query/build/modern/useQueryClient.js",
+          "renderedLength": 1168,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/v2-cache-BBfML-j6.js",
+      "isEntry": false,
+      "imports": [],
+      "dynamicImports": [],
+      "exports": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "i",
+        "o",
+        "p",
+        "r"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/v2-cache.ts",
+          "renderedLength": 2386,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/v2-runtime-adapter-D_9gJb_K.js",
+      "isEntry": false,
+      "imports": [
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/index-DCFqmr8A.js",
+        "assets/web-v2-client-BpfEECtN.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "requestV2"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/v2-runtime-adapter.ts",
+          "renderedLength": 3689,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/packages/contracts/openapi/v2/document.json",
+          "renderedLength": 1682034,
+          "removedExports": [
+            "info",
+            "openapi",
+            "paths",
+            "security",
+            "servers",
+            "tags"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "assets/web-v2-client-BpfEECtN.js",
+      "isEntry": false,
+      "imports": [],
+      "dynamicImports": [],
+      "exports": [
+        "W",
+        "o"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/core/web-v2-client.ts",
+          "renderedLength": 234,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/packages/contracts/openapi/v2/client.mjs",
+          "renderedLength": 307219,
+          "removedExports": []
+        }
+      ]
+    },
+    {
+      "fileName": "assets/WorkspacePage-CorAcgp4.js",
+      "isEntry": false,
+      "imports": [
+        "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "assets/index-DCFqmr8A.js"
+      ],
+      "dynamicImports": [],
+      "exports": [
+        "default"
+      ],
+      "modules": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/WorkspacePage.vue",
+          "renderedLength": 0,
+          "removedExports": []
+        },
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/src/pages/WorkspacePage.vue?vue&type=script&setup=true&lang.ts",
+          "renderedLength": 888,
+          "removedExports": []
+        }
+      ]
+    }
+  ],
+  "assets": [
+    "assets/index-CDml5RRG.css"
+  ]
+}

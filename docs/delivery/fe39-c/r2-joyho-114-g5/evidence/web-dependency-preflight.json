@@ -1,0 +1,29 @@
+{
+  "kind": "maoshang-dependency-preflight-v1",
+  "at": "2026-12-12T02:29:28.246470+00:00",
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree",
+  "ready": true,
+  "tools": {
+    "vitest": {
+      "version": "4.1.12",
+      "package": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vitest/package.json",
+      "executables": [
+        "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vitest/vitest.mjs"
+      ]
+    },
+    "vue-tsc": {
+      "version": "2.2.0",
+      "package": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vue-tsc/package.json",
+      "executables": [
+        "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/node_modules/vue-tsc/bin/vue-tsc.js"
+      ]
+    }
+  },
+  "errors": [],
+  "lock": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web/package-lock.json",
+  "lock_sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+  "expected_lock_sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+  "node": "v22.22.3",
+  "npm": "11.6.2",
+  "package_cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web"
+}

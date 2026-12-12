@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "fe39-c-stop-reentry-intake-completion-static-verification-v1",
+  "issue": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "observedAt": "2026-12-08T17:41:16Z",
+  "repository": {
+    "branch": "agent/web/joyho-114",
+    "requiredStartAncestor": "42d7d3496151c6e54a5b5e0a93a8d24093321c5d",
+    "startParent": "f4ff3e6a8b1fccc22829494b6c4c7dfe1fa98a74",
+    "startTree": "55b13ea67d5168191ca0f527109482ff33dc131b",
+    "candidateHead": "877c7939c1dad19e0f3623d964596f99d0205e49",
+    "candidateParent": "3aa9d9a129f88ca149b69acadc95da6defd36388",
+    "candidateTree": "9265becf7a29f92cc463fe8c559df20a512583d8",
+    "ancestorCheck": "PASS",
+    "worktreeRuntimeOnlyUntracked": [".multica/"]
+  },
+  "candidateDiffAudit": {
+    "baseToCandidatePathCount": 33,
+    "changedApplicationFiles": [
+      "apps/web/src/core/session-runtime.test.ts",
+      "apps/web/src/core/session-runtime.ts",
+      "apps/web/src/core/stage9-cache.test.ts",
+      "apps/web/src/core/stage9-cache.ts"
+    ],
+    "newEvidencePathCount": 29,
+    "pathsOutsideAuthorizedApplicationOrEvidenceRoots": [],
+    "protectedSurfaceDiff": [],
+    "oldDeliveryIndexExcludedFromThisAudit": false,
+    "auditCommand": "git diff --name-status 42d7d3496151c6e54a5b5e0a93a8d24093321c5d 877c7939c1dad19e0f3623d964596f99d0205e49"
+  },
+  "intakeScope": {
+    "onlyNewRoot": "docs/delivery/fe39-c/stop-reentry/implementation/intake-completion/",
+    "originalImplementationAndEvidenceBytePreservation": true,
+    "rerunWebOrEngineeringChecks": false,
+    "historicalMetadataBackfill": false,
+    "sharedRefWritten": false,
+    "resetOrRebase": false
+  },
+  "indexContract": {
+    "declaredPackageIsBaseToFinalDiffMinusThisIndex": true,
+    "bidirectionalPathSetCheck": "performed after content commit and before final index binding",
+    "indexSelfEntry": "excluded because a file cannot contain its own final blob/tree identity",
+    "finalCommitParentTree": "reported separately in the Leader handoff after the index binding commit"
+  },
+  "sourceForPlatformFacts": "The current-turn issue-runs query returned the completed author run 01a2569f-4b7b-7ee3-900e-4eecc04192d4 and the active intake run 01a256b5-08e5-7641-b7be-91f9860dbd64; no platform UUID is inferred from the capture label."
+}

@@ -1,0 +1,100 @@
+{
+  "label": "f4-red-focused-r2",
+  "scope": "fourth-fail-gate-1-red",
+  "actorRole": "frontend developer / self-test",
+  "runId": "joyho-114-fourth-fail-gate-1-red-50655e8-r2",
+  "sourceRevision": "50655e83b94d7afb81858006fd65232c6bb40666",
+  "sourceTree": "a67be58043fa604adfaac8e8ef43a459e3781289",
+  "argv": [
+    "npm",
+    "--prefix",
+    "apps/web",
+    "test",
+    "--",
+    "src/core/session-runtime.test.ts",
+    "--maxWorkers=1",
+    "--no-file-parallelism",
+    "-t",
+    "F4-D[1-6]",
+    "--reporter=default",
+    "--reporter=json",
+    "--outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/evidence/red/f4-red-focused-r2-results.json"
+  ],
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree",
+  "inputs": [
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "bytes": 6746,
+      "sha256": "a6842e28f12d0037eaf579d19cda09c121cf8c303946795c45c6cb6c975d3e89",
+      "repositoryPath": "docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "gitBlob": "b28d78f41883d34552d164822b153b37002c59da"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/apps/web/src/core/session-runtime.test.ts",
+      "bytes": 53273,
+      "sha256": "83f452f7b25889a311464885e2b92ab2fdb0e431fefae6d5a776dd8cfe903e00",
+      "repositoryPath": "apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "ae17a71fbc30b502fe9a60222f4a0d69990269d5"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/apps/web/src/core/session-runtime.ts",
+      "bytes": 38828,
+      "sha256": "b180a0a640b6b5483cc648ca66ad6e8fc710e133e49c903d12d8d997fdb983cd",
+      "repositoryPath": "apps/web/src/core/session-runtime.ts",
+      "gitBlob": "dd77fe7c6aa11cc161a5fac836dc4ad3329dd114"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/apps/web/src/core/stage9-cache.ts",
+      "bytes": 15200,
+      "sha256": "774e42868c9d68a04ba04feb7471413a4fa6103f1a5f98be6429d1baf4d35aa9",
+      "repositoryPath": "apps/web/src/core/stage9-cache.ts",
+      "gitBlob": "119bc4c3c67712b687455d24bae7b72a6e55bdbc"
+    }
+  ],
+  "utcStart": "2026-12-08T18:46:13.960957+00:00",
+  "collectorPython": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "requestedCpuAffinity": [
+    0,
+    1
+  ],
+  "env": {},
+  "rssLimitBytes": 4294967296,
+  "rssSamplePeriodSeconds": 0.05,
+  "resourceMethod": "process-group /proc samples; not a kernel hard limit; CPU time from child resource accounting",
+  "rawStream": "stdout and stderr combined in exact emitted bytes",
+  "state": "COMPLETE",
+  "utcEnd": "2026-12-08T18:46:14.887471+00:00",
+  "durationSeconds": 0.9263669640058652,
+  "childExitCode": 1,
+  "signal": null,
+  "observedCpuAffinity": [
+    0,
+    1
+  ],
+  "rssSamples": 18,
+  "peakGroupRssBytes": 400658432,
+  "cpuUserSeconds": 1.155875,
+  "cpuSystemSeconds": 0.109813,
+  "raw": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/evidence/red/f4-red-focused-r2.log",
+    "bytes": 10381,
+    "sha256": "375ae91ead34ca546b2f81edad49bd3ed8fe782a2695c8a19fc1a400ffa661f4"
+  },
+  "statistics": {
+    "files": 1,
+    "cases": 44,
+    "passed": 0,
+    "failed": 6,
+    "skippedOrPending": 38,
+    "todo": 0,
+    "otherStatuses": []
+  },
+  "statisticsFile": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/evidence/red/f4-red-focused-r2-results.json",
+    "bytes": 20207,
+    "sha256": "5bdd21fab1c9866e6c6faa3e797320d3247614536c76ff17c2068dd2df137783"
+  },
+  "statisticsReason": null,
+  "collectionErrors": [],
+  "wrapperExitCode": 1
+}

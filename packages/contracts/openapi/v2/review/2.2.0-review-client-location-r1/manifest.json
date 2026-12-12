@@ -1,0 +1,14 @@
+{
+  "status": "PENDING_INDEPENDENT_REVIEW",
+  "buildId": "69683097fa513d7fd394037db55a90f9d44bcb2f3df007c6c7cd3875a0e15a9e",
+  "sourceCommit": "9c41b0f6d279a3c0a4c2b0f47e7f4ebc91f706fb",
+  "sourcePath": "packages/contracts/openapi/v2/review/2.2.0-review/openapi.yaml",
+  "sourceYamlSha256": "1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3",
+  "generatorSha256": "2398e05412a58453eec552b224065299b2027dec72a098577ba18c688b492e3a",
+  "bindingSha256": "906f078a00cae930dbf6807273988911798a26e589946ca2938831dad4611819",
+  "lockSha256": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c",
+  "node": "v22.22.3",
+  "npm": "11.6.2",
+  "clientTsSha256": "7aa6567dfd5d6dc07cfd7ae4c811aaebf66cc9029ecec36df8290d7e5e9b346b",
+  "clientMjsSha256": "c423f9cd368850f3d80ef3cfd3d250b625b97dce411971df41f77235db236ee7"
+}
