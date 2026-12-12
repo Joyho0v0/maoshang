@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "joyho-114-qa-114-01-production-module-membership/v1",
+  "result": "PASS",
+  "moduleCount": 390,
+  "chunkCount": 44,
+  "assetCount": 1,
+  "observerReportSha256": "16d018536cb5be6a2b651a799f8fdeadd9308a1e848b17038649590694528f5f",
+  "forbiddenFamilies": [
+    {
+      "name": "Stage 9 review adapter",
+      "count": 0
+    },
+    {
+      "name": "Stage 9 fixture adapter",
+      "count": 0
+    },
+    {
+      "name": "signed derived review client",
+      "count": 0
+    },
+    {
+      "name": "legacy review candidate",
+      "count": 0
+    },
+    {
+      "name": "signed validation sidecar",
+      "count": 0
+    }
+  ],
+  "requiredModules": [
+    {
+      "suffix": "/core/web-v1-client.ts",
+      "present": true
+    },
+    {
+      "suffix": "/core/audit-api.ts",
+      "present": true
+    },
+    {
+      "suffix": "/core/domain-api.ts",
+      "present": true
+    },
+    {
+      "suffix": "/core/v2-runtime-adapter.ts",
+      "present": true
+    }
+  ],
+  "failures": []
+}
