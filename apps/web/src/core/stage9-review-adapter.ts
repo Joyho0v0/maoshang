@@ -1,5 +1,5 @@
 // @ts-expect-error The accepted emitted candidate client has no declaration file by design.
-import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/client.mjs';
+import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review-client-location-r1/client.mjs';
 // @ts-expect-error The accepted emitted candidate validator has no declaration file by design.
 import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs';
 import signedRuntimeDocument from '../../../../packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/runtime-document.json';

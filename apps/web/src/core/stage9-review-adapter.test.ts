@@ -838,8 +838,20 @@ describe('Stage 9 review adapter', () => {
     expect(versionGet).toMatchObject({
       method: 'GET', pathname: `/api/v2/documents/${FIXED_UUID}/versions/${FIXED_UUID}`,
     });
+    const mutationIndex = calls.findIndex((call) => call.method === 'POST');
+    const statusIndex = calls.findIndex((call) => call.method === 'GET' && call.pathname === '/api/v2/commands/status');
+    const versionIndex = calls.findIndex((call) => call.method === 'GET' && call.pathname === `/api/v2/documents/${FIXED_UUID}/versions/${FIXED_UUID}`);
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    expect(calls[mutationIndex]).toMatchObject({ idempotencyKey, etag: '"v1"' });
+    expect(JSON.parse(String(calls[mutationIndex]?.body))).toEqual(request.body);
+    expect(statusIndex).toBeGreaterThan(mutationIndex);
+    expect(versionIndex).toBeGreaterThan(statusIndex);
+    expect(calls[statusIndex]).toMatchObject({ idempotencyKey, operationId });
     expect(calls.filter((call) => call.pathname === '/api/v2/commands/status')).toHaveLength(1);
     expect(calls.some((call) => call.method === 'GET' && call.pathname === `/api/v2/documents/${FIXED_UUID}`)).toBe(false);
+    expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({
+      idempotencyKey, operationId, sessionEpoch: 1, status: 'succeeded', state: 'succeeded',
+    });
   });
 
   it.each(['forbidden', 'offline'] as const)('returns a DocumentVersion receipt after %s hydration', async (failure) => {
@@ -929,11 +941,225 @@ describe('Stage 9 review adapter', () => {
       const getCalls = calls.filter((call) => call.method === 'GET');
       expect(getCalls.map((call) => call.pathname).sort()).toEqual(['/api/v2/auth/csrf', '/api/v2/commands/status']);
       expect(getCalls.filter((call) => call.pathname === '/api/v2/commands/status')).toHaveLength(1);
+      const mutationIndex = calls.findIndex((call) => call.method === request.method.toUpperCase());
+      const statusIndex = calls.findIndex((call) => call.method === 'GET' && call.pathname === '/api/v2/commands/status');
+      expect(mutationIndex).toBeGreaterThan(-1);
+      expect(statusIndex).toBeGreaterThan(mutationIndex);
+      expect(calls[mutationIndex]).toMatchObject({
+        pathname: new URL(request.href, 'http://localhost').pathname,
+        idempotencyKey: request.idempotencyKey,
+        etag: request.etag ?? null,
+      });
+      if (request.body !== undefined) expect(JSON.parse(String(calls[mutationIndex]?.body))).toEqual(request.body);
+      expect(calls[statusIndex]).toMatchObject({ idempotencyKey: request.idempotencyKey, operationId });
       expect(calls.some((call) => call.method === 'GET' && /^\/api\/v2\/tasks\/[^/]+$/.test(call.pathname))).toBe(false);
       expect(calls.some((call) => call.method === 'GET' && call.pathname.includes('/comments/'))).toBe(false);
-      expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({ status: 'succeeded', state: 'succeeded' });
+      expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({
+        idempotencyKey: request.idempotencyKey, operationId, sessionEpoch: 1, status: 'succeeded', state: 'succeeded',
+      });
     },
   );
+
+  it('accepts a synchronous generated DocumentVersion 201 without a status read', async () => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const operationId = 'createDocumentVersionV2';
+    const idempotencyKey = 'qa11401-sync-document-version';
+    const request = mutationRequest(operationId, idempotencyKey);
+    const sourceVersion = fixtures.joyho40.positive.find((fixture) => fixture.id === 'document-response')?.value.currentVersion;
+    if (!isRecord(sourceVersion)) throw new Error('The signed DocumentVersion fixture is unavailable.');
+    const documentVersion = { ...sourceVersion, id: FIXED_UUID, documentId: FIXED_UUID };
+    const calls: ReturnType<typeof recordedRequest>[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      calls.push(call);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.method === 'POST' && call.pathname === new URL(request.href, 'http://localhost').pathname) {
+        return jsonResponse(documentVersion, 201, {
+          Location: `/api/v2/documents/${FIXED_UUID}/versions/${FIXED_UUID}`,
+          ETag: '"v2"',
+        });
+      }
+      throw new Error(`Unexpected ${call.method} ${call.pathname} in synchronous DocumentVersion 201.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+
+    const accepted = await runtime.executeCommand(request);
+    expect(accepted.status).toBe(201);
+    expect(accepted.data).toMatchObject({ id: FIXED_UUID, documentId: FIXED_UUID });
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'GET' && call.pathname === '/api/v2/commands/status')).toHaveLength(0);
+    expect(calls.filter((call) => call.method === 'GET').map((call) => call.pathname)).toEqual(['/api/v2/auth/csrf']);
+    expect(calls.find((call) => call.method === 'POST')).toMatchObject({
+      method: 'POST', pathname: new URL(request.href, 'http://localhost').pathname,
+      idempotencyKey, etag: '"v1"',
+    });
+    expect(JSON.parse(String(calls.find((call) => call.method === 'POST')?.body))).toEqual(request.body);
+    expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({
+      idempotencyKey, operationId, sessionEpoch: 1, status: 'succeeded', state: 'succeeded',
+    });
+  });
+
+  it('accepts a synchronous generated TaskComment 201 as the returned resource without a status read', async () => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const operationId = 'createTaskCommentV2';
+    const idempotencyKey = 'qa11401-sync-task-comment';
+    const request = mutationRequest(operationId, idempotencyKey);
+    const taskComment = {
+      ...(schemaSample({ $ref: '#/components/schemas/TaskCommentV2' }) as Record<string, unknown>),
+      id: FIXED_UUID,
+      taskId: FIXED_UUID,
+    };
+    const calls: ReturnType<typeof recordedRequest>[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      calls.push(call);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.method === 'POST' && call.pathname === new URL(request.href, 'http://localhost').pathname) {
+        return jsonResponse(taskComment, 201, {
+          Location: `/api/v2/tasks/${FIXED_UUID}/comments/${FIXED_UUID}`,
+          ETag: '"v2"',
+        });
+      }
+      throw new Error(`Unexpected ${call.method} ${call.pathname} in synchronous TaskComment 201.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+
+    const accepted = await runtime.executeCommand(request);
+    expect(accepted.status).toBe(201);
+    expect(accepted.data).toMatchObject({ id: FIXED_UUID, taskId: FIXED_UUID });
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'GET' && call.pathname === '/api/v2/commands/status')).toHaveLength(0);
+    expect(calls.filter((call) => call.method === 'GET').map((call) => call.pathname)).toEqual(['/api/v2/auth/csrf']);
+    expect(calls.find((call) => call.method === 'POST')).toMatchObject({
+      method: 'POST', pathname: new URL(request.href, 'http://localhost').pathname,
+      idempotencyKey, etag: '"v1"',
+    });
+    expect(JSON.parse(String(calls.find((call) => call.method === 'POST')?.body))).toEqual(request.body);
+    expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({
+      idempotencyKey, operationId, sessionEpoch: 1, status: 'succeeded', state: 'succeeded',
+    });
+  });
+
+  it('accepts a synchronous generated Delivery 200 without a status or resource read', async () => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const operationId = 'updateDeliveryV2';
+    const idempotencyKey = 'qa11401-sync-delivery-update';
+    const request = mutationRequest(operationId, idempotencyKey);
+    const delivery = {
+      ...(schemaSample({ $ref: '#/components/schemas/DeliveryV2' }) as Record<string, unknown>),
+      order: {
+        visibility: 'VISIBLE',
+        type: 'ORDER',
+        id: FIXED_UUID,
+        label: 'Synchronous test order',
+        href: `/api/v2/orders/${FIXED_UUID}`,
+      },
+    };
+    expect(runtimeValidator.validate('DeliveryV2', delivery), JSON.stringify(runtimeValidator.errors)).toBe(true);
+    const calls: ReturnType<typeof recordedRequest>[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      calls.push(call);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.method === request.method.toUpperCase() && call.pathname === new URL(request.href, 'http://localhost').pathname) {
+        return jsonResponse(delivery, 200, { ETag: '"v2"' });
+      }
+      throw new Error(`Unexpected ${call.method} ${call.pathname} in synchronous Delivery 200.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+
+    const accepted = await runtime.executeCommand(request);
+    expect(accepted.status).toBe(200);
+    expect(isRecord(accepted.data)).toBe(true);
+    expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'GET' && call.pathname === '/api/v2/commands/status')).toHaveLength(0);
+    expect(calls.filter((call) => call.method === 'GET').map((call) => call.pathname)).toEqual(['/api/v2/auth/csrf']);
+    expect(calls.find((call) => call.method === 'PATCH')).toMatchObject({
+      method: 'PATCH', pathname: new URL(request.href, 'http://localhost').pathname,
+      idempotencyKey, etag: '"v1"',
+    });
+    expect(JSON.parse(String(calls.find((call) => call.method === 'PATCH')?.body))).toEqual(request.body);
+    expect(runtime.pendingCommands.get(accepted.commandId ?? '')).toMatchObject({
+      idempotencyKey, operationId, sessionEpoch: 1, status: 'succeeded', state: 'succeeded',
+    });
+  });
+
+  it.each([
+    {
+      operationId: 'createDocumentVersionV2',
+      responseSchema: 'DocumentVersionV2',
+      bodyParent: 'documentId',
+      locator: `/api/v2/documents/${FIXED_UUID}/versions/22222222-2222-4222-8222-222222222222`,
+    },
+    {
+      operationId: 'createTaskCommentV2',
+      responseSchema: 'TaskCommentV2',
+      bodyParent: 'taskId',
+      locator: `/api/v2/tasks/22222222-2222-4222-8222-222222222222/comments/${FIXED_UUID}`,
+    },
+  ] as const)('rejects a mismatched synchronous 201 Location for $operationId', async ({ operationId, responseSchema, bodyParent, locator }) => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const idempotencyKey = `qa11401-invalid-location:${operationId}`;
+    const request = mutationRequest(operationId, idempotencyKey);
+    const sourceResponse = responseSchema === 'DocumentVersionV2'
+      ? fixtures.joyho40.positive.find((fixture) => fixture.id === 'document-response')?.value.currentVersion
+      : schemaSample({ $ref: `#/components/schemas/${responseSchema}` });
+    if (!isRecord(sourceResponse)) throw new Error(`The signed ${responseSchema} fixture is unavailable.`);
+    const responseBody = {
+      ...sourceResponse,
+      id: FIXED_UUID,
+      [bodyParent]: FIXED_UUID,
+    };
+    const calls: ReturnType<typeof recordedRequest>[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const call = recordedRequest(input, init);
+      calls.push(call);
+      if (call.pathname === '/api/v2/auth/csrf') {
+        return jsonResponse({ csrfToken: 'valid-csrf-token-123456', expiresAt: '2099-01-01T00:00:00Z' });
+      }
+      if (call.method === 'POST' && call.pathname === new URL(request.href, 'http://localhost').pathname) {
+        return jsonResponse(responseBody, 201, { Location: locator, ETag: '"v2"' });
+      }
+      throw new Error(`Unexpected ${call.method} ${call.pathname} while rejecting a mismatched Location.`);
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), { requestTimeoutMs: 500 });
+    runtime.observeIdentity({
+      userId: 'c-l1-user', organizationId: 'c-l1-org', capabilities: [],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    await runtime.rotateCsrfV2();
+
+    await expect(runtime.executeCommand(request)).rejects.toThrow(/201 Location/);
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'GET' && call.pathname === '/api/v2/commands/status')).toHaveLength(0);
+    expect(calls.filter((call) => call.method === 'GET').map((call) => call.pathname)).toEqual(['/api/v2/auth/csrf']);
+    expect(calls.find((call) => call.method === 'POST')).toMatchObject({ idempotencyKey });
+    expect(JSON.parse(String(calls.find((call) => call.method === 'POST')?.body))).toEqual(request.body);
+    expect(runtime.pendingCommands.list()[0]).toMatchObject({
+      idempotencyKey, operationId, sessionEpoch: 1, status: 'failed', state: 'failed-stable',
+    });
+  });
 
   it.each(STAGE9_MUTATION_IDS.flatMap((operationId) => STATUS_STATES.map((state) => [operationId, state] as const)))(
     'validates %s status state %s through the signed generated client',
