@@ -135,16 +135,20 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const unknownQuery = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}?unexpected=value`, session);
     expect(unknownQuery.statusCode).toBe(400);
     expect(unknownQuery.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
-    expect(unknownQuery.body.violations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER' }),
-    ]));
+    expect(unknownQuery.body.meta).toMatchObject({
+      violations: expect.arrayContaining([
+        expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER' }),
+      ]),
+    });
 
     const unknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session, { 'x-undeclared-test': 'unexpected' });
     expect(unknownHeader.statusCode).toBe(400);
     expect(unknownHeader.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
-    expect(unknownHeader.body.violations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
-    ]));
+    expect(unknownHeader.body.meta).toMatchObject({
+      violations: expect.arrayContaining([
+        expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+      ]),
+    });
 
     const formalRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/deliveries/${deliveryId}`);
     expect(formalRoute.statusCode).toBe(404);
