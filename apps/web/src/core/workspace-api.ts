@@ -22,7 +22,7 @@ export interface WorkbenchSessionContext {
   readonly authzVersion: number;
 }
 
-export const WORKSPACE_API_KEY = Symbol('workspace-api');
+export const WORKSPACE_API_KEY = 'workspace-api';
 
 export function workbenchSessionContext(snapshot: SessionSnapshot): WorkbenchSessionContext | undefined {
   if (snapshot.status !== 'authenticated' || snapshot.identity === undefined) return undefined;

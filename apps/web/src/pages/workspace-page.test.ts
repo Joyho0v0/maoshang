@@ -97,7 +97,7 @@ function withoutDocuments(value: WorkbenchSummaryV2): WorkbenchSummaryV2 {
   return result;
 }
 
-async function mountWorkspace(api: WorkspaceApi, runtime = createRuntime()) {
+async function mountWorkspace(api: WorkspaceApi | undefined, runtime = createRuntime()) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -113,7 +113,7 @@ async function mountWorkspace(api: WorkspaceApi, runtime = createRuntime()) {
       plugins: [router, [VueQueryPlugin, { queryClient }]],
       provide: {
         'session-runtime': runtime,
-        [WORKSPACE_API_KEY]: api,
+        ...(api === undefined ? {} : { [WORKSPACE_API_KEY]: api }),
       },
     },
   });
@@ -121,6 +121,17 @@ async function mountWorkspace(api: WorkspaceApi, runtime = createRuntime()) {
 }
 
 describe('WorkspacePage atomic summary', () => {
+  it('keeps the signed host landing when the explicit Workbench provider is absent without an injection warning', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { wrapper } = await mountWorkspace(undefined);
+    await flushPromises();
+
+    expect(wrapper.get('h1').text()).toBe('工作台骨架已就绪');
+    expect(wrapper.text()).toContain('还没有接入业务数据');
+    expect(wrapper.text()).not.toContain('工作台摘要未启用');
+    expect(warning).not.toHaveBeenCalledWith(expect.stringContaining('injection'));
+  });
+
   it('shows a safe forbidden landing without requesting when workbench.read is absent', async () => {
     const getWorkbenchSummaryV2 = vi.fn().mockResolvedValue(summary());
     const { wrapper } = await mountWorkspace({ getWorkbenchSummaryV2 }, createRuntime(
