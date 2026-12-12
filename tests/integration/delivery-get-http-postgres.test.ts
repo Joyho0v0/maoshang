@@ -1,0 +1,293 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../apps/api/src/main.js';
+import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const organizationId = '00000000-0000-4000-8000-000000001801';
+const otherOrganizationId = '00000000-0000-4000-8000-000000001802';
+const groupId = '00000000-0000-4000-8000-000000001803';
+const otherGroupId = '00000000-0000-4000-8000-000000001804';
+const viewerId = '00000000-0000-4000-8000-000000001810';
+const noReadId = '00000000-0000-4000-8000-000000001811';
+const outOfScopeId = '00000000-0000-4000-8000-000000001812';
+const ownerId = '00000000-0000-4000-8000-000000001813';
+const otherOrgViewerId = '00000000-0000-4000-8000-000000001814';
+const deliveryId = '0000000a-0000-4000-8000-00000000182a';
+const foreignDeliveryId = '00000000-0000-4000-8000-000000001821';
+const orderId = '00000000-0000-4000-8000-000000001830';
+const otherOrderId = '00000000-0000-4000-8000-000000001831';
+const customerId = '00000000-0000-4000-8000-000000001840';
+const otherCustomerId = '00000000-0000-4000-8000-000000001841';
+type Session = { cookie: string; csrf: string };
+type JsonRecord = Record<string, unknown>;
+type HttpResult = { statusCode: number; headers: Headers; body: JsonRecord };
+
+describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', () => {
+  let pool: pg.Pool | undefined;
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let formalApp: Awaited<ReturnType<typeof createApp>> | undefined;
+  let baseUrl: string | undefined;
+  let formalBaseUrl: string | undefined;
+  let viewer: Session | undefined;
+  let noRead: Session | undefined;
+  let outOfScope: Session | undefined;
+  let otherOrganization: Session | undefined;
+
+  beforeAll(async () => {
+    if (databaseUrl === undefined) return;
+    pool = new pg.Pool({ connectionString: databaseUrl, max: 8 });
+    await seedFixture(pool);
+    app = await createApp({
+      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'd'.repeat(32) },
+      authenticationProvider: new ControlledAuthenticationProvider([
+        { username: 'delivery-viewer@example.test', subject: 'delivery-viewer', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-no-read@example.test', subject: 'delivery-no-read', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-out-of-scope@example.test', subject: 'delivery-out-of-scope', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-other-org@example.test', subject: 'delivery-other-org', passwordHash: hashControlledPassword('pw') },
+      ]),
+      localBusinessContract: 'JOYHO40_LOCAL',
+    });
+    await app.listen(0, '127.0.0.1');
+    baseUrl = await app.getUrl();
+    formalApp = await createApp({ config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'f'.repeat(32) } });
+    await formalApp.listen(0, '127.0.0.1');
+    formalBaseUrl = await formalApp.getUrl();
+    viewer = await login(baseUrl, 'delivery-viewer@example.test');
+    noRead = await login(baseUrl, 'delivery-no-read@example.test');
+    outOfScope = await login(baseUrl, 'delivery-out-of-scope@example.test');
+    otherOrganization = await login(baseUrl, 'delivery-other-org@example.test');
+  });
+
+  afterAll(async () => {
+    if (formalApp !== undefined) await formalApp.close();
+    if (app !== undefined) await app.close();
+    if (pool !== undefined) await pool.end();
+  });
+
+  it('returns a closed DeliveryV2 projection with read-only capabilities and representation headers', async () => {
+    const client = requireState(baseUrl, viewer, pool);
+    const before = await deliveryFacts(requirePool(pool), deliveryId);
+    const requestId = '00000000-0000-4000-8000-000000001890';
+
+    const uppercaseResponse = await request(client, 'GET', `/api/v2/deliveries/${deliveryId.toUpperCase()}`, requireSession(viewer), { 'x-request-id': requestId });
+    const response = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(viewer), { 'x-request-id': requestId });
+
+    expect(uppercaseResponse.statusCode).toBe(200);
+    expect(uppercaseResponse.body).toEqual(response.body);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.get('etag')).toBe('"v1"');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-request-id')).toBe(requestId);
+    const body = response.body;
+    expect(Object.keys(body).sort()).toEqual([
+      'allowedTransitions', 'audit', 'capabilities', 'currentMilestone', 'evidence', 'id', 'milestones',
+      'openExceptions', 'order', 'organizationId', 'owner', 'ownerGroup', 'status', 'version',
+    ].sort());
+    expect(Object.keys(body.order as JsonRecord).sort()).toEqual(['href', 'id', 'label', 'type', 'visibility']);
+    expect(Object.keys(body.ownerGroup as JsonRecord).sort()).toEqual(['id', 'label', 'visibility']);
+    expect(Object.keys(body.audit as JsonRecord).sort()).toEqual(['createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
+    const audit = body.audit as JsonRecord;
+    expect(Object.keys(audit.createdBy as JsonRecord).sort()).toEqual(['id', 'label', 'visibility']);
+    expect(Object.keys(audit.updatedBy as JsonRecord).sort()).toEqual(['id', 'label', 'visibility']);
+    expect(body).toMatchObject({
+      id: deliveryId,
+      organizationId,
+      order: { visibility: 'REDACTED', type: 'ORDER', id: null, label: null, href: null },
+      owner: { visibility: 'REDACTED', id: null, label: null },
+      ownerGroup: { visibility: 'REDACTED', id: null, label: null },
+      status: 'PLANNED',
+      currentMilestone: 'FOB_COMPLETED',
+      openExceptions: [],
+      evidence: [],
+      capabilities: [],
+      allowedTransitions: [],
+      version: 1,
+      audit: {
+        createdBy: { visibility: 'REDACTED', id: null, label: null },
+        updatedBy: { visibility: 'REDACTED', id: null, label: null },
+      },
+    });
+    const milestones = body.milestones as JsonRecord[];
+    expect(milestones).toHaveLength(4);
+    expect(milestones.map((milestone) => milestone.code)).toEqual(['FOB_COMPLETED', 'SHIPPED', 'ARRIVED_PORT', 'RECEIVED']);
+    for (const milestone of milestones) {
+      expect(Object.keys(milestone).sort()).toEqual(['actualAt', 'code', 'location', 'note', 'plannedAt', 'status']);
+    }
+    expect(body.milestones).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'FOB_COMPLETED', status: 'COMPLETED', actualAt: '2026-12-04T00:00:00.123456Z' }),
+    ]));
+    expect(await deliveryFacts(requirePool(pool), deliveryId)).toEqual(before);
+    const grants = await requirePool(pool).query<{ code: string }>(
+      `SELECT p.code FROM iam.user_role_binding b JOIN iam.role_permission rp ON rp.role_id=b.role_id JOIN iam.permission p ON p.id=rp.permission_id WHERE b.organization_id=$1 AND b.user_id=$2 ORDER BY p.code`,
+      [organizationId, viewerId],
+    );
+    expect(grants.rows.map((row) => row.code)).toEqual(['delivery.read']);
+  });
+
+  it('validates GET query and headers against the local operation and keeps the route out of the formal profile', async () => {
+    const client = requireHttp(baseUrl);
+    const session = requireSession(viewer);
+    const before = await deliveryFacts(requirePool(pool), deliveryId);
+
+    const unknownQuery = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}?unexpected=value`, session);
+    expect(unknownQuery.statusCode).toBe(400);
+    expect(unknownQuery.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(unknownQuery.body.meta).toMatchObject({
+      violations: expect.arrayContaining([
+        expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER' }),
+      ]),
+    });
+
+    const unknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session, { 'x-undeclared-test': 'unexpected' });
+    expect(unknownHeader.statusCode).toBe(400);
+    expect(unknownHeader.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(unknownHeader.body.meta).toMatchObject({
+      violations: expect.arrayContaining([
+        expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+      ]),
+    });
+
+    const formalRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/deliveries/${deliveryId}`);
+    expect(formalRoute.statusCode).toBe(404);
+    expect(await deliveryFacts(requirePool(pool), deliveryId)).toEqual(before);
+  });
+
+  it('returns 403 without delivery.read and hidden 404 for out-of-scope, cross-organization, and absent ids', async () => {
+    const client = requireHttp(baseUrl);
+    const before = {
+      local: await deliveryFacts(requirePool(pool), deliveryId),
+      foreign: await deliveryFacts(requirePool(pool), foreignDeliveryId),
+    };
+    const noPermission = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(noRead));
+    expect(noPermission.statusCode).toBe(403);
+    expect(noPermission.body).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+
+    const hidden = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(outOfScope));
+    const crossOrganization = await request(client, 'GET', `/api/v2/deliveries/${foreignDeliveryId}`, requireSession(viewer));
+    const absent = await request(client, 'GET', '/api/v2/deliveries/00000000-0000-4000-8000-000000001899', requireSession(viewer));
+    const otherOrgPrincipal = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(otherOrganization));
+    for (const response of [hidden, crossOrganization, absent, otherOrgPrincipal]) {
+      expect(response.statusCode).toBe(404);
+      expect(response.body).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+    }
+    expect(hidden.body).toMatchObject({ code: crossOrganization.body.code, status: crossOrganization.body.status });
+    expect(crossOrganization.body).toMatchObject({ code: absent.body.code, status: absent.body.status });
+    expect({
+      local: await deliveryFacts(requirePool(pool), deliveryId),
+      foreign: await deliveryFacts(requirePool(pool), foreignDeliveryId),
+    }).toEqual(before);
+  });
+});
+
+async function seedFixture(pool: pg.Pool): Promise<void> {
+  await pool.query(`INSERT INTO org.organization (id,code,name) VALUES ($1,'delivery-http','Delivery HTTP'),($2,'delivery-http-other','Delivery HTTP other')`, [organizationId, otherOrganizationId]);
+  await pool.query(`INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$3,'delivery-http-group','Delivery HTTP group'),($2,$4,'delivery-http-other-group','Delivery HTTP other group')`, [groupId, otherGroupId, organizationId, otherOrganizationId]);
+  const users = [
+    [viewerId, organizationId, 'delivery-viewer', 'delivery-viewer@example.test', 'Delivery Viewer'],
+    [noReadId, organizationId, 'delivery-no-read', 'delivery-no-read@example.test', 'No Delivery Read'],
+    [outOfScopeId, organizationId, 'delivery-out-of-scope', 'delivery-out-of-scope@example.test', 'Out of Scope'],
+    [ownerId, organizationId, 'delivery-owner', 'delivery-owner@example.test', 'Delivery Owner'],
+    [otherOrgViewerId, otherOrganizationId, 'delivery-other-org', 'delivery-other-org@example.test', 'Other Org Viewer'],
+  ] as const;
+  for (const [id, orgId, subject, username, label] of users) {
+    await pool.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5)`, [id, orgId, subject, username, label]);
+  }
+  const readPermissionId = '00000000-0000-4000-8000-000000001899';
+  await pool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.read','Read delivery details',true) ON CONFLICT (code) DO NOTHING`, [readPermissionId]);
+  const roleRead = '00000000-0000-4000-8000-000000001860';
+  const roleNoRead = '00000000-0000-4000-8000-000000001861';
+  const roleOtherOrg = '00000000-0000-4000-8000-000000001862';
+  await pool.query(`INSERT INTO iam.role (id,organization_id,code,name,is_system) VALUES ($1,$4,'DELIVERY_READ_TEST','Delivery read test',false),($2,$4,'DELIVERY_NO_READ_TEST','Delivery no-read test',false),($3,$5,'DELIVERY_READ_OTHER_TEST','Delivery read other test',false)`, [roleRead, roleNoRead, roleOtherOrg, organizationId, otherOrganizationId]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT r.id,p.id FROM iam.role r CROSS JOIN iam.permission p WHERE r.id=ANY($1::uuid[]) AND p.code='delivery.read' ON CONFLICT DO NOTHING`, [[roleRead, roleOtherOrg]]);
+  const bindings = [
+    ['00000000-0000-4000-8000-000000001870', organizationId, viewerId, roleRead],
+    ['00000000-0000-4000-8000-000000001871', organizationId, noReadId, roleNoRead],
+    ['00000000-0000-4000-8000-000000001872', organizationId, outOfScopeId, roleRead],
+    ['00000000-0000-4000-8000-000000001873', otherOrganizationId, otherOrgViewerId, roleOtherOrg],
+  ] as const;
+  for (const [id, orgId, userId, roleId] of bindings) await pool.query(`INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,$4)`, [id, orgId, userId, roleId]);
+  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'DELIVERY','ALL_ORG'),($4,$2,$5,'DELIVERY','ALL_ORG'),($6,$2,$7,'DELIVERY','OWN'),($8,$9,$10,'DELIVERY','ALL_ORG')`, [
+    '00000000-0000-4000-8000-000000001880', organizationId, viewerId,
+    '00000000-0000-4000-8000-000000001881', noReadId,
+    '00000000-0000-4000-8000-000000001882', outOfScopeId,
+    '00000000-0000-4000-8000-000000001883', otherOrganizationId, otherOrgViewerId,
+  ]);
+  await pool.query(`INSERT INTO crm.customer (id,organization_id,name,owner_user_id,status) VALUES ($1,$3,'Delivery HTTP customer',$4,'APPROVED'),($2,$5,'Delivery HTTP other customer',$6,'APPROVED')`, [customerId, otherCustomerId, organizationId, ownerId, otherOrganizationId, otherOrgViewerId]);
+  await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$3,$4,'DELIVERY-HTTP-01',$5,$6,'USD','FULFILLED','CLOSED',0,1),($2,$7,$8,'DELIVERY-HTTP-02',$9,$10,'USD','FULFILLED','CLOSED',0,1)`, [orderId, otherOrderId, organizationId, customerId, ownerId, groupId, otherOrganizationId, otherCustomerId, otherOrgViewerId, otherGroupId]);
+  await seedDelivery(pool, organizationId, deliveryId, orderId, ownerId, groupId, 'delivery-http-fixture');
+  await seedDelivery(pool, otherOrganizationId, foreignDeliveryId, otherOrderId, otherOrgViewerId, otherGroupId, 'delivery-http-other-fixture');
+}
+
+async function seedDelivery(pool: pg.Pool, orgId: string, id: string, order: string, owner: string, group: string, profileSuffix: string): Promise<void> {
+  await pool.query(`INSERT INTO operations.delivery (id,organization_id,order_id,owner_user_id,owner_group_id,status,current_milestone,version,created_by,updated_by,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,'PLANNED','FOB_COMPLETED',1,$4,$4,'2026-12-04T00:00:00Z','2026-12-04T00:00:00Z')`, [id, orgId, order, owner, group]);
+  const milestoneIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()] as const;
+  await pool.query(`INSERT INTO operations.delivery_milestone (id,organization_id,delivery_id,code,sequence_no,status,planned_at,actual_at,location,note,completed_by) VALUES ($1,$5,$6,'FOB_COMPLETED',1,'COMPLETED',NULL,'2026-12-04T00:00:00.123456Z',NULL,NULL,$7),($2,$5,$6,'SHIPPED',2,'PENDING',NULL,NULL,NULL,NULL,NULL),($3,$5,$6,'ARRIVED_PORT',3,'PENDING',NULL,NULL,NULL,NULL,NULL),($4,$5,$6,'RECEIVED',4,'PENDING',NULL,NULL,NULL,NULL,NULL)`, [...milestoneIds, orgId, id, owner]);
+  const capture = {
+    profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'FOB_CAPTURE', organizationId: orgId, deliveryId: id, orderId: order,
+    fob: { sourceId: `${profileSuffix}:proof`, completedAt: '2026-12-04T00:00:00.123456Z', status: 'COMPLETED' },
+    source: { owner: 'Orders', sourceKind: 'FOB_COMPLETION', sourceId: `${profileSuffix}:proof`, sourceVersion: '1', sourceEventId: null },
+  };
+  await pool.query(`INSERT INTO operations.delivery_event (id,organization_id,delivery_id,event_type,source_event_id,created_at,payload) VALUES ($1,$2,$3,'DELIVERY_FOB_CAPTURED',NULL,'2026-12-04T00:05:00.000001Z',$4::jsonb)`, [randomUUID(), orgId, id, JSON.stringify(capture)]);
+}
+
+async function deliveryFacts(pool: pg.Pool, id: string): Promise<unknown> {
+  const result = await pool.query(`SELECT jsonb_build_object(
+      'delivery',to_jsonb(d),
+      'milestones',COALESCE((SELECT jsonb_agg(to_jsonb(m) ORDER BY m.sequence_no,m.id) FROM operations.delivery_milestone m WHERE m.organization_id=d.organization_id AND m.delivery_id=d.id),'[]'::jsonb),
+      'exceptions',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.reported_at,e.id) FROM operations.delivery_exception e WHERE e.organization_id=d.organization_id AND e.delivery_id=d.id),'[]'::jsonb),
+      'events',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.created_at,e.id) FROM operations.delivery_event e WHERE e.organization_id=d.organization_id AND e.delivery_id=d.id),'[]'::jsonb),
+      'audit',COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.created_at,a.id) FROM audit.audit_event a WHERE a.organization_id=d.organization_id AND a.resource_type='DELIVERY' AND a.resource_id=d.id),'[]'::jsonb),
+      'fileLinks',COALESCE((SELECT jsonb_agg(to_jsonb(f) ORDER BY f.linked_at,f.id) FROM files.file_link f WHERE f.organization_id=d.organization_id AND f.resource_type='DELIVERY' AND f.resource_id=d.id),'[]'::jsonb)
+    ) AS facts
+      FROM operations.delivery d WHERE d.id=$1`, [id]);
+  return result.rows[0]?.facts;
+}
+
+async function login(baseUrl: string, username: string): Promise<Session> {
+  const csrf = await request(baseUrl, 'GET', '/api/v1/auth/csrf');
+  const bootstrapCookie = cookieFrom(csrf.headers);
+  const response = await request(baseUrl, 'POST', '/api/v1/auth/sessions', undefined, {
+    cookie: bootstrapCookie,
+    'x-csrf-token': stringField(csrf.body, 'csrfToken'),
+  }, { provider: 'LOCAL_PASSWORD', username, password: 'pw' });
+  expect(response.statusCode).toBe(201);
+  return { cookie: cookieFrom(response.headers), csrf: stringField(response.body, 'csrfToken') };
+}
+
+async function request(
+  baseUrl: string,
+  method: string,
+  path: string,
+  session?: Session,
+  extraHeaders: Record<string, string> = {},
+  payload?: JsonRecord,
+): Promise<HttpResult> {
+  const isV2Get = method.toUpperCase() === 'GET' && path.startsWith('/api/v2/');
+  const headers: Record<string, string> = isV2Get ? { ...extraHeaders } : { accept: 'application/json', origin: baseUrl, ...extraHeaders };
+  if (session !== undefined) {
+    headers.cookie = session.cookie;
+    if (!isV2Get) headers['x-csrf-token'] = session.csrf;
+  }
+  const body = payload === undefined ? undefined : JSON.stringify(payload);
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(new URL(path, baseUrl), { method, headers, ...(body === undefined ? {} : { body }), redirect: 'manual' });
+  const responseText = await response.text();
+  const parsed: unknown = responseText.length === 0 ? {} : JSON.parse(responseText);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected a JSON object response.');
+  return { statusCode: response.status, headers: response.headers, body: parsed as JsonRecord };
+}
+
+function requireSession(session: Session | undefined): Session { if (session === undefined) throw new Error('Integration session was not created.'); return session; }
+function requirePool(pool: pg.Pool | undefined): pg.Pool { if (pool === undefined) throw new Error('Integration pool was not created.'); return pool; }
+function requireHttp(baseUrl: string | undefined): string { if (baseUrl === undefined) throw new Error('Loopback API was not started.'); return baseUrl; }
+function requireState(baseUrl: string | undefined, session: Session | undefined, pool: pg.Pool | undefined): string { if (session === undefined || pool === undefined) throw new Error('Integration state was not created.'); return requireHttp(baseUrl); }
+function cookieFrom(headers: Headers): string {
+  const multi = headers as Headers & { getSetCookie?: () => string[] };
+  const raw = multi.getSetCookie?.()[0] ?? headers.get('set-cookie') ?? undefined;
+  if (raw === undefined) throw new Error('Expected Set-Cookie.');
+  return raw.split(';', 1)[0] as string;
+}
+function stringField(value: JsonRecord, key: string): string { const field = value[key]; if (typeof field !== 'string') throw new Error(`Expected ${key} string.`); return field; }

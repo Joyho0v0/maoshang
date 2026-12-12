@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Optional, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -6,6 +6,7 @@ import { CsrfService } from '../auth/csrf/csrf.service.js';
 import { SessionService } from '../identity/application/session.service.js';
 import type { AuthorizationPrincipal, DataScopeGrant } from '../identity/domain/authz.js';
 import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError } from '../../common/http/problem.js';
+import { DomainProblemError } from '../../common/http/domain-error.js';
 import { problemForBackend } from '../../common/http/backend-controller.js';
 import { parseEtag, formatEtag } from '../../common/http/etag.js';
 import { canonicalRequestHash } from '../../common/security/canonical-request.js';
@@ -14,12 +15,16 @@ import { FilesService, problemForFileError } from '../files/application/files.se
 import { ReceivablesService } from '../receivables/application/receivables.service.js';
 import { InventoryService } from '../inventory/application/inventory.service.js';
 import { OrdersService } from '../orders/application/orders.service.js';
+import { TasksService } from '../operations/tasks/application/tasks.service.js';
+import type { BusinessContractProfile } from './local-business-contract.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../integration/idempotency/in-memory-idempotency-store.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresClaim, type PostgresIdempotencyRepository } from '../integration/idempotency/postgres-idempotency-repository.js';
 import { projectOrderV2, validateV2LinePricing } from './v2-domain.js';
+import { toV2Problem } from '../../common/http/v2-problem-projection.js';
 
 type V2Request = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
+const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2']);
 type Stage = 'INITIAL_CONTACT' | 'QUOTING' | 'QUOTE_FOLLOW_UP' | 'DEPOSIT_PENDING' | 'DEPOSIT_CONFIRMED' | 'FULFILLMENT' | 'FOB_COMPLETED' | 'CLOSED';
 type Status = 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED';
 
@@ -78,6 +83,8 @@ export class V2Controller {
     private readonly receivables: ReceivablesService,
     private readonly inventory: InventoryService,
     private readonly orders: OrdersService,
+    @Optional() private readonly tasks?: TasksService,
+    @Optional() @Inject('LOCAL_BUSINESS_CONTRACT') private readonly localBusinessContract?: BusinessContractProfile,
   ) {}
 
   @Get('auth/csrf')
@@ -105,8 +112,20 @@ export class V2Controller {
     if (key === undefined || operationId === undefined) throw this.problem(400, 'VALIDATION_FAILED', 'Idempotency-Key and X-Command-Operation are required', request);
     const status = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key }));
     if (status === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+    if (this.localBusinessContract === 'JOYHO40_LOCAL' && TASK_COMMAND_OPERATION_IDS.has(operationId)) {
+      if (this.tasks === undefined) throw this.problem(500, 'INTERNAL_ERROR', 'Local Tasks security provider is unavailable', request);
+      try {
+        await this.tasks.authorizeCommandStatus(principal, operationId, status, this.pool);
+      } catch (error) {
+        if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw this.problem(404, 'RESOURCE_NOT_FOUND', 'Resource not found', request);
+        throw error;
+      }
+    }
     reply.header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status');
     if (status.state === 'IN_PROGRESS' || status.state === 'RECOVERY_REQUIRED') reply.header('retry-after', String(Math.max(1, Math.ceil(status.retryAfterMs / 1000))));
+    if (this.localBusinessContract === 'JOYHO40_LOCAL' && TASK_COMMAND_OPERATION_IDS.has(operationId) && status.state === 'FAILED' && status.problem !== null) {
+      return { ...status, problem: toV2Problem(status.problem) };
+    }
     return status;
   }
 
@@ -582,13 +601,13 @@ export function projectV2Problem(error: unknown, request: V2Request): ProblemErr
   if (original.status === 409 && original.code !== 'DUPLICATE_BUSINESS_KEY') {
     const resourceId = uuidValue(projected.resourceId) ? String(projected.resourceId) : undefined;
     const resourceType = validV2StateResource(projected.resourceType) ? projected.resourceType : undefined;
-    if (resourceId !== undefined && resourceType !== undefined) return new ProblemError({ ...original, type: 'urn:autoflow:problem:state-conflict', title: 'State conflict', code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType, resourceId, currentState: typeof projected.currentState === 'string' ? projected.currentState : original.code } });
+    if (resourceId !== undefined && resourceType !== undefined) return new ProblemError({ ...original, type: 'urn:autoflow:problem:state-conflict', title: 'State conflict', code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType, resourceId, ...(typeof projected.reasonCode === 'string' ? { reasonCode: projected.reasonCode } : {}), currentState: typeof projected.currentState === 'string' ? projected.currentState : original.code } });
   }
   return new ProblemError({ ...original, ...(Object.keys(projected).length === 0 ? {} : { meta: projected }) });
 }
 
-type V2StateResource = 'SKU' | 'FILE' | 'ORDER' | 'INVENTORY_RESERVATION' | 'INVENTORY_OPERATION' | 'INVENTORY_OBSERVATION' | 'PAYMENT';
-function validV2StateResource(value: unknown): value is V2StateResource { return value === 'SKU' || value === 'FILE' || value === 'ORDER' || value === 'INVENTORY_RESERVATION' || value === 'INVENTORY_OPERATION' || value === 'INVENTORY_OBSERVATION' || value === 'PAYMENT'; }
+type V2StateResource = 'SKU' | 'FILE' | 'ORDER' | 'INVENTORY_RESERVATION' | 'INVENTORY_OPERATION' | 'INVENTORY_OBSERVATION' | 'PAYMENT' | 'TASK';
+function validV2StateResource(value: unknown): value is V2StateResource { return value === 'SKU' || value === 'FILE' || value === 'ORDER' || value === 'INVENTORY_RESERVATION' || value === 'INVENTORY_OPERATION' || value === 'INVENTORY_OBSERVATION' || value === 'PAYMENT' || value === 'TASK'; }
 function uuidValue(value: unknown): value is string { return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
 function pathParam(request: V2Request, name: string): string | undefined { const params = request.params; return isRecord(params) && typeof params[name] === 'string' ? params[name] : undefined; }
 
