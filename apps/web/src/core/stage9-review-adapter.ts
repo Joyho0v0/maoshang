@@ -2,7 +2,7 @@
 import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/client.mjs';
 // @ts-expect-error The accepted emitted candidate validator has no declaration file by design.
 import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs';
-import candidateDocument from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json';
+import signedRuntimeDocument from '../../../../packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/runtime-document.json';
 
 import {
   getStage9CommandStatusOperation,
@@ -14,12 +14,14 @@ import {
 import type { ApiRequest, HttpResponse } from './types';
 
 const STAGE9_API_PREFIX = '/api/v2';
-const validator = createV2RuntimeValidator(candidateDocument as Record<string, unknown>);
+const signedValidator = createV2RuntimeValidator(signedRuntimeDocument as Record<string, unknown>);
+type RuntimeValidator = ReturnType<typeof createV2RuntimeValidator>;
 
 export interface Stage9ReviewAdapterOptions {
   readonly mode: 'api';
   readonly baseUrl?: string;
   readonly fetch?: typeof globalThis.fetch;
+  readonly document?: Record<string, unknown>;
 }
 
 export interface Stage9ReviewAdapter {
@@ -29,8 +31,11 @@ export interface Stage9ReviewAdapter {
 export function createStage9ReviewAdapter(options: Stage9ReviewAdapterOptions): Stage9ReviewAdapter {
   if (options.mode !== 'api') throw new Error('Stage 9 review adapter requires explicit api mode.');
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const runtimeValidator = options.document === undefined
+    ? signedValidator
+    : createV2RuntimeValidator(options.document);
   return {
-    request: (request, signal) => requestStage9(request, fetchImpl, signal, options.baseUrl),
+    request: (request, signal) => requestStage9(request, fetchImpl, signal, options.baseUrl, runtimeValidator),
   };
 }
 
@@ -39,6 +44,7 @@ export async function requestStage9(
   fetchImpl: typeof globalThis.fetch,
   signal?: AbortSignal,
   baseUrl?: string,
+  runtimeValidator: RuntimeValidator = signedValidator,
 ): Promise<HttpResponse<unknown>> {
   const commandOperation = getHeader(request.headers, 'X-Command-Operation');
   const isCandidateCommandStatus = request.operationId === 'getCommandStatusV2'
@@ -72,7 +78,7 @@ export async function requestStage9(
   };
   const clientOptions = {
     baseUrl: baseUrl === undefined ? STAGE9_API_PREFIX : baseUrl.replace(/\/api\/v1\/?$/, STAGE9_API_PREFIX),
-    validator,
+    validator: runtimeValidator,
     fetch: async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
       const requestInit: RequestInit = { ...init };
       if (signal !== undefined) requestInit.signal = signal;
