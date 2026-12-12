@@ -44,6 +44,9 @@ import { TasksService } from './modules/operations/tasks/application/tasks.servi
 import { PostgresTaskReferencePolicy, PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { DEFAULT_TASK_EDIT_POLICY } from './modules/operations/tasks/domain/task.js';
 import { TasksV2Controller } from './modules/operations/tasks/transport/tasks-v2.controller.js';
+import { DeliveryReadService } from './modules/operations/delivery/application/delivery-read.service.js';
+import { PostgresDeliveryReadStore } from './modules/operations/delivery/infrastructure/postgres-delivery-read.store.js';
+import { DeliveryV2Controller } from './modules/operations/delivery/transport/delivery-v2.controller.js';
 import { DomainProblemError } from './common/http/domain-error.js';
 import type { TaskTimePolicy } from './modules/operations/tasks/application/tasks.ports.js';
 import type { BusinessContractProfile } from './modules/v2/local-business-contract.js';
@@ -168,6 +171,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     { provide: 'TASK_TIME_POLICY', useFactory: (): TaskTimePolicy => configuredTaskTimePolicy() },
     { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy, DEFAULT_TASK_EDIT_POLICY, new PostgresTaskReferencePolicy(database.pool)), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
     { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
+    { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDeliveryReadStore(database.pool), inject: [DatabasePoolProvider] },
+    { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryReadStore) => new DeliveryReadService(store), inject: [PostgresDeliveryReadStore] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
 })
@@ -175,7 +180,7 @@ export class AppModule {
   static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider, localBusinessContract?: BusinessContractProfile): DynamicModule {
     return {
       module: AppModule,
-      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller] : [],
+      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller, DeliveryV2Controller] : [],
       providers: [
         { provide: 'RUNTIME_CONFIG', useValue: config },
         { provide: 'CONTRACT_VALIDATOR', useValue: validator },

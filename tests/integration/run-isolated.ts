@@ -36,11 +36,12 @@ const FIXED_BOOTSTRAP_FILES = new Set([
   'runtime-upgrade.test.ts',
   'tasks-api.integration.test.ts',
   'tasks-migrations-live-postgres.test.ts',
+  'delivery-get-http-postgres.test.ts',
 ]);
 
 export function bootstrapForIntegrationFile(fileName: string): string[] {
   if (!FIXED_BOOTSTRAP_FILES.has(fileName)) return [];
-  if (fileName === 'tasks-api.integration.test.ts' || fileName === 'tasks-migrations-live-postgres.test.ts') return MIGRATION_FILES.map(([number]) => number);
+  if (fileName === 'tasks-api.integration.test.ts' || fileName === 'tasks-migrations-live-postgres.test.ts' || fileName === 'delivery-get-http-postgres.test.ts') return MIGRATION_FILES.map(([number]) => number);
   return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts' || fileName === 'api.test.ts' || fileName === 'service-principal-worker-postgres.test.ts'
     ? MIGRATION_FILES.map(([number]) => number)
     : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010' && number !== '011' && number !== '012' && number !== '013' && number !== '014' && number !== '015' && number !== '016' && number !== '017' && number !== '018').map(([number]) => number);
@@ -55,6 +56,11 @@ export function databaseUrlForName(baseUrl: string, databaseName: string): strin
   const parsed = new URL(baseUrl);
   parsed.pathname = `/${databaseName}`;
   return parsed.toString();
+}
+
+export function integrationFilesForRequest(availableFiles: readonly string[], requestedFile: string | undefined): string[] {
+  if (requestedFile === undefined || requestedFile.trim() === '') return [...availableFiles];
+  return availableFiles.includes(requestedFile) ? [requestedFile] : [];
 }
 
 function maintenanceUrl(baseUrl: string): string {
@@ -147,7 +153,10 @@ export async function runIsolatedIntegration(): Promise<number> {
   const baseUrl = process.env.DATABASE_URL;
   if (baseUrl === undefined || baseUrl.length === 0) throw new Error('DATABASE_URL is required for isolated integration tests.');
   const adminUrl = maintenanceUrl(baseUrl);
-  const files = await integrationFiles();
+  const availableFiles = await integrationFiles();
+  const requestedFile = process.env.INTEGRATION_FILE;
+  const files = integrationFilesForRequest(availableFiles, requestedFile);
+  if (files.length === 0) throw new Error(requestedFile === undefined ? 'No integration test files were found.' : `Unknown INTEGRATION_FILE: ${requestedFile}`);
   const plans = files.map((fileName, index) => {
     const databaseName = databaseNameForIntegrationFile(fileName, index, process.pid, randomUUID().slice(0, 8));
     return { fileName, databaseName, databaseUrl: databaseUrlForName(baseUrl, databaseName), bootstrap: bootstrapForIntegrationFile(fileName) };
