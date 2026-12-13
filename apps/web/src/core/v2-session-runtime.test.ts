@@ -174,7 +174,7 @@ describe('v2 session runtime isolation', () => {
     expect(requests.slice(2).every((request) => request.headers?.['X-CSRF-Token'] === undefined)).toBe(true);
   });
 
-  it('returns a succeeded receipt when a Stage 9 authoritative hydration is forbidden', async () => {
+  it('returns a succeeded receipt without hydrating when the current identity lacks task.read', async () => {
     const operationId = 'createTaskV2';
     const requests: string[] = [];
     const runtime = new SessionRuntime({
@@ -199,15 +199,17 @@ describe('v2 session runtime isolation', () => {
         throw { type: 'about:blank', title: 'Forbidden', status: 403, code: 'PERMISSION_DENIED' };
       },
     });
-    runtime.observeIdentity({ userId: 'user-1', organizationId: 'org-1', capabilities: ['task.create', 'task.read'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
+    runtime.observeIdentity({ userId: 'user-1', organizationId: 'org-1', capabilities: ['task.create'], scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1 });
     await runtime.executeCommand({ apiVersion: 'v2', method: 'POST', href: '/api/v2/tasks', operationId, body: {}, idempotencyKey: 'idem-task-receipt' });
     const pending = runtime.pendingCommands.list()[0];
-    const recovered = await runtime.recoverPendingCommand(pending?.id ?? '');
+    const recovered = await runtime.recoverPendingCommand(pending?.id ?? '', {
+      shouldHydrateResult: () => runtime.snapshot.identity?.capabilities.includes('task.read') === true,
+    });
 
     expect(recovered.data).toEqual({
       kind: 'succeeded-receipt', operationId, resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000512', resultHref: null, hydration: 'refresh-required',
     });
-    expect(requests).toEqual([operationId, 'getCommandStatusV2', 'getTaskV2']);
+    expect(requests).toEqual([operationId, 'getCommandStatusV2']);
     expect(runtime.pendingCommands.get(pending?.id ?? '')).toMatchObject({ status: 'succeeded', state: 'succeeded' });
   });
 

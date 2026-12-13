@@ -65,6 +65,13 @@ export class PendingCommandFailedError extends Error {
   }
 }
 
+class HydrationNotAllowedError extends Error {
+  constructor() {
+    super('The current session cannot read the command result.');
+    this.name = 'HydrationNotAllowedError';
+  }
+}
+
 export class QueryCache {
   private readonly namespace = 'session-runtime';
 
@@ -398,7 +405,10 @@ export class SessionRuntime {
     }
   }
 
-  async recoverPendingCommand(commandId: string): Promise<HttpResponse<unknown>> {
+  async recoverPendingCommand(
+    commandId: string,
+    options: { shouldHydrateResult?: () => boolean } = {},
+  ): Promise<HttpResponse<unknown>> {
     const stored = this.pendingCommands.get(commandId);
     if (stored === undefined) throw new PendingCommandNotFoundError(commandId);
     if (stored.status === 'failed' && stored.problem !== undefined) {
@@ -473,12 +483,19 @@ export class SessionRuntime {
             return { status: status.httpStatus ?? 200, data: receipt, headers: statusResponse.headers };
           }
           this.pendingCommands.update(commandId, { status: 'succeeded', state: 'succeeded' });
+          if (options.shouldHydrateResult?.() === false) {
+            return { status: status.httpStatus ?? 200, data: receipt, headers: statusResponse.headers };
+          }
           recoveryPhase = 'hydration';
           const responses: HttpResponse<unknown>[] = [];
           try {
             for (const authoritativeRequest of authoritativeRequests) {
-              this.assertHydrationDispatchAllowed(stored);
-              responses.push(await this.request(authoritativeRequest, () => this.assertHydrationDispatchAllowed(stored)));
+              const assertHydrationAllowed = () => {
+                this.assertHydrationDispatchAllowed(stored);
+                if (options.shouldHydrateResult?.() === false) throw new HydrationNotAllowedError();
+              };
+              assertHydrationAllowed();
+              responses.push(await this.request(authoritativeRequest, assertHydrationAllowed));
             }
           } catch (hydrationError) {
             if (this.state.epoch !== stored.sessionEpoch) throw hydrationError;

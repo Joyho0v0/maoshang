@@ -80,7 +80,9 @@ export function createTaskCreateApi(
       ...(command.canonicalBody === undefined ? {} : { canonicalBody: command.canonicalBody }),
       state: command.state === 'result-unknown' ? 'RESULT_UNKNOWN' : 'IN_PROGRESS',
       recover: async () => {
-        const response = await runtime.recoverPendingCommand(command.id);
+        const response = await runtime.recoverPendingCommand(command.id, {
+          shouldHydrateResult: () => canReadTask(runtime.snapshot),
+        });
         if (response.status === 202) return pendingFromCommand(command.id);
         return resultFromResponse(response);
       },
@@ -92,6 +94,11 @@ function assertTaskCreateAllowed(snapshot: SessionRuntime['snapshot']): void {
   if (snapshot.status !== 'authenticated' || snapshot.identity?.capabilities.includes('task.create') !== true) {
     throw new TaskCreateForbiddenError();
   }
+}
+
+function canReadTask(snapshot: SessionRuntime['snapshot']): boolean {
+  return snapshot.status === 'authenticated'
+    && snapshot.identity?.capabilities.includes('task.read') === true;
 }
 
 function resultFromResponse(response: HttpResponse<unknown> | CommandExecutionResponse<unknown>): TaskCreateResult {
@@ -115,7 +122,7 @@ function isTask(value: unknown): value is TaskV2 {
     && (value as { origin?: unknown }).origin === 'MANUAL';
 }
 
-export function pendingTaskCreateFromRuntime(command: PendingCommand, runtime: Pick<SessionRuntime, 'recoverPendingCommand' | 'pendingCommands'>): TaskCreatePendingResult {
+export function pendingTaskCreateFromRuntime(command: PendingCommand, runtime: Pick<SessionRuntime, 'snapshot' | 'recoverPendingCommand' | 'pendingCommands'>): TaskCreatePendingResult {
   if (command.operationId !== 'createTaskV2') throw new Error('The pending command is not a task create.');
   return {
     kind: 'pending',
@@ -125,7 +132,9 @@ export function pendingTaskCreateFromRuntime(command: PendingCommand, runtime: P
     ...(command.canonicalBody === undefined ? {} : { canonicalBody: command.canonicalBody }),
     state: command.state === 'result-unknown' ? 'RESULT_UNKNOWN' : 'IN_PROGRESS',
     recover: async () => {
-      const response = await runtime.recoverPendingCommand(command.id);
+      const response = await runtime.recoverPendingCommand(command.id, {
+        shouldHydrateResult: () => canReadTask(runtime.snapshot),
+      });
       if (response.status === 202) {
         const next = runtime.pendingCommands.get(command.id);
         if (next === undefined) throw new Error('The pending task create disappeared during recovery.');

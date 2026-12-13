@@ -19,7 +19,7 @@ import {
   type TaskCreateRequest,
   type TaskCreateResult,
 } from '../core/task-create-api';
-import { SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
+import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import { stableStringify } from '../core/security';
 import type { ProblemDetails, SessionSnapshot, SucceededReceipt } from '../core/types';
 import FormErrorSummary from '../ui/FormErrorSummary.vue';
@@ -31,14 +31,8 @@ const runtime = requireSessionRuntime(inject<SessionRuntime | undefined>('sessio
 const api = requireTaskCreateApi(inject<TaskCreateApi | undefined>(TASK_CREATE_API_KEY));
 const adminApi = requireAdminApi(inject<AdminApi | undefined>(ADMIN_API_KEY));
 const sessionSnapshot = shallowRef(runtime.snapshot);
-const unsubscribe = runtime.subscribe((snapshot) => { sessionSnapshot.value = snapshot; });
 let active = true;
 let formGeneration = 0;
-onBeforeUnmount(() => {
-  active = false;
-  formGeneration += 1;
-  unsubscribe();
-});
 
 const taskType = shallowRef('FOLLOW_UP');
 const title = shallowRef('');
@@ -59,6 +53,31 @@ const receipt = shallowRef<SucceededReceipt>();
 const createdTaskId = shallowRef('');
 const lastStableFailureBody = shallowRef('');
 const focusToken = shallowRef(0);
+let observedSessionContext = sessionContext(sessionSnapshot.value);
+const unsubscribe = runtime.subscribe((snapshot) => {
+  const nextContext = sessionContext(snapshot);
+  sessionSnapshot.value = snapshot;
+  if (nextContext === observedSessionContext) return;
+  observedSessionContext = nextContext;
+  formGeneration += 1;
+  taskType.value = 'FOLLOW_UP';
+  title.value = '';
+  priority.value = 'MEDIUM';
+  ownerGroupId.value = '';
+  attempted.value = false;
+  submitting.value = false;
+  pendingMutation.value = undefined;
+  problem.value = undefined;
+  receipt.value = undefined;
+  createdTaskId.value = '';
+  lastStableFailureBody.value = '';
+  focusToken.value = 0;
+});
+onBeforeUnmount(() => {
+  active = false;
+  formGeneration += 1;
+  unsubscribe();
+});
 const taskTypePattern = /^[A-Z][A-Z0-9_]{0,63}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -181,6 +200,10 @@ async function recoverPending(): Promise<void> {
     await applySuccess(result, generation, expected);
   } catch (error) {
     if (!active || generation !== formGeneration || !isCurrentSession(expected)) return;
+    if (error instanceof PendingCommandFailedError) {
+      pendingMutation.value = undefined;
+      lastStableFailureBody.value = pending.canonicalBody ?? bodyFingerprint.value;
+    }
     problem.value = safeProblem(error);
   } finally {
     if (active && generation === formGeneration) submitting.value = false;
@@ -198,7 +221,6 @@ async function submit(): Promise<void> {
   pendingMutation.value = undefined;
   try {
     const result = await api.createTask(body.value);
-    if (result.kind === 'pending') pendingMutation.value = result;
     await applySuccess(result, generation, expected);
   } catch (error) {
     if (!active || generation !== formGeneration || !isCurrentSession(expected)) return;
@@ -224,6 +246,10 @@ function safeProblem(error: unknown): ProblemDetails {
   delete safe.detail;
   delete safe.meta;
   return safe;
+}
+
+function sessionContext(snapshot: SessionSnapshot): string {
+  return stableStringify({ status: snapshot.status, epoch: snapshot.epoch, identity: snapshot.identity ?? null });
 }
 
 function goBack(): void {
