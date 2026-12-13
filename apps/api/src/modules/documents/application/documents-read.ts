@@ -29,7 +29,9 @@ const VERSION_SORTS = new Set(['-versionNo,-id','versionNo,id','-createdAt,-id',
 const ACTIVITY_SORTS = new Set(['-occurredAt,-id','occurredAt,id','-createdAt,-id','createdAt,id']);
 
 export class DocumentsReadService {
-  constructor(private readonly store: DocumentReadStore, private readonly secret = process.env.DOCUMENTS_CURSOR_SECRET ?? 'joyho40-local-documents-cursor-v1') {}
+  constructor(private readonly store: DocumentReadStore, private readonly secret: string) {
+    if (secret.length < 32) throw new Error('Documents cursor signing secret must contain at least 32 characters.');
+  }
 
   async list(principal: AuthorizationPrincipal, raw: DocumentReadFilters): Promise<DocumentPage<unknown>> {
     requireRead(principal, 'document.read');
@@ -61,7 +63,6 @@ export class DocumentsReadService {
 
   async activity(principal: AuthorizationPrincipal, rawId: string, raw: { after?: string; size?: number; sort?: string }): Promise<DocumentPage<unknown>> {
     requireRead(principal, 'document.read');
-    if (!principal.permissions.has('document.readActivity')) throw new DomainProblemError('PERMISSION_DENIED', 403);
     const id = documentId(rawId); const size = pageSize(raw.size); const sort = raw.sort ?? '-occurredAt,-id';
     if (!ACTIVITY_SORTS.has(sort)) invalid('sort');
     verifyCursor(raw.after, principal, 'listDocumentActivityV2', id, sort, {}, size, this.secret);
@@ -71,14 +72,14 @@ export class DocumentsReadService {
   }
 }
 
-export function makeDocumentCursor(principal: AuthorizationPrincipal, operation: string, resource: string, sort: string, filters: object, size: number, lastTuple: { value: string; id: string }, secret = process.env.DOCUMENTS_CURSOR_SECRET ?? 'joyho40-local-documents-cursor-v1'): string {
+export function makeDocumentCursor(principal: AuthorizationPrincipal, operation: string, resource: string, sort: string, filters: object, size: number, lastTuple: { value: string; id: string }, secret: string): string {
   const payload = JSON.stringify({ version: 'v2', operation, resource, organization: principal.organizationId, scopeFingerprint: scopeFingerprint(principal), authzVersion: principal.authzVersion, sort, filters, pageSize: size, lastTuple });
   const encoded = Buffer.from(payload).toString('base64url');
   const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
   return `v2.${encoded}.${signature}`;
 }
 
-export function verifyDocumentCursor(raw: string | undefined, principal: AuthorizationPrincipal, operation: string, resource: string, sort: string, filters: object, size: number, secret = process.env.DOCUMENTS_CURSOR_SECRET ?? 'joyho40-local-documents-cursor-v1'): { value: string; id: string } | undefined {
+export function verifyDocumentCursor(raw: string | undefined, principal: AuthorizationPrincipal, operation: string, resource: string, sort: string, filters: object, size: number, secret: string): { value: string; id: string } | undefined {
   if (raw === undefined) return undefined;
   const parts = raw.split('.');
   if (parts.length !== 3 || parts[0] !== 'v2') invalid('cursor');
@@ -111,11 +112,30 @@ function normalizeFilters(raw: DocumentReadFilters): Omit<DocumentReadFilters, '
 }
 function pageSize(value: number | undefined): number { const size = value ?? 20; if (!Number.isInteger(size) || size < 1 || size > 100) invalid('page[size]'); return size; }
 function documentId(value: string): string { if (!UUID.test(value)) invalid('documentId'); return value.toLowerCase(); }
-function isoDate(value: string | undefined, field: string): string | undefined { if (value === undefined) return undefined; const timestamp = Date.parse(value); if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== value) invalid(field); return value; }
+function isoDate(value: string | undefined, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (match === null) invalid(field);
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, fraction = '', zone] = match;
+  const year = Number(yearText); const month = Number(monthText); const day = Number(dayText); const hour = Number(hourText); const minute = Number(minuteText); const second = Number(secondText);
+  const instant = Date.UTC(year, month - 1, day, hour, minute, second);
+  const check = new Date(instant);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) invalid(field);
+  let offsetMinutes = 0;
+  if (zone !== 'Z') {
+    const offset = zone!;
+    const sign = offset[0] === '+' ? 1 : -1; const offsetHour = Number(offset.slice(1, 3)); const offsetMinute = Number(offset.slice(4, 6));
+    if (offsetHour > 14 || offsetMinute > 59 || (offsetHour === 14 && offsetMinute !== 0)) invalid(field);
+    offsetMinutes = sign * (offsetHour * 60 + offsetMinute);
+  }
+  const utc = new Date(instant - offsetMinutes * 60_000).toISOString().slice(0, 19);
+  return `${utc}.${fraction.padEnd(6, '0')}Z`;
+}
 function requireRead(principal: AuthorizationPrincipal, permission: string): void { if (principal.status !== 'ACTIVE') throw new DomainProblemError('AUTHENTICATION_REQUIRED', 401); if (!principal.permissions.has(permission) || !principal.scopes.has('DOCUMENT')) throw new DomainProblemError('PERMISSION_DENIED', 403); }
 function scopeFingerprint(principal: AuthorizationPrincipal): string {
   const scopes = [...principal.scopes.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => [key, { ...value, groupIds: [...value.groupIds].sort() }]);
-  return createHash('sha256').update(JSON.stringify(scopes)).digest('hex');
+  const permissions = [...principal.permissions].sort();
+  return createHash('sha256').update(JSON.stringify({ userId: principal.userId, scopes, permissions })).digest('hex');
 }
 function invalid(field: string): never { throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field, code: 'INVALID', message: 'The value is invalid.' }] }); }
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }

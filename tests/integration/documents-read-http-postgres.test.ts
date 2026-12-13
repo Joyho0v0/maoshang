@@ -30,7 +30,14 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
 
   beforeAll(async () => {
     if (databaseUrl === undefined) return;
+    const expectedDatabase = process.env.INTEGRATION_ISOLATED_DATABASE;
+    const target = new URL(databaseUrl);
+    if (expectedDatabase === undefined || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || decodeURIComponent(target.pathname.slice(1)) !== expectedDatabase || !expectedDatabase.startsWith('joyho156_documents')) {
+      throw new Error('Documents HTTP/PG fixture requires its explicitly identified task-private loopback database.');
+    }
     pool = new pg.Pool({ connectionString: databaseUrl, max: 6 });
+    const identity = await pool.query<{ database_name: string; server_version_num: string }>('SELECT current_database() AS database_name, current_setting(\'server_version_num\') AS server_version_num');
+    if (identity.rows[0]?.database_name !== expectedDatabase || !identity.rows[0].server_version_num.startsWith('16')) throw new Error('Documents HTTP/PG fixture database identity does not match the approved isolated PostgreSQL target.');
     await seed(pool);
     const password = 'documents-read-test-password';
     app = await createApp({
@@ -52,10 +59,10 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     const origin = requireUrl(baseUrl); const session = requireSession(viewer);
     const response = await request(origin, 'GET', `/api/v2/documents/${documentId}`, session, { 'x-request-id': '00000000-0000-4000-8000-000000001a90' });
     expect(response.status).toBe(200);
-    expect(response.headers.get('etag')).toBe('"v1"'); expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('etag')).toBe('"v2"'); expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-request-id')).toBe('00000000-0000-4000-8000-000000001a90');
     expect(Object.keys(response.body).sort()).toEqual(['allowedTransitions','audit','capabilities','currentVersion','documentType','id','number','orderId','organizationId','owner','relations','render','status','title','version'].sort());
-    expect(response.body).toMatchObject({ id: documentId, organizationId, orderId, documentType: 'QT', status: 'REVIEW_PENDING', title: 'Synthetic quotation', version: 2, owner: { visibility: 'REDACTED', id: null, label: null }, capabilities: [], allowedTransitions: [] });
+    expect(response.body).toMatchObject({ id: documentId, organizationId, orderId, documentType: 'QT', status: 'REVIEW_PENDING', title: 'Synthetic quotation', version: 2, owner: { visibility: 'REDACTED', id: null, label: null }, capabilities: ['document.readActivity'], allowedTransitions: [] });
     expect((response.body.currentVersion as JsonRecord)).toMatchObject({ id: versionId, documentId, versionNo: 1, title: 'Synthetic quotation', snapshotHash: 'a'.repeat(64), reviewOutcome: null });
     expect(response.body).not.toHaveProperty('snapshot'); expect(response.body).not.toHaveProperty('content');
 
@@ -94,9 +101,9 @@ async function seed(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO crm.customer (id,organization_id,name,owner_user_id,status) VALUES ($1,$2,'Documents customer',$3,'APPROVED')`, [customerId, organizationId, ownerId]);
   await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,'DOC-HTTP-01',$4,$5,'USD','CONFIRMED','QUOTING',0,1)`, [orderId, organizationId, customerId, ownerId, groupId]);
   const permissionId = '00000000-0000-4000-8000-000000001a40'; const roleRead = '00000000-0000-4000-8000-000000001a41'; const roleNoRead = '00000000-0000-4000-8000-000000001a42';
-  await pool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'document.read','Read documents',true),($2,'document.readActivity','Read document activity',true) ON CONFLICT (code) DO NOTHING`, [permissionId,'00000000-0000-4000-8000-000000001a43']);
+  await pool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'document.read','Read documents',true) ON CONFLICT (code) DO NOTHING`, [permissionId]);
   await pool.query(`INSERT INTO iam.role (id,organization_id,code,name,is_system) VALUES ($1,$3,'DOCUMENT_READ_TEST','Document read',false),($2,$3,'DOCUMENT_NO_READ_TEST','Document no read',false)`, [roleRead, roleNoRead, organizationId]);
-  await pool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code IN ('document.read','document.readActivity') ON CONFLICT DO NOTHING`, [roleRead]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='document.read' ON CONFLICT DO NOTHING`, [roleRead]);
   const bindings = [[viewerId,roleRead],[noReadId,roleNoRead],[outOfScopeId,roleRead]] as const;
   for (const [userId, roleId] of bindings) await pool.query(`INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,$4)`, [randomUUID(), organizationId, userId, roleId]);
   await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'DOCUMENT','ALL_ORG'),($4,$2,$5,'DOCUMENT','ALL_ORG'),($6,$2,$7,'DOCUMENT','OWN')`, [randomUUID(),organizationId,viewerId,randomUUID(),noReadId,randomUUID(),outOfScopeId]);

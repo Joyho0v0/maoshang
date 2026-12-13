@@ -176,8 +176,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
     { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDeliveryReadStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryReadStore) => new DeliveryReadService(store), inject: [PostgresDeliveryReadStore] },
-    { provide: PostgresDocumentsReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDocumentsReadStore(database.pool), inject: [DatabasePoolProvider] },
-    { provide: DocumentsReadService, useFactory: (store: PostgresDocumentsReadStore) => new DocumentsReadService(store), inject: [PostgresDocumentsReadStore] },
+    { provide: PostgresDocumentsReadStore, useFactory: (database: DatabasePoolProvider, config: RuntimeConfig) => new PostgresDocumentsReadStore(database.pool, config.sessionSecret), inject: [DatabasePoolProvider, 'RUNTIME_CONFIG'] },
+    { provide: DocumentsReadService, useFactory: (store: PostgresDocumentsReadStore, config: RuntimeConfig) => new DocumentsReadService(store, config.sessionSecret), inject: [PostgresDocumentsReadStore, 'RUNTIME_CONFIG'] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
 })
