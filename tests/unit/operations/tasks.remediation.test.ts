@@ -118,6 +118,8 @@ describe('LB-01 first-round remediation regressions', () => {
     expect(captured!.statement).toContain('t.due_at IS NULL OR');
     expect(captured!.values).toContain('Asia/Shanghai');
     expect(captured!.values).toContain('2026-11-23T00:00:00.000Z');
+    const placeholders = new Set([...captured!.statement.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])));
+    expect(Array.from({ length: captured!.values.length }, (_, index) => placeholders.has(index + 1))).toEqual(Array(captured!.values.length).fill(true));
   });
 
   it('reuses the first-page as-of when the clock advances before the next page', async () => {

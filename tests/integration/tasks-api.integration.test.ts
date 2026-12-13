@@ -141,7 +141,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     unionQuery.append('filter[dueBucket]', 'NO_DUE');
     unionQuery.append('filter[dueBucket]', 'TODAY');
     const union = await client.inject({ method: 'GET', url: `/api/v2/tasks?${unionQuery}`, headers });
-    expect(union.statusCode).toBe(200);
+    expect(union.statusCode, JSON.stringify(union.json<JsonRecord>())).toBe(200);
     expect((union.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual([...todayIds, ...seeded.noDueIds]);
 
     const firstPageQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'TODAY' });
