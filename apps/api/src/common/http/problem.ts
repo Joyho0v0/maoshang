@@ -33,6 +33,7 @@ const META_REQUIREMENTS: Record<string, (meta: ProblemMeta) => boolean> = {
   REVERSAL_WOULD_VIOLATE_INVARIANT: (meta) => Array.isArray(meta.violations) && meta.violations.length > 0 && meta.violations.every(isReversalViolation),
   REVERSAL_NOT_ALLOWED: (meta) => typeof meta.operationId === 'string' && typeof meta.operationType === 'string' && typeof meta.currentStatus === 'string',
   CUSTOMER_APPROVAL_STATE_CONFLICT: (meta) => typeof meta.customerId === 'string' && isCustomerStatus(meta.currentCustomerStatus) && isInteger(meta.currentVersion),
+  PRECONDITION_FAILED: (meta) => meta.kind === 'VERSION_CONFLICT' && isInteger(meta.currentVersion) && isEtag(meta.currentEtag) && isApiHref(meta.resourceHref),
   CSRF_FAILED: (meta) => meta.refreshHref === '/api/v1/auth/csrf' || meta.refreshHref === '/api/v2/auth/csrf',
 };
 
@@ -43,7 +44,7 @@ const STABLE_CODES = new Set([
   'VERSION_CONFLICT', 'STATE_CONFLICT', 'IDEMPOTENCY_KEY_REUSED', 'INVENTORY_INSUFFICIENT',
   'DUPLICATE_BUSINESS_KEY', 'FILE_NOT_READY', 'FILE_TOO_LARGE', 'UNSUPPORTED_MEDIA_TYPE',
   'BUSINESS_RULE_VIOLATION', 'DOCUMENT_INVALID', 'PRECONDITION_REQUIRED', 'RATE_LIMITED',
-  'DEPENDENCY_FAILURE', 'DEPENDENCY_UNAVAILABLE', 'OPERATION_ALREADY_REVERSED',
+  'DEPENDENCY_FAILURE', 'DEPENDENCY_UNAVAILABLE', 'OPERATION_ALREADY_REVERSED', 'PRECONDITION_FAILED',
   'REVERSAL_WOULD_VIOLATE_INVARIANT', 'REVERSAL_NOT_ALLOWED', 'CUSTOMER_APPROVAL_STATE_CONFLICT',
 ]);
 
@@ -64,7 +65,7 @@ const EXPECTED_STATUS: Record<string, number | readonly number[]> = {
   IDEMPOTENCY_KEY_REUSED: 409,
   INVENTORY_INSUFFICIENT: 409,
   DUPLICATE_BUSINESS_KEY: 409,
-  BUSINESS_RULE_VIOLATION: 409,
+  BUSINESS_RULE_VIOLATION: [409, 422],
   DOCUMENT_INVALID: 409,
   OPERATION_ALREADY_REVERSED: 409,
   REVERSAL_WOULD_VIOLATE_INVARIANT: 409,
@@ -74,6 +75,7 @@ const EXPECTED_STATUS: Record<string, number | readonly number[]> = {
   FILE_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   PRECONDITION_REQUIRED: 428,
+  PRECONDITION_FAILED: 412,
   RATE_LIMITED: 429,
   DEPENDENCY_FAILURE: 502,
   DEPENDENCY_UNAVAILABLE: 503,
