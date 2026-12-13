@@ -67,6 +67,7 @@ export interface SessionSnapshot {
 }
 
 export interface ApiRequest {
+  apiVersion?: 'v1' | 'v2';
   method: string;
   href: string;
   body?: unknown;
@@ -105,6 +106,7 @@ export interface PendingCommand {
   status: 'queued' | 'in-flight' | 'succeeded' | 'failed' | 'cancelled';
   state?: PendingCommandState;
   operationId?: string;
+  apiVersion?: 'v1' | 'v2';
   method?: string;
   href?: string;
   canonicalBody?: string;
@@ -121,5 +123,6 @@ export interface ContractAdapter {
   login(input: LoginInput, signal?: AbortSignal): Promise<SessionCredentials>;
   logout(signal?: AbortSignal, csrfToken?: string): Promise<void>;
   rotateCsrf(signal?: AbortSignal): Promise<CsrfRotationResponse>;
+  rotateCsrfV2?(signal?: AbortSignal): Promise<CsrfRotationResponse>;
   request(request: ApiRequest, signal: AbortSignal): Promise<HttpResponse<unknown>>;
 }

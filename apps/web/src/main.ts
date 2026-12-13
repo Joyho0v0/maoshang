@@ -5,6 +5,7 @@ import { createPinia } from 'pinia';
 
 import App from './App.vue';
 import { createProductionDomainApi, DOMAIN_API_KEY } from './core/domain-api';
+import { bootstrapSessionWithLoading } from './core/app-startup';
 import { createLazyGeneratedContractAdapter } from './core/lazy-adapter';
 import { SessionRuntime } from './core/session-runtime';
 import { useSessionStore } from './core/session-store';
@@ -22,7 +23,6 @@ app.config.errorHandler = () => {
 app.provide('session-runtime', sessionRuntime);
 app.use(pinia);
 app.use(VueQueryPlugin, { queryClient: sessionRuntime.queryClient });
-app.use(createAppRouter(createWebHistory(), sessionRuntime));
 sessionRuntime.subscribe((snapshot) => sessionStore.setSnapshot(snapshot));
 
 async function start(): Promise<void> {
@@ -30,9 +30,20 @@ async function start(): Promise<void> {
     ? createProductionDomainApi(sessionRuntime)
     : (await import('./core/domain-fixtures')).createFixtureDomainApi({ scenario: fixtureScenario() });
   app.provide(DOMAIN_API_KEY, domainApi);
-  const snapshot = await sessionRuntime.bootstrap();
-  sessionStore.setSnapshot(snapshot);
-  app.mount('#app');
+  const initialLocation = `${globalThis.location.pathname}${globalThis.location.search}${globalThis.location.hash}`;
+  let router: ReturnType<typeof createAppRouter> | undefined;
+  await bootstrapSessionWithLoading(sessionRuntime, {
+    installRouter: async () => {
+      sessionStore.setSnapshot(sessionRuntime.snapshot);
+      router = createAppRouter(createWebHistory(), sessionRuntime);
+      app.use(router);
+      await router.isReady();
+    },
+    mount: () => app.mount('#app'),
+    afterBootstrap: async () => {
+      if (router?.currentRoute.value.name === 'loading') await router.replace(initialLocation);
+    },
+  });
 }
 
 function fixtureScenario(): FixtureScenario {
