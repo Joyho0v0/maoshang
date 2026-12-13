@@ -160,6 +160,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const testPool = requirePool(pool);
     const client = requireHttp(baseUrl);
     const session = requireSession(viewer);
+    await seedPaginationDeliveries(testPool);
     const listPath = (params: Record<string, string>) => `/api/v2/deliveries?${new URLSearchParams(params).toString()}`;
     const collect = async (sort: string): Promise<string[]> => {
       const ids: string[] = [];
@@ -180,8 +181,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       throw new Error(`Delivery pagination did not terminate for ${sort}.`);
     };
 
-    expect(await collect('updatedAt,id')).toEqual([...([...pageDeliveryIds].reverse()), deliveryId]);
-    expect(await collect('status,id')).toEqual([...([...pageDeliveryIds].reverse()), deliveryId]);
+    expect(await collect('updatedAt,id')).toEqual([...pageDeliveryIds].reverse().concat(deliveryId));
+    expect(await collect('status,id')).toEqual([...pageDeliveryIds].reverse().concat(deliveryId));
     expect(await collect('plannedAt,id')).toEqual([pageDeliveryIds[0], pageDeliveryIds[1], pageDeliveryIds[2], deliveryId]);
     expect(await collect('-plannedAt,-id')).toEqual([pageDeliveryIds[1], pageDeliveryIds[0], deliveryId, pageDeliveryIds[2]]);
 
@@ -467,6 +468,10 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO crm.customer (id,organization_id,name,owner_user_id,status) VALUES ($1,$3,'Delivery HTTP customer',$4,'APPROVED'),($2,$5,'Delivery HTTP other customer',$6,'APPROVED')`, [customerId, otherCustomerId, organizationId, ownerId, otherOrganizationId, otherOrgViewerId]);
   await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$3,$4,'DELIVERY-HTTP-01',$5,$6,'USD','FULFILLED','CLOSED',0,1),($2,$7,$8,'DELIVERY-HTTP-02',$9,$10,'USD','FULFILLED','CLOSED',0,1)`, [orderId, otherOrderId, organizationId, customerId, ownerId, groupId, otherOrganizationId, otherCustomerId, otherOrgViewerId, otherGroupId]);
   await seedDelivery(pool, organizationId, deliveryId, orderId, ownerId, groupId, 'delivery-http-fixture');
+  await seedDelivery(pool, otherOrganizationId, foreignDeliveryId, otherOrderId, otherOrgViewerId, otherGroupId, 'delivery-http-other-fixture');
+}
+
+async function seedPaginationDeliveries(pool: pg.Pool): Promise<void> {
   const plannedAt = ['2026-12-04T00:00:00.000000Z', '2026-12-04T00:00:00.000001Z', null] as const;
   for (const [index, pageDeliveryId] of pageDeliveryIds.entries()) {
     const pageOrderId = `00000000-0000-4000-8000-00000000183${index + 2}`;
@@ -484,7 +489,6 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
       );
     }
   }
-  await seedDelivery(pool, otherOrganizationId, foreignDeliveryId, otherOrderId, otherOrgViewerId, otherGroupId, 'delivery-http-other-fixture');
 }
 
 async function seedDelivery(pool: pg.Pool, orgId: string, id: string, order: string, owner: string, group: string, profileSuffix: string): Promise<void> {
