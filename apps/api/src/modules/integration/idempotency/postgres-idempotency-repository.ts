@@ -367,6 +367,7 @@ export class PostgresIdempotencyRepository {
       ]);
       const current = result.rows[0];
       if (current === undefined) throw new Error('Idempotency row disappeared after a bounded lock wait.');
+      if (!current.request_hash.equals(hashBuffer(input.requestHash))) throw new IdempotencyConflictError();
       return current;
     });
     const status = toStatus(row);
