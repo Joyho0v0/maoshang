@@ -17,6 +17,8 @@ const unsubscribeSession = sessionRuntime?.subscribe((snapshot) => {
 onUnmounted(() => unsubscribeSession?.());
 const fixtureActor = inventoryFixtureActor();
 const fixtureCapabilities = import.meta.env.MODE === 'production' ? undefined : resolveFixtureCapabilities(globalThis.location.search);
+const includeStage9Navigation = import.meta.env.DEV
+  && (import.meta.env.VITE_STAGE9_MODE === 'fixture' || import.meta.env.VITE_STAGE9_MODE === 'api');
 const inventoryApi = import.meta.env.MODE === 'production'
   ? createProductionInventoryApi(requireSessionRuntime(sessionRuntime))
   : createFixtureInventoryApi({
@@ -121,6 +123,20 @@ function inventoryFixtureActor(): 'submitter' | undefined {
           >
             审计
           </RouterLink>
+          <template v-if="includeStage9Navigation">
+            <RouterLink
+              v-if="canNavigateV2('organization.tree.read')"
+              to="/admin/organization"
+            >
+              组织结构
+            </RouterLink>
+            <RouterLink
+              v-if="canNavigateV2('user.list')"
+              to="/admin/users"
+            >
+              用户管理
+            </RouterLink>
+          </template>
           <RouterLink to="/empty">
             待办中心
           </RouterLink>

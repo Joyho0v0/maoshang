@@ -6,6 +6,8 @@ import { INVENTORY_API_KEY } from '../core/inventory-api';
 import AppShell from './AppShell.vue';
 
 describe('AppShell', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it('provides accessible navigation and renders the routed shell content', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
@@ -63,5 +65,47 @@ describe('AppShell', () => {
     });
 
     expect(wrapper.find('a[href="/admin/audit"]').exists()).toBe(false);
+  });
+
+  it('shows Admin navigation links only for their fine read capabilities in explicit local mode', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<p>首页</p>' } },
+        { path: '/admin/organization', component: { template: '<p>组织</p>' } },
+        { path: '/admin/users', component: { template: '<p>用户</p>' } },
+      ],
+    });
+    await router.push('/');
+    await router.isReady();
+
+    const wrapper = mount(AppShell, {
+      global: {
+        plugins: [router],
+        provide: {
+          'session-runtime': {
+            snapshot: {
+              status: 'authenticated',
+              epoch: 2,
+              identity: {
+                userId: 'user-1',
+                organizationId: 'org-1',
+                capabilities: ['organization.tree.read', 'access.grantable.read'],
+                scopeSummary: {},
+                authzVersion: 1,
+                serverSessionEpoch: 2,
+              },
+            },
+            subscribe: () => () => undefined,
+          },
+        },
+      },
+    });
+
+    expect(wrapper.find('a[href="/admin/organization"]').exists()).toBe(true);
+    expect(wrapper.find('a[href="/admin/users"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('可授予目录');
   });
 });

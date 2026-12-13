@@ -188,6 +188,16 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
         name: 'delivery-detail',
         meta: { requiredCapability: 'delivery.read' },
         component: () => import('./pages/DeliveryDetailRoute.vue'),
+      }, {
+        path: '/admin/organization',
+        name: 'organization-tree',
+        meta: { requiredCapability: 'organization.tree.read' },
+        component: () => import('./pages/OrganizationTreePage.vue'),
+      }, {
+        path: '/admin/users',
+        name: 'admin-users',
+        meta: { requiredCapability: 'user.list' },
+        component: () => import('./pages/AdminUsersPage.vue'),
       }] : []),
       {
         path: '/admin/audit',

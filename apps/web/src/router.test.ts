@@ -284,6 +284,73 @@ describe('application router', () => {
     }
   });
 
+  it('registers the two Admin read routes only in explicit local Stage 9 modes', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('MODE', 'test');
+    vi.stubEnv('VITE_STAGE9_MODE', '');
+    const noMode = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 3,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['organization.tree.read', 'user.list'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 3,
+        },
+      },
+    });
+    await noMode.push('/admin/organization');
+    await noMode.isReady();
+    expect(noMode.currentRoute.value.name).toBe('workspace');
+    expect(noMode.hasRoute('admin-users')).toBe(false);
+
+    for (const mode of ['fixture', 'api'] as const) {
+      vi.stubEnv('VITE_STAGE9_MODE', mode);
+      const allowed = createAppRouter(createMemoryHistory(), {
+        snapshot: {
+          status: 'authenticated',
+          epoch: 4,
+          identity: {
+            userId: 'user-1',
+            organizationId: 'org-1',
+            capabilities: ['organization.tree.read', 'user.list'],
+            scopeSummary: {},
+            authzVersion: 2,
+            serverSessionEpoch: 4,
+          },
+        },
+      });
+      await allowed.push('/admin/organization');
+      await allowed.isReady();
+      expect(allowed.currentRoute.value.name).toBe('organization-tree');
+      expect(allowed.currentRoute.value.meta.requiredCapability).toBe('organization.tree.read');
+      await allowed.push('/admin/users');
+      expect(allowed.currentRoute.value.name).toBe('admin-users');
+      expect(allowed.currentRoute.value.meta.requiredCapability).toBe('user.list');
+
+      const denied = createAppRouter(createMemoryHistory(), {
+        snapshot: {
+          status: 'authenticated',
+          epoch: 4,
+          identity: {
+            userId: 'user-1',
+            organizationId: 'org-1',
+            capabilities: ['access.grantable.read'],
+            scopeSummary: {},
+            authzVersion: 2,
+            serverSessionEpoch: 4,
+          },
+        },
+      });
+      await denied.push('/admin/users');
+      await denied.isReady();
+      expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+    }
+  });
+
   it('does not expose Audit while session bootstrap is still pending', async () => {
     const router = createAppRouter(createMemoryHistory(), {
       snapshot: { status: 'bootstrapping', epoch: 3 },
