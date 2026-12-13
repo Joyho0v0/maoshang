@@ -2,15 +2,18 @@ import type { components } from '../../../../packages/contracts/openapi/v2/revie
 
 import { pageStateForError, toDomainApiError, type DomainPageState } from './domain-api';
 import { stage9QueryKey } from './stage9-cache';
-import { createStage9Request } from './stage9-contract';
+import { createStage9Request, type ReadInput } from './stage9-contract';
 import { stableStringify } from './security';
 import { SessionEpochChangedError, type SessionRuntime } from './session-runtime';
 import type { SessionIdentity, SessionSnapshot } from './types';
 
 export type DeliveryV2 = components['schemas']['DeliveryV2'];
+export type DeliveryPageV2 = components['schemas']['DeliveryPageV2'];
+export type DeliveryListQuery = NonNullable<ReadInput<'listDeliveriesV2'>['query']>;
 
 export interface DeliveryReadApi {
   getDelivery(deliveryId: string): Promise<DeliveryV2>;
+  listDeliveries(query?: DeliveryListQuery): Promise<DeliveryPageV2>;
 }
 
 export interface DeliveryReadSessionContext {
@@ -50,24 +53,56 @@ export function deliveryReadQueryKey(deliveryId: string, context: DeliveryReadSe
   ];
 }
 
+export function deliveryListQueryKey(
+  query: DeliveryListQuery,
+  context: DeliveryReadSessionContext,
+): readonly unknown[] {
+  return [
+    ...stage9QueryKey('deliveries:list', {
+      operation: 'listDeliveriesV2',
+      ...(query['page[after]'] === undefined ? {} : { cursor: query['page[after]'] }),
+      ...(query['page[size]'] === undefined ? {} : { pageSize: query['page[size]'] }),
+      filters: Object.fromEntries(Object.entries(query).filter(([key]) => key.startsWith('filter['))),
+      ...(query.sort === undefined ? {} : { sort: query.sort }),
+      scopeFingerprint: context.scopeFingerprint,
+      authzVersion: context.authzVersion,
+    }),
+    context.sessionEpoch,
+  ];
+}
+
+function assertCurrentDeliveryAccess(
+  runtime: Pick<SessionRuntime, 'snapshot'>,
+  expected: DeliveryReadSessionContext,
+): void {
+  const current = deliveryReadSessionContext(runtime.snapshot);
+  if (current === undefined
+    || current.sessionEpoch !== expected.sessionEpoch
+    || current.scopeFingerprint !== expected.scopeFingerprint
+    || current.authzVersion !== expected.authzVersion) {
+    throw new SessionEpochChangedError();
+  }
+}
+
 export function createDeliveryReadApi(runtime: Pick<SessionRuntime, 'request' | 'snapshot'>): DeliveryReadApi {
   return {
     async getDelivery(deliveryId): Promise<DeliveryV2> {
       const context = deliveryReadSessionContext(runtime.snapshot);
       if (context === undefined) throw new SessionEpochChangedError();
-      const assertCurrentAccess = () => {
-        const current = deliveryReadSessionContext(runtime.snapshot);
-        if (current === undefined
-          || current.sessionEpoch !== context.sessionEpoch
-          || current.scopeFingerprint !== context.scopeFingerprint
-          || current.authzVersion !== context.authzVersion) {
-          throw new SessionEpochChangedError();
-        }
-      };
+      const assertCurrentAccess = () => assertCurrentDeliveryAccess(runtime, context);
       assertCurrentAccess();
       const response = await runtime.request<DeliveryV2>(createStage9Request('getDeliveryV2', {
         pathParams: { deliveryId },
       }), assertCurrentAccess);
+      assertCurrentAccess();
+      return response.data;
+    },
+    async listDeliveries(query = {}): Promise<DeliveryPageV2> {
+      const context = deliveryReadSessionContext(runtime.snapshot);
+      if (context === undefined) throw new SessionEpochChangedError();
+      const assertCurrentAccess = () => assertCurrentDeliveryAccess(runtime, context);
+      assertCurrentAccess();
+      const response = await runtime.request<DeliveryPageV2>(createStage9Request('listDeliveriesV2', { query }), assertCurrentAccess);
       assertCurrentAccess();
       return response.data;
     },

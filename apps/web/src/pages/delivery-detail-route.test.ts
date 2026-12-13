@@ -91,7 +91,7 @@ describe('DeliveryDetailRoute', () => {
     vi.stubEnv('DEV', true);
     vi.stubEnv('VITE_STAGE9_MODE', 'api');
     const runtime = createSessionRuntime([]);
-    const api: DeliveryReadApi = { getDelivery: vi.fn() };
+    const api: DeliveryReadApi = { getDelivery: vi.fn(), listDeliveries: vi.fn() };
     const router = createAppRouter(createMemoryHistory(), runtime);
     await router.push('/deliveries/' + deliveryDetailFixture.id);
     await router.isReady();
@@ -114,7 +114,7 @@ describe('DeliveryDetailRoute', () => {
     vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
     const runtime = createSessionRuntime();
     const router = createAppRouter(createMemoryHistory(), { get snapshot() { return runtime.snapshot; } });
-    const api: DeliveryReadApi = { getDelivery: vi.fn() };
+    const api: DeliveryReadApi = { getDelivery: vi.fn(), listDeliveries: vi.fn() };
     await router.push(`/deliveries/${deliveryDetailFixture.id}`);
     await router.isReady();
     expect(router.currentRoute.value.name).toBe('delivery-detail');
@@ -137,7 +137,7 @@ describe('DeliveryDetailRoute', () => {
   });
 
   it('renders the fetched milestones and visible references while omitting redacted values and write controls', async () => {
-    const api: DeliveryReadApi = { getDelivery: vi.fn().mockResolvedValue(deliveryDetailFixture) };
+    const api: DeliveryReadApi = { getDelivery: vi.fn().mockResolvedValue(deliveryDetailFixture), listDeliveries: vi.fn() };
     const mounted = createMountedPage(api);
     const wrapper = await mounted.mount();
 
@@ -159,7 +159,7 @@ describe('DeliveryDetailRoute', () => {
 
   it('hides the current and late delivery detail immediately when authorization is revoked', async () => {
     const pendingDelivery = deferred<DeliveryV2>();
-    const api: DeliveryReadApi = { getDelivery: vi.fn().mockReturnValue(pendingDelivery.promise) };
+    const api: DeliveryReadApi = { getDelivery: vi.fn().mockReturnValue(pendingDelivery.promise), listDeliveries: vi.fn() };
     const mounted = createMountedPage(api);
     const wrapper = await mounted.mount();
     await vi.waitFor(() => expect(api.getDelivery).toHaveBeenCalledTimes(1));
@@ -180,6 +180,7 @@ describe('DeliveryDetailRoute', () => {
 
   it('clears the detail after a server 403 and renders a generic state for hidden 404', async () => {
     const api: DeliveryReadApi = {
+      listDeliveries: vi.fn(),
       getDelivery: vi.fn()
         .mockResolvedValueOnce(deliveryDetailFixture)
         .mockRejectedValueOnce(problem(403, 'PERMISSION_DENIED'))
@@ -222,6 +223,7 @@ describe('DeliveryDetailRoute', () => {
       },
     };
     const api: DeliveryReadApi = {
+      listDeliveries: vi.fn(),
       getDelivery: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
     };
     const mounted = createMountedPage(api);

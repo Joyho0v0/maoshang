@@ -1,0 +1,239 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import { createMemoryHistory } from 'vue-router';
+
+import { DomainApiError } from '../core/domain-api';
+import { DELIVERY_READ_API_KEY, type DeliveryPageV2, type DeliveryReadApi } from '../core/delivery-read-api';
+import { deliveryDetailFixture } from '../core/delivery-read-fixtures';
+import { SessionRuntime } from '../core/session-runtime';
+import type { ContractAdapter, SessionIdentity, SessionUser } from '../core/types';
+import { createAppRouter } from '../router';
+
+const user: SessionUser = { id: 'user-1', organizationId: 'org-1', displayName: 'User 1' };
+
+function identity(organizationId = 'org-1', authzVersion = 1, capabilities: readonly string[] = ['delivery.read']): SessionIdentity {
+  return {
+    userId: user.id,
+    organizationId,
+    capabilities: [...capabilities],
+    scopeSummary: { organizationId },
+    authzVersion,
+    serverSessionEpoch: authzVersion,
+  };
+}
+
+function createSessionRuntime(capabilities: readonly string[] = ['delivery.read']): SessionRuntime {
+  const adapter: ContractAdapter = {
+    bootstrap: async () => ({ authenticated: false }),
+    login: async () => ({ user, identity: identity('org-1', 1, capabilities), csrfToken: 'csrf-1' }),
+    logout: async () => undefined,
+    rotateCsrf: async () => ({ csrfToken: 'csrf-2' }),
+    request: async () => ({ status: 200, data: {}, headers: {} }),
+  };
+  const runtime = new SessionRuntime(adapter);
+  runtime.observeIdentity(identity('org-1', 1, capabilities), user);
+  return runtime;
+}
+
+function deliveryPage(
+  data: DeliveryPageV2['data'],
+  nextCursor: string | null = null,
+  hasNext = false,
+): DeliveryPageV2 {
+  return { data, page: { nextCursor, hasNext } };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function problem(status: number, code: string): DomainApiError {
+  return new DomainApiError({ problem: {
+    type: 'about:blank',
+    title: status === 403 ? 'Forbidden' : 'Delivery service unavailable',
+    status,
+    code,
+    retryable: status >= 500,
+  } });
+}
+
+describe('DeliveryListRoute', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  function setup(api: DeliveryReadApi, capabilities: readonly string[] = ['delivery.read']) {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
+    const runtime = createSessionRuntime(capabilities);
+    const router = createAppRouter(createMemoryHistory(), runtime);
+    const wrapperPromise = (async () => {
+      await router.push('/deliveries');
+      await router.isReady();
+      return mount({ template: '<RouterView />' }, {
+        global: {
+          plugins: [router, [VueQueryPlugin, { queryClient: runtime.queryClient }]],
+          provide: { 'session-runtime': runtime, [DELIVERY_READ_API_KEY]: api },
+        },
+      });
+    })();
+    return { runtime, router, wrapperPromise };
+  }
+
+  it('renders only server-visible evidence and navigates through the existing detail route', async () => {
+    const listItem: DeliveryPageV2['data'][number] = {
+      ...deliveryDetailFixture,
+      evidence: [{
+        id: '00000000-0000-4000-8000-000000000961',
+        targetType: 'MILESTONE',
+        targetId: '00000000-0000-4000-8000-000000000962',
+        file: {
+          fileId: '00000000-0000-4000-8000-000000000963',
+          resourceType: 'DELIVERY',
+          purpose: 'MILESTONE_EVIDENCE',
+          status: 'AVAILABLE',
+          statusHref: '/api/v2/files/00000000-0000-4000-8000-000000000963',
+          downloadIntentHref: '/api/v2/files/00000000-0000-4000-8000-000000000963/download-intents',
+          authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+        },
+      }],
+    };
+    const api: DeliveryReadApi = {
+      listDeliveries: vi.fn().mockResolvedValue(deliveryPage([listItem])),
+      getDelivery: vi.fn().mockResolvedValue(deliveryDetailFixture),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.wrapperPromise;
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('本地验证订单 950'));
+    expect(wrapper.text()).toContain('证据 1 项');
+    expect(wrapper.text()).toContain('可用');
+    expect(wrapper.text()).not.toContain('00000000-0000-4000-8000-000000000963');
+    expect(api.listDeliveries).toHaveBeenCalledTimes(1);
+
+    await wrapper.get(`a[href="/deliveries/${deliveryDetailFixture.id}"]`).trigger('click');
+    await flushPromises();
+    await vi.waitFor(() => expect(mounted.router.currentRoute.value.name).toBe('delivery-detail'));
+    expect(api.getDelivery).toHaveBeenCalledWith(deliveryDetailFixture.id);
+
+    await mounted.router.back();
+    await flushPromises();
+    await vi.waitFor(() => expect(mounted.router.currentRoute.value.name).toBe('deliveries'));
+    expect(wrapper.text()).toContain('本地验证订单 950');
+    wrapper.unmount();
+  });
+
+  it('keeps the pager usable on an empty continuation and clears its cursor after filters change', async () => {
+    const requests: Array<Parameters<DeliveryReadApi['listDeliveries']>[0]> = [];
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn(),
+      listDeliveries: vi.fn(async (query = {}) => {
+        requests.push(query);
+        if (query['page[after]'] === 'opaque-next') return deliveryPage([]);
+        return deliveryPage([deliveryDetailFixture], 'opaque-next', true);
+      }),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.wrapperPromise;
+    await vi.waitFor(() => expect(wrapper.find('button[aria-label="下一页"]').exists()).toBe(true));
+
+    await wrapper.get('button[aria-label="下一页"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('当前筛选下没有交付。'));
+    expect(wrapper.text()).toContain('当前筛选下没有交付。');
+    expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeUndefined();
+
+    await wrapper.get('button[aria-label="上一页"]').trigger('click');
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(3));
+    expect(requests[2]?.['page[after]']).toBeUndefined();
+
+    await wrapper.get('select[aria-label="按交付状态筛选"]').setValue('BLOCKED');
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(4));
+    expect(requests[3]).toMatchObject({ 'page[size]': 20, 'filter[status]': ['BLOCKED'] });
+    expect(requests[3]?.['page[after]']).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it('clears the prior rows when a capable session receives a permission 403', async () => {
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn(),
+      listDeliveries: vi.fn()
+        .mockResolvedValueOnce(deliveryPage([deliveryDetailFixture]))
+        .mockRejectedValueOnce(problem(403, 'PERMISSION_DENIED')),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.wrapperPromise;
+    await vi.waitFor(() => expect(wrapper.text()).toContain('本地验证订单 950'));
+
+    await wrapper.get('select[aria-label="按交付状态筛选"]').setValue('COMPLETED');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('当前身份无权访问'));
+
+    expect(wrapper.text()).not.toContain('本地验证订单 950');
+    expect(api.listDeliveries).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it('offers a retry after a service error and renders the recovered list', async () => {
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn(),
+      listDeliveries: vi.fn()
+        .mockRejectedValueOnce(problem(503, 'UPSTREAM_UNAVAILABLE'))
+        .mockResolvedValueOnce(deliveryPage([deliveryDetailFixture])),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.wrapperPromise;
+    await vi.waitFor(() => expect(wrapper.text()).toContain('交付服务暂时不可用'));
+
+    await wrapper.get('button[aria-label="重试交付列表"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('本地验证订单 950'));
+    expect(api.listDeliveries).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it('hides late rows after the authenticated delivery scope changes', async () => {
+    const first = deferred<DeliveryPageV2>();
+    const second = deferred<DeliveryPageV2>();
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn(),
+      listDeliveries: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.wrapperPromise;
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(1));
+
+    mounted.runtime.observeIdentity(identity('org-2', 2), user);
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(2));
+    await flushPromises();
+    expect(wrapper.text()).toContain('正在读取当前身份可访问的交付。');
+    expect(wrapper.text()).not.toContain('本地验证订单 950');
+
+    const changedDelivery: DeliveryPageV2['data'][number] = {
+      ...deliveryDetailFixture,
+      organizationId: 'org-2',
+      order: {
+        visibility: 'VISIBLE',
+        type: 'ORDER',
+        id: '00000000-0000-4000-8000-000000000952',
+        label: '新组织订单',
+        href: '/api/v2/orders/00000000-0000-4000-8000-000000000952',
+      },
+    };
+    second.resolve(deliveryPage([changedDelivery]));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('新组织订单'));
+    first.resolve(deliveryPage([deliveryDetailFixture]));
+    await flushPromises();
+    expect(wrapper.text()).toContain('新组织订单');
+    expect(wrapper.text()).not.toContain('本地验证订单 950');
+    wrapper.unmount();
+  });
+
+  it('does not request the list after a direct navigation without delivery.read', async () => {
+    const api: DeliveryReadApi = { getDelivery: vi.fn(), listDeliveries: vi.fn() };
+    const mounted = setup(api, []);
+    const wrapper = await mounted.wrapperPromise;
+    await flushPromises();
+
+    expect(mounted.router.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+    expect(api.listDeliveries).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});

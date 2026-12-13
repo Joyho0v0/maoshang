@@ -108,4 +108,76 @@ describe('AppShell', () => {
     expect(wrapper.find('a[href="/admin/users"]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('可授予目录');
   });
+
+  it('shows the Delivery list link only for delivery.read in explicit local mode', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<p>首页</p>' } },
+        { path: '/deliveries', component: { template: '<p>交付</p>' } },
+      ],
+    });
+    await router.push('/');
+    await router.isReady();
+
+    const wrapper = mount(AppShell, {
+      global: {
+        plugins: [router],
+        provide: {
+          'session-runtime': {
+            snapshot: {
+              status: 'authenticated',
+              epoch: 2,
+              identity: {
+                userId: 'user-1',
+                organizationId: 'org-1',
+                capabilities: ['delivery.read'],
+                scopeSummary: {},
+                authzVersion: 1,
+                serverSessionEpoch: 2,
+              },
+            },
+            subscribe: () => () => undefined,
+          },
+        },
+      },
+    });
+
+    expect(wrapper.find('a[href="/deliveries"]').exists()).toBe(true);
+
+    const withoutDeliveryReadRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', component: { template: '<p>首页</p>' } }],
+    });
+    await withoutDeliveryReadRouter.push('/');
+    await withoutDeliveryReadRouter.isReady();
+    const withoutDeliveryRead = mount(AppShell, {
+      global: {
+        plugins: [withoutDeliveryReadRouter],
+        provide: {
+          'session-runtime': {
+            snapshot: {
+              status: 'authenticated',
+              epoch: 2,
+              identity: {
+                userId: 'user-1',
+                organizationId: 'org-1',
+                capabilities: ['task.read'],
+                scopeSummary: {},
+                authzVersion: 1,
+                serverSessionEpoch: 2,
+              },
+            },
+            subscribe: () => () => undefined,
+          },
+        },
+      },
+    });
+
+    expect(withoutDeliveryRead.find('a[href="/deliveries"]').exists()).toBe(false);
+    wrapper.unmount();
+    withoutDeliveryRead.unmount();
+  });
 });

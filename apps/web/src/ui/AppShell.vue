@@ -125,6 +125,12 @@ function inventoryFixtureActor(): 'submitter' | undefined {
           </RouterLink>
           <template v-if="includeStage9Navigation">
             <RouterLink
+              v-if="canNavigateV2('delivery.read')"
+              to="/deliveries"
+            >
+              交付
+            </RouterLink>
+            <RouterLink
               v-if="canNavigateV2('task.read')"
               to="/tasks"
             >

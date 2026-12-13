@@ -143,6 +143,58 @@ describe('application router', () => {
     expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
   });
 
+  it.each(['fixture', 'api'] as const)('registers the Delivery list only in explicit %s mode and guards it with delivery.read', async (mode) => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', mode);
+    const allowed = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 5,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['delivery.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 5,
+        },
+      },
+    });
+    await allowed.push('/deliveries');
+    await allowed.isReady();
+    expect(allowed.currentRoute.value.name).toBe('deliveries');
+    expect(allowed.currentRoute.value.meta.requiredCapability).toBe('delivery.read');
+
+    const denied = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 5,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['customer.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 5,
+        },
+      },
+    });
+    await denied.push('/deliveries');
+    await denied.isReady();
+    expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
+  it('does not register the Delivery list without an explicit Stage 9 mode', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', '');
+    const router = createAppRouter(createMemoryHistory());
+
+    await router.push('/deliveries');
+    await router.isReady();
+
+    expect(router.currentRoute.value.name).toBe('workspace');
+  });
+
   it.each(['fixture', 'api'] as const)('exposes the Delivery detail route in explicit %s mode and guards it with delivery.read', async (mode) => {
     vi.stubEnv('DEV', true);
     vi.stubEnv('VITE_STAGE9_MODE', mode);
