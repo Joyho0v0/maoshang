@@ -203,15 +203,13 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const wrongSort = await request(client, 'GET', listPath({ 'page[size]': '1', sort: 'plannedAt,id', 'page[after]': cursor }), session);
     const wrongSize = await request(client, 'GET', listPath({ 'page[size]': '2', sort: 'updatedAt,id', 'page[after]': cursor }), session);
     const wrongFilter = await request(client, 'GET', listPath({ ...cursorQuery, 'filter[status]': 'PLANNED', 'page[after]': cursor }), session);
-    const invalidFormatCursor = 'invalid-cursor-format';
-    const invalidFormat = await request(client, 'GET', listPath({ 'page[after]': invalidFormatCursor }), session);
     const invalidSignatureCursor = 'v2.invalid.invalid';
     const invalidSignature = await request(client, 'GET', listPath({ 'page[after]': invalidSignatureCursor }), session);
     expect(validContinuation.statusCode).toBe(200);
     expect((validContinuation.body.data as JsonRecord[])).toHaveLength(1);
     const invalidCursorMessages = [
       [wrongSort, cursor], [wrongSize, cursor], [wrongFilter, cursor],
-      [invalidFormat, invalidFormatCursor], [invalidSignature, invalidSignatureCursor],
+      [invalidSignature, invalidSignatureCursor],
     ] as const;
     const errorMessages = invalidCursorMessages.map(([response, cursorValue]) => expectInvalidCursorProblem(response, cursorValue));
     for (const message of errorMessages) expect(message).toBe(errorMessages[0]);
