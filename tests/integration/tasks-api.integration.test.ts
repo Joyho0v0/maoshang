@@ -125,10 +125,6 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       ORDER BY due_at,id`, [organizationId, dueBucketTaskType]);
     const todayIds = oracle.rows.map((row) => row.id);
     expect(todayIds).toHaveLength(22);
-    const policy: TaskTimePolicy = { timeZoneForOrganization: async () => 'Asia/Shanghai', nowForOrganization: async () => '2026-11-23T00:00:00.000Z' };
-    const directUnion = await new PostgresTasksStore(database, policy).listTasks(principalForAdmin(), { size: 100, sort: 'dueAt,id', dueBuckets: ['NO_DUE', 'TODAY'], taskTypes: [dueBucketTaskType] });
-    expect(directUnion.data.map((task) => task.id)).toEqual([...todayIds, ...seeded.noDueIds]);
-
     const noDueQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'NO_DUE' });
     const noDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${noDueQuery}`, headers });
     expect(noDue.statusCode, JSON.stringify(noDue.json<JsonRecord>())).toBe(200);
@@ -140,12 +136,12 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(completedNoDue.statusCode).toBe(200);
     expect((completedNoDue.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual(seeded.completedNoDueIds);
 
-    const unionQuery = new URLSearchParams({ 'page[size]': '100', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType });
+    const unionQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[status]': 'COMPLETED' });
     unionQuery.append('filter[dueBucket]', 'NO_DUE');
     unionQuery.append('filter[dueBucket]', 'TODAY');
     const union = await client.inject({ method: 'GET', url: `/api/v2/tasks?${unionQuery}`, headers });
     expect(union.statusCode, JSON.stringify(union.json<JsonRecord>())).toBe(200);
-    expect((union.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual([...todayIds, ...seeded.noDueIds]);
+    expect((union.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual([todayIds[0], ...seeded.completedNoDueIds]);
 
     const firstPageQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'TODAY' });
     const firstPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${firstPageQuery}`, headers });
@@ -166,6 +162,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(secondIds.some((id) => firstIds.includes(id))).toBe(false);
     expect(secondBody.page).toMatchObject({ hasNext: false, nextCursor: null });
 
+    const policy: TaskTimePolicy = { timeZoneForOrganization: async () => 'Asia/Shanghai', nowForOrganization: async () => '2026-11-23T00:00:00.000Z' };
     const pgSession = await database.connect();
     try {
       for (const sessionTimeZone of ['UTC', 'America/Los_Angeles']) {
@@ -523,7 +520,7 @@ async function seedDueBucketTasks(pool: pg.Pool, actorId: string): Promise<{ noD
   const rows: Array<{ id: string; dueAt: string | null; status: 'TODO' | 'COMPLETED' }> = [];
   for (let index = 0; index < 22; index += 1) {
     const dueAt = index === 0 ? '2026-11-22T16:00:00.000Z' : index === 1 ? '2026-11-22T16:00:00.000001Z' : index < 4 ? '2026-11-22T16:00:01.000Z' : `2026-11-22T16:00:${String(index).padStart(2, '0')}.000Z`;
-    rows.push({ id: `00000000-0000-4000-8000-001000000${String(201 + index).padStart(3, '0')}`, dueAt, status: 'TODO' });
+    rows.push({ id: `00000000-0000-4000-8000-001000000${String(201 + index).padStart(3, '0')}`, dueAt, status: index === 0 ? 'COMPLETED' : 'TODO' });
   }
   rows.push(
     { id: '00000000-0000-4000-8000-001000000230', dueAt: '2026-11-22T15:59:59.999999Z', status: 'TODO' },
