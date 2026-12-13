@@ -15,6 +15,7 @@ const props = defineProps<{
   state: DomainPageState;
   tasks: readonly TaskListItem[];
   filters: TaskFilters;
+  urlWarning: string;
   hasNext: boolean;
   hasPrevious: boolean;
 }>();
@@ -59,6 +60,14 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
       </div>
     </header>
 
+    <p
+      v-if="urlWarning"
+      class="tasks-list-url-warning"
+      role="alert"
+    >
+      {{ urlWarning }}
+    </p>
+
     <section
       aria-label="任务筛选"
       class="tasks-list-filters"
@@ -79,7 +88,7 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
       <label>状态
         <select
           aria-label="按状态筛选"
-          :value="filters.status ?? ''"
+          :value="filters.preset === 'completed' ? 'COMPLETED' : (filters.status ?? '')"
           @change="update('status', $event)"
         >
           <option value="">全部状态</option>
@@ -205,6 +214,7 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
 
 <style scoped>
 .tasks-list-filters { display: flex; flex-wrap: wrap; gap: 1rem; margin-block: 1.5rem; }
+.tasks-list-url-warning { margin-block: 1rem; color: var(--color-danger, #9b1c1c); }
 .tasks-list-recovery { display: flex; gap: 0.75rem; margin-top: 1rem; }
 .tasks-list-filters label { display: grid; gap: 0.35rem; }
 .tasks-list { display: grid; gap: 0.75rem; padding: 0; list-style: none; }

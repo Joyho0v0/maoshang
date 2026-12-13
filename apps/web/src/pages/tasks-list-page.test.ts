@@ -8,7 +8,7 @@ describe('TasksListPage', () => {
   it('shows server page results and emits detail navigation for the selected task', async () => {
     const wrapper = mount(TasksListPage, {
       props: {
-        state: 'ready', tasks: [taskDetailFixture], filters: { preset: '', sort: 'dueAt,id' },
+        state: 'ready', tasks: [taskDetailFixture], filters: { preset: '', sort: 'dueAt,id' }, urlWarning: '',
         hasNext: true, hasPrevious: false,
       },
     });
@@ -24,7 +24,7 @@ describe('TasksListPage', () => {
   it('clears task rows when access is unavailable', () => {
     const wrapper = mount(TasksListPage, {
       props: {
-        state: 'forbidden', tasks: [taskDetailFixture], filters: { preset: '', sort: 'dueAt,id' },
+        state: 'forbidden', tasks: [taskDetailFixture], filters: { preset: '', sort: 'dueAt,id' }, urlWarning: '',
         hasNext: false, hasPrevious: false,
       },
     });
@@ -36,7 +36,7 @@ describe('TasksListPage', () => {
     const retry = vi.fn();
     const wrapper = mount(TasksListPage, {
       props: {
-        state: 'error', tasks: [], filters: { preset: '', sort: 'dueAt,id' },
+        state: 'error', tasks: [], filters: { preset: '', sort: 'dueAt,id' }, urlWarning: '',
         hasNext: false, hasPrevious: true,
       },
       attrs: { onRetry: retry },

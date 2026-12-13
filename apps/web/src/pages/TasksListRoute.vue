@@ -25,7 +25,9 @@ const presets: readonly TaskPreset[] = ['', 'mine', 'team', 'system', 'completed
 type TaskStatus = typeof statuses[number];
 type TaskDueBucket = typeof dueBuckets[number];
 type TaskFilters = { preset: TaskPreset; status?: TaskStatus; dueBucket?: TaskDueBucket; sort: TaskSort };
-const filters = shallowRef<TaskFilters>(parseUrlFilters(route.query));
+const initialUrlState = parseUrlFilters(route.query);
+const filters = shallowRef<TaskFilters>(initialUrlState.filters);
+const urlWarning = shallowRef(formatUrlWarnings(initialUrlState.warnings));
 const sort = computed(() => filters.value.sort ?? 'dueAt,id');
 const cursor = shallowRef<string | undefined>();
 const previousCursors = shallowRef<(string | undefined)[]>([]);
@@ -37,8 +39,8 @@ const query = computed<TaskListQuery>(() => ({
   ...(cursor.value === undefined ? {} : { 'page[after]': cursor.value }),
   ...(filters.value.preset === 'mine' && snapshot.value.identity?.userId ? { 'filter[assigneeId]': snapshot.value.identity.userId } : {}),
   ...(filters.value.preset === 'system' ? { 'filter[origin]': ['SYSTEM'] as const } : {}),
-  ...(filters.value.status !== undefined ? { 'filter[status]': [filters.value.status] }
-    : filters.value.preset === 'completed' ? { 'filter[status]': ['COMPLETED'] as const } : {}),
+  ...(filters.value.preset === 'completed' ? { 'filter[status]': ['COMPLETED'] as const }
+    : filters.value.status !== undefined ? { 'filter[status]': [filters.value.status] } : {}),
   ...(filters.value.dueBucket === undefined ? {} : { 'filter[dueBucket]': [filters.value.dueBucket as 'OVERDUE' | 'TODAY' | 'UPCOMING' | 'NO_DUE'] }),
   sort: sort.value,
 }));
@@ -81,7 +83,15 @@ const state = computed<DomainPageState>(() => {
 function changeFilters(value: TaskFilters) {
   cursor.value = undefined;
   previousCursors.value = [];
-  filters.value = value;
+  const next = { ...value };
+  if (value.preset !== filters.value.preset) {
+    if (value.preset === 'completed') next.status = 'COMPLETED';
+    else if (filters.value.preset === 'completed') delete next.status;
+  } else if (filters.value.preset === 'completed' && value.status !== filters.value.status) {
+    next.preset = '';
+  }
+  filters.value = next;
+  urlWarning.value = '';
   syncUrl();
 }
 function nextPage() {
@@ -104,23 +114,57 @@ function isCurrent(expected: NonNullable<typeof context.value>) {
   return current !== undefined && current.sessionEpoch === expected.sessionEpoch
     && current.scopeFingerprint === expected.scopeFingerprint && current.authzVersion === expected.authzVersion;
 }
-function scalar(value: unknown): string | undefined { return typeof value === 'string' ? value : undefined; }
-function parseUrlFilters(query: typeof route.query) {
-  const preset = scalar(query.preset);
-  const status = scalar(query.status);
-  const dueBucket = scalar(query.dueBucket);
-  const requestedSort = scalar(query.sort);
+function parseUrlFilters(query: typeof route.query): { filters: TaskFilters; warnings: string[] } {
+  const warnings = new Set<string>();
+  const allowedKeys = new Set(['preset', 'status', 'dueBucket', 'sort']);
+  for (const key of Object.keys(query)) {
+    if (!allowedKeys.has(key)) warnings.add(`未知参数：${key}`);
+  }
+  const readSingle = (key: 'preset' | 'status' | 'dueBucket' | 'sort', label: string) => {
+    const rawValue = query[key];
+    if (rawValue === undefined) return undefined;
+    if (typeof rawValue !== 'string') {
+      warnings.add(`${label}（重复或无效）`);
+      return undefined;
+    }
+    return rawValue;
+  };
+  const rawPreset = readSingle('preset', '预设');
+  const rawStatus = readSingle('status', '状态');
+  const rawDueBucket = readSingle('dueBucket', '截止时间');
+  const rawSort = readSingle('sort', '排序');
+  const preset = rawPreset !== undefined && presets.includes(rawPreset as TaskPreset)
+    ? rawPreset as TaskPreset : '';
+  const status = rawStatus !== undefined && statuses.includes(rawStatus as TaskStatus)
+    ? rawStatus as TaskStatus : undefined;
+  const dueBucket = rawDueBucket !== undefined && dueBuckets.includes(rawDueBucket as TaskDueBucket)
+    ? rawDueBucket as TaskDueBucket : undefined;
+  const sort = rawSort !== undefined && sorts.includes(rawSort as TaskSort)
+    ? rawSort as TaskSort : 'dueAt,id';
+  if (rawPreset !== undefined && preset === '') warnings.add('预设（无效）');
+  if (rawStatus !== undefined && status === undefined && typeof rawStatus === 'string') warnings.add('状态（无效）');
+  if (rawDueBucket !== undefined && dueBucket === undefined && typeof rawDueBucket === 'string') warnings.add('截止时间（无效）');
+  if (rawSort !== undefined && sort === 'dueAt,id' && rawSort !== 'dueAt,id') warnings.add('排序（无效）');
+  if (preset === 'completed' && status !== undefined && status !== 'COMPLETED') warnings.add('状态（与已完成预设冲突）');
   return {
-    preset: presets.includes(preset as TaskPreset) ? preset as TaskPreset : '',
-    ...(statuses.includes(status as TaskStatus) ? { status: status as TaskStatus } : {}),
-    ...(dueBuckets.includes(dueBucket as TaskDueBucket) ? { dueBucket: dueBucket as TaskDueBucket } : {}),
-    sort: sorts.includes(requestedSort as TaskSort) ? requestedSort as TaskSort : 'dueAt,id',
+    filters: {
+      preset,
+      ...(preset === 'completed' ? { status: 'COMPLETED' as const } : status === undefined ? {} : { status }),
+      ...(dueBucket === undefined ? {} : { dueBucket }),
+      sort,
+    },
+    warnings: [...warnings],
   };
 }
 function restoreUrl() {
-  filters.value = parseUrlFilters(route.query);
+  const parsed = parseUrlFilters(route.query);
+  filters.value = parsed.filters;
+  urlWarning.value = formatUrlWarnings(parsed.warnings);
   cursor.value = undefined;
   previousCursors.value = [];
+}
+function formatUrlWarnings(warnings: readonly string[]) {
+  return warnings.length === 0 ? '' : `已忽略无效、重复或未知的 URL 筛选参数：${warnings.join('、')}。`;
 }
 function syncUrl() {
   const queryParams = {
@@ -147,6 +191,7 @@ function requireTaskReadApi(value: TaskReadApi | undefined): TaskReadApi {
     :state="state"
     :tasks="currentPage?.data ?? []"
     :filters="filters"
+    :url-warning="urlWarning"
     :has-next="currentPage?.page.hasNext ?? false"
     :has-previous="previousCursors.length > 0"
     @update:filters="changeFilters"

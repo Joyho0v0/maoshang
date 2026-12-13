@@ -257,4 +257,116 @@ describe('TasksListRoute', () => {
     wrapper.unmount();
     queryClient.clear();
   });
+
+  it('uses the completed preset when replacing a previous status filter', async () => {
+    const listTasks = vi.fn()
+      .mockResolvedValueOnce({ data: [taskDetailFixture], page: { nextCursor: 'opaque-before-filter', hasNext: true } })
+      .mockResolvedValue({ data: [taskDetailFixture], page: { nextCursor: null, hasNext: false } });
+    const api: TaskReadApi = { listTasks, getTask: vi.fn(), listTaskActivity: vi.fn() };
+    const runtime = authenticatedRuntime();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter();
+    await router.push('/tasks');
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient }]],
+        provide: { 'session-runtime': runtime, [TASK_READ_API_KEY]: api },
+      },
+    });
+
+    await vi.waitFor(() => expect(listTasks).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(wrapper.text()).toContain(taskDetailFixture.title));
+    await wrapper.get('[aria-label="下一页"]').trigger('click');
+    await vi.waitFor(() => expect(listTasks).toHaveBeenCalledTimes(2));
+    expect(listTasks).toHaveBeenLastCalledWith({
+      'page[size]': 20, 'page[after]': 'opaque-before-filter', sort: 'dueAt,id',
+    });
+    await wrapper.get('[aria-label="按状态筛选"]').setValue('TODO');
+    await vi.waitFor(() => expect(listTasks).toHaveBeenCalledTimes(3));
+    await wrapper.get('[aria-label="任务范围预设"]').setValue('completed');
+    await vi.waitFor(() => expect(listTasks).toHaveBeenCalledTimes(4));
+    expect(listTasks).toHaveBeenLastCalledWith({
+      'page[size]': 20, 'filter[status]': ['COMPLETED'], sort: 'dueAt,id',
+    });
+    expect((wrapper.get('[aria-label="按状态筛选"]').element as HTMLSelectElement).value).toBe('COMPLETED');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ preset: 'completed', status: 'COMPLETED' });
+    wrapper.unmount();
+    queryClient.clear();
+  });
+
+  it('forces the completed status for a conflicting direct preset URL', async () => {
+    const listTasks = vi.fn().mockResolvedValue({
+      data: [taskDetailFixture], page: { nextCursor: null, hasNext: false },
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter();
+    await router.push('/tasks?preset=completed&status=TODO');
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient }]],
+        provide: {
+          'session-runtime': authenticatedRuntime(),
+          [TASK_READ_API_KEY]: { listTasks, getTask: vi.fn(), listTaskActivity: vi.fn() } satisfies TaskReadApi,
+        },
+      },
+    });
+
+    await vi.waitFor(() => expect(listTasks).toHaveBeenCalledOnce());
+    expect(listTasks).toHaveBeenCalledWith({
+      'page[size]': 20, 'filter[status]': ['COMPLETED'], sort: 'dueAt,id',
+    });
+    expect((wrapper.get('[aria-label="按状态筛选"]').element as HTMLSelectElement).value).toBe('COMPLETED');
+    wrapper.unmount();
+    queryClient.clear();
+  });
+
+  it('warns about invalid and repeated URL filters while keeping valid filters', async () => {
+    const listTasks = vi.fn().mockResolvedValue({
+      data: [taskDetailFixture], page: { nextCursor: null, hasNext: false },
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter();
+    await router.push('/tasks?preset=system&status=TODO&status=COMPLETED&sort=bogus&unexpected=value');
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient }]],
+        provide: {
+          'session-runtime': authenticatedRuntime(),
+          [TASK_READ_API_KEY]: { listTasks, getTask: vi.fn(), listTaskActivity: vi.fn() } satisfies TaskReadApi,
+        },
+      },
+    });
+
+    await vi.waitFor(() => expect(listTasks).toHaveBeenCalledOnce());
+    expect(listTasks).toHaveBeenCalledWith({
+      'page[size]': 20, 'filter[origin]': ['SYSTEM'], sort: 'dueAt,id',
+    });
+    expect(wrapper.get('[role="alert"]').text()).toContain('状态');
+    expect(wrapper.get('[role="alert"]').text()).toContain('排序');
+    expect(wrapper.get('[role="alert"]').text()).toContain('unexpected');
+    wrapper.unmount();
+    queryClient.clear();
+  });
 });
+
+function authenticatedRuntime() {
+  return {
+    snapshot: {
+      status: 'authenticated' as const,
+      epoch: 4,
+      identity: {
+        userId: 'user-1', organizationId: 'org-1', capabilities: ['task.read'],
+        scopeSummary: { groups: ['group-1'] }, authzVersion: 2, serverSessionEpoch: 4,
+      },
+    },
+    subscribe: () => () => undefined,
+  } as unknown as SessionRuntime;
+}
+
+function createMemoryRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/tasks', component: TasksListRoute }],
+  });
+}
