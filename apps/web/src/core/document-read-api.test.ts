@@ -32,7 +32,7 @@ describe('DocumentReadApi', () => {
   it('builds only the four signed read operations with their scoped paths and pagination', async () => {
     const requests: ApiRequest[] = [];
     const runtime = {
-      snapshot: snapshot(['document.read', 'document.readActivity']),
+      snapshot: snapshot(['document.read']),
       async request<T>(request: ApiRequest): Promise<HttpResponse<T>> {
         requests.push(request);
         return { status: 200, data: {} as T, headers: {} };
@@ -52,7 +52,10 @@ describe('DocumentReadApi', () => {
       'page[after]': 'opaque-version-cursor',
       sort: '-versionNo,-id',
     });
-    await api.listDocumentActivity('00000000-0000-4000-8000-000000000001', {
+    await api.listDocumentActivity({
+      id: '00000000-0000-4000-8000-000000000001',
+      capabilities: ['document.readActivity'],
+    }, {
       'page[size]': 20,
       'page[after]': 'opaque-activity-cursor',
       sort: '-occurredAt,-id',
@@ -80,7 +83,7 @@ describe('DocumentReadApi', () => {
     expect(requests.every((request) => request.apiVersion === 'v2' && request.requiresCsrf === false)).toBe(true);
   });
 
-  it('sends no read when document.read is absent and no activity read without document.readActivity', async () => {
+  it('requires session document.read and gates activity by the returned document capability', async () => {
     const requests: ApiRequest[] = [];
     const runtime = {
       snapshot: snapshot(['delivery.read']),
@@ -93,14 +96,18 @@ describe('DocumentReadApi', () => {
     await expect(api.listDocuments()).rejects.toBeInstanceOf(SessionEpochChangedError);
     await expect(api.getDocument('document-1')).rejects.toBeInstanceOf(SessionEpochChangedError);
     await expect(api.listDocumentVersions('document-1')).rejects.toBeInstanceOf(SessionEpochChangedError);
-    await expect(api.listDocumentActivity('document-1')).rejects.toBeInstanceOf(SessionEpochChangedError);
+    await expect(api.listDocumentActivity({ id: 'document-1', capabilities: ['document.readActivity'] }))
+      .rejects.toBeInstanceOf(SessionEpochChangedError);
     expect(requests).toHaveLength(0);
 
     runtime.snapshot = snapshot(['document.read']);
     await api.listDocuments();
-    await expect(api.listDocumentActivity('document-1')).rejects.toBeInstanceOf(SessionEpochChangedError);
-    expect(requests).toHaveLength(1);
+    await expect(api.listDocumentActivity({ id: 'document-1', capabilities: [] }))
+      .rejects.toBeInstanceOf(SessionEpochChangedError);
+    await api.listDocumentActivity({ id: 'document-1', capabilities: ['document.readActivity'] });
+    expect(requests).toHaveLength(2);
     expect(requests[0]?.operationId).toBe('listDocumentsV2');
+    expect(requests[1]?.operationId).toBe('listDocumentActivityV2');
   });
 
   it('rejects a response that arrives after document read access changes', async () => {

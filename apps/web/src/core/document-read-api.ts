@@ -11,6 +11,7 @@ export type DocumentV2 = components['schemas']['DocumentV2'];
 export type DocumentPageV2 = components['schemas']['DocumentPageV2'];
 export type DocumentVersionPageV2 = components['schemas']['DocumentVersionPageV2'];
 export type DocumentActivityPageV2 = components['schemas']['ActivityPageV2'];
+export type DocumentActivityAccess = Pick<DocumentV2, 'id' | 'capabilities'>;
 export type DocumentListQuery = NonNullable<ReadInput<'listDocumentsV2'>['query']>;
 export type DocumentVersionQuery = NonNullable<ReadInput<'listDocumentVersionsV2'>['query']>;
 export type DocumentActivityQuery = NonNullable<ReadInput<'listDocumentActivityV2'>['query']>;
@@ -19,7 +20,7 @@ export interface DocumentReadApi {
   listDocuments(query?: DocumentListQuery): Promise<DocumentPageV2>;
   getDocument(documentId: string): Promise<DocumentV2>;
   listDocumentVersions(documentId: string, query?: DocumentVersionQuery): Promise<DocumentVersionPageV2>;
-  listDocumentActivity(documentId: string, query?: DocumentActivityQuery): Promise<DocumentActivityPageV2>;
+  listDocumentActivity(document: DocumentActivityAccess, query?: DocumentActivityQuery): Promise<DocumentActivityPageV2>;
 }
 
 export interface DocumentReadSessionContext {
@@ -40,9 +41,12 @@ export function documentReadSessionContext(snapshot: SessionSnapshot): DocumentR
   };
 }
 
-export function documentActivityReadSessionContext(snapshot: SessionSnapshot): DocumentReadSessionContext | undefined {
+export function documentActivityReadContext(
+  snapshot: SessionSnapshot,
+  document: DocumentActivityAccess,
+): DocumentReadSessionContext | undefined {
   const context = documentReadSessionContext(snapshot);
-  return context !== undefined && snapshot.identity?.capabilities.includes('document.readActivity') === true
+  return context !== undefined && document.capabilities.includes('document.readActivity')
     ? context
     : undefined;
 }
@@ -122,15 +126,12 @@ export function documentActivityQueryKey(
 function assertCurrentDocumentAccess(
   runtime: Pick<SessionRuntime, 'snapshot'>,
   expected: DocumentReadSessionContext,
-  capability: 'document.read' | 'document.readActivity' = 'document.read',
 ): void {
   const current = documentReadSessionContext(runtime.snapshot);
   if (current === undefined
     || current.sessionEpoch !== expected.sessionEpoch
     || current.scopeFingerprint !== expected.scopeFingerprint
-    || current.authzVersion !== expected.authzVersion
-    || (capability === 'document.readActivity'
-      && runtime.snapshot.identity?.capabilities.includes('document.readActivity') !== true)) {
+    || current.authzVersion !== expected.authzVersion) {
     throw new SessionEpochChangedError();
   }
 }
@@ -174,13 +175,13 @@ export function createDocumentReadApi(
       assertCurrentAccess();
       return response.data;
     },
-    async listDocumentActivity(documentId, query = {}): Promise<DocumentActivityPageV2> {
-      const context = documentActivityReadSessionContext(runtime.snapshot);
+    async listDocumentActivity(document, query = {}): Promise<DocumentActivityPageV2> {
+      const context = documentActivityReadContext(runtime.snapshot, document);
       if (context === undefined) throw new SessionEpochChangedError();
-      const assertCurrentAccess = () => assertCurrentDocumentAccess(runtime, context, 'document.readActivity');
+      const assertCurrentAccess = () => assertCurrentDocumentAccess(runtime, context);
       assertCurrentAccess();
       const response = await runtime.request<DocumentActivityPageV2>(createStage9Request('listDocumentActivityV2', {
-        pathParams: { documentId },
+        pathParams: { documentId: document.id },
         query,
       }), assertCurrentAccess);
       assertCurrentAccess();

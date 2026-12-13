@@ -43,7 +43,7 @@ const document: DocumentV2 = {
   currentVersion,
   render: { status: 'NOT_REQUESTED', attemptNo: 0, file: null, failureCode: null },
   relations: [],
-  capabilities: [],
+  capabilities: ['document.readActivity'],
   allowedTransitions: [],
   audit: {
     createdBy: { visibility: 'REDACTED', id: null, label: null },
@@ -161,7 +161,7 @@ describe('DocumentDetailRoute', () => {
       }
       throw new Error(`Unexpected request path: ${url.pathname}`);
     });
-    const runtime = createRuntime(fetchImpl);
+    const runtime = createRuntime(fetchImpl, ['document.read']);
     const { wrapper } = await mountDocumentDetail(runtime);
 
     try {
@@ -198,16 +198,18 @@ describe('DocumentDetailRoute', () => {
     }
   });
 
-  it('does not request activity without document.readActivity and sends no request when document.read is absent', async () => {
+  it('does not request activity when the detail omits document.readActivity and sends no request without document.read', async () => {
     const calls: URL[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), window.location.origin);
       calls.push(url);
-      if (url.pathname === `/api/v2/documents/${DOCUMENT_ID}`) return jsonResponse(document, 200, { ETag: '"v1"' });
+      if (url.pathname === `/api/v2/documents/${DOCUMENT_ID}`) {
+        return jsonResponse({ ...document, capabilities: [] }, 200, { ETag: '"v1"' });
+      }
       if (url.pathname.endsWith('/versions')) return jsonResponse(page([currentVersion]));
       throw new Error(`Unexpected request path: ${url.pathname}`);
     });
-    const runtime = createRuntime(fetchImpl, ['document.read']);
+    const runtime = createRuntime(fetchImpl);
     const mounted = await mountDocumentDetail(runtime);
 
     try {
@@ -283,6 +285,44 @@ describe('DocumentDetailRoute', () => {
       expect(wrapper.text()).toContain('DOCUMENT_CREATED');
     } finally {
       wrapper.unmount();
+    }
+  });
+
+  it('discards late activity when navigation changes the document identity', async () => {
+    const secondDocumentId = '12121212-1212-4121-8121-121212121212';
+    const secondDocument: DocumentV2 = {
+      ...document,
+      id: secondDocumentId,
+      title: 'Other document',
+      currentVersion: { ...currentVersion, documentId: secondDocumentId },
+      capabilities: [],
+    };
+    const pendingActivity = deferred<Response>();
+    const calls: URL[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), window.location.origin);
+      calls.push(url);
+      if (url.pathname === `/api/v2/documents/${DOCUMENT_ID}`) return jsonResponse(document, 200, { ETag: '"v1"' });
+      if (url.pathname === `/api/v2/documents/${secondDocumentId}`) return jsonResponse(secondDocument, 200, { ETag: '"v2"' });
+      if (url.pathname.endsWith('/versions')) return jsonResponse(page([currentVersion]));
+      if (url.pathname.endsWith('/activity')) return pendingActivity.promise;
+      throw new Error(`Unexpected request path: ${url.pathname}`);
+    });
+    const runtime = createRuntime(fetchImpl, ['document.read']);
+    const mounted = await mountDocumentDetail(runtime);
+
+    try {
+      await vi.waitFor(() => expect(calls.some((url) => url.pathname.endsWith('/activity'))).toBe(true));
+      await mounted.router.push(`/documents/${secondDocumentId}?returnTo=%2Fdocuments`);
+      await vi.waitFor(() => expect(mounted.wrapper.text()).toContain('Other document'));
+      pendingActivity.resolve(jsonResponse(page([firstActivity])));
+      await flushPromises();
+
+      expect(mounted.wrapper.text()).not.toContain('DOCUMENT_CREATED');
+      expect(mounted.wrapper.find('[aria-label="文档活动分页"]').exists()).toBe(false);
+      expect(calls.filter((url) => url.pathname.endsWith('/activity'))).toHaveLength(1);
+    } finally {
+      mounted.wrapper.unmount();
     }
   });
 

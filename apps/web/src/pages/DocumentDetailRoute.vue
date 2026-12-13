@@ -7,7 +7,7 @@ import { toDomainApiError, type DomainPageState } from '../core/domain-api';
 import {
   DOCUMENT_READ_API_KEY,
   documentActivityQueryKey,
-  documentActivityReadSessionContext,
+  documentActivityReadContext,
   documentPageStateForError,
   documentReadQueryKey,
   documentReadSessionContext,
@@ -32,7 +32,6 @@ onUnmounted(unsubscribeSession);
 
 const documentId = computed(() => typeof route.params.documentId === 'string' ? route.params.documentId : '');
 const sessionContext = computed(() => documentReadSessionContext(sessionSnapshot.value));
-const activityContext = computed(() => documentActivityReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<DocumentReadSessionContext>(() => sessionContext.value ?? {
   sessionEpoch: sessionSnapshot.value.epoch,
   scopeFingerprint: 'unauthenticated',
@@ -70,6 +69,10 @@ const documentForCurrentScope = computed(() => {
     && result.authzVersion === context.authzVersion
     ? result
     : undefined;
+});
+const activityContext = computed(() => {
+  const document = documentForCurrentScope.value;
+  return document === undefined ? undefined : documentActivityReadContext(sessionSnapshot.value, document.data);
 });
 
 const versionCursors = shallowRef<(string | undefined)[]>([undefined]);
@@ -145,9 +148,10 @@ const activitiesQuery = useQuery({
     const requestedContext = activityContext.value;
     const requestedDocument = documentForCurrentScope.value;
     if (requestedContext === undefined || requestedDocument === undefined || requestedDocument.documentId !== requestedId
-      || !isCurrentActivitySession(requestedContext)) throw new SessionEpochChangedError();
-    const data = await api.listDocumentActivity(requestedId, activityQuery.value);
-    if (documentId.value !== requestedId || activityCursor.value !== requestedCursor || !isCurrentActivitySession(requestedContext)) {
+      || !isCurrentActivitySession(requestedContext, requestedId)) throw new SessionEpochChangedError();
+    const data = await api.listDocumentActivity(requestedDocument.data, activityQuery.value);
+    if (documentId.value !== requestedId || activityCursor.value !== requestedCursor
+      || !isCurrentActivitySession(requestedContext, requestedId)) {
       throw new SessionEpochChangedError();
     }
     return { documentId: requestedId, cursor: requestedCursor, data, ...requestedContext } satisfies ScopedActivityPage;
@@ -274,8 +278,13 @@ function isCurrentSession(context: DocumentReadSessionContext): boolean {
     && current.scopeFingerprint === context.scopeFingerprint && current.authzVersion === context.authzVersion;
 }
 
-function isCurrentActivitySession(context: DocumentReadSessionContext): boolean {
-  const current = documentActivityReadSessionContext(sessionRuntime.snapshot);
+function isCurrentActivitySession(context: DocumentReadSessionContext, requestedDocumentId: string): boolean {
+  const document = documentForCurrentScope.value;
+  if (document === undefined || document.documentId !== requestedDocumentId
+    || document.sessionEpoch !== context.sessionEpoch
+    || document.scopeFingerprint !== context.scopeFingerprint
+    || document.authzVersion !== context.authzVersion) return false;
+  const current = documentActivityReadContext(sessionRuntime.snapshot, document.data);
   return current !== undefined && current.sessionEpoch === context.sessionEpoch
     && current.scopeFingerprint === context.scopeFingerprint && current.authzVersion === context.authzVersion;
 }

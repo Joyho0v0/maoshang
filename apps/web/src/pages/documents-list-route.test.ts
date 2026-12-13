@@ -135,10 +135,58 @@ describe('DocumentsListRoute', () => {
         '/api/v2/documents',
         `/api/v2/documents/${document.id}`,
         `/api/v2/documents/${document.id}/versions`,
-        `/api/v2/documents/${document.id}/activity`,
         '/api/v2/documents',
       ]);
       expect(calls.every(({ init }) => init?.method === 'GET' && init.credentials === 'include')).toBe(true);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('keeps the previous cursor available after opening detail from page two and returning', async () => {
+    const secondPageCursor = 'v2.documents.page-two-signature';
+    const calls: URL[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), window.location.origin);
+      calls.push(url);
+      if (url.pathname === '/api/v2/documents') {
+        return url.searchParams.get('page[after]') === secondPageCursor
+          ? jsonResponse(page([document]))
+          : jsonResponse(page([document], secondPageCursor, true));
+      }
+      if (url.pathname === `/api/v2/documents/${document.id}`) return jsonResponse(document, 200, { ETag: '"v1"' });
+      if (url.pathname.endsWith('/versions') || url.pathname.endsWith('/activity')) {
+        return jsonResponse({ data: [], page: { nextCursor: null, hasNext: false } });
+      }
+      throw new Error(`Unexpected request path: ${url.pathname}`);
+    });
+    const runtime = createRuntime(fetchImpl, ['document.read']);
+    const { wrapper, router } = await mountDocumentsList(runtime,
+      '/documents?filter%5Bstatus%5D=APPROVED&sort=title%2Cid');
+
+    try {
+      await vi.waitFor(() => expect(wrapper.get('button[aria-label="下一页"]').attributes('disabled')).toBeUndefined());
+      await wrapper.get('button[aria-label="下一页"]').trigger('click');
+      await vi.waitFor(() => expect(router.currentRoute.value.query['page[after]']).toBe(secondPageCursor));
+      await vi.waitFor(() => expect(calls.filter((url) => url.pathname === '/api/v2/documents')).toHaveLength(2));
+
+      await wrapper.get('a.documents-list__open').trigger('click');
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('document-detail'));
+      await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('Fixture quotation'));
+      await wrapper.get('a.document-detail-back').trigger('click');
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('documents'));
+      await vi.waitFor(() => expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeUndefined());
+      expect(router.currentRoute.value.query['page[after]']).toBe(secondPageCursor);
+      expect(router.currentRoute.value.query['filter[status]']).toBe('APPROVED');
+      expect(router.currentRoute.value.query.sort).toBe('title,id');
+
+      await wrapper.get('button[aria-label="上一页"]').trigger('click');
+      await vi.waitFor(() => expect(router.currentRoute.value.query['page[after]']).toBeUndefined());
+      expect(router.currentRoute.value.query['filter[status]']).toBe('APPROVED');
+      expect(router.currentRoute.value.query.sort).toBe('title,id');
+      expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeDefined();
+      expect(calls.every((url) => !url.searchParams.has('cursorHistory'))).toBe(true);
+      expect(calls[0]?.searchParams.has('page[after]')).toBe(false);
     } finally {
       wrapper.unmount();
     }
@@ -217,6 +265,7 @@ describe('DocumentsListRoute', () => {
       expect(calls[2]?.searchParams.get('filter[status]')).toBe('DRAFT');
       expect(calls[2]?.searchParams.get('sort')).toBe('title,id');
       expect(router.currentRoute.value.query['page[after]']).toBeUndefined();
+      expect(router.currentRoute.value.query.cursorHistory).toBeUndefined();
       expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeDefined();
     } finally {
       wrapper.unmount();

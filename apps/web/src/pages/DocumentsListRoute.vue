@@ -48,7 +48,7 @@ const filters = computed<DocumentFilters>(() => ({
   sort: isAllowedQuery(route.query.sort, documentSorts) ? route.query.sort as DocumentSort : '-updatedAt,-id',
 }));
 const cursor = computed(() => typeof route.query['page[after]'] === 'string' ? route.query['page[after]'] : undefined);
-const previousCursors = shallowRef<(string | undefined)[]>([]);
+const previousCursors = computed(() => cursor.value === undefined ? [] : readCursorHistory(route.query.cursorHistory));
 const sessionContext = computed(() => documentReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<DocumentReadSessionContext>(() => sessionContext.value ?? {
   sessionEpoch: sessionSnapshot.value.epoch,
@@ -79,7 +79,6 @@ const documentsQuery = useQuery({
 });
 
 watch(() => [sessionContext.value?.sessionEpoch, sessionContext.value?.scopeFingerprint, sessionContext.value?.authzVersion], () => {
-  previousCursors.value = [];
   if (cursor.value !== undefined) void replaceListQuery({ ...filters.value, resetCursor: true });
 }, { flush: 'sync' });
 
@@ -127,7 +126,6 @@ const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; me
 };
 
 function changeFilters(value: DocumentFilters): void {
-  previousCursors.value = [];
   void replaceListQuery({ ...value, resetCursor: true });
 }
 
@@ -148,24 +146,33 @@ function updateFilter(key: 'documentType' | 'status' | 'sort', event: globalThis
 
 function nextPage(): void {
   if (nextCursor.value.length === 0) return;
-  previousCursors.value = [...previousCursors.value, cursor.value];
-  void router.push({ name: 'documents', query: { ...route.query, 'page[after]': nextCursor.value } });
+  const history = [...previousCursors.value, cursor.value].slice(-8);
+  void router.push({
+    name: 'documents',
+    query: {
+      ...route.query,
+      'page[after]': nextCursor.value,
+      cursorHistory: history.map((value) => value ?? ''),
+    },
+  });
 }
 
 function previousPage(): void {
   if (previousCursors.value.length === 0) return;
-  const previous = previousCursors.value.at(-1);
-  previousCursors.value = previousCursors.value.slice(0, -1);
+  const history = [...previousCursors.value];
+  const previous = history.pop();
   const query = { ...route.query };
   if (previous === undefined) delete query['page[after]'];
   else query['page[after]'] = previous;
+  if (history.length === 0) delete query.cursorHistory;
+  else query.cursorHistory = history.map((value) => value ?? '');
   void router.push({ name: 'documents', query });
 }
 
 function returnToFirstPage(): void {
-  previousCursors.value = [];
   const query = { ...route.query };
   delete query['page[after]'];
+  delete query.cursorHistory;
   void router.replace({ name: 'documents', query });
 }
 
@@ -180,8 +187,17 @@ async function replaceListQuery(value: DocumentFilters & { resetCursor?: boolean
   if (value.status === undefined) delete query['filter[status]'];
   else query['filter[status]'] = value.status;
   query.sort = value.sort;
-  if (value.resetCursor === true) delete query['page[after]'];
+  if (value.resetCursor === true) {
+    delete query['page[after]'];
+    delete query.cursorHistory;
+  }
   await router.replace({ name: 'documents', query });
+}
+
+function readCursorHistory(value: unknown): (string | undefined)[] {
+  const values = Array.isArray(value) ? value : value === undefined ? [] : [value];
+  if (values.length > 8 || values.some((item) => typeof item !== 'string' || item.length > 512)) return [];
+  return values.map((item) => typeof item === 'string' && item.length > 0 ? item : undefined);
 }
 
 function isCurrentSession(context: DocumentReadSessionContext): boolean {
