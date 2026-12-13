@@ -116,6 +116,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
   it.skipIf(databaseUrl === undefined)('filters due buckets against the organization day in different PostgreSQL session time zones', async () => {
     const client = requireState(http, admin, pool);
     const database = requirePool(pool);
+    const headers = sessionHeaders(requireSession(admin), true);
     const seeded = await seedDueBucketTasks(database, adminId);
     const oracle = await database.query<{ id: string }>(`SELECT id FROM operations.task
       WHERE organization_id=$1 AND task_type=$2
@@ -126,25 +127,25 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(todayIds).toHaveLength(22);
 
     const noDueQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'NO_DUE' });
-    const noDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${noDueQuery}`, headers: sessionHeaders(requireSession(admin)) });
+    const noDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${noDueQuery}`, headers });
     expect(noDue.statusCode, JSON.stringify(noDue.json<JsonRecord>())).toBe(200);
     expect((noDue.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual(seeded.noDueIds);
 
     const completedNoDueQuery = new URLSearchParams(noDueQuery);
     completedNoDueQuery.set('filter[status]', 'COMPLETED');
-    const completedNoDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${completedNoDueQuery}`, headers: sessionHeaders(requireSession(admin)) });
+    const completedNoDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${completedNoDueQuery}`, headers });
     expect(completedNoDue.statusCode).toBe(200);
     expect((completedNoDue.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual(seeded.completedNoDueIds);
 
     const unionQuery = new URLSearchParams({ 'page[size]': '100', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType });
     unionQuery.append('filter[dueBucket]', 'NO_DUE');
     unionQuery.append('filter[dueBucket]', 'TODAY');
-    const union = await client.inject({ method: 'GET', url: `/api/v2/tasks?${unionQuery}`, headers: sessionHeaders(requireSession(admin)) });
+    const union = await client.inject({ method: 'GET', url: `/api/v2/tasks?${unionQuery}`, headers });
     expect(union.statusCode).toBe(200);
     expect((union.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual([...todayIds, ...seeded.noDueIds]);
 
     const firstPageQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'TODAY' });
-    const firstPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${firstPageQuery}`, headers: sessionHeaders(requireSession(admin)) });
+    const firstPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${firstPageQuery}`, headers });
     expect(firstPage.statusCode).toBe(200);
     const firstBody = firstPage.json<JsonRecord>();
     const firstIds = (firstBody.data as JsonRecord[]).map((row) => stringField(row, 'id'));
@@ -154,7 +155,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     const nextCursor = stringField(firstPageInfo, 'nextCursor');
     const secondPageQuery = new URLSearchParams(firstPageQuery);
     secondPageQuery.set('page[after]', nextCursor);
-    const secondPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${secondPageQuery}`, headers: sessionHeaders(requireSession(admin)) });
+    const secondPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${secondPageQuery}`, headers });
     expect(secondPage.statusCode).toBe(200);
     const secondBody = secondPage.json<JsonRecord>();
     const secondIds = (secondBody.data as JsonRecord[]).map((row) => stringField(row, 'id'));
