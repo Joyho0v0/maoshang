@@ -199,14 +199,20 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const cursorQuery = { 'page[size]': '1', sort: 'updatedAt,id' };
     const firstPage = await request(client, 'GET', listPath(cursorQuery), session);
     const cursor = stringField(firstPage.body.page as JsonRecord, 'nextCursor');
+    const validContinuation = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), session);
     const wrongSort = await request(client, 'GET', listPath({ 'page[size]': '1', sort: 'plannedAt,id', 'page[after]': cursor }), session);
     const wrongSize = await request(client, 'GET', listPath({ 'page[size]': '2', sort: 'updatedAt,id', 'page[after]': cursor }), session);
     const wrongFilter = await request(client, 'GET', listPath({ ...cursorQuery, 'filter[status]': 'PLANNED', 'page[after]': cursor }), session);
-    const invalidSignature = await request(client, 'GET', listPath({ 'page[after]': 'v2.invalid.invalid' }), session);
-    for (const response of [wrongSort, wrongSize, wrongFilter, invalidSignature]) {
-      expect(response.statusCode).toBe(400);
-      expect(response.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
-    }
+    const invalidFormatCursor = 'invalid-cursor-format';
+    const invalidFormat = await request(client, 'GET', listPath({ 'page[after]': invalidFormatCursor }), session);
+    const invalidSignatureCursor = 'v2.invalid.invalid';
+    const invalidSignature = await request(client, 'GET', listPath({ 'page[after]': invalidSignatureCursor }), session);
+    expect(validContinuation.statusCode).toBe(200);
+    expect((validContinuation.body.data as JsonRecord[])).toHaveLength(1);
+    for (const [response, cursorValue] of [
+      [wrongSort, cursor], [wrongSize, cursor], [wrongFilter, cursor],
+      [invalidFormat, invalidFormatCursor], [invalidSignature, invalidSignatureCursor],
+    ] as const) expectInvalidCursorProblem(response, cursorValue);
 
     const deliveryScope = await testPool.query<{ id: string }>(
       `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='DELIVERY'`,
@@ -219,8 +225,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, scopeId]);
       const staleScopeCursor = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), session);
       const emptyFirstPage = await request(client, 'GET', '/api/v2/deliveries', session);
-      expect(staleScopeCursor.statusCode).toBe(400);
-      expect(staleScopeCursor.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+      expectInvalidCursorProblem(staleScopeCursor, cursor);
       expect(emptyFirstPage.statusCode).toBe(200);
       expect(emptyFirstPage.body).toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
     } finally {
@@ -299,12 +304,14 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
 
     const unknownQuery = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}?unexpected=value`, session);
     expect(unknownQuery.statusCode).toBe(400);
+    expect(unknownQuery.headers.get('content-type')).toMatch(/^application\/problem\+json(?:;|$)/);
     expect(unknownQuery.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
-    expect(unknownQuery.body.meta).toMatchObject({
-      violations: expect.arrayContaining([
-        expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER' }),
-      ]),
-    });
+    expect(unknownQuery.body.retryable).toBe(false);
+    expect(unknownQuery.body.meta).toMatchObject({ kind: 'VALIDATION' });
+    expect(unknownQuery.body).not.toHaveProperty('violations');
+    expect((unknownQuery.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER', message: expect.any(String) }),
+    ]);
 
     const unknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session, { 'x-undeclared-test': 'unexpected' });
     expect(unknownHeader.statusCode).toBe(400);
@@ -619,6 +626,20 @@ async function login(baseUrl: string, username: string): Promise<Session> {
   }, { provider: 'LOCAL_PASSWORD', username, password: 'pw' });
   expect(response.statusCode).toBe(201);
   return { cookie: cookieFrom(response.headers), csrf: stringField(response.body, 'csrfToken') };
+}
+
+function expectInvalidCursorProblem(response: HttpResult, cursor: string): void {
+  expect(response.statusCode).toBe(400);
+  expect(response.headers.get('content-type')).toMatch(/^application\/problem\+json(?:;|$)/);
+  expect(response.body).toMatchObject({
+    code: 'VALIDATION_FAILED', status: 400, retryable: false,
+    meta: { kind: 'VALIDATION' },
+  });
+  expect(response.body).not.toHaveProperty('violations');
+  expect((response.body.meta as JsonRecord).violations).toEqual([{
+    field: 'page[after]', code: 'INVALID_CURSOR', message: 'The page cursor is invalid.',
+  }]);
+  expect(JSON.stringify(response.body)).not.toContain(cursor);
 }
 
 async function request(
