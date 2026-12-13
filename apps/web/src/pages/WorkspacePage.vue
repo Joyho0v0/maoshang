@@ -127,7 +127,7 @@ function createWorkspaceState(api: WorkspaceApi) {
         kind: 'document' as const,
         target: targetFor('document', item.id),
       }))),
-      makeBucketView('recentlyIssued', '最近签发', section.recentlyIssued.count, section.recentlyIssued.items.map((item) => ({
+      makeBucketView('recentlyIssued', '近 7 日签发', section.recentlyIssued.count, section.recentlyIssued.items.map((item) => ({
         id: item.id,
         title: item.title,
         description: `${item.type} · ${item.status}`,
@@ -148,7 +148,7 @@ function createWorkspaceState(api: WorkspaceApi) {
         kind: 'delivery' as const,
         target: targetFor('delivery', item.id),
       }))),
-      makeBucketView('milestonesDue', '即将到期', section.milestonesDue.count, section.milestonesDue.items.map((item) => ({
+      makeBucketView('milestonesDue', '今日到期', section.milestonesDue.count, section.milestonesDue.items.map((item) => ({
         id: item.id,
         title: milestoneLabel(item.milestone),
         description: item.status,
@@ -233,10 +233,6 @@ function createWorkspaceState(api: WorkspaceApi) {
     return ({ LOW: '低优先级', MEDIUM: '普通优先级', HIGH: '高优先级', URGENT: '紧急' } as Record<string, string>)[value] ?? value;
   }
 
-  function scopeLabel(scope: WorkbenchSummaryV2['appliedScope']): string {
-    return ({ OWN: '本人范围', GROUP_SET: '授权组范围', ALL_ORG: '组织范围' })[scope];
-  }
-
   function retry(): void {
     void summaryQuery.refetch();
   }
@@ -300,7 +296,6 @@ function createWorkspaceState(api: WorkspaceApi) {
     documentBuckets,
     deliveryBuckets,
     taskBuckets,
-    scopeLabel,
     retry,
   });
 }
@@ -360,7 +355,7 @@ function createWorkspaceState(api: WorkspaceApi) {
       >
         统计时间 <time :datetime="workbench.currentSummary.asOf">{{ workbench.currentSummary.asOf }}</time>
         <span>· {{ workbench.currentSummary.timeZone }}</span>
-        <span>· {{ workbench.scopeLabel(workbench.currentSummary.appliedScope) }}</span>
+        <span>· 各模块按授权范围展示</span>
       </p>
 
       <p

@@ -48,6 +48,19 @@ function summary(label = 'Org A'): WorkbenchSummaryV2 {
   };
 }
 
+function r04Summary(includeDeliveries = false): WorkbenchSummaryV2 {
+  const value = summary('R04');
+  value.appliedScope = 'OWN';
+  value.documents!.reviewPending.count = 2;
+  value.tasks!.today.count = 1;
+  if (includeDeliveries) {
+    value.deliveries!.milestonesDue.count = 3;
+  } else {
+    delete value.deliveries;
+  }
+  return value;
+}
+
 function identity(organizationId: string, authzVersion = 1, capabilities = ['workbench.read', 'task.read']) {
   return {
     userId: `user-${organizationId}`,
@@ -161,6 +174,32 @@ describe('WorkspacePage atomic summary', () => {
     const taskLink = wrapper.get('a[data-testid="task-card"]');
     expect(taskLink.attributes('href')).toBe(`/tasks/${taskId}`);
     expect(taskLink.attributes('href')).not.toContain('untrusted.invalid');
+  });
+
+  it('uses a module-neutral scope caption and preserves R04 section visibility and counts', async () => {
+    const getWorkbenchSummaryV2 = vi.fn().mockResolvedValue(r04Summary());
+    const { wrapper } = await mountWorkspace({ getWorkbenchSummaryV2 });
+
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="bucket-count-documents-reviewPending"]').text()).toBe('2'));
+
+    const snapshotCaption = wrapper.get('[data-testid="summary-as-of"]').text();
+    expect(snapshotCaption).toContain('各模块按授权范围展示');
+    expect(snapshotCaption).not.toContain('本人范围');
+    expect(wrapper.find('[data-testid="section-documents"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="section-deliveries"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="bucket-count-today"]').text()).toBe('1');
+  });
+
+  it('labels recently issued documents and due delivery milestones with their signed time windows', async () => {
+    const getWorkbenchSummaryV2 = vi.fn().mockResolvedValue(r04Summary(true));
+    const { wrapper } = await mountWorkspace({ getWorkbenchSummaryV2 });
+
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="bucket-count-deliveries-milestonesDue"]').text()).toBe('3'));
+
+    expect(wrapper.text()).toContain('近 7 日签发');
+    expect(wrapper.text()).toContain('今日到期');
+    expect(wrapper.text()).not.toContain('最近签发');
+    expect(wrapper.text()).not.toContain('即将到期');
   });
 
   it('renders an authorized dependency failure as one page-level error without partial cards', async () => {
