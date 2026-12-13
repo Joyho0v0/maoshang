@@ -1,0 +1,34 @@
+import { mount } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+
+import { taskDetailFixture } from '../core/task-read-fixtures';
+import TasksListPage from './TasksListPage.vue';
+
+describe('TasksListPage', () => {
+  it('shows server page results and emits detail navigation for the selected task', async () => {
+    const wrapper = mount(TasksListPage, {
+      props: {
+        state: 'ready', tasks: [taskDetailFixture], filters: { sort: 'dueAt,id' },
+        hasNext: true, hasPrevious: false,
+      },
+    });
+
+    expect(wrapper.text()).toContain(taskDetailFixture.title);
+    expect(wrapper.get('[aria-label="按状态筛选"]').element.tagName).toBe('SELECT');
+    await wrapper.get('.tasks-list__open').trigger('click');
+    expect(wrapper.emitted('open-task')).toEqual([[taskDetailFixture.id]]);
+    await wrapper.get('[aria-label="下一页"]').trigger('click');
+    expect(wrapper.emitted('next')).toHaveLength(1);
+  });
+
+  it('clears task rows when access is unavailable', () => {
+    const wrapper = mount(TasksListPage, {
+      props: {
+        state: 'forbidden', tasks: [taskDetailFixture], filters: { sort: 'dueAt,id' },
+        hasNext: false, hasPrevious: false,
+      },
+    });
+    expect(wrapper.text()).toContain('当前身份无权访问');
+    expect(wrapper.text()).not.toContain(taskDetailFixture.title);
+  });
+});

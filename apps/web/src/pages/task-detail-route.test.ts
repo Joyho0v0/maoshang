@@ -30,6 +30,7 @@ function createSessionRuntime(): SessionRuntime {
 describe('TaskDetailRoute', () => {
   it('removes cached task, dependency, and activity data after the read is forbidden', async () => {
     const api: TaskReadApi = {
+      listTasks: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
       getTask: vi.fn()
         .mockResolvedValueOnce(taskDetailFixture)
         .mockRejectedValueOnce(new DomainApiError({
@@ -69,6 +70,7 @@ describe('TaskDetailRoute', () => {
 
   it('keeps task details while clearing only activity after activity access is forbidden', async () => {
     const api: TaskReadApi = {
+      listTasks: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
       getTask: vi.fn().mockResolvedValue(taskDetailFixture),
       listTaskActivity: vi.fn().mockRejectedValue(new DomainApiError({
         problem: { type: 'about:blank', title: 'Forbidden', status: 403, code: 'FORBIDDEN' },
@@ -99,6 +101,7 @@ describe('TaskDetailRoute', () => {
 
   it('renders the hidden empty state for an unknown task without fixture content', async () => {
     const api: TaskReadApi = {
+      listTasks: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
       getTask: vi.fn().mockRejectedValue(new DomainApiError({
         problem: {
           type: 'urn:autoflow:problem:resource-not-found',

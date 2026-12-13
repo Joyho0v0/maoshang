@@ -2,7 +2,7 @@ import type { components } from '../../../../packages/contracts/openapi/v2/revie
 
 import { pageStateForError, type DomainPageState } from './domain-api';
 import { stage9QueryKey } from './stage9-cache';
-import { createStage9Request } from './stage9-contract';
+import { createStage9Request, type ReadInput } from './stage9-contract';
 import { stableStringify } from './security';
 import type { SessionRuntime } from './session-runtime';
 import { toDomainApiError } from './domain-api';
@@ -10,8 +10,11 @@ import type { SessionIdentity, SessionSnapshot } from './types';
 
 export type TaskV2 = components['schemas']['TaskV2'];
 export type TaskActivityPageV2 = components['schemas']['ActivityPageV2'];
+export type TaskPageV2 = components['schemas']['TaskPageV2'];
+export type TaskListQuery = NonNullable<ReadInput<'listTasksV2'>['query']>;
 
 export interface TaskReadApi {
+  listTasks(query?: TaskListQuery): Promise<TaskPageV2>;
   getTask(taskId: string): Promise<TaskV2>;
   listTaskActivity(taskId: string): Promise<TaskActivityPageV2>;
 }
@@ -22,7 +25,7 @@ export interface TaskReadSessionContext {
   readonly authzVersion: number;
 }
 
-export type TaskReadQueryFamily = 'tasks:detail' | 'tasks:activity';
+export type TaskReadQueryFamily = 'tasks:detail' | 'tasks:activity' | 'tasks:list';
 
 export const TASK_READ_API_KEY = Symbol('task-read-api');
 
@@ -44,13 +47,20 @@ export function taskReadScopeFingerprint(identity: Pick<SessionIdentity, 'organi
 
 export function taskReadQueryKey(
   family: TaskReadQueryFamily,
-  taskId: string,
+  taskId: string | undefined,
   context: TaskReadSessionContext,
+  list?: { readonly query: TaskListQuery },
 ): readonly unknown[] {
   const queryKey = stage9QueryKey(family, {
-    operation: family === 'tasks:detail' ? 'getTaskV2' : 'listTaskActivityV2',
-    resourceId: taskId,
+    operation: family === 'tasks:detail' ? 'getTaskV2' : family === 'tasks:activity' ? 'listTaskActivityV2' : 'listTasksV2',
+    ...(taskId === undefined ? {} : { resourceId: taskId }),
     ...(family === 'tasks:activity' ? { pageSize: 20 } : {}),
+    ...(list === undefined ? {} : {
+      cursor: list.query['page[after]'],
+      pageSize: list.query['page[size]'],
+      filters: Object.fromEntries(Object.entries(list.query).filter(([key]) => key.startsWith('filter['))),
+      sort: list.query.sort,
+    }),
     scopeFingerprint: context.scopeFingerprint,
     authzVersion: context.authzVersion,
   });
@@ -59,6 +69,10 @@ export function taskReadQueryKey(
 
 export function createTaskReadApi(runtime: Pick<SessionRuntime, 'request'>): TaskReadApi {
   return {
+    async listTasks(query = {}): Promise<TaskPageV2> {
+      const response = await runtime.request<TaskPageV2>(createStage9Request('listTasksV2', { query }));
+      return response.data;
+    },
     async getTask(taskId): Promise<TaskV2> {
       const response = await runtime.request<TaskV2>(createStage9Request('getTaskV2', {
         pathParams: { taskId },

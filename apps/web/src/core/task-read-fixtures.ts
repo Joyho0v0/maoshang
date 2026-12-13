@@ -76,9 +76,26 @@ export const taskActivityFixture: components['schemas']['ActivityPageV2'] = {
 };
 
 export const TASK_READ_FIXTURE_RESPONSES = {
+  listTasksV2: (request: ApiRequest) => taskListFixtureResponse(request),
   getTaskV2: (request: ApiRequest) => taskReadFixtureResponse(request, 'getTaskV2'),
   listTaskActivityV2: (request: ApiRequest) => taskReadFixtureResponse(request, 'listTaskActivityV2'),
 } satisfies Stage9FixtureResponses;
+
+function taskListFixtureResponse(request: ApiRequest): HttpResponse<unknown> {
+  const url = new URL(request.href, 'http://localhost');
+  const requestedStatus = url.searchParams.getAll('filter[status]');
+  const requestedDueBucket = url.searchParams.getAll('filter[dueBucket]');
+  const included = (requestedStatus.length === 0 || requestedStatus.includes(taskDetailFixture.status))
+    && (requestedDueBucket.length === 0 || requestedDueBucket.includes('UPCOMING'));
+  return {
+    status: 200,
+    data: {
+      data: included ? [taskDetailFixture] : [],
+      page: { nextCursor: null, hasNext: false },
+    },
+    headers: {},
+  };
+}
 
 function taskReadFixtureResponse(
   request: ApiRequest,

@@ -179,6 +179,11 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
         component: () => import('./pages/PaymentDetailPage.vue'),
       },
       ...(includeStage9TaskDetail ? [{
+        path: '/tasks',
+        name: 'tasks',
+        meta: { requiredCapability: 'task.read' },
+        component: () => import('./pages/TasksListRoute.vue'),
+      }, {
         path: '/tasks/:taskId',
         name: 'task-detail',
         meta: { requiredCapability: 'task.read' },
