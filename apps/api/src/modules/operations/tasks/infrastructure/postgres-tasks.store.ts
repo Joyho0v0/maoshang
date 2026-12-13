@@ -143,9 +143,9 @@ export class PostgresTasksStore implements TaskStore {
         values.push(asOf);
         const asOfParam = `$${values.length}`;
         const localDate = `((${asOfParam}::timestamptz AT TIME ZONE ${timeZoneParam})::date)`;
-        const today = organizationDayBoundary(localDate, timeZoneParam);
-        const tomorrow = organizationDayBoundary(`(${localDate} + 1)`, timeZoneParam);
-        dueConditions.push(...calendarBuckets.map((bucket) => bucket === 'OVERDUE' ? `t.due_at < ${today}` : bucket === 'TODAY' ? `(t.due_at >= ${today} AND t.due_at < ${tomorrow})` : `t.due_at >= ${tomorrow}`));
+        // A rollback across midnight can split one local date into separate UTC ranges.
+        const dueLocalDate = `(t.due_at AT TIME ZONE ${timeZoneParam})::date`;
+        dueConditions.push(...calendarBuckets.map((bucket) => bucket === 'OVERDUE' ? `${dueLocalDate} < ${localDate}` : bucket === 'TODAY' ? `${dueLocalDate} = ${localDate}` : `${dueLocalDate} > ${localDate}`));
       }
       conditions.push(`(${dueConditions.join(' OR ')})`);
     }
@@ -398,19 +398,6 @@ function assertTimeZone(timeZone: string): void {
   } catch {
     throw new DomainProblemError('VALIDATION_FAILED', 400);
   }
-}
-
-function organizationDayBoundary(localDate: string, timeZone: string): string {
-  const wallBoundary = `(${localDate}::timestamp)`;
-  const defaultBoundary = `(${wallBoundary} AT TIME ZONE ${timeZone})`;
-  const beforeDefault = `(${defaultBoundary} - interval '1 microsecond')`;
-  const priorOffset = `((${beforeDefault} AT TIME ZONE ${timeZone}) - (${beforeDefault} AT TIME ZONE 'UTC'))`;
-  const earlierOccurrence = `((${wallBoundary} AT TIME ZONE 'UTC') - ${priorOffset})`;
-
-  // PostgreSQL chooses the post-transition offset for an ambiguous local midnight.
-  // Reuse the offset immediately before that instant only when it round-trips to
-  // the exact wall boundary; gaps and skipped dates retain PostgreSQL's default.
-  return `(SELECT CASE WHEN ${earlierOccurrence} < ${defaultBoundary} AND (${earlierOccurrence} AT TIME ZONE ${timeZone}) = ${wallBoundary} THEN ${earlierOccurrence} ELSE ${defaultBoundary} END)`;
 }
 
 async function currentTime(policy: TaskTimePolicy, organizationId: string): Promise<string> {

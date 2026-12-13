@@ -171,18 +171,15 @@ describe('LB-01 first-round remediation regressions', () => {
     expect(sql).not.toContain('clock_timestamp()');
   });
 
-  it('derives local-day boundaries from an injected IANA policy and fixed as-of clock', async () => {
-    for (const [zone, asOf] of [['Asia/Shanghai', '2026-03-08T00:00:00.000Z'], ['America/New_York', '2026-03-08T06:00:00.000Z'], ['America/New_York', '2026-11-01T05:00:00.000Z']] as const) {
-      let sql = '';
-      const pool = { query: async (statement: string) => { sql = statement; return { rows: [] }; } } as never;
-      const policy = { timeZoneForOrganization: async () => zone, nowForOrganization: async () => asOf };
-      await new PostgresTasksStore(pool, policy).listTasks(principal, { dueBuckets: ['TODAY'] });
-      expect(sql).toMatch(/::timestamptz AT TIME ZONE/);
-      expect(sql).toContain("interval '1 microsecond'");
-      expect(sql).toContain("AT TIME ZONE 'UTC'");
-      expect(sql).toContain('CASE WHEN');
-      expect(sql).not.toContain('clock_timestamp()');
-    }
+  it('compares due and as-of local dates using the organization IANA zone', async () => {
+    let sql = '';
+    const pool = { query: async (statement: string) => { sql = statement; return { rows: [] }; } } as never;
+    await new PostgresTasksStore(pool, timePolicy).listTasks(principal, { dueBuckets: ['OVERDUE', 'TODAY', 'UPCOMING'] });
+    expect(sql).toMatch(/\(t\.due_at AT TIME ZONE \$\d+\)::date/);
+    expect(sql.match(/\(t\.due_at AT TIME ZONE \$\d+\)::date/g)).toHaveLength(3);
+    expect(sql).toMatch(/::timestamptz AT TIME ZONE \$\d+\)::date/);
+    expect(sql).not.toContain("interval '1 microsecond'");
+    expect(sql).not.toContain('clock_timestamp()');
   });
 
   it('projects the predecessor id and gates SYSTEM capabilities by the shared rules', async () => {
