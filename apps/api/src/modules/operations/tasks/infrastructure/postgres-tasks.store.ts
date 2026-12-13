@@ -135,14 +135,18 @@ export class PostgresTasksStore implements TaskStore {
     const asOf = recoveredAsOf ?? await this.nowForOrganization(principal.organizationId);
     if (query.dueBuckets !== undefined && query.dueBuckets.length > 0) {
       if (query.dueBuckets.some((bucket) => !['OVERDUE', 'TODAY', 'UPCOMING', 'NO_DUE'].includes(bucket))) throw new DomainProblemError('VALIDATION_FAILED', 400);
-      values.push(timeZone);
-      const timeZoneParam = `$${values.length}`;
-      values.push(asOf);
-      const asOfParam = `$${values.length}`;
-      const localDate = `((${asOfParam}::timestamptz AT TIME ZONE ${timeZoneParam})::date)`;
-      const today = `(${localDate} AT TIME ZONE ${timeZoneParam})`;
-      const tomorrow = `(((${localDate} + 1) AT TIME ZONE ${timeZoneParam}))`;
-      const dueConditions = query.dueBuckets.map((bucket) => bucket === 'NO_DUE' ? 't.due_at IS NULL' : bucket === 'OVERDUE' ? `t.due_at < ${today}` : bucket === 'TODAY' ? `(t.due_at >= ${today} AND t.due_at < ${tomorrow})` : `t.due_at >= ${tomorrow}`);
+      const dueConditions: string[] = query.dueBuckets.includes('NO_DUE') ? ['t.due_at IS NULL'] : [];
+      const calendarBuckets = query.dueBuckets.filter((bucket) => bucket !== 'NO_DUE');
+      if (calendarBuckets.length > 0) {
+        values.push(timeZone);
+        const timeZoneParam = `$${values.length}`;
+        values.push(asOf);
+        const asOfParam = `$${values.length}`;
+        const localDate = `((${asOfParam}::timestamptz AT TIME ZONE ${timeZoneParam})::date)`;
+        const today = `(${localDate}::timestamp AT TIME ZONE ${timeZoneParam})::timestamptz`;
+        const tomorrow = `(((${localDate} + 1)::timestamp AT TIME ZONE ${timeZoneParam})::timestamptz)`;
+        dueConditions.push(...calendarBuckets.map((bucket) => bucket === 'OVERDUE' ? `t.due_at < ${today}` : bucket === 'TODAY' ? `(t.due_at >= ${today} AND t.due_at < ${tomorrow})` : `t.due_at >= ${tomorrow}`));
+      }
       conditions.push(`(${dueConditions.join(' OR ')})`);
     }
     const effectiveQuery = normalizeTaskListQuery(query, size, sort);
