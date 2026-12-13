@@ -88,9 +88,15 @@ const state = computed<DomainPageState>(() => {
 const invalidCursor = computed(() => {
   if (deliveryQuery.error.value === null) return false;
   const problem = toDomainApiError(deliveryQuery.error.value).problem;
+  const validationMeta = problem.meta;
+  if (validationMeta?.kind !== 'VALIDATION' || !Array.isArray(validationMeta.violations)) return false;
   return problem.status === 400
     && problem.code === 'VALIDATION_FAILED'
-    && problem.violations?.some(({ field, code }) => field === 'page[after]' && code === 'INVALID_CURSOR') === true;
+    && validationMeta.violations.some((violation) => {
+      if (typeof violation !== 'object' || violation === null || Array.isArray(violation)) return false;
+      const value = violation as Record<string, unknown>;
+      return value.field === 'page[after]' && value.code === 'INVALID_CURSOR';
+    });
 });
 const requestId = computed(() => deliveryQuery.error.value === null
   ? ''

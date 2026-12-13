@@ -3,6 +3,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory } from 'vue-router';
 
 import { createGeneratedContractAdapter } from '../core/contract-adapter';
+import { createStage9ReviewAdapter } from '../core/stage9-review-adapter';
 import {
   createDeliveryReadApi,
   DELIVERY_READ_API_KEY,
@@ -141,41 +142,72 @@ describe('DeliveryListRoute', () => {
     }
   });
 
-  it('recovers an invalid cursor at the first page while preserving filters and sort', async () => {
-    const requests: Array<Parameters<DeliveryReadApi['listDeliveries']>[0]> = [];
-    const api: DeliveryReadApi = {
-      getDelivery: vi.fn(),
-      listDeliveries: vi.fn(async (query = {}) => {
-        requests.push(query);
-        if (query['page[after]'] === 'stale-cursor') {
-          throw problem(400, 'VALIDATION_FAILED', [{
-            field: 'page[after]', code: 'INVALID_CURSOR', message: 'The cursor is no longer valid.',
-          }]);
-        }
-        return deliveryPage([deliveryDetailFixture], 'stale-cursor', true);
-      }),
-    };
-    const mounted = setup(api);
+  it('recovers a frozen Problem400 cursor violation through the application HTTP adapter', async () => {
+    const nextCursor = 'v2.c3RhbGU.Y3Vyc29y';
+    const requests: URLSearchParams[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const requestUrl = new URL(String(input), window.location.origin);
+      requests.push(new URLSearchParams(requestUrl.searchParams));
+      if (requestUrl.searchParams.get('page[after]') === nextCursor) {
+        return new Response(JSON.stringify({
+          type: 'urn:autoflow:problem:validation-failed',
+          title: 'Invalid cursor',
+          status: 400,
+          code: 'VALIDATION_FAILED',
+          requestId: '00000000-0000-4000-8000-000000000954',
+          retryable: false,
+          meta: {
+            kind: 'VALIDATION',
+            violations: [{
+              field: 'page[after]',
+              code: 'INVALID_CURSOR',
+              message: 'The cursor is no longer valid.',
+            }],
+          },
+        }), {
+          status: 400,
+          headers: {
+            'Content-Type': 'application/problem+json',
+            'X-Request-ID': '00000000-0000-4000-8000-000000000954',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+      return new Response(JSON.stringify(deliveryPage([deliveryDetailFixture], nextCursor, true)), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Request-ID': '00000000-0000-4000-8000-000000000954',
+          'Cache-Control': 'no-store',
+        },
+      });
+    });
+    const adapter = createStage9ReviewAdapter({ mode: 'api', fetch: fetchImpl });
+    const runtime = createSessionRuntime(['delivery.read'], adapter.request);
+    const mounted = setup(createDeliveryReadApi(runtime), ['delivery.read'], 'api', runtime);
     const wrapper = await mounted.wrapperPromise;
 
-    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
     await wrapper.get('select[aria-label="按交付状态筛选"]').setValue('BLOCKED');
-    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await wrapper.get('select[aria-label="按里程碑筛选"]').setValue('SHIPPED');
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
     await wrapper.get('select[aria-label="交付排序"]').setValue('status,id');
-    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(requests).toHaveLength(4));
     await vi.waitFor(() => expect(wrapper.find('button[aria-label="下一页"]').exists()).toBe(true));
     await wrapper.get('button[aria-label="下一页"]').trigger('click');
-    await vi.waitFor(() => expect(wrapper.text()).toContain('分页标记已失效'));
+    await vi.waitFor(() => expect(wrapper.find('#delivery-list-invalid-cursor-heading').exists()).toBe(true));
 
     expect(wrapper.find('button[aria-label="重试交付列表"]').exists()).toBe(false);
     await wrapper.get('button[aria-label="返回交付列表首页"]').trigger('click');
-    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(5));
-    expect(requests[4]).toMatchObject({
-      'page[size]': 20,
-      'filter[status]': ['BLOCKED'],
-      sort: 'status,id',
-    });
-    expect(requests[4]?.['page[after]']).toBeUndefined();
+    await vi.waitFor(() => expect(requests).toHaveLength(6));
+    expect(requests[4]?.get('page[after]')).toBe(nextCursor);
+    expect(requests[5]?.get('page[size]')).toBe('20');
+    expect(requests[5]?.getAll('filter[status]')).toEqual(['BLOCKED']);
+    expect(requests[5]?.getAll('filter[milestone]')).toEqual(['SHIPPED']);
+    expect(requests[5]?.get('sort')).toBe('status,id');
+    expect(requests[5]?.has('page[after]')).toBe(false);
+    await vi.waitFor(() => expect(wrapper.find('.delivery-list__item').exists()).toBe(true));
     expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeDefined();
     wrapper.unmount();
   });
