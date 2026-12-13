@@ -14,7 +14,7 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
   const path = route.replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
   const formal = (Object.values(operations) as V2Operation[]).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
   if (formal !== undefined || profile !== 'JOYHO40_LOCAL') return formal;
-  const localOperationIds = [...LOCAL_TASK_OPERATION_IDS, 'getDeliveryV2'] as const;
+  const localOperationIds = [...LOCAL_TASK_OPERATION_IDS, 'getDeliveryV2', 'listDocumentsV2', 'getDocumentV2', 'listDocumentVersionsV2', 'listDocumentActivityV2'] as const;
   return localOperationIds.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
 }
 

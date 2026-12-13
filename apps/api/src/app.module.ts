@@ -40,6 +40,9 @@ import { PostgresInventoryStore } from './modules/inventory/infrastructure/postg
 import { ReceivablesController } from './modules/receivables/transport/receivables.controller.js';
 import { ReceivablesService } from './modules/receivables/application/receivables.service.js';
 import { PostgresReceivablesStore } from './modules/receivables/infrastructure/postgres-receivables.store.js';
+import { DocumentsReadService } from './modules/documents/application/documents-read.js';
+import { PostgresDocumentsReadStore } from './modules/documents/infrastructure/postgres-documents-read.store.js';
+import { DocumentsV2Controller } from './modules/documents/transport/documents-v2.controller.js';
 import { TasksService } from './modules/operations/tasks/application/tasks.service.js';
 import { PostgresTaskReferencePolicy, PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { DEFAULT_TASK_EDIT_POLICY } from './modules/operations/tasks/domain/task.js';
@@ -173,6 +176,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
     { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDeliveryReadStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryReadStore) => new DeliveryReadService(store), inject: [PostgresDeliveryReadStore] },
+    { provide: PostgresDocumentsReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDocumentsReadStore(database.pool), inject: [DatabasePoolProvider] },
+    { provide: DocumentsReadService, useFactory: (store: PostgresDocumentsReadStore) => new DocumentsReadService(store), inject: [PostgresDocumentsReadStore] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
 })
@@ -180,7 +185,7 @@ export class AppModule {
   static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider, localBusinessContract?: BusinessContractProfile): DynamicModule {
     return {
       module: AppModule,
-      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller, DeliveryV2Controller] : [],
+      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller, DeliveryV2Controller, DocumentsV2Controller] : [],
       providers: [
         { provide: 'RUNTIME_CONFIG', useValue: config },
         { provide: 'CONTRACT_VALIDATOR', useValue: validator },
