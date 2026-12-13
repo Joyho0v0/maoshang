@@ -127,7 +127,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
 
     const noDueQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'NO_DUE' });
     const noDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${noDueQuery}`, headers: sessionHeaders(requireSession(admin)) });
-    expect(noDue.statusCode).toBe(200);
+    expect(noDue.statusCode, JSON.stringify(noDue.json<JsonRecord>())).toBe(200);
     expect((noDue.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual(seeded.noDueIds);
 
     const completedNoDueQuery = new URLSearchParams(noDueQuery);
