@@ -358,9 +358,9 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const linkId = '00000000-0000-4000-8000-000000001893';
     const hiddenFileId = '00000000-0000-4000-8000-000000001898';
     const hiddenLinkId = '00000000-0000-4000-8000-000000001899';
-    const exceptionId = '00000000-0000-4000-8000-0000000018A2';
-    const exceptionFileId = '00000000-0000-4000-8000-0000000018A3';
-    const exceptionLinkId = '00000000-0000-4000-8000-0000000018A4';
+    const exceptionId = '00000000-0000-4000-8000-0000000018a2';
+    const exceptionFileId = '00000000-0000-4000-8000-0000000018a3';
+    const exceptionLinkId = '00000000-0000-4000-8000-0000000018a4';
     await testPool.query(
       `INSERT INTO operations.delivery_exception (id,organization_id,delivery_id,category,severity,summary,reported_by)
        VALUES ($1,$2,$3,'DOCUMENTATION','LOW','List evidence exception',$4)`,
@@ -433,8 +433,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     );
     const originalCollisionTargetId = collisionTargetResult.rows[0]?.id;
     expect(originalCollisionTargetId).toBeDefined();
-    const collisionFileId = '00000000-0000-4000-8000-0000000018A8';
-    const collisionLinkId = '00000000-0000-4000-8000-0000000018A9';
+    const collisionFileId = '00000000-0000-4000-8000-0000000018a8';
+    const collisionLinkId = '00000000-0000-4000-8000-0000000018a9';
     const deliveryScopeResult = await testPool.query<{ id: string }>(
       `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='DELIVERY'`,
       [organizationId, viewerId],
@@ -475,8 +475,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
   it('fails closed on an authorized legacy parent link and keeps it hidden without intersecting FILE authority', async () => {
     const testPool = requirePool(pool);
     const client = requireHttp(baseUrl);
-    const fileIdForLegacy = '00000000-0000-4000-8000-0000000018A0';
-    const legacyLinkId = '00000000-0000-4000-8000-0000000018A1';
+    const fileIdForLegacy = '00000000-0000-4000-8000-0000000018a0';
+    const legacyLinkId = '00000000-0000-4000-8000-0000000018a1';
     const fileScope = await testPool.query<{ id: string }>(
       `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='FILE'`,
       [organizationId, viewerId],
