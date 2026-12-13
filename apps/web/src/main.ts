@@ -47,6 +47,10 @@ async function start(): Promise<void> {
     app.provide(admin.ADMIN_API_KEY, admin.createAdminApi(sessionRuntime));
     app.provide(documentRead.DOCUMENT_READ_API_KEY, documentRead.createDocumentReadApi(sessionRuntime));
   }
+  if (stage9Mode === 'api') {
+    const taskCreate = await import('./core/task-create-api');
+    app.provide(taskCreate.TASK_CREATE_API_KEY, taskCreate.createTaskCreateApi(sessionRuntime));
+  }
   if (stage9Mode === 'fixture') {
     const [fixtureAdapter, taskFixtures, workspaceFixtures, deliveryFixtures, adminFixtures] = await Promise.all([
       import('./core/stage9-fixtures'),

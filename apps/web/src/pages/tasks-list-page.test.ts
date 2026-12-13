@@ -5,6 +5,20 @@ import { taskDetailFixture } from '../core/task-read-fixtures';
 import TasksListPage from './TasksListPage.vue';
 
 describe('TasksListPage', () => {
+  it('offers manual task creation only when task.create is available', async () => {
+    const wrapper = mount(TasksListPage, {
+      props: {
+        state: 'ready', tasks: [], filters: { preset: '', sort: 'dueAt,id' }, urlWarning: '',
+        hasNext: false, hasPrevious: false, canCreateTask: true,
+      },
+    });
+
+    await wrapper.get('[aria-label="新建任务"]').trigger('click');
+    expect(wrapper.emitted('create-task')).toHaveLength(1);
+    await wrapper.setProps({ canCreateTask: false });
+    expect(wrapper.find('[aria-label="新建任务"]').exists()).toBe(false);
+  });
+
   it('shows server page results and emits detail navigation for the selected task', async () => {
     const wrapper = mount(TasksListPage, {
       props: {

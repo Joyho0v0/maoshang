@@ -392,6 +392,52 @@ describe('application router', () => {
     }
   });
 
+  it('registers manual task creation only in local api mode and requires task.create', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('MODE', 'development');
+    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
+    const fixture = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated', epoch: 3,
+        identity: {
+          userId: 'user-1', organizationId: 'org-1', capabilities: ['task.create'],
+          scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 3,
+        },
+      },
+    });
+    await fixture.push('/tasks/new');
+    await fixture.isReady();
+    expect(fixture.currentRoute.value.name).toBe('workspace');
+
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const allowed = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated', epoch: 3,
+        identity: {
+          userId: 'user-1', organizationId: 'org-1', capabilities: ['task.create'],
+          scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 3,
+        },
+      },
+    });
+    await allowed.push('/tasks/new');
+    await allowed.isReady();
+    expect(allowed.currentRoute.value.name).toBe('task-create');
+    expect(allowed.currentRoute.value.meta.requiredCapability).toBe('task.create');
+
+    const denied = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated', epoch: 3,
+        identity: {
+          userId: 'user-1', organizationId: 'org-1', capabilities: ['task.read'],
+          scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 3,
+        },
+      },
+    });
+    await denied.push('/tasks/new');
+    await denied.isReady();
+    expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
   it('registers the two Admin read routes only in explicit local Stage 9 modes', async () => {
     vi.stubEnv('DEV', true);
     vi.stubEnv('MODE', 'test');

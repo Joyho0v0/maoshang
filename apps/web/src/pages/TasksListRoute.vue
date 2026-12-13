@@ -34,6 +34,10 @@ const previousCursors = shallowRef<(string | undefined)[]>([]);
 const context = computed(() => taskReadSessionContext(snapshot.value));
 const canReadTasks = computed(() => snapshot.value.status === 'authenticated'
   && snapshot.value.identity?.capabilities.includes('task.read') === true);
+const canCreateTask = computed(() => import.meta.env.DEV
+  && import.meta.env.VITE_STAGE9_MODE === 'api'
+  && snapshot.value.status === 'authenticated'
+  && snapshot.value.identity?.capabilities.includes('task.create') === true);
 const query = computed<TaskListQuery>(() => ({
   'page[size]': 20,
   ...(cursor.value === undefined ? {} : { 'page[after]': cursor.value }),
@@ -108,6 +112,7 @@ function previousPage() {
 }
 function retryPage() { void taskQuery.refetch(); }
 function openTask(taskId: string) { void router.push({ name: 'task-detail', params: { taskId }, query: route.query }); }
+function createTask() { void router.push({ name: 'task-create', query: route.query }); }
 function isCurrent(expected: NonNullable<typeof context.value>) {
   if (!canReadTasks.value) return false;
   const current = taskReadSessionContext(runtime.snapshot);
@@ -194,10 +199,12 @@ function requireTaskReadApi(value: TaskReadApi | undefined): TaskReadApi {
     :url-warning="urlWarning"
     :has-next="currentPage?.page.hasNext ?? false"
     :has-previous="previousCursors.length > 0"
+    :can-create-task="canCreateTask"
     @update:filters="changeFilters"
     @next="nextPage"
     @previous="previousPage"
     @retry="retryPage"
     @open-task="openTask"
+    @create-task="createTask"
   />
 </template>

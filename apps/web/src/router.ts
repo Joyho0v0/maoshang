@@ -12,6 +12,7 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
     ? configuredStage9Mode
     : undefined;
   const includeStage9TaskDetail = stage9Mode !== undefined;
+  const includeStage9TaskCreate = stage9Mode === 'api';
   const includeStage9Documents = stage9Mode === 'api';
 
   const router = createRouter({
@@ -184,7 +185,12 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
         name: 'tasks',
         meta: { requiredCapability: 'task.read' },
         component: () => import('./pages/TasksListRoute.vue'),
-      }, {
+      }, ...(includeStage9TaskCreate ? [{
+        path: '/tasks/new',
+        name: 'task-create',
+        meta: { requiredCapability: 'task.create' },
+        component: () => import('./pages/TaskCreateRoute.vue'),
+      }] : []), {
         path: '/tasks/:taskId',
         name: 'task-detail',
         meta: { requiredCapability: 'task.read' },

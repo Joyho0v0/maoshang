@@ -18,6 +18,7 @@ const props = defineProps<{
   urlWarning: string;
   hasNext: boolean;
   hasPrevious: boolean;
+  canCreateTask?: boolean;
 }>();
 const emit = defineEmits<{
   'update:filters': [value: TaskFilters];
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   next: [];
   previous: [];
   'open-task': [taskId: string];
+  'create-task': [];
 }>();
 
 const stateContent: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
@@ -58,6 +60,15 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
         <h1>任务</h1>
         <p>仅显示当前身份在服务端获权范围内的任务。</p>
       </div>
+      <button
+        v-if="canCreateTask"
+        class="button button--primary"
+        type="button"
+        aria-label="新建任务"
+        @click="emit('create-task')"
+      >
+        新建任务
+      </button>
     </header>
 
     <p

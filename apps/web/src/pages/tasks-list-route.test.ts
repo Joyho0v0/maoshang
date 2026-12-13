@@ -8,6 +8,53 @@ import type { SessionRuntime } from '../core/session-runtime';
 import TasksListRoute from './TasksListRoute.vue';
 
 describe('TasksListRoute', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('opens the manual task route from the list while preserving filters', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const listTasks = vi.fn().mockResolvedValue({
+      data: [taskDetailFixture], page: { nextCursor: null, hasNext: false },
+    });
+    const runtime = {
+      snapshot: {
+        status: 'authenticated' as const,
+        epoch: 4,
+        identity: {
+          userId: 'user-1', organizationId: 'org-1', capabilities: ['task.read', 'task.create'],
+          scopeSummary: { groups: ['group-1'] }, authzVersion: 2, serverSessionEpoch: 4,
+        },
+      },
+      subscribe: () => () => undefined,
+    } as unknown as SessionRuntime;
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/tasks', name: 'tasks', component: TasksListRoute },
+        { path: '/tasks/new', name: 'task-create', component: { template: '<p>创建任务路由</p>' } },
+      ],
+    });
+    await router.push('/tasks?status=TODO&sort=-priority,-id');
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient }]],
+        provide: {
+          'session-runtime': runtime,
+          [TASK_READ_API_KEY]: { listTasks, getTask: vi.fn(), listTaskActivity: vi.fn() } satisfies TaskReadApi,
+        },
+      },
+    });
+
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="新建任务"]').exists()).toBe(true));
+    await wrapper.get('[aria-label="新建任务"]').trigger('click');
+    await flushPromises();
+
+    expect(router.currentRoute.value.fullPath).toBe('/tasks/new?status=TODO&sort=-priority,-id');
+    wrapper.unmount();
+    queryClient.clear();
+  });
+
   it('sends filters and opaque cursor, then navigates to the selected detail', async () => {
     const listTasks = vi.fn()
       .mockResolvedValueOnce({ data: [taskDetailFixture], page: { nextCursor: 'opaque-next', hasNext: true } })
