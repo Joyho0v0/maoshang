@@ -22,8 +22,18 @@ describe('DocumentsReadService', () => {
   it('rejects an unsupported list sort before reaching persistence', async () => {
     const persistence = store();
     const service = new DocumentsReadService(persistence, cursorSecret);
-    await expect(service.list(principal, { sort: 'title' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    await expect(service.list(principal, { sort: 'priority' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
     expect(persistence.list).not.toHaveBeenCalled();
+  });
+
+  it('accepts the six frozen document list sort values', async () => {
+    for (const sort of ['-updatedAt,-id', 'updatedAt,id', 'title,id', '-title,-id', 'documentType,id', '-documentType,-id']) {
+      const persistence = store();
+      persistence.list.mockResolvedValue({ data: [], page: { hasNext: false, nextCursor: null } });
+      const service = new DocumentsReadService(persistence, cursorSecret);
+      await expect(service.list(principal, { sort })).resolves.toMatchObject({ data: [] });
+      expect(persistence.list).toHaveBeenCalledOnce();
+    }
   });
 
   it('uses the approved document read permission for activity access', async () => {

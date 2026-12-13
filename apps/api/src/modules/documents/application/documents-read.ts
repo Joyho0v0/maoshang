@@ -2,7 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
 
-export type DocumentReadSort = '-updatedAt,-id' | 'updatedAt,id' | 'createdAt,id' | '-createdAt,-id' | '-documentNumber,-id' | 'documentNumber,id';
+export type DocumentReadSort = '-updatedAt,-id' | 'updatedAt,id' | 'title,id' | '-title,-id' | 'documentType,id' | '-documentType,-id';
 export interface DocumentReadFilters {
   readonly after?: string;
   readonly size?: number;
@@ -24,7 +24,7 @@ export interface DocumentReadStore {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DOCUMENT_SORTS = new Set<DocumentReadSort>(['-updatedAt,-id','updatedAt,id','createdAt,id','-createdAt,-id','-documentNumber,-id','documentNumber,id']);
+const DOCUMENT_SORTS = new Set<DocumentReadSort>(['-updatedAt,-id','updatedAt,id','title,id','-title,-id','documentType,id','-documentType,-id']);
 const VERSION_SORTS = new Set(['-versionNo,-id','versionNo,id','-createdAt,-id','createdAt,id']);
 const ACTIVITY_SORTS = new Set(['-occurredAt,-id','occurredAt,id','-createdAt,-id','createdAt,id']);
 
