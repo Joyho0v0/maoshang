@@ -84,7 +84,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     expect(response.body).toMatchObject({ id: documentId, organizationId, orderId, documentType: 'QT', status: 'REVIEW_PENDING', title: 'Synthetic quotation', version: 2, owner: { visibility: 'REDACTED', id: null, label: null }, capabilities: ['document.readActivity'], allowedTransitions: [] });
     expect((response.body.currentVersion as JsonRecord)).toMatchObject({ id: versionId2, documentId, versionNo: 2, title: 'Synthetic quotation', snapshotHash: 'b'.repeat(64), reviewOutcome: null, createdBy: { visibility: 'REDACTED', id: null, label: null } });
     expect((response.body.currentVersion as JsonRecord).createdAt).toBe('2026-12-13T00:01:00.000000Z');
-    expect(response.body.relations).toMatchObject([expect.objectContaining({ relatedDocumentId: documentId2, relatedDocumentType: 'QT' })]);
+    expect((response.body.relations as JsonRecord[]).map((relation) => relation.relatedDocumentId).sort()).toEqual([documentId2, documentId4].sort());
     expect(response.body).not.toHaveProperty('snapshot'); expect(response.body).not.toHaveProperty('content');
 
     const list = await request(origin, 'GET', '/api/v2/documents?page[size]=1', session);
