@@ -217,9 +217,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     try {
       await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [scopeId]);
       await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, scopeId]);
-      const emptyScopeSession = await login(client, 'delivery-viewer@example.test');
-      const staleScopeCursor = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), emptyScopeSession);
-      const emptyFirstPage = await request(client, 'GET', '/api/v2/deliveries', emptyScopeSession);
+      const staleScopeCursor = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), session);
+      const emptyFirstPage = await request(client, 'GET', '/api/v2/deliveries', session);
       expect(staleScopeCursor.statusCode).toBe(400);
       expect(staleScopeCursor.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
       expect(emptyFirstPage.statusCode).toBe(200);
@@ -232,10 +231,9 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'organization.tree.read','Read organization tree',true) ON CONFLICT (code) DO NOTHING`, ['00000000-0000-4000-8000-000000001896']);
     await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='organization.tree.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001860']);
     await testPool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'ORGANIZATION','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001897', organizationId, viewerId]);
-    const freshViewer = await login(client, 'delivery-viewer@example.test');
-    const upperOwner = await request(client, 'GET', listPath({ 'filter[ownerId]': viewerId.toUpperCase() }), freshViewer);
-    const lowerOwner = await request(client, 'GET', listPath({ 'filter[ownerId]': viewerId.toLowerCase() }), freshViewer);
-    const upperGroup = await request(client, 'GET', listPath({ 'filter[groupId]': groupId.toUpperCase() }), freshViewer);
+    const upperOwner = await request(client, 'GET', listPath({ 'filter[ownerId]': viewerId.toUpperCase() }), session);
+    const lowerOwner = await request(client, 'GET', listPath({ 'filter[ownerId]': viewerId.toLowerCase() }), session);
+    const upperGroup = await request(client, 'GET', listPath({ 'filter[groupId]': groupId.toUpperCase() }), session);
     expect(upperOwner.statusCode).toBe(200);
     expect(upperOwner.body).toEqual(lowerOwner.body);
     expect((upperOwner.body.data as JsonRecord[]).map((row) => row.id)).toEqual([...pageDeliveryIds]);
@@ -395,8 +393,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       [exceptionLinkId, organizationId, exceptionFileId, 'DELIVERY', exceptionId, 'EXCEPTION_EVIDENCE', viewerId, ownerId, staleGroupId],
     );
     const localBaseUrl = requireState(baseUrl, viewer, pool);
-    const freshViewer = await login(localBaseUrl, 'delivery-viewer@example.test');
-    const visible = await request(localBaseUrl, 'GET', '/api/v2/deliveries', freshViewer, {});
+    const visible = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer), {});
 
     expect(visible.statusCode).toBe(200);
     const visibleDelivery = (visible.body.data as JsonRecord[]).find((row) => row.id === deliveryId);
@@ -420,7 +417,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     }));
     expect(JSON.stringify(visibleDelivery)).not.toContain(hiddenFileId);
     await testPool.query(`UPDATE files.file_object SET status='QUARANTINED',version=version+1 WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, fileIdForEvidence]);
-    const changedStatus = await request(localBaseUrl, 'GET', '/api/v2/deliveries', freshViewer, {});
+    const changedStatus = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer), {});
     const changedDelivery = (changedStatus.body.data as JsonRecord[]).find((row) => row.id === deliveryId);
     expect(changedStatus.statusCode).toBe(200);
     expect(changedDelivery).toEqual(expect.objectContaining({
@@ -457,15 +454,13 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         [collisionLinkId, organizationId, collisionFileId, deliveryId, viewerId, ownerId, staleGroupId],
       );
       await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
-      const childOnlySession = await login(localBaseUrl, 'delivery-viewer@example.test');
-      const childOnlyList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', childOnlySession);
+      const childOnlyList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer));
       expect(childOnlyList.statusCode).toBe(200);
       const childOnlyDelivery = (childOnlyList.body.data as JsonRecord[]).find((row) => row.id === pageDeliveryIds[0]);
       expect(JSON.stringify(childOnlyDelivery)).not.toContain(collisionFileId);
 
       await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
-      const bothParentsSession = await login(localBaseUrl, 'delivery-viewer@example.test');
-      const ambiguousList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', bothParentsSession);
+      const ambiguousList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer));
       expect(ambiguousList.statusCode).toBe(500);
       expect(ambiguousList.body).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
       expect(JSON.stringify(ambiguousList.body)).not.toContain(collisionFileId);
@@ -505,7 +500,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     );
 
     try {
-      const authorized = await login(client, 'delivery-viewer@example.test');
+      const authorized = requireSession(viewer);
       const ambiguous = await request(client, 'GET', '/api/v2/deliveries', authorized);
       expect(ambiguous.statusCode).toBe(500);
       expect(ambiguous.body).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
