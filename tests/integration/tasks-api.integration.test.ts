@@ -193,6 +193,39 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     }
   });
 
+  it.skipIf(databaseUrl === undefined)('keeps both occurrences of Havana midnight in the same organization day', async () => {
+    const database = requirePool(pool);
+    await seedHavanaMidnightTasks(database, adminId);
+    const client = await database.connect();
+    try {
+      for (const sessionTimeZone of ['UTC', 'America/Los_Angeles']) {
+        await client.query(`SET TIME ZONE '${sessionTimeZone}'`);
+        const previousDayPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/Havana', nowForOrganization: async () => '2025-11-01T16:00:00.000Z' };
+        const previousDayStore = new PostgresTasksStore(client as unknown as pg.Pool, previousDayPolicy);
+        const previousDayUpcoming = await previousDayStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['UPCOMING'], taskTypes: ['LB01_DUE_HAVANA'] });
+        expect(previousDayUpcoming.data.map((task) => task.id)).toEqual([
+          '00000000-0000-4000-8000-001000000301',
+          '00000000-0000-4000-8000-001000000302',
+          '00000000-0000-4000-8000-001000000304',
+        ]);
+
+        const midnightPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/Havana', nowForOrganization: async () => '2025-11-02T05:00:00.000Z' };
+        const midnightStore = new PostgresTasksStore(client as unknown as pg.Pool, midnightPolicy);
+        const today = await midnightStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DUE_HAVANA'] });
+        const overdue = await midnightStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['OVERDUE'], taskTypes: ['LB01_DUE_HAVANA'] });
+        const upcoming = await midnightStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['UPCOMING'], taskTypes: ['LB01_DUE_HAVANA'] });
+        expect(today.data.map((task) => task.id)).toEqual([
+          '00000000-0000-4000-8000-001000000301',
+          '00000000-0000-4000-8000-001000000302',
+        ]);
+        expect(overdue.data.map((task) => task.id)).toEqual(['00000000-0000-4000-8000-001000000303']);
+        expect(upcoming.data.map((task) => task.id)).toEqual(['00000000-0000-4000-8000-001000000304']);
+      }
+    } finally {
+      client.release();
+    }
+  });
+
   it.skipIf(databaseUrl === undefined)('covers HTTP problem statuses, hidden scope, live replay authorization, and no partial facts', async () => {
     const client = requireState(http, admin, pool);
     const hiddenTask = await createTask(client, requireSession(admin), groupB, 'hidden group task');
@@ -551,6 +584,17 @@ async function seedDueBucketTasks(pool: pg.Pool, actorId: string): Promise<{ noD
     await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,assignee_user_id,due_at,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by,updated_at) VALUES ($1,$2,$3,'MANUAL',$4,$5,$6,$7,'Asia/Shanghai','MEDIUM',$8,$9,'MANUAL_ACTION',1,$6,$6,'2026-01-01T00:00:00.000Z') ON CONFLICT (id) DO NOTHING`, [row.id, organizationId, groupA, dueBucketTaskType, `due bucket ${row.id}`, actorId, row.dueAt, row.status, progress]);
   }
   return { noDueIds: rows.filter((row) => row.dueAt === null).map((row) => row.id), completedNoDueIds: rows.filter((row) => row.dueAt === null && row.status === 'COMPLETED').map((row) => row.id) };
+}
+async function seedHavanaMidnightTasks(pool: pg.Pool, actorId: string): Promise<void> {
+  const rows = [
+    ['00000000-0000-4000-8000-001000000301', 'Havana first 00:30', '2025-11-02T04:30:00.000Z'],
+    ['00000000-0000-4000-8000-001000000302', 'Havana second 00:30', '2025-11-02T05:30:00.000Z'],
+    ['00000000-0000-4000-8000-001000000303', 'Havana previous day end', '2025-11-02T03:59:59.999999Z'],
+    ['00000000-0000-4000-8000-001000000304', 'Havana next day start', '2025-11-03T05:00:00.000Z'],
+  ] as const;
+  for (const [id, title, dueAt] of rows) {
+    await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,assignee_user_id,due_at,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by) VALUES ($1,$2,$3,'MANUAL','LB01_DUE_HAVANA',$4,$5,$6,'America/Havana','MEDIUM','TODO',0,'MANUAL_ACTION',1,$5,$5) ON CONFLICT (id) DO NOTHING`, [id, organizationId, groupA, title, actorId, dueAt]);
+  }
 }
 async function seedActivity(pool: pg.Pool, taskId: string, actorId: string): Promise<string[]> { const ids: string[] = []; for (let index = 0; index < 5; index += 1) { const id = randomUUID(); ids.push(id); await pool.query(`INSERT INTO operations.task_activity (id,organization_id,task_id,action,actor_user_id,request_id,occurred_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, organizationId, taskId, `LB01_ACTIVITY_${index}`, actorId, randomUUID(), new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString()]); } return ids; }
 async function seedOwnTasks(pool: pg.Pool): Promise<{ assigned: string; unassigned: string }> {

@@ -178,7 +178,9 @@ describe('LB-01 first-round remediation regressions', () => {
       const policy = { timeZoneForOrganization: async () => zone, nowForOrganization: async () => asOf };
       await new PostgresTasksStore(pool, policy).listTasks(principal, { dueBuckets: ['TODAY'] });
       expect(sql).toMatch(/::timestamptz AT TIME ZONE/);
-      expect(sql.match(/::timestamp AT TIME ZONE/g)).toHaveLength(2);
+      expect(sql).toContain("interval '1 microsecond'");
+      expect(sql).toContain("AT TIME ZONE 'UTC'");
+      expect(sql).toContain('CASE WHEN');
       expect(sql).not.toContain('clock_timestamp()');
     }
   });
