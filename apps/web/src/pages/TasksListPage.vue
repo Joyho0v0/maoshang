@@ -7,15 +7,20 @@ import PageState from '../ui/PageState.vue';
 
 type TaskListItem = components['schemas']['TaskPageV2']['data'][number];
 type TaskSort = NonNullable<TaskListQuery['sort']>;
+type TaskPreset = '' | 'mine' | 'team' | 'system' | 'completed';
+type TaskStatus = NonNullable<TaskListQuery['filter[status]']>[number];
+type TaskDueBucket = NonNullable<TaskListQuery['filter[dueBucket]']>[number];
+type TaskFilters = { preset: TaskPreset; status?: TaskStatus; dueBucket?: TaskDueBucket; sort: TaskSort };
 const props = defineProps<{
   state: DomainPageState;
   tasks: readonly TaskListItem[];
-  filters: { status?: string; dueBucket?: string; sort: TaskSort };
+  filters: TaskFilters;
   hasNext: boolean;
   hasPrevious: boolean;
 }>();
 const emit = defineEmits<{
-  'update:filters': [value: { status?: string; dueBucket?: string; sort: TaskSort }];
+  'update:filters': [value: TaskFilters];
+  retry: [];
   next: [];
   previous: [];
   'open-task': [taskId: string];
@@ -32,7 +37,8 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
   const value = (event.target as globalThis.HTMLSelectElement).value;
   const next = { ...props.filters };
   if (key === 'status' || key === 'dueBucket') {
-    if (value) next[key] = value;
+    if (value && key === 'status') next.status = value as TaskStatus;
+    else if (value) next.dueBucket = value as TaskDueBucket;
     else delete next[key];
   } else {
     next.sort = value as TaskSort;
@@ -57,6 +63,19 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
       aria-label="任务筛选"
       class="tasks-list-filters"
     >
+      <label>预设
+        <select
+          aria-label="任务范围预设"
+          :value="filters.preset"
+          @change="emit('update:filters', { ...filters, preset: ($event.target as HTMLSelectElement).value as TaskPreset })"
+        >
+          <option value="">全部（服务端授权范围）</option>
+          <option value="mine">我的任务</option>
+          <option value="team">团队任务</option>
+          <option value="system">系统任务</option>
+          <option value="completed">已完成</option>
+        </select>
+      </label>
       <label>状态
         <select
           aria-label="按状态筛选"
@@ -106,7 +125,27 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
       :message="stateContent[state].message"
       :heading-level="2"
     />
-    <template v-else>
+    <div
+      v-if="state !== 'ready' && state !== 'forbidden'"
+      class="tasks-list-recovery"
+    >
+      <button
+        type="button"
+        aria-label="重试任务列表"
+        @click="emit('retry')"
+      >
+        重试
+      </button>
+      <button
+        v-if="hasPrevious"
+        type="button"
+        aria-label="上一页"
+        @click="emit('previous')"
+      >
+        返回已访问页
+      </button>
+    </div>
+    <template v-if="state === 'ready'">
       <p
         v-if="tasks.length === 0"
         role="status"
@@ -166,6 +205,7 @@ function update(key: 'status' | 'dueBucket' | 'sort', event: globalThis.Event) {
 
 <style scoped>
 .tasks-list-filters { display: flex; flex-wrap: wrap; gap: 1rem; margin-block: 1.5rem; }
+.tasks-list-recovery { display: flex; gap: 0.75rem; margin-top: 1rem; }
 .tasks-list-filters label { display: grid; gap: 0.35rem; }
 .tasks-list { display: grid; gap: 0.75rem; padding: 0; list-style: none; }
 .tasks-list__item { padding: 1rem; border: 1px solid var(--color-border, #d8dee8); border-radius: 0.75rem; }

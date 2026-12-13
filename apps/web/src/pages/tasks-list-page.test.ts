@@ -8,7 +8,7 @@ describe('TasksListPage', () => {
   it('shows server page results and emits detail navigation for the selected task', async () => {
     const wrapper = mount(TasksListPage, {
       props: {
-        state: 'ready', tasks: [taskDetailFixture], filters: { sort: 'dueAt,id' },
+        state: 'ready', tasks: [taskDetailFixture], filters: { preset: '', sort: 'dueAt,id' },
         hasNext: true, hasPrevious: false,
       },
     });
@@ -24,11 +24,29 @@ describe('TasksListPage', () => {
   it('clears task rows when access is unavailable', () => {
     const wrapper = mount(TasksListPage, {
       props: {
-        state: 'forbidden', tasks: [taskDetailFixture], filters: { sort: 'dueAt,id' },
+        state: 'forbidden', tasks: [taskDetailFixture], filters: { preset: '', sort: 'dueAt,id' },
         hasNext: false, hasPrevious: false,
       },
     });
     expect(wrapper.text()).toContain('当前身份无权访问');
     expect(wrapper.text()).not.toContain(taskDetailFixture.title);
+  });
+
+  it('offers retry and a return path after a cursor page fails', async () => {
+    const retry = vi.fn();
+    const wrapper = mount(TasksListPage, {
+      props: {
+        state: 'error', tasks: [], filters: { preset: '', sort: 'dueAt,id' },
+        hasNext: false, hasPrevious: true,
+      },
+      attrs: { onRetry: retry },
+    });
+
+    expect(wrapper.text()).not.toContain(taskDetailFixture.title);
+    expect(wrapper.get('[aria-label="上一页"]').attributes('disabled')).toBeUndefined();
+    await wrapper.get('[aria-label="重试任务列表"]').trigger('click');
+    expect(retry).toHaveBeenCalledOnce();
+    await wrapper.get('[aria-label="上一页"]').trigger('click');
+    expect(wrapper.emitted('previous')).toHaveLength(1);
   });
 });
