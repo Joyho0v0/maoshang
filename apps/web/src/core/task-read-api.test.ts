@@ -19,6 +19,7 @@ describe('Task read API', () => {
 
     await api.getTask(taskId);
     await api.listTaskActivity(taskId);
+    await api.listTasks({ 'page[size]': 20, 'filter[status]': ['TODO'], sort: 'dueAt,id' });
 
     expect(requests).toEqual([
       {
@@ -28,6 +29,10 @@ describe('Task read API', () => {
       {
         apiVersion: 'v2', method: 'GET', href: `/api/v2/tasks/${taskId}/activity?page%5Bsize%5D=20`,
         operationId: 'listTaskActivityV2', requiresCsrf: false,
+      },
+      {
+        apiVersion: 'v2', method: 'GET', href: '/api/v2/tasks?page%5Bsize%5D=20&filter%5Bstatus%5D=TODO&sort=dueAt%2Cid',
+        operationId: 'listTasksV2', requiresCsrf: false,
       },
     ]);
     expect(requests.every((request) => !['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method))).toBe(true);
