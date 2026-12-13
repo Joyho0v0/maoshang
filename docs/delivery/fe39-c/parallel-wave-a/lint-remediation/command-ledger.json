@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "testedSource": {
+    "branch": "agent/web/joyho-114",
+    "base": "40b20fc9fe1424541a41dc18b9597a98be45aa95",
+    "parent": "40b20fc9fe1424541a41dc18b9597a98be45aa95",
+    "final": "43f803be840bc6fc775285c1421a63b6cdfa1ea4",
+    "tree": "91de5619b61d74c32ca0b74c5c252f1c810316ce"
+  },
+  "environment": {
+    "node": "v22.22.3",
+    "npm": "11.6.2",
+    "cpuAffinity": "taskset -c 0,1",
+    "workerPolicy": "serial commands; Vitest maxWorkers=1 and no file parallelism",
+    "cache": "task-private .task-cache/npm on Software2; removed after checks"
+  },
+  "runs": [
+    {
+      "id": "root-dependencies",
+      "startUtc": "2026-12-10T17:34:54Z",
+      "endUtc": "2026-12-10T17:36:58Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+      "exit": 0,
+      "summary": "285 packages installed from root package-lock.json",
+      "cpuSeconds": {"user": 3.62, "system": 0.88},
+      "wallSeconds": 124.09,
+      "maxRssKiB": 161460,
+      "rawLog": "evidence/root-npm-ci.log.gz",
+      "resourceLog": "evidence/root-npm-ci.time.txt",
+      "metadata": "evidence/root-npm-ci.meta.txt"
+    },
+    {
+      "id": "web-dependencies",
+      "startUtc": "2026-12-10T17:37:07Z",
+      "endUtc": "2026-12-10T17:38:12Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+      "exit": 0,
+      "summary": "348 packages installed from apps/web/package-lock.json",
+      "cpuSeconds": {"user": 2.57, "system": 0.58},
+      "wallSeconds": 64.48,
+      "maxRssKiB": 201316,
+      "rawLog": "evidence/web-npm-ci.log.gz",
+      "resourceLog": "evidence/web-npm-ci.time.txt",
+      "metadata": "evidence/web-npm-ci.meta.txt"
+    },
+    {
+      "id": "lint-before-fix",
+      "startUtc": "2026-12-10T17:38:28Z",
+      "endUtc": "2026-12-10T17:38:32Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "run", "lint"],
+      "exit": 1,
+      "classification": "expected lint RED for the assigned P2",
+      "summary": "1546:9 prefer-const; 1 error; 0 warnings",
+      "cpuSeconds": {"user": 4.88, "system": 0.32},
+      "wallSeconds": 3.1,
+      "maxRssKiB": 581912,
+      "rawLog": "evidence/lint-before-fix.log.gz",
+      "resourceLog": "evidence/lint-before-fix.time.txt",
+      "metadata": "evidence/lint-before-fix.meta.txt"
+    },
+    {
+      "id": "lint-after-fix",
+      "startUtc": "2026-12-10T17:39:03Z",
+      "endUtc": "2026-12-10T17:39:06Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "run", "lint"],
+      "exit": 0,
+      "summary": "ESLint completed successfully",
+      "cpuSeconds": {"user": 4.66, "system": 0.21},
+      "wallSeconds": 2.83,
+      "maxRssKiB": 494620,
+      "rawLog": "evidence/lint-after-fix.log.gz",
+      "resourceLog": "evidence/lint-after-fix.time.txt",
+      "metadata": "evidence/lint-after-fix.meta.txt"
+    },
+    {
+      "id": "web-typecheck",
+      "startUtc": "2026-12-10T17:39:17Z",
+      "endUtc": "2026-12-10T17:39:40Z",
+      "cwd": ".",
+      "argv": ["NODE_OPTIONS=--max-old-space-size=3072", "taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "run", "typecheck"],
+      "exit": 0,
+      "summary": "vue-tsc --noEmit passed",
+      "cpuSeconds": {"user": 30.84, "system": 1.26},
+      "wallSeconds": 22.99,
+      "maxRssKiB": 3071760,
+      "rawLog": "evidence/typecheck.log.gz",
+      "resourceLog": "evidence/typecheck.time.txt",
+      "metadata": "evidence/typecheck.meta.txt"
+    },
+    {
+      "id": "web-full-suite",
+      "startUtc": "2026-12-10T17:39:56Z",
+      "endUtc": "2026-12-10T17:40:32Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "test", "--", "--maxWorkers=1", "--no-file-parallelism"],
+      "exit": 0,
+      "summary": "46 test files passed; 349 tests passed; no skips reported; Vitest duration 36.19s",
+      "cpuSeconds": {"user": 35.45, "system": 4.62},
+      "wallSeconds": 36.56,
+      "maxRssKiB": 615208,
+      "rawLog": "evidence/web-full.log.gz",
+      "resourceLog": "evidence/web-full.time.txt",
+      "metadata": "evidence/web-full.meta.txt"
+    }
+  ]
+}

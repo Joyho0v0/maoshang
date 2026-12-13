@@ -1,0 +1,181 @@
+<script setup lang="ts">
+import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types'
+
+import type { DomainPageState } from '../core/domain-api'
+import PageState, { type PageStateKind } from '../ui/PageState.vue'
+import TaskActivityFeed from '../ui/TaskActivityFeed.vue'
+import TaskDependencyList from '../ui/TaskDependencyList.vue'
+
+type TaskV2 = components['schemas']['TaskV2']
+type TaskSummary = Pick<TaskV2, 'title' | 'status' | 'progress' | 'priority' | 'description' | 'dueAt' | 'taskType'>
+type TaskDependency = components['schemas']['TaskDependencyV2']
+type ActivityItem = components['schemas']['ActivityItemV2']
+
+withDefaults(defineProps<{
+  state: DomainPageState
+  task: TaskSummary | null
+  dependencies: TaskDependency[]
+  activities: ActivityItem[]
+  activityState?: DomainPageState
+}>(), {
+  activityState: 'ready',
+})
+
+const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
+  loading: { heading: '正在加载任务', message: '正在读取任务详情。' },
+  empty: { heading: '任务不可见', message: '当前范围内没有可展示的任务。' },
+  error: { heading: '任务读取失败', message: '暂时无法读取任务详情，请稍后重试。' },
+  forbidden: { heading: '当前身份无权访问', message: '服务端没有授予这项任务的读取权限。' },
+  offline: { heading: '任务服务暂时不可用', message: '连接恢复后可以重新读取任务详情。' },
+}
+
+const activityStateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
+  loading: { heading: '正在加载任务活动', message: '正在读取此任务的活动记录。' },
+  empty: { heading: '暂无任务活动', message: '当前任务没有可展示的活动记录。' },
+  error: { heading: '活动记录读取失败', message: '暂时无法读取此任务的活动记录，请稍后重试。' },
+  forbidden: { heading: '无权读取任务活动', message: '服务端没有授予任务活动的读取权限。' },
+  offline: { heading: '任务活动服务暂时不可用', message: '连接恢复后可以重新读取任务活动。' },
+}
+
+function pageStateKind(state: DomainPageState | undefined): PageStateKind {
+  return state === 'ready' || state === undefined ? 'empty' : state
+}
+
+function stateMessage(state: DomainPageState | undefined) {
+  return stateCopy[state === 'ready' || state === undefined ? 'empty' : state]
+}
+
+function activityMessage(state: DomainPageState | undefined) {
+  return activityStateCopy[state === 'ready' || state === undefined ? 'empty' : state]
+}
+</script>
+
+<template>
+  <div class="page domain-page detail-page task-detail-page">
+    <PageState
+      v-if="state !== 'ready' || !task"
+      :state="pageStateKind(state)"
+      :heading="stateMessage(state).heading"
+      :message="stateMessage(state).message"
+      :heading-level="1"
+    />
+    <template v-else>
+      <header class="page-intro domain-page__intro">
+        <div>
+          <p class="eyebrow">
+            任务详情
+          </p>
+          <h1>{{ task.title }}</h1>
+        </div>
+      </header>
+
+      <section
+        class="detail-card"
+        aria-labelledby="task-summary-heading"
+      >
+        <h2 id="task-summary-heading">
+          任务摘要
+        </h2>
+        <dl>
+          <div>
+            <dt>状态</dt>
+            <dd>{{ task.status }}</dd>
+          </div>
+          <div>
+            <dt>优先级</dt>
+            <dd>{{ task.priority }}</dd>
+          </div>
+          <div>
+            <dt>类型</dt>
+            <dd>{{ task.taskType }}</dd>
+          </div>
+          <div v-if="task.description">
+            <dt>说明</dt>
+            <dd>{{ task.description }}</dd>
+          </div>
+          <div v-if="task.dueAt">
+            <dt>截止时间</dt>
+            <dd><time :datetime="task.dueAt">{{ task.dueAt }}</time></dd>
+          </div>
+        </dl>
+        <div class="task-progress">
+          <span>进度</span>
+          <span>{{ task.progress }}%</span>
+          <div
+            class="task-progress__track"
+            role="progressbar"
+            aria-label="任务进度"
+            :aria-valuenow="task.progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <span
+              class="task-progress__value"
+              :style="{ width: `${task.progress}%` }"
+            />
+          </div>
+        </div>
+      </section>
+
+      <TaskDependencyList :dependencies="dependencies" />
+
+      <section aria-labelledby="task-activity-heading">
+        <h2 id="task-activity-heading">
+          活动
+        </h2>
+        <TaskActivityFeed
+          v-if="activityState === 'ready'"
+          :activities="activities"
+        />
+        <PageState
+          v-else
+          :state="pageStateKind(activityState)"
+          :heading="activityMessage(activityState).heading"
+          :message="activityMessage(activityState).message"
+          :heading-level="3"
+        />
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.task-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem 1rem;
+  margin-top: 1.25rem;
+}
+
+.task-progress__track {
+  grid-column: 1 / -1;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-border, #d8dee8);
+}
+
+.task-progress__value {
+  display: block;
+  height: 100%;
+  background: var(--color-accent, #356ae6);
+}
+
+.task-detail-page h1,
+.task-detail-page :deep(section[aria-label='前置任务'] li),
+.task-detail-page :deep(section[aria-label='任务活动'] li) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-detail-page :deep(section[aria-label='前置任务'] li),
+.task-detail-page :deep(section[aria-label='任务活动'] li) {
+  max-width: 100%;
+}
+
+@media (max-width: 40rem) {
+  .task-detail-page {
+    padding-inline: 1rem;
+  }
+}
+</style>

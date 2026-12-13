@@ -1,0 +1,142 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/final/web-full-results.json
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/apps/web
+
+ ✓ src/core/session-runtime.test.ts (38 tests) 58ms
+ ✓ src/pages/inventory-operation-form.test.ts (29 tests) 196ms
+ ✓ src/pages/domain-pages.test.ts (24 tests) 230ms
+ ✓ src/core/generated-adapter.test.ts (32 tests) 85ms
+ ✓ src/pages/audit-page.test.ts (23 tests) 328ms
+ ✓ src/core/production-equivalent-startup.test.ts (10 tests) 555ms
+ ✓ src/core/stage9-cache.test.ts (12 tests) 44ms
+ ✓ src/core/domain-api.test.ts (8 tests) 11ms
+ ✓ src/router.test.ts (11 tests) 167ms
+ ✓ src/core/stage9-l1-r1.test.ts (12 tests) 253ms
+ ✓ src/core/v2-session-runtime.test.ts (8 tests) 10ms
+ ✓ src/pages/inventory-detail-pages.test.ts (8 tests) 111ms
+ ✓ src/core/security.test.ts (10 tests) 9ms
+stderr | src/pages/write-only-receipts.test.ts > write-only v2 create receipts > keeps inventory create on the writable page and persists the operation receipt
+[Vue Router warn]: No match found for location with path "/inventory?tab=balances"
+[Vue Router warn]: No match found for location with path "/inventory?tab=balances"
+
+stderr | src/pages/write-only-receipts.test.ts > write-only v2 create receipts > keeps payment create on the writable page and persists the payment receipt
+[Vue Router warn]: No match found for location with path "/payments"
+[Vue Router warn]: No match found for location with path "/payments"
+
+stderr | src/pages/write-only-receipts.test.ts > write-only v2 create receipts > rejects invalid UUID and decimal boundary values before a write
+[Vue Router warn]: No match found for location with path "/inventory?tab=balances"
+[Vue Router warn]: No match found for location with path "/inventory?tab=balances"
+
+stderr | src/pages/write-only-receipts.test.ts > write-only v2 create receipts > rejects invalid UUID and decimal boundary values before a write
+[Vue Router warn]: No match found for location with path "/payments"
+[Vue Router warn]: No match found for location with path "/payments"
+
+ ✓ src/pages/write-only-receipts.test.ts (3 tests) 48ms
+ ✓ src/ui/interactive-primitives.test.ts (6 tests) 43ms
+ ✓ src/core/audit-api.test.ts (4 tests) 7ms
+ ✓ src/core/stage9-contract.test.ts (3 tests) 6ms
+ ✓ src/core/app-startup.test.ts (5 tests) 22ms
+ ✓ src/core/v2-adapter.test.ts (2 tests) 297ms
+ ✓ src/ui/table-filter.test.ts (5 tests) 34ms
+ ✓ src/core/url-state.test.ts (14 tests) 7ms
+ ✓ src/core/recovery-fixtures.test.ts (5 tests) 1267ms
+     ✓ proves same-key recovery after 502 result unknown  1204ms
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > links the active tab to its panel and supports arrow keyboard navigation
+[Vue Router warn]: No match found for location with path "/inventory/operations/new/receipt"
+[Vue Router warn]: No match found for location with path "/inventory/observations/new"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > links the active tab to its panel and supports arrow keyboard navigation
+[Vue Router warn]: No match found for location with path "/inventory/operations/new/receipt"
+[Vue Router warn]: No match found for location with path "/inventory/observations/new"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > links the active tab to its panel and supports arrow keyboard navigation
+[Vue Router warn]: No match found for location with path "/inventory/operations/00000000-0000-4000-8000-000000000901"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > clears the cursor when an endpoint filter changes
+[Vue Router warn]: No match found for location with path "/inventory/operations/new/receipt"
+[Vue Router warn]: No match found for location with path "/inventory/observations/new"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > clears the cursor when an endpoint filter changes
+[Vue Router warn]: No match found for location with path "/inventory/operations/00000000-0000-4000-8000-000000000901"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > clears the cursor when an endpoint filter changes
+[Vue Router warn]: No match found for location with path "/inventory/operations/new/receipt"
+[Vue Router warn]: No match found for location with path "/inventory/observations/new"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > clears the cursor when an endpoint filter changes
+[Vue Router warn]: No match found for location with path "/inventory/operations/00000000-0000-4000-8000-000000000901"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > keeps an opaque cursor back-stack including the first-page sentinel
+[Vue Router warn]: No match found for location with path "/inventory/operations/new/receipt"
+[Vue Router warn]: No match found for location with path "/inventory/observations/new"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > keeps an opaque cursor back-stack including the first-page sentinel
+[Vue Router warn]: No match found for location with path "/inventory/operations/new/receipt"
+[Vue Router warn]: No match found for location with path "/inventory/observations/new"
+
+stderr | src/pages/inventory-page-accessibility.test.ts > Inventory list navigation semantics > keeps an opaque cursor back-stack including the first-page sentinel
+[Vue Router warn]: No match found for location with path "/inventory/operations/new/receipt"
+[Vue Router warn]: No match found for location with path "/inventory/observations/new"
+
+ ✓ src/pages/inventory-page-accessibility.test.ts (3 tests) 79ms
+ ✓ src/core/inventory-api.test.ts (6 tests) 21ms
+ ✓ src/toolchain.test.ts (3 tests) 2ms
+stderr | src/ui/app-shell.test.ts > AppShell > provides accessible navigation and renders the routed shell content
+[Vue warn]: injection "Symbol(domain-api)" not found. 
+  at <AppShell ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+[Vue warn]: injection "session-runtime" not found. 
+  at <AppShell ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+[Vue Router warn]: No match found for location with path "/customers"
+[Vue Router warn]: No match found for location with path "/catalog"
+[Vue Router warn]: No match found for location with path "/orders"
+[Vue Router warn]: No match found for location with path "/inventory?tab=balances"
+[Vue Router warn]: No match found for location with path "/payments"
+[Vue Router warn]: No match found for location with path "/admin/audit"
+
+stderr | src/ui/app-shell.test.ts > AppShell > hides the Audit menu before bootstrap has produced capabilities
+[Vue warn]: injection "Symbol(domain-api)" not found. 
+  at <AppShell ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+[Vue Router warn]: No match found for location with path "/workspace"
+[Vue Router warn]: No match found for location with path "/empty"
+[Vue Router warn]: No match found for location with path "/loading"
+
+ ✓ src/ui/app-shell.test.ts (2 tests) 37ms
+ ✓ src/ui/harness.test.ts (2 tests) 4ms
+ ✓ src/ui/capability-conflict.test.ts (3 tests) 27ms
+ ✓ src/core/v2-cache.test.ts (3 tests) 4ms
+ ✓ src/core/stage9-review-adapter.test.ts (2 tests) 16ms
+ ✓ src/core/v2-authoritative-descriptors.test.ts (7 tests) 6ms
+ ✓ src/core/v2-contract.test.ts (3 tests) 4ms
+ ✓ src/core/formatters.test.ts (6 tests) 19ms
+ ✓ src/ui/state-views.test.ts (5 tests) 25ms
+ ✓ src/core/adapter.test.ts (2 tests) 6ms
+ ✓ src/core/stage9-fixtures.test.ts (2 tests) 5ms
+ ✓ src/ui/form-error-summary.test.ts (2 tests) 21ms
+ ✓ src/ui/page-state.test.ts (6 tests) 27ms
+ ✓ src/ui/ui-harness-page.test.ts (1 test) 35ms
+ ✓ src/ui/problem-summary.test.ts (1 test) 16ms
+ ✓ src/core/lazy-adapter.test.ts (1 test) 432ms
+     ✓ loads the generated production adapter on first API use  431ms
+ ✓ src/core/inventory-api-lazy.test.ts (1 test) 3ms
+ ✓ src/ui/global-error-boundary.test.ts (1 test) 15ms
+ ✓ src/ui/fixture-capabilities.test.ts (2 tests) 3ms
+ ✓ src/index-html.test.ts (1 test) 2ms
+stderr | src/pages/error-page.test.ts > ErrorPage > moves from an error state to an explicit retrying state
+[Vue warn]: injection "session-runtime" not found. 
+  at <ErrorPage ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+
+ ✓ src/pages/error-page.test.ts (1 test) 20ms
+
+ Test Files  46 passed (46)
+      Tests  338 passed (338)
+   Start at  01:20:09
+   Duration  25.48s (transform 1.78s, setup 183ms, import 8.45s, tests 4.62s, environment 9.16s)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/final/web-full-results.json

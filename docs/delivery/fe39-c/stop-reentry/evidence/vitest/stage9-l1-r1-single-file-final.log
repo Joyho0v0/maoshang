@@ -1,0 +1,15 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run src/core/stage9-l1-r1.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/evidence/vitest/stage9-l1-r1-results-final.json
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/apps/web
+
+ ✓ src/core/stage9-l1-r1.test.ts (12 tests) 284ms
+
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+   Start at  00:54:03
+   Duration  1.69s (transform 676ms, setup 16ms, import 1.12s, tests 284ms, environment 203ms)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/evidence/vitest/stage9-l1-r1-results-final.json

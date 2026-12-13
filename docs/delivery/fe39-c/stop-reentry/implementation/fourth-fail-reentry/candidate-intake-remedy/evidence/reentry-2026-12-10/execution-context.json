@@ -1,0 +1,15 @@
+{
+  "schema": "fe39-c-f4-i1-execution-context-v1",
+  "taskId": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "issueId": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "platformRunId": "01a2601d-4c77-7b65-9f12-1b543a6fb842",
+  "triggerCommentId": "01a2601d-4c5c-7b5d-b455-544a3907cf0c",
+  "collectorRunIdMeaning": "platformRunId; the trigger comment ID is recorded separately here and is not substituted for the run ID",
+  "branch": "agent/web/joyho-114",
+  "requiredStartingCommit": "db7ed288f8c20351b11a704167cae1658a237900",
+  "initialCollectorPatchCommit": "badf890d558dcecb29114f1a205987f5a8bd935f",
+  "node": "v22.22.3",
+  "npm": "11.6.2",
+  "platformRunUtc": "2026-12-10",
+  "note": "The date is known from the active task context; command UTC timestamps are taken from each collector record."
+}
