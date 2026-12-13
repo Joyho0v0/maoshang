@@ -143,24 +143,30 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(union.statusCode, JSON.stringify(union.json<JsonRecord>())).toBe(200);
     expect((union.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual([todayIds[0], ...seeded.completedNoDueIds]);
 
-    const firstPageQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'TODAY' });
+    const firstPageQuery = new URLSearchParams({ 'page[size]': '4', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'TODAY' });
     const firstPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${firstPageQuery}`, headers });
-    expect(firstPage.statusCode).toBe(200);
+    expect(firstPage.statusCode, JSON.stringify(firstPage.json<JsonRecord>())).toBe(200);
     const firstBody = firstPage.json<JsonRecord>();
     const firstIds = (firstBody.data as JsonRecord[]).map((row) => stringField(row, 'id'));
-    expect(firstIds).toEqual(todayIds.slice(0, 20));
+    expect(firstIds).toEqual(todayIds.slice(0, 4));
     const firstPageInfo = firstBody.page as JsonRecord;
     expect(firstPageInfo.hasNext).toBe(true);
-    const nextCursor = stringField(firstPageInfo, 'nextCursor');
-    const secondPageQuery = new URLSearchParams(firstPageQuery);
-    secondPageQuery.set('page[after]', nextCursor);
-    const secondPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${secondPageQuery}`, headers });
-    expect(secondPage.statusCode).toBe(200);
-    const secondBody = secondPage.json<JsonRecord>();
-    const secondIds = (secondBody.data as JsonRecord[]).map((row) => stringField(row, 'id'));
-    expect(secondIds).toEqual(todayIds.slice(20));
-    expect(secondIds.some((id) => firstIds.includes(id))).toBe(false);
-    expect(secondBody.page).toMatchObject({ hasNext: false, nextCursor: null });
+    const allPagedIds = [...firstIds];
+    let pageInfo = firstPageInfo;
+    while (pageInfo.hasNext === true) {
+      const nextPageQuery = new URLSearchParams(firstPageQuery);
+      nextPageQuery.set('page[after]', stringField(pageInfo, 'nextCursor'));
+      const nextPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${nextPageQuery}`, headers });
+      expect(nextPage.statusCode, JSON.stringify(nextPage.json<JsonRecord>())).toBe(200);
+      const nextBody = nextPage.json<JsonRecord>();
+      const nextIds = (nextBody.data as JsonRecord[]).map((row) => stringField(row, 'id'));
+      expect(nextIds.some((id) => allPagedIds.includes(id))).toBe(false);
+      allPagedIds.push(...nextIds);
+      pageInfo = nextBody.page as JsonRecord;
+    }
+    expect(allPagedIds).toEqual(todayIds);
+    expect(new Set(allPagedIds).size).toBe(todayIds.length);
+    expect(pageInfo).toMatchObject({ hasNext: false, nextCursor: null });
 
     const policy: TaskTimePolicy = { timeZoneForOrganization: async () => 'Asia/Shanghai', nowForOrganization: async () => '2026-11-23T00:00:00.000Z' };
     const pgSession = await database.connect();
