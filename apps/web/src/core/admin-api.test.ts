@@ -2,6 +2,9 @@ import { createStage9Request } from './stage9-contract';
 import { createStage9FixtureAdapter } from './stage9-fixtures';
 import { SessionEpochChangedError, SessionRuntime } from './session-runtime';
 import type { ContractAdapter, SessionIdentity, SessionUser } from './types';
+import signedRuntimeDocument from '../../../../packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/runtime-document.json';
+// @ts-expect-error The accepted emitted candidate validator has no declaration file by design.
+import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs';
 import {
   adminReadPageStateForError,
   adminReadQueryKey,
@@ -200,18 +203,43 @@ describe('Admin read API', () => {
       pathParams: { organizationId: '00000000-0000-4000-8000-000000000001' },
       query: { 'page[size]': 20 },
     }));
+    const pageOneCursor = (pageOne.data as { page: { nextCursor: string | null } }).page.nextCursor;
+    expect(pageOneCursor).not.toBeNull();
     const pageTwo = await adapter.request(createStage9Request('listOrganizationUsersV2', {
       pathParams: { organizationId: '00000000-0000-4000-8000-000000000001' },
-      query: { 'page[size]': 20, 'page[after]': 'admin-users-2' },
+      query: { 'page[size]': 20, 'page[after]': pageOneCursor! },
     }));
     window.history.replaceState({}, '', '/?fixture=empty-group');
     const emptyGroup = await adapter.request(createStage9Request('getCurrentOrganizationTreeV2', {}));
     window.history.replaceState({}, '', '/');
 
     expect((pageOne.data as { data: unknown[]; page: { nextCursor: string | null } }).data).toHaveLength(2);
-    expect((pageOne.data as { page: { nextCursor: string | null } }).page.nextCursor).toBe('admin-users-2');
     expect((pageTwo.data as { data: unknown[]; page: { hasNext: boolean } }).data).toHaveLength(1);
     expect((pageTwo.data as { page: { hasNext: boolean } }).page.hasNext).toBe(false);
     expect((emptyGroup.data as { nodes: unknown[] }).nodes).toEqual([]);
+  });
+
+  it('keeps all Admin fixture responses valid under the signed runtime schemas', async () => {
+    const validator = createV2RuntimeValidator(signedRuntimeDocument as Record<string, unknown>);
+    const adapter = createStage9FixtureAdapter({ mode: 'fixture', responses: ADMIN_READ_FIXTURE_RESPONSES });
+    const tree = await adapter.request(createStage9Request('getCurrentOrganizationTreeV2', {}));
+    const firstPage = await adapter.request(createStage9Request('listOrganizationUsersV2', {
+      pathParams: { organizationId: '00000000-0000-4000-8000-000000000001' },
+      query: { 'page[size]': 20 },
+    }));
+    const cursor = (firstPage.data as { page: { nextCursor: string | null } }).page.nextCursor;
+    if (cursor === null) throw new Error('The Admin fixture first page must expose its continuation cursor.');
+    const nextPage = await adapter.request(createStage9Request('listOrganizationUsersV2', {
+      pathParams: { organizationId: '00000000-0000-4000-8000-000000000001' },
+      query: { 'page[size]': 20, 'page[after]': cursor },
+    }));
+    const catalog = await adapter.request(createStage9Request('getGrantableAccessCatalogV2', {
+      pathParams: { organizationId: '00000000-0000-4000-8000-000000000001' },
+    }));
+
+    expect(validator.validate('OrganizationTreeV2', tree.data), JSON.stringify(validator.errors)).toBe(true);
+    expect(validator.validate('IdentityUserPageV2', firstPage.data), JSON.stringify(validator.errors)).toBe(true);
+    expect(validator.validate('IdentityUserPageV2', nextPage.data), JSON.stringify(validator.errors)).toBe(true);
+    expect(validator.validate('GrantableAccessCatalogV2', catalog.data), JSON.stringify(validator.errors)).toBe(true);
   });
 });

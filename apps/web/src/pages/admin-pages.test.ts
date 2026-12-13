@@ -3,7 +3,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, RouterView } from 'vue-router';
 
 import type { IdentityUserPageV2 } from '../core/admin-api';
-import { ADMIN_API_KEY, createAdminApi } from '../core/admin-api';
+import { ADMIN_API_KEY, adminReadQueryKey, adminReadSessionContext, createAdminApi } from '../core/admin-api';
 import { ADMIN_READ_FIXTURE_RESPONSES } from '../core/admin-read-fixtures';
 import { createStage9FixtureAdapter } from '../core/stage9-fixtures';
 import { SessionRuntime } from '../core/session-runtime';
@@ -15,6 +15,8 @@ const currentUser: SessionUser = {
   organizationId: '00000000-0000-4000-8000-000000000001',
   displayName: '演示管理员',
 };
+
+const attachedWrappers: Array<{ unmount: () => void }> = [];
 
 function identity(capabilities: string[], groupId = 'group-1', authzVersion = 3): SessionIdentity {
   return {
@@ -42,10 +44,10 @@ function userRecord(id: string, displayName: string): IdentityUserPageV2['data']
   };
 }
 
-function userPage(displayName: string): IdentityUserPageV2 {
+function userPage(displayName: string, nextCursor: string | null = null): IdentityUserPageV2 {
   return {
     data: [userRecord('current-user', displayName)],
-    page: { nextCursor: null, hasNext: false },
+    page: { nextCursor, hasNext: nextCursor !== null },
   };
 }
 
@@ -67,7 +69,7 @@ function createRuntime(
   return runtime;
 }
 
-async function mountAdminRoute(path: string, runtime: SessionRuntime) {
+async function mountAdminRoute(path: string, runtime: SessionRuntime, attachToDocument = false) {
   vi.stubEnv('DEV', true);
   vi.stubEnv('MODE', 'test');
   vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
@@ -76,6 +78,7 @@ async function mountAdminRoute(path: string, runtime: SessionRuntime) {
   await router.push(path);
   await router.isReady();
   const wrapper = mount(RouterView, {
+    ...(attachToDocument ? { attachTo: document.body } : {}),
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: runtime.queryClient }]],
       provide: {
@@ -84,6 +87,7 @@ async function mountAdminRoute(path: string, runtime: SessionRuntime) {
       },
     },
   });
+  if (attachToDocument) attachedWrappers.push(wrapper);
   await flushPromises();
   return { wrapper, router };
 }
@@ -96,6 +100,7 @@ function deferred<T>() {
 
 describe('Admin read-only pages', () => {
   afterEach(() => {
+    attachedWrappers.splice(0).forEach((wrapper) => wrapper.unmount());
     vi.unstubAllEnvs();
     window.history.replaceState({}, '', '/');
   });
@@ -205,7 +210,7 @@ describe('Admin read-only pages', () => {
       requests.push(request.href);
       return fixtureAdapter.request(request);
     });
-    const { wrapper } = await mountAdminRoute('/admin/users', runtime);
+    const { wrapper } = await mountAdminRoute('/admin/users', runtime, true);
     await vi.waitFor(() => expect(wrapper.text()).toContain('林晓'));
     expect(wrapper.text()).not.toContain('陈禾');
     expect(wrapper.get('nav[aria-label="用户列表分页"]').findAll('button')[0]?.attributes('disabled')).toBeDefined();
@@ -214,13 +219,75 @@ describe('Admin read-only pages', () => {
     await nextButton.trigger('click');
     await vi.waitFor(() => expect(wrapper.text()).toContain('第 2 页'));
     await vi.waitFor(() => expect(wrapper.text()).toContain('陈禾'));
-    await vi.waitFor(() => expect(requests.some((href) => href.includes('page%5Bafter%5D=admin-users-2'))).toBe(true));
+    expect(document.activeElement).toBe(wrapper.get('nav[aria-label="用户列表分页"] span').element);
+    await vi.waitFor(() => expect(requests.some((href) => new URL(href, 'http://localhost').searchParams.get('page[after]') === 'v2.adminUsers.fixturePage2Signature')).toBe(true));
 
     await wrapper.get('input[type="search"]').setValue('林');
     await vi.waitFor(() => expect(wrapper.text()).toContain('第 1 页'));
     await vi.waitFor(() => expect(requests.some((href) => href.includes('filter%5Bsearch%5D=%E6%9E%97') && !href.includes('page%5Bafter%5D'))).toBe(true));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('林晓'));
     expect(wrapper.text()).toContain('林晓');
     expect(wrapper.text()).not.toContain('陈禾');
+  });
+
+  it('uses a refreshed first-page cursor instead of stale forward history', async () => {
+    const oldCursor = 'v2.adminUsers.oldCursorSignature';
+    const newCursor = 'v2.adminUsers.newCursorSignature';
+    const requests: string[] = [];
+    const runtime = createRuntime(identity(['user.list']), async (request) => {
+      const after = new URL(request.href, 'http://localhost').searchParams.get('page[after]');
+      requests.push(after ?? 'first-page');
+      switch (requests.length) {
+        case 1: return { status: 200, data: userPage('第 1 页初始结果', oldCursor), headers: {} };
+        case 2: return { status: 200, data: userPage('第 2 页结果'), headers: {} };
+        case 3: return { status: 200, data: userPage('第 1 页刷新结果', newCursor), headers: {} };
+        default: return { status: 200, data: userPage('使用新游标的第 2 页'), headers: {} };
+      }
+    });
+    const { wrapper } = await mountAdminRoute('/admin/users', runtime);
+    const pager = () => wrapper.get('nav[aria-label="用户列表分页"]');
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('第 1 页初始结果'));
+    await pager().findAll('button')[1]!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('第 2 页结果'));
+    expect(requests[1]).toBe(oldCursor);
+
+    const context = adminReadSessionContext(runtime.snapshot, 'user.list')!;
+    await runtime.queryClient.invalidateQueries({
+      queryKey: adminReadQueryKey('listOrganizationUsersV2', context),
+      exact: true,
+    });
+    await pager().findAll('button')[0]!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('第 1 页刷新结果'));
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+
+    await pager().findAll('button')[1]!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('使用新游标的第 2 页'));
+    await vi.waitFor(() => expect(requests).toHaveLength(4));
+    expect(requests[3]).toBe(newCursor);
+  });
+
+  it('keeps the pager available on an empty continuation page', async () => {
+    const cursor = 'v2.adminUsers.emptyPageCursor';
+    const requests: Array<string | null> = [];
+    const runtime = createRuntime(identity(['user.list']), async (request) => {
+      const after = new URL(request.href, 'http://localhost').searchParams.get('page[after]');
+      requests.push(after);
+      return after === null
+        ? { status: 200, data: userPage('第 1 页用户', cursor), headers: {} }
+        : { status: 200, data: { data: [], page: { nextCursor: null, hasNext: false } }, headers: {} };
+    });
+    const { wrapper } = await mountAdminRoute('/admin/users', runtime);
+    const pager = () => wrapper.get('nav[aria-label="用户列表分页"]');
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('第 1 页用户'));
+    await pager().findAll('button')[1]!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('当前范围没有可显示的用户'));
+    expect(pager().findAll('button')[0]!.attributes('disabled')).toBeUndefined();
+
+    await pager().findAll('button')[0]!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('第 1 页用户'));
+    expect(requests).toEqual([null, cursor, null]);
   });
 
   it('clears the list on scope changes and ignores a late response from the prior scope', async () => {

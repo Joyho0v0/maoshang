@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 
 import {
@@ -32,6 +32,7 @@ const catalogContext = computed(() => adminReadSessionContext(sessionSnapshot.va
 const search = ref('');
 const cursors = ref<Array<string | undefined>>([undefined]);
 const cursorIndex = ref(0);
+const pageIndicator = ref<{ focus: () => void } | null>(null);
 const after = computed(() => cursors.value[cursorIndex.value]);
 const listQueryInput = computed<OrganizationUsersQuery>(() => ({
   ...(after.value === undefined ? {} : { after: after.value }),
@@ -122,16 +123,25 @@ const canGoPrevious = computed(() => cursorIndex.value > 0);
 function nextPage(): void {
   const nextCursor = userPage.value?.page.nextCursor;
   if (nextCursor === undefined || nextCursor === null) return;
-  if (cursorIndex.value < cursors.value.length - 1) {
+  const nextHistoryIndex = cursorIndex.value + 1;
+  if (cursors.value[nextHistoryIndex] === nextCursor) {
     cursorIndex.value += 1;
-    return;
+  } else {
+    cursors.value = [...cursors.value.slice(0, nextHistoryIndex), nextCursor];
+    cursorIndex.value = nextHistoryIndex;
   }
-  cursors.value = [...cursors.value, nextCursor];
-  cursorIndex.value += 1;
+  focusPageIndicator();
 }
 
 function previousPage(): void {
-  if (cursorIndex.value > 0) cursorIndex.value -= 1;
+  if (cursorIndex.value > 0) {
+    cursorIndex.value -= 1;
+    focusPageIndicator();
+  }
+}
+
+function focusPageIndicator(): void {
+  void nextTick(() => pageIndicator.value?.focus());
 }
 
 function stateForQuery(
@@ -262,36 +272,40 @@ function requireAdminApi(value: AdminApi | undefined): AdminApi {
         :action-label="usersState === 'error' || usersState === 'offline' ? '重新读取' : ''"
         @action="retryUsers"
       />
-      <template v-else>
-        <DataTable
-          :rows="rows"
-          :columns="columns"
-          row-key="id"
-          aria-label="组织用户只读列表"
-        />
-        <nav
-          class="list-toolbar"
-          aria-label="用户列表分页"
+      <DataTable
+        v-else
+        :rows="rows"
+        :columns="columns"
+        row-key="id"
+        aria-label="组织用户只读列表"
+      />
+      <nav
+        v-if="listContext !== undefined"
+        class="list-toolbar"
+        aria-label="用户列表分页"
+      >
+        <button
+          class="button button--quiet button--compact"
+          type="button"
+          :disabled="!canGoPrevious"
+          @click="previousPage"
         >
-          <button
-            class="button button--quiet button--compact"
-            type="button"
-            :disabled="!canGoPrevious"
-            @click="previousPage"
-          >
-            上一页
-          </button>
-          <span>第 {{ cursorIndex + 1 }} 页</span>
-          <button
-            class="button button--quiet button--compact"
-            type="button"
-            :disabled="!canGoNext"
-            @click="nextPage"
-          >
-            下一页
-          </button>
-        </nav>
-      </template>
+          上一页
+        </button>
+        <span
+          ref="pageIndicator"
+          tabindex="-1"
+          aria-live="polite"
+        >第 {{ cursorIndex + 1 }} 页</span>
+        <button
+          class="button button--quiet button--compact"
+          type="button"
+          :disabled="!canGoNext"
+          @click="nextPage"
+        >
+          下一页
+        </button>
+      </nav>
     </section>
 
     <section

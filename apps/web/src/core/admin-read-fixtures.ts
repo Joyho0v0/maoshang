@@ -10,6 +10,7 @@ type GrantableAccessCatalogV2 = components['schemas']['GrantableAccessCatalogV2'
 const organizationId = '00000000-0000-4000-8000-000000000001';
 const currentUserId = '00000000-0000-4000-8000-000000000101';
 const groupId = '00000000-0000-4000-8000-000000000201';
+const secondPageCursor = 'v2.adminUsers.fixturePage2Signature';
 
 const organizationTree: OrganizationTreeV2 = {
   nodes: [
@@ -17,7 +18,7 @@ const organizationTree: OrganizationTreeV2 = {
       id: '00000000-0000-4000-8000-000000000011',
       name: '出口事业部',
       parentId: null,
-      path: ['出口事业部'],
+      path: ['00000000-0000-4000-8000-000000000011'],
       depth: 0,
       status: 'ACTIVE',
       capabilities: [],
@@ -26,7 +27,7 @@ const organizationTree: OrganizationTreeV2 = {
       id: '00000000-0000-4000-8000-000000000012',
       name: '华东组',
       parentId: '00000000-0000-4000-8000-000000000010',
-      path: ['已裁剪节点', '华东组'],
+      path: ['00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000012'],
       depth: 1,
       status: 'ACTIVE',
       capabilities: [],
@@ -41,7 +42,7 @@ const users = [
     email: 'admin@example.test',
     displayName: '演示管理员',
     status: 'ACTIVE',
-    roles: [{ visibility: 'VISIBLE', id: 'role-admin', label: '组织管理员' }],
+    roles: [{ visibility: 'VISIBLE', id: '00000000-0000-4000-8000-000000000301', label: '组织管理员' }],
     groups: [{ visibility: 'VISIBLE', id: groupId, label: '华东组' }],
     dataScopes: ['GROUP_SET'],
     capabilities: [],
@@ -53,7 +54,7 @@ const users = [
     email: 'lin@example.test',
     displayName: '林晓',
     status: 'ACTIVE',
-    roles: [{ visibility: 'VISIBLE', id: 'role-sales', label: '销售' }],
+    roles: [{ visibility: 'VISIBLE', id: '00000000-0000-4000-8000-000000000302', label: '销售' }],
     groups: [{ visibility: 'REDACTED', id: null, label: null }],
     dataScopes: ['OWN'],
     capabilities: [],
@@ -118,8 +119,8 @@ export const ADMIN_READ_FIXTURE_RESPONSES = Object.freeze({
     const filteredUsers = search === undefined || search === ''
       ? visibleUsers
       : visibleUsers.filter((candidate) => `${candidate.displayName} ${candidate.email}`.toLocaleLowerCase().includes(search));
-    const page = cursor === 'admin-users-2' ? filteredUsers.slice(2) : filteredUsers.slice(0, 2);
-    const nextCursor = cursor === null && filteredUsers.length > 2 ? 'admin-users-2' : null;
+    const page = cursor === secondPageCursor ? filteredUsers.slice(2) : filteredUsers.slice(0, 2);
+    const nextCursor = cursor === null && filteredUsers.length > 2 ? secondPageCursor : null;
     return {
       status: 200,
       data: { data: page, page: { nextCursor, hasNext: nextCursor !== null } },
