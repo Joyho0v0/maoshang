@@ -177,18 +177,20 @@ const activityNextCursor = computed(() => {
   return page?.hasNext === true ? page.nextCursor ?? '' : '';
 });
 
-watch(() => [
-  documentId.value,
-  sessionContext.value?.sessionEpoch,
-  sessionContext.value?.scopeFingerprint,
-  sessionContext.value?.authzVersion,
-  activityContext.value?.sessionEpoch,
-  activityContext.value?.scopeFingerprint,
-  activityContext.value?.authzVersion,
+watch([
+  () => documentId.value,
+  () => sessionContext.value?.sessionEpoch,
+  () => sessionContext.value?.scopeFingerprint,
+  () => sessionContext.value?.authzVersion,
 ], () => {
   versionCursors.value = [undefined];
   activityCursors.value = [undefined];
   versionPages.value = new Map();
+  activityPages.value = new Map();
+}, { flush: 'sync' });
+
+watch(() => activityContext.value !== undefined, () => {
+  activityCursors.value = [undefined];
   activityPages.value = new Map();
 }, { flush: 'sync' });
 

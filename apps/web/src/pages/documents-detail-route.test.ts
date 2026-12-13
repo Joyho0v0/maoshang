@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { focusManager, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory } from 'vue-router';
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
@@ -141,7 +141,10 @@ function deferred<T>() {
 }
 
 describe('DocumentDetailRoute', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    focusManager.setFocused(undefined);
+    vi.unstubAllEnvs();
+  });
 
   it('paginates version and activity collections independently and keeps redacted identity hidden', async () => {
     const calls: Array<{ url: URL; init?: RequestInit }> = [];
@@ -193,6 +196,119 @@ describe('DocumentDetailRoute', () => {
       await flushPromises();
       expect(wrapper.text()).toContain('Current quotation version');
       expect(wrapper.text()).not.toContain('DOCUMENT_UPDATED');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('preserves both child page histories when a focus refresh only changes the document title', async () => {
+    const calls: URL[] = [];
+    let detailReads = 0;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), window.location.origin);
+      calls.push(url);
+      if (url.pathname === `/api/v2/documents/${DOCUMENT_ID}`) {
+        detailReads += 1;
+        return jsonResponse({ ...document, title: detailReads === 1 ? document.title : 'Refreshed quotation title' }, 200, {
+          ETag: detailReads === 1 ? '"v1"' : '"v2"',
+        });
+      }
+      if (url.pathname.endsWith('/versions')) {
+        return url.searchParams.get('page[after]') === VERSION_CURSOR
+          ? jsonResponse(page([secondVersion]))
+          : jsonResponse(page([currentVersion], VERSION_CURSOR, true));
+      }
+      if (url.pathname.endsWith('/activity')) {
+        return url.searchParams.get('page[after]') === ACTIVITY_CURSOR
+          ? jsonResponse(page([secondActivity]))
+          : jsonResponse(page([firstActivity], ACTIVITY_CURSOR, true));
+      }
+      throw new Error(`Unexpected request path: ${url.pathname}`);
+    });
+    const runtime = createRuntime(fetchImpl, ['document.read']);
+    const { wrapper } = await mountDocumentDetail(runtime);
+
+    try {
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Current quotation version'));
+      await wrapper.get('button[aria-label="下一页历史版本"]').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Second quotation version'));
+      await wrapper.get('button[aria-label="下一页文档活动"]').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('DOCUMENT_UPDATED'));
+
+      const versionReadsBeforeFocus = calls.filter((url) => url.pathname.endsWith('/versions')).length;
+      const activityReadsBeforeFocus = calls.filter((url) => url.pathname.endsWith('/activity')).length;
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+
+      await vi.waitFor(() => expect(detailReads).toBe(2));
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Refreshed quotation title'));
+      await vi.waitFor(() => expect(runtime.queryClient.isFetching()).toBe(0));
+
+      expect(wrapper.text()).toContain('Second quotation version');
+      expect(wrapper.text()).toContain('DOCUMENT_UPDATED');
+      expect(wrapper.get('button[aria-label="上一页历史版本"]').attributes('disabled')).toBeUndefined();
+      expect(wrapper.get('button[aria-label="上一页文档活动"]').attributes('disabled')).toBeUndefined();
+      const refreshedVersionReads = calls.filter((url) => url.pathname.endsWith('/versions')).slice(versionReadsBeforeFocus);
+      const refreshedActivityReads = calls.filter((url) => url.pathname.endsWith('/activity')).slice(activityReadsBeforeFocus);
+      expect(refreshedVersionReads.at(-1)?.searchParams.get('page[after]')).toBe(VERSION_CURSOR);
+      expect(refreshedActivityReads.at(-1)?.searchParams.get('page[after]')).toBe(ACTIVITY_CURSOR);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('clears and hides activity when a focus refresh revokes the document activity capability', async () => {
+    const calls: URL[] = [];
+    let detailReads = 0;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), window.location.origin);
+      calls.push(url);
+      if (url.pathname === `/api/v2/documents/${DOCUMENT_ID}`) {
+        detailReads += 1;
+        return jsonResponse(detailReads === 1 ? document : { ...document, capabilities: [] }, 200, {
+          ETag: detailReads === 1 ? '"v1"' : '"v2"',
+        });
+      }
+      if (url.pathname.endsWith('/versions')) {
+        return url.searchParams.get('page[after]') === VERSION_CURSOR
+          ? jsonResponse(page([secondVersion]))
+          : jsonResponse(page([currentVersion], VERSION_CURSOR, true));
+      }
+      if (url.pathname.endsWith('/activity')) {
+        return url.searchParams.get('page[after]') === ACTIVITY_CURSOR
+          ? jsonResponse(page([secondActivity]))
+          : jsonResponse(page([firstActivity], ACTIVITY_CURSOR, true));
+      }
+      throw new Error(`Unexpected request path: ${url.pathname}`);
+    });
+    const runtime = createRuntime(fetchImpl, ['document.read']);
+    const { wrapper } = await mountDocumentDetail(runtime);
+
+    try {
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Current quotation version'));
+      await wrapper.get('button[aria-label="下一页历史版本"]').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Second quotation version'));
+      await wrapper.get('button[aria-label="下一页文档活动"]').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('DOCUMENT_UPDATED'));
+
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+
+      await vi.waitFor(() => expect(detailReads).toBe(2));
+      await vi.waitFor(() => expect(wrapper.find('[aria-label="文档活动分页"]').exists()).toBe(false));
+      await vi.waitFor(() => expect(runtime.queryClient.isFetching()).toBe(0));
+
+      expect(wrapper.text()).toContain('Second quotation version');
+      expect(wrapper.get('button[aria-label="上一页历史版本"]').attributes('disabled')).toBeUndefined();
+      expect(wrapper.find('[aria-labelledby="document-status-timeline-heading"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('DOCUMENT_CREATED');
+      expect(wrapper.text()).not.toContain('DOCUMENT_UPDATED');
+      const activityReadsAfterRevoke = calls.filter((url) => url.pathname.endsWith('/activity')).length;
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await vi.waitFor(() => expect(detailReads).toBe(3));
+      await vi.waitFor(() => expect(runtime.queryClient.isFetching()).toBe(0));
+      expect(calls.filter((url) => url.pathname.endsWith('/activity'))).toHaveLength(activityReadsAfterRevoke);
     } finally {
       wrapper.unmount();
     }
