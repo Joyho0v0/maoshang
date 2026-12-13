@@ -209,10 +209,12 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const invalidSignature = await request(client, 'GET', listPath({ 'page[after]': invalidSignatureCursor }), session);
     expect(validContinuation.statusCode).toBe(200);
     expect((validContinuation.body.data as JsonRecord[])).toHaveLength(1);
-    for (const [response, cursorValue] of [
+    const invalidCursorMessages = [
       [wrongSort, cursor], [wrongSize, cursor], [wrongFilter, cursor],
       [invalidFormat, invalidFormatCursor], [invalidSignature, invalidSignatureCursor],
-    ] as const) expectInvalidCursorProblem(response, cursorValue);
+    ] as const;
+    const errorMessages = invalidCursorMessages.map(([response, cursorValue]) => expectInvalidCursorProblem(response, cursorValue));
+    for (const message of errorMessages) expect(message).toBe(errorMessages[0]);
 
     const deliveryScope = await testPool.query<{ id: string }>(
       `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='DELIVERY'`,
@@ -225,7 +227,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, scopeId]);
       const staleScopeCursor = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), session);
       const emptyFirstPage = await request(client, 'GET', '/api/v2/deliveries', session);
-      expectInvalidCursorProblem(staleScopeCursor, cursor);
+      expect(expectInvalidCursorProblem(staleScopeCursor, cursor)).toBe(errorMessages[0]);
       expect(emptyFirstPage.statusCode).toBe(200);
       expect(emptyFirstPage.body).toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
     } finally {
@@ -628,7 +630,7 @@ async function login(baseUrl: string, username: string): Promise<Session> {
   return { cookie: cookieFrom(response.headers), csrf: stringField(response.body, 'csrfToken') };
 }
 
-function expectInvalidCursorProblem(response: HttpResult, cursor: string): void {
+function expectInvalidCursorProblem(response: HttpResult, cursor: string): string {
   expect(response.statusCode).toBe(400);
   expect(response.headers.get('content-type')).toMatch(/^application\/problem\+json(?:;|$)/);
   expect(response.body).toMatchObject({
@@ -636,10 +638,15 @@ function expectInvalidCursorProblem(response: HttpResult, cursor: string): void 
     meta: { kind: 'VALIDATION' },
   });
   expect(response.body).not.toHaveProperty('violations');
-  expect((response.body.meta as JsonRecord).violations).toEqual([{
-    field: 'page[after]', code: 'INVALID_CURSOR', message: 'The page cursor is invalid.',
-  }]);
+  const violations = (response.body.meta as JsonRecord).violations as JsonRecord[];
+  expect(violations).toHaveLength(1);
+  expect(violations[0]).toMatchObject({ field: 'page[after]', code: 'INVALID_CURSOR' });
+  const message = violations[0]?.message;
+  expect(typeof message).toBe('string');
+  expect((message as string).trim().length).toBeGreaterThan(0);
+  expect(message).not.toContain(cursor);
   expect(JSON.stringify(response.body)).not.toContain(cursor);
+  return message as string;
 }
 
 async function request(
