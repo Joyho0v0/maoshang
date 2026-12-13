@@ -117,6 +117,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     const client = requireState(http, admin, pool);
     const database = requirePool(pool);
     const headers = sessionHeaders(requireSession(admin), true);
+    await seedPagingTasks(database, adminId);
     const seeded = await seedDueBucketTasks(database, adminId);
     const oracle = await database.query<{ id: string }>(`SELECT id FROM operations.task
       WHERE organization_id=$1 AND task_type=$2
@@ -177,6 +178,16 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
         const page = await store.listTasks(principalForAdmin(), { size: 100, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: [dueBucketTaskType] });
         expect(page.data.map((task) => task.id)).toEqual(todayIds);
       }
+
+      await pgSession.query(`SET TIME ZONE 'America/New_York'`);
+      const springPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/New_York', nowForOrganization: async () => '2026-03-08T12:00:00.000Z' };
+      const springPage = await new PostgresTasksStore(pgSession as unknown as pg.Pool, springPolicy).listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DST_SPRING'] });
+      expect(springPage.data.map((task) => task.title)).toEqual(['NY spring start', 'NY spring end']);
+
+      await pgSession.query(`SET TIME ZONE 'America/New_York'`);
+      const autumnPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/New_York', nowForOrganization: async () => '2026-11-01T12:00:00.000Z' };
+      const autumnPage = await new PostgresTasksStore(pgSession as unknown as pg.Pool, autumnPolicy).listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DST_AUTUMN'] });
+      expect(autumnPage.data.map((task) => task.title)).toEqual(['NY autumn start', 'NY autumn end']);
     } finally {
       pgSession.release();
     }
