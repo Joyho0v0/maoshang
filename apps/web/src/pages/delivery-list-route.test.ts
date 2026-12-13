@@ -2,9 +2,16 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory } from 'vue-router';
 
+import { createGeneratedContractAdapter } from '../core/contract-adapter';
+import {
+  createDeliveryReadApi,
+  DELIVERY_READ_API_KEY,
+  type DeliveryPageV2,
+  type DeliveryReadApi,
+} from '../core/delivery-read-api';
 import { DomainApiError } from '../core/domain-api';
-import { DELIVERY_READ_API_KEY, type DeliveryPageV2, type DeliveryReadApi } from '../core/delivery-read-api';
-import { deliveryDetailFixture } from '../core/delivery-read-fixtures';
+import { DELIVERY_READ_FIXTURE_RESPONSES, deliveryDetailFixture } from '../core/delivery-read-fixtures';
+import { configureStage9FixtureResponses } from '../core/stage9-fixtures';
 import { SessionRuntime } from '../core/session-runtime';
 import type { ContractAdapter, SessionIdentity, SessionUser } from '../core/types';
 import { createAppRouter } from '../router';
@@ -22,13 +29,16 @@ function identity(organizationId = 'org-1', authzVersion = 1, capabilities: read
   };
 }
 
-function createSessionRuntime(capabilities: readonly string[] = ['delivery.read']): SessionRuntime {
+function createSessionRuntime(
+  capabilities: readonly string[] = ['delivery.read'],
+  request: ContractAdapter['request'] = async () => ({ status: 200, data: {}, headers: {} }),
+): SessionRuntime {
   const adapter: ContractAdapter = {
     bootstrap: async () => ({ authenticated: false }),
     login: async () => ({ user, identity: identity('org-1', 1, capabilities), csrfToken: 'csrf-1' }),
     logout: async () => undefined,
     rotateCsrf: async () => ({ csrfToken: 'csrf-2' }),
-    request: async () => ({ status: 200, data: {}, headers: {} }),
+    request,
   };
   const runtime = new SessionRuntime(adapter);
   runtime.observeIdentity(identity('org-1', 1, capabilities), user);
@@ -49,23 +59,28 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function problem(status: number, code: string): DomainApiError {
+function problem(status: number, code: string, violations?: Array<{ field: string; code: string; message: string }>): DomainApiError {
   return new DomainApiError({ problem: {
     type: 'about:blank',
     title: status === 403 ? 'Forbidden' : 'Delivery service unavailable',
     status,
     code,
     retryable: status >= 500,
+    ...(violations === undefined ? {} : { violations }),
   } });
 }
 
 describe('DeliveryListRoute', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  function setup(api: DeliveryReadApi, capabilities: readonly string[] = ['delivery.read']) {
+  function setup(
+    api: DeliveryReadApi,
+    capabilities: readonly string[] = ['delivery.read'],
+    mode: 'fixture' | 'api' = 'fixture',
+    runtime = createSessionRuntime(capabilities),
+  ) {
     vi.stubEnv('DEV', true);
-    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
-    const runtime = createSessionRuntime(capabilities);
+    vi.stubEnv('VITE_STAGE9_MODE', mode);
     const router = createAppRouter(createMemoryHistory(), runtime);
     const wrapperPromise = (async () => {
       await router.push('/deliveries');
@@ -79,6 +94,115 @@ describe('DeliveryListRoute', () => {
     })();
     return { runtime, router, wrapperPromise };
   }
+
+  it('renders the list through the generated adapter in explicit fixture mode', async () => {
+    const disposeFixtures = configureStage9FixtureResponses(DELIVERY_READ_FIXTURE_RESPONSES);
+    const fetchImpl = vi.fn();
+    const adapter = createGeneratedContractAdapter({ fetch: fetchImpl });
+    const runtime = createSessionRuntime(['delivery.read'], adapter.request);
+    const mounted = setup(createDeliveryReadApi(runtime), ['delivery.read'], 'fixture', runtime);
+    const wrapper = await mounted.wrapperPromise;
+
+    try {
+      await vi.waitFor(() => expect(wrapper.text()).toContain('本地验证订单'));
+      expect(wrapper.findAll('.delivery-list__item')).toHaveLength(20);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      disposeFixtures();
+    }
+  });
+
+  it('sends one same-origin list GET through the generated adapter in explicit api mode', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toContain('/api/v2/deliveries?');
+      expect(init?.method).toBe('GET');
+      return new Response(JSON.stringify(deliveryPage([deliveryDetailFixture])), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Request-ID': '00000000-0000-4000-8000-000000000954',
+          'Cache-Control': 'no-store',
+        },
+      });
+    });
+    const adapter = createGeneratedContractAdapter({ fetch: fetchImpl });
+    const runtime = createSessionRuntime(['delivery.read'], adapter.request);
+    const mounted = setup(createDeliveryReadApi(runtime), ['delivery.read'], 'api', runtime);
+    const wrapper = await mounted.wrapperPromise;
+
+    try {
+      await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(wrapper.text()).toContain('本地验证订单 950'));
+      expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/v2/deliveries?');
+      expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ method: 'GET', credentials: 'include' });
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('recovers an invalid cursor at the first page while preserving filters and sort', async () => {
+    const requests: Array<Parameters<DeliveryReadApi['listDeliveries']>[0]> = [];
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn(),
+      listDeliveries: vi.fn(async (query = {}) => {
+        requests.push(query);
+        if (query['page[after]'] === 'stale-cursor') {
+          throw problem(400, 'VALIDATION_FAILED', [{
+            field: 'page[after]', code: 'INVALID_CURSOR', message: 'The cursor is no longer valid.',
+          }]);
+        }
+        return deliveryPage([deliveryDetailFixture], 'stale-cursor', true);
+      }),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.wrapperPromise;
+
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(1));
+    await wrapper.get('select[aria-label="按交付状态筛选"]').setValue('BLOCKED');
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(2));
+    await wrapper.get('select[aria-label="交付排序"]').setValue('status,id');
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(wrapper.find('button[aria-label="下一页"]').exists()).toBe(true));
+    await wrapper.get('button[aria-label="下一页"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('分页标记已失效'));
+
+    expect(wrapper.find('button[aria-label="重试交付列表"]').exists()).toBe(false);
+    await wrapper.get('button[aria-label="返回交付列表首页"]').trigger('click');
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(5));
+    expect(requests[4]).toMatchObject({
+      'page[size]': 20,
+      'filter[status]': ['BLOCKED'],
+      sort: 'status,id',
+    });
+    expect(requests[4]?.['page[after]']).toBeUndefined();
+    expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeDefined();
+    wrapper.unmount();
+  });
+
+  it('retries a temporary service failure using the same continuation cursor', async () => {
+    const requests: Array<Parameters<DeliveryReadApi['listDeliveries']>[0]> = [];
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn(),
+      listDeliveries: vi.fn(async (query = {}) => {
+        requests.push(query);
+        if (requests.length === 2) throw problem(503, 'UPSTREAM_UNAVAILABLE');
+        return deliveryPage([deliveryDetailFixture], 'opaque-next', true);
+      }),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.wrapperPromise;
+    await vi.waitFor(() => expect(wrapper.find('button[aria-label="下一页"]').exists()).toBe(true));
+
+    await wrapper.get('button[aria-label="下一页"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('交付服务暂时不可用'));
+    await wrapper.get('button[aria-label="重试交付列表"]').trigger('click');
+    await vi.waitFor(() => expect(api.listDeliveries).toHaveBeenCalledTimes(3));
+
+    expect(requests[1]?.['page[after]']).toBe('opaque-next');
+    expect(requests[2]?.['page[after]']).toBe('opaque-next');
+    wrapper.unmount();
+  });
 
   it('renders only server-visible evidence and navigates through the existing detail route', async () => {
     const listItem: DeliveryPageV2['data'][number] = {

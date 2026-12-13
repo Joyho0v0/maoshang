@@ -26,7 +26,7 @@ const API_PREFIX = '/api/v1';
 function isStage9CandidateOperation(operationId: string | undefined): boolean {
   return operationId !== undefined
     && operationId.endsWith('V2')
-    && /(Document|Delivery|Task|Workbench|Organization|Grantable)/.test(operationId);
+    && /(Document|Deliver(?:y|ies)|Task|Workbench|Organization|Grantable)/.test(operationId);
 }
 
 function isStage9CandidateRequest(request: ApiRequest): boolean {

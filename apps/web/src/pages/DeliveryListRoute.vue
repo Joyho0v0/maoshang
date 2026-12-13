@@ -85,6 +85,13 @@ const state = computed<DomainPageState>(() => {
   if (deliveryQuery.error.value !== null) return deliveryPageStateForError(deliveryQuery.error.value);
   return currentPage.value === undefined ? 'loading' : 'ready';
 });
+const invalidCursor = computed(() => {
+  if (deliveryQuery.error.value === null) return false;
+  const problem = toDomainApiError(deliveryQuery.error.value).problem;
+  return problem.status === 400
+    && problem.code === 'VALIDATION_FAILED'
+    && problem.violations?.some(({ field, code }) => field === 'page[after]' && code === 'INVALID_CURSOR') === true;
+});
 const requestId = computed(() => deliveryQuery.error.value === null
   ? ''
   : toDomainApiError(deliveryQuery.error.value).problem.requestId ?? '');
@@ -135,6 +142,11 @@ function previousPage() {
 }
 
 function retryPage() { void deliveryQuery.refetch(); }
+
+function returnToFirstPage() {
+  cursor.value = undefined;
+  previousCursors.value = [];
+}
 
 function isCurrentSession(expected: DeliveryReadSessionContext): boolean {
   const current = deliveryReadSessionContext(sessionRuntime.snapshot);
@@ -255,7 +267,7 @@ function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryRea
     </section>
 
     <PageState
-      v-if="state !== 'ready'"
+      v-if="state !== 'ready' && !invalidCursor"
       :state="pageStateKind(state)"
       :heading="stateCopy[state].heading"
       :message="stateCopy[state].message"
@@ -263,8 +275,27 @@ function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryRea
       :heading-level="2"
     />
 
+    <section
+      v-else-if="invalidCursor"
+      class="delivery-list-invalid-cursor"
+      role="alert"
+      aria-labelledby="delivery-list-invalid-cursor-heading"
+    >
+      <h2 id="delivery-list-invalid-cursor-heading">
+        分页标记已失效
+      </h2>
+      <p>当前分页无法继续读取。保留筛选和排序后，可以返回列表首页重新加载。</p>
+      <button
+        type="button"
+        aria-label="返回交付列表首页"
+        @click="returnToFirstPage"
+      >
+        返回列表首页
+      </button>
+    </section>
+
     <div
-      v-if="state !== 'ready' && state !== 'forbidden'"
+      v-if="state !== 'ready' && state !== 'forbidden' && !invalidCursor"
       class="delivery-list-recovery"
     >
       <button
@@ -322,7 +353,7 @@ function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryRea
     </template>
 
     <CursorPager
-      v-else-if="state !== 'forbidden' && previousCursors.length > 0"
+      v-else-if="state !== 'forbidden' && !invalidCursor && previousCursors.length > 0"
       :previous-cursor="'previous'"
       @previous="previousPage"
     />
