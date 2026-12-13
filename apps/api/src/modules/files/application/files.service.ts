@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
-import { authorize, type AuthorizationPrincipal } from '../../identity/domain/authz.js';
+import { authorize, type AuthorizationPrincipal, type DataScopeGrant } from '../../identity/domain/authz.js';
 import { CommandFailureError, type CommandResult } from '../../integration/idempotency/in-memory-idempotency-store.js';
 import type { PostgresClaim } from '../../integration/idempotency/postgres-idempotency-repository.js';
 import { buildProblem, type ProblemDocument } from '../../../common/http/problem.js';
@@ -76,19 +76,18 @@ export class FilesService {
 
     const rows = await this.store.findDeliveryEvidence(client, principal.organizationId, deliveries.map(({ id }) => id));
     for (const row of rows) {
-      const delivery = deliveries.find((candidate) => candidate.id === row.deliveryId);
-      if (delivery === undefined) continue;
-      if (!authorize(principal, 'delivery.read', {
-        organizationId: principal.organizationId, resourceType: 'DELIVERY',
-        ...(delivery.ownerUserId === null ? {} : { ownerUserId: delivery.ownerUserId }),
-        ...(delivery.ownerGroupId === null ? {} : { businessGroupId: delivery.ownerGroupId }),
-      })) continue;
-      if (!matchesScope(deliveryScope, principal.userId, delivery.ownerUserId, delivery.ownerGroupId)
-        || !matchesScope(fileScope, principal.userId, row.createdBy, row.fileBusinessGroupId)) continue;
-      if (row.legacyParentId) {
+      if (!matchesScope(fileScope, principal.userId, row.createdBy, row.fileBusinessGroupId)) continue;
+      const legacyAuthorized = row.legacyDeliveryId !== null
+        && this.canReadDeliveryEvidenceParent(principal, deliveryScope, row.legacyDeliveryOwnerId, row.legacyDeliveryGroupId);
+      if (legacyAuthorized) {
         this.logger.error('Ambiguous legacy Delivery file link encountered in authorized evidence projection.');
         throw new DomainProblemError('INTERNAL_ERROR', 500);
       }
+      if (row.legacyDeliveryId !== null || row.targetDeliveryId === null) continue;
+
+      const delivery = deliveries.find((candidate) => candidate.id === row.targetDeliveryId);
+      if (delivery === undefined
+        || !this.canReadDeliveryEvidenceParent(principal, deliveryScope, delivery.ownerUserId, delivery.ownerGroupId)) continue;
 
       const purpose = row.targetType === 'MILESTONE' ? 'MILESTONE_EVIDENCE' : 'EXCEPTION_EVIDENCE';
       const evidence = {
@@ -105,12 +104,25 @@ export class FilesService {
           authorizationMode: 'LIVE_RESOURCE_RESOLVER',
         },
       };
-      result.get(row.deliveryId)?.push(evidence);
+      result.get(delivery.id)?.push(evidence);
     }
     for (const evidence of result.values()) {
       if (evidence.length > 100) throw new FileDependencyUnavailableError();
     }
     return result;
+  }
+
+  private canReadDeliveryEvidenceParent(
+    principal: AuthorizationPrincipal,
+    scope: DataScopeGrant,
+    ownerUserId: string | null,
+    ownerGroupId: string | null,
+  ): boolean {
+    return authorize(principal, 'delivery.read', {
+      organizationId: principal.organizationId, resourceType: 'DELIVERY',
+      ...(ownerUserId === null ? {} : { ownerUserId }),
+      ...(ownerGroupId === null ? {} : { businessGroupId: ownerGroupId }),
+    }) && matchesScope(scope, principal.userId, ownerUserId, ownerGroupId);
   }
 
   async createUploadIntent(principal: AuthorizationPrincipal, input: FileCreateRequest, requestId: string, client: PoolClient): Promise<{ file: FileRecord; href: string; transfer: UploadTransfer }> {

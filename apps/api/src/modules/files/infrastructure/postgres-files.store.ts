@@ -111,7 +111,13 @@ export interface DeliveryEvidenceRow {
   readonly linkId: string;
   readonly targetId: string;
   readonly targetType: 'MILESTONE' | 'EXCEPTION';
-  readonly deliveryId: string;
+  readonly deliveryId: string | null;
+  readonly targetDeliveryId: string | null;
+  readonly targetDeliveryOwnerId: string | null;
+  readonly targetDeliveryGroupId: string | null;
+  readonly legacyDeliveryId: string | null;
+  readonly legacyDeliveryOwnerId: string | null;
+  readonly legacyDeliveryGroupId: string | null;
   readonly fileId: string;
   readonly status: FileState;
   readonly createdBy: string;
@@ -119,7 +125,6 @@ export interface DeliveryEvidenceRow {
   readonly linkedOwnerId: string | null;
   readonly linkedGroupId: string | null;
   readonly linkedAt: string;
-  readonly legacyParentId: boolean;
 }
 
 export class PostgresFilesStore {
@@ -190,56 +195,55 @@ export class PostgresFilesStore {
   async findDeliveryEvidence(client: PoolClient, organizationId: string, deliveryIds: readonly string[]): Promise<DeliveryEvidenceRow[]> {
     if (deliveryIds.length === 0) return [];
     const result = await client.query<{
-      link_id: string; target_id: string; target_type: 'MILESTONE' | 'EXCEPTION'; delivery_id: string;
+      link_id: string; target_id: string; target_type: 'MILESTONE' | 'EXCEPTION'; delivery_id: string | null;
+      target_delivery_id: string | null; target_delivery_owner_id: string | null; target_delivery_group_id: string | null;
+      legacy_delivery_id: string | null; legacy_delivery_owner_id: string | null; legacy_delivery_group_id: string | null;
       file_id: string; status: FileState; created_by: string; file_business_group_id: string | null;
       linked_owner_id: string | null; linked_group_id: string | null; linked_at: Date;
-      legacy_parent_id: boolean;
     }>(
-      `WITH resolved_links AS (
-         SELECT fl.id,fl.resource_id,'MILESTONE'::text AS target_type,m.delivery_id,false AS legacy_parent_id,
-                fl.organization_id,fl.file_id,fl.resource_owner_id,fl.resource_business_group_id,fl.linked_at
-           FROM files.file_link fl
-           JOIN operations.delivery_milestone m ON m.organization_id=fl.organization_id AND m.id=fl.resource_id
-          WHERE fl.organization_id=$1::uuid AND fl.resource_type='DELIVERY' AND fl.purpose='MILESTONE_EVIDENCE'
-         UNION ALL
-         SELECT fl.id,fl.resource_id,'EXCEPTION'::text,e.delivery_id,false AS legacy_parent_id,
-                fl.organization_id,fl.file_id,fl.resource_owner_id,fl.resource_business_group_id,fl.linked_at
-           FROM files.file_link fl
-           JOIN operations.delivery_exception e ON e.organization_id=fl.organization_id AND e.id=fl.resource_id
-          WHERE fl.organization_id=$1::uuid AND fl.resource_type='DELIVERY' AND fl.purpose='EXCEPTION_EVIDENCE'
-       ), legacy_links AS (
-         SELECT fl.id,fl.resource_id,
+      `WITH link_candidates AS (
+         SELECT fl.id,fl.resource_id,fl.organization_id,fl.file_id,
+                fl.resource_owner_id,fl.resource_business_group_id,fl.linked_at,
                 CASE WHEN fl.purpose='MILESTONE_EVIDENCE' THEN 'MILESTONE'::text ELSE 'EXCEPTION'::text END AS target_type,
-                d.id AS delivery_id,true AS legacy_parent_id,fl.organization_id,fl.file_id,
-                fl.resource_owner_id,fl.resource_business_group_id,fl.linked_at
+                COALESCE(m.delivery_id,e.delivery_id) AS target_delivery_id,
+                target.owner_user_id AS target_delivery_owner_id,target.owner_group_id AS target_delivery_group_id,
+                legacy.id AS legacy_delivery_id,legacy.owner_user_id AS legacy_delivery_owner_id,
+                legacy.owner_group_id AS legacy_delivery_group_id
            FROM files.file_link fl
-           JOIN operations.delivery d ON d.organization_id=fl.organization_id AND d.id=fl.resource_id
+           LEFT JOIN operations.delivery_milestone m
+             ON fl.purpose='MILESTONE_EVIDENCE' AND m.organization_id=fl.organization_id AND m.id=fl.resource_id
+           LEFT JOIN operations.delivery_exception e
+             ON fl.purpose='EXCEPTION_EVIDENCE' AND e.organization_id=fl.organization_id AND e.id=fl.resource_id
+           LEFT JOIN operations.delivery target
+             ON target.organization_id=fl.organization_id AND target.id=COALESCE(m.delivery_id,e.delivery_id)
+           LEFT JOIN operations.delivery legacy
+             ON legacy.organization_id=fl.organization_id AND legacy.id=fl.resource_id
           WHERE fl.organization_id=$1::uuid AND fl.resource_type='DELIVERY'
-            AND fl.purpose IN ('MILESTONE_EVIDENCE','EXCEPTION_EVIDENCE') AND d.id=ANY($2::uuid[])
-            AND ((fl.purpose='MILESTONE_EVIDENCE' AND NOT EXISTS (
-                   SELECT 1 FROM operations.delivery_milestone m WHERE m.organization_id=fl.organization_id AND m.id=fl.resource_id AND m.delivery_id=d.id
-                 )) OR (fl.purpose='EXCEPTION_EVIDENCE' AND NOT EXISTS (
-                   SELECT 1 FROM operations.delivery_exception e WHERE e.organization_id=fl.organization_id AND e.id=fl.resource_id AND e.delivery_id=d.id
-                 )))
-       ), link_candidates AS (
-         SELECT * FROM resolved_links WHERE delivery_id=ANY($2::uuid[])
-         UNION ALL SELECT * FROM legacy_links
+            AND fl.purpose IN ('MILESTONE_EVIDENCE','EXCEPTION_EVIDENCE')
+            AND (target.id=ANY($2::uuid[]) OR legacy.id=ANY($2::uuid[]))
        )
-       SELECT c.id::text AS link_id,c.resource_id::text AS target_id,c.target_type,c.delivery_id::text AS delivery_id,
+       SELECT c.id::text AS link_id,c.resource_id::text AS target_id,c.target_type,
+              c.target_delivery_id::text AS delivery_id,c.target_delivery_id::text AS target_delivery_id,
+              c.target_delivery_owner_id::text AS target_delivery_owner_id,c.target_delivery_group_id::text AS target_delivery_group_id,
+              c.legacy_delivery_id::text AS legacy_delivery_id,c.legacy_delivery_owner_id::text AS legacy_delivery_owner_id,
+              c.legacy_delivery_group_id::text AS legacy_delivery_group_id,
               fo.id::text AS file_id,fo.status,fo.created_by::text AS created_by,
               fo.business_group_id::text AS file_business_group_id,
               c.resource_owner_id::text AS linked_owner_id,c.resource_business_group_id::text AS linked_group_id,
-              c.linked_at,c.legacy_parent_id
+              c.linked_at
          FROM link_candidates c
          JOIN files.file_object fo ON fo.organization_id=c.organization_id AND fo.id=c.file_id
-        ORDER BY c.delivery_id,c.linked_at,c.id`,
+        ORDER BY COALESCE(c.target_delivery_id,c.legacy_delivery_id),c.linked_at,c.id`,
       [organizationId, [...deliveryIds]],
     );
     return result.rows.map((row) => ({
       linkId: row.link_id, targetId: row.target_id, targetType: row.target_type, deliveryId: row.delivery_id,
+      targetDeliveryId: row.target_delivery_id, targetDeliveryOwnerId: row.target_delivery_owner_id,
+      targetDeliveryGroupId: row.target_delivery_group_id, legacyDeliveryId: row.legacy_delivery_id,
+      legacyDeliveryOwnerId: row.legacy_delivery_owner_id, legacyDeliveryGroupId: row.legacy_delivery_group_id,
       fileId: row.file_id, status: row.status, createdBy: row.created_by,
       fileBusinessGroupId: row.file_business_group_id, linkedOwnerId: row.linked_owner_id,
-      linkedGroupId: row.linked_group_id, linkedAt: row.linked_at.toISOString(), legacyParentId: row.legacy_parent_id,
+      linkedGroupId: row.linked_group_id, linkedAt: row.linked_at.toISOString(),
     }));
   }
 

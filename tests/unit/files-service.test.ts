@@ -61,6 +61,8 @@ describe('Files service security and command boundaries', () => {
     const fileIdForEvidence = '00000000-0000-4000-8000-000000000013';
     const row = {
       linkId, targetId, targetType: 'MILESTONE' as const, deliveryId, fileId: fileIdForEvidence, status: FileState.AVAILABLE,
+      targetDeliveryId: deliveryId, targetDeliveryOwnerId: null, targetDeliveryGroupId: null,
+      legacyDeliveryId: null, legacyDeliveryOwnerId: null, legacyDeliveryGroupId: null,
       createdBy: '00000000-0000-4000-8000-000000000014', fileBusinessGroupId: null,
       linkedOwnerId: '00000000-0000-4000-8000-000000000099', linkedGroupId: null,
       linkedAt: '2026-12-13T00:00:00.000001Z',
@@ -110,8 +112,10 @@ describe('Files service security and command boundaries', () => {
     const targetId = '00000000-0000-4000-8000-000000000011';
     const row = {
       linkId: '00000000-0000-4000-8000-000000000012', targetId, targetType: 'MILESTONE' as const, deliveryId,
+      targetDeliveryId: deliveryId, targetDeliveryOwnerId: null, targetDeliveryGroupId: null,
+      legacyDeliveryId: null, legacyDeliveryOwnerId: null, legacyDeliveryGroupId: null,
       fileId: '00000000-0000-4000-8000-000000000013', status, createdBy: userId, fileBusinessGroupId: null,
-      linkedOwnerId: null, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z', legacyParentId: false,
+      linkedOwnerId: null, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z',
     };
     const scoped = {
       ...principal(),
@@ -131,10 +135,12 @@ describe('Files service security and command boundaries', () => {
   it('fails closed on an authorized legacy parent link but hides it when FILE scope does not match', async () => {
     const deliveryId = '00000000-0000-4000-8000-000000000010';
     const legacy = {
-      linkId: '00000000-0000-4000-8000-000000000012', targetId: deliveryId, targetType: 'MILESTONE' as const, deliveryId,
+      linkId: '00000000-0000-4000-8000-000000000012', targetId: deliveryId, targetType: 'MILESTONE' as const,
+      deliveryId: null, targetDeliveryId: null, targetDeliveryOwnerId: null, targetDeliveryGroupId: null,
+      legacyDeliveryId: deliveryId, legacyDeliveryOwnerId: null, legacyDeliveryGroupId: null,
       fileId: '00000000-0000-4000-8000-000000000013', status: FileState.AVAILABLE,
       createdBy: '00000000-0000-4000-8000-000000000014', fileBusinessGroupId: null,
-      linkedOwnerId: userId, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z', legacyParentId: true,
+      linkedOwnerId: userId, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z',
     };
     const service = new FilesService({ findDeliveryEvidence: async () => [legacy] } as unknown as PostgresFilesStore, {} as ObjectStorageAdapter);
     const delivery = { id: deliveryId, ownerUserId: null, ownerGroupId: null };
@@ -155,6 +161,30 @@ describe('Files service security and command boundaries', () => {
 
     await expect(service.listDeliveryEvidence({} as never, authorized, [delivery])).rejects.toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
     await expect(service.listDeliveryEvidence({} as never, disjoint, [delivery])).resolves.toEqual(new Map([[deliveryId, []]]));
+  });
+
+  it('does not project a valid child target when the same id has an unauthorized legacy-parent interpretation', async () => {
+    const childDeliveryId = '00000000-0000-4000-8000-000000000020';
+    const legacyParentId = '00000000-0000-4000-8000-000000000021';
+    const ambiguous = {
+      linkId: '00000000-0000-4000-8000-000000000022', targetId: legacyParentId, targetType: 'MILESTONE' as const,
+      deliveryId: childDeliveryId, targetDeliveryId: childDeliveryId, targetDeliveryOwnerId: userId, targetDeliveryGroupId: null,
+      legacyDeliveryId: legacyParentId, legacyDeliveryOwnerId: '00000000-0000-4000-8000-000000000099', legacyDeliveryGroupId: null,
+      fileId: '00000000-0000-4000-8000-000000000023', status: FileState.AVAILABLE, createdBy: userId,
+      fileBusinessGroupId: null, linkedOwnerId: null, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z',
+    };
+    const service = new FilesService({ findDeliveryEvidence: async () => [ambiguous] } as unknown as PostgresFilesStore, {} as ObjectStorageAdapter);
+    const childOnly = {
+      ...principal(), permissions: new Set(['delivery.read', 'file.read']),
+      scopes: new Map([
+        ['DELIVERY', { resourceType: 'DELIVERY', scopeType: 'OWN' as const, groupIds: [] }],
+        ['FILE', { resourceType: 'FILE', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+      ]),
+    };
+
+    const result = await service.listDeliveryEvidence({} as never, childOnly, [{ id: childDeliveryId, ownerUserId: userId, ownerGroupId: null }]);
+
+    expect(result.get(childDeliveryId)).toEqual([]);
   });
 
   it('re-derives a fresh bounded upload transfer from a resource-only replay projection', async () => {

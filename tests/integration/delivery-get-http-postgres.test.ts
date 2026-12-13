@@ -10,6 +10,7 @@ const organizationId = '00000000-0000-4000-8000-000000001801';
 const otherOrganizationId = '00000000-0000-4000-8000-000000001802';
 const groupId = '00000000-0000-4000-8000-00000000180A';
 const otherGroupId = '00000000-0000-4000-8000-000000001804';
+const staleGroupId = '00000000-0000-4000-8000-000000001805';
 const viewerId = '00000000-0000-4000-8000-00000000181A';
 const noReadId = '00000000-0000-4000-8000-000000001811';
 const outOfScopeId = '00000000-0000-4000-8000-000000001812';
@@ -162,11 +163,11 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const session = requireSession(viewer);
     await seedPaginationDeliveries(testPool);
     const listPath = (params: Record<string, string>) => `/api/v2/deliveries?${new URLSearchParams(params).toString()}`;
-    const collect = async (sort: string): Promise<string[]> => {
+    const collect = async (sort?: string): Promise<string[]> => {
       const ids: string[] = [];
       let after: string | undefined;
       for (let pageIndex = 0; pageIndex < 5; pageIndex += 1) {
-        const response = await request(client, 'GET', listPath({ 'page[size]': '1', sort, ...(after === undefined ? {} : { 'page[after]': after }) }), session);
+        const response = await request(client, 'GET', listPath({ 'page[size]': '1', ...(sort === undefined ? {} : { sort }), ...(after === undefined ? {} : { 'page[after]': after }) }), session);
         expect(response.statusCode).toBe(200);
         const rows = response.body.data as JsonRecord[];
         ids.push(...rows.map((row) => stringField(row, 'id')));
@@ -181,10 +182,11 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       throw new Error(`Delivery pagination did not terminate for ${sort}.`);
     };
 
-    expect(await collect('updatedAt,id')).toEqual([...pageDeliveryIds].reverse().concat(deliveryId));
-    expect(await collect('status,id')).toEqual([...pageDeliveryIds].reverse().concat(deliveryId));
+    expect(await collect('updatedAt,id')).toEqual([pageDeliveryIds[2], pageDeliveryIds[1], pageDeliveryIds[0], deliveryId]);
+    expect(await collect('status,id')).toEqual([pageDeliveryIds[2], pageDeliveryIds[1], pageDeliveryIds[0], deliveryId]);
     expect(await collect('plannedAt,id')).toEqual([pageDeliveryIds[0], pageDeliveryIds[1], pageDeliveryIds[2], deliveryId]);
     expect(await collect('-plannedAt,-id')).toEqual([pageDeliveryIds[1], pageDeliveryIds[0], deliveryId, pageDeliveryIds[2]]);
+    expect(await collect()).toEqual([deliveryId, ...pageDeliveryIds]);
 
     const microsecondRange = await request(client, 'GET', listPath({
       'filter[plannedFrom]': '2026-12-04T00:00:00Z',
@@ -194,12 +196,14 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(microsecondRange.statusCode).toBe(200);
     expect((microsecondRange.body.data as JsonRecord[]).map((row) => row.id)).toEqual([pageDeliveryIds[0]]);
 
-    const firstPage = await request(client, 'GET', listPath({ 'page[size]': '1', sort: 'updatedAt,id' }), session);
+    const cursorQuery = { 'page[size]': '1', sort: 'updatedAt,id' };
+    const firstPage = await request(client, 'GET', listPath(cursorQuery), session);
     const cursor = stringField(firstPage.body.page as JsonRecord, 'nextCursor');
     const wrongSort = await request(client, 'GET', listPath({ 'page[size]': '1', sort: 'plannedAt,id', 'page[after]': cursor }), session);
     const wrongSize = await request(client, 'GET', listPath({ 'page[size]': '2', sort: 'updatedAt,id', 'page[after]': cursor }), session);
+    const wrongFilter = await request(client, 'GET', listPath({ ...cursorQuery, 'filter[status]': 'PLANNED', 'page[after]': cursor }), session);
     const invalidSignature = await request(client, 'GET', listPath({ 'page[after]': 'v2.invalid.invalid' }), session);
-    for (const response of [wrongSort, wrongSize, invalidSignature]) {
+    for (const response of [wrongSort, wrongSize, wrongFilter, invalidSignature]) {
       expect(response.statusCode).toBe(400);
       expect(response.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
     }
@@ -214,7 +218,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [scopeId]);
       await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, scopeId]);
       const emptyScopeSession = await login(client, 'delivery-viewer@example.test');
-      const staleScopeCursor = await request(client, 'GET', listPath({ 'page[after]': cursor }), emptyScopeSession);
+      const staleScopeCursor = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), emptyScopeSession);
       const emptyFirstPage = await request(client, 'GET', '/api/v2/deliveries', emptyScopeSession);
       expect(staleScopeCursor.statusCode).toBe(400);
       expect(staleScopeCursor.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
@@ -237,6 +241,57 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect((upperOwner.body.data as JsonRecord[]).map((row) => row.id)).toEqual([...pageDeliveryIds]);
     expect(upperGroup.statusCode).toBe(200);
     expect((upperGroup.body.data as JsonRecord[]).map((row) => row.id)).toEqual([deliveryId, ...pageDeliveryIds]);
+  });
+
+  it('uses the same transaction-time membership validity for owner filtering and owner projection on an existing session', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(viewer);
+    const userListPermissionId = '00000000-0000-4000-8000-0000000018A5';
+    const userScopeId = '00000000-0000-4000-8000-0000000018A6';
+    const membershipId = '00000000-0000-4000-8000-0000000018A7';
+    await testPool.query(
+      `INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'user.list','List organization users',true) ON CONFLICT (code) DO NOTHING`,
+      [userListPermissionId],
+    );
+    await testPool.query(
+      `INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='user.list' ON CONFLICT DO NOTHING`,
+      ['00000000-0000-4000-8000-000000001860'],
+    );
+    await testPool.query(
+      `INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type)
+       VALUES ($1,$2,$3,'USER','GROUP_SET') ON CONFLICT (organization_id,user_id,resource_type) DO UPDATE SET scope_type='GROUP_SET'`,
+      [userScopeId, organizationId, viewerId],
+    );
+    await testPool.query(
+      `INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+      [userScopeId, organizationId, groupId],
+    );
+    await testPool.query(
+      `INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from,valid_to)
+       VALUES ($1,$2,$3,$4,false,'ACTIVE',CURRENT_TIMESTAMP-INTERVAL '1 day',CURRENT_TIMESTAMP+INTERVAL '1 day')`,
+      [membershipId, organizationId, ownerId, groupId],
+    );
+
+    try {
+      const activeOwnerFilter = await request(client, 'GET', `/api/v2/deliveries?filter[ownerId]=${ownerId}`, session);
+      expect(activeOwnerFilter.statusCode).toBe(200);
+      expect((activeOwnerFilter.body.data as JsonRecord[]).map((row) => row.id)).toEqual([deliveryId]);
+      expect((activeOwnerFilter.body.data as JsonRecord[])[0]).toMatchObject({ owner: { visibility: 'VISIBLE', id: ownerId } });
+
+      await testPool.query(`UPDATE org.membership SET valid_to=CURRENT_TIMESTAMP-INTERVAL '1 minute' WHERE id=$1::uuid`, [membershipId]);
+      const expiredOwnerFilter = await request(client, 'GET', `/api/v2/deliveries?filter[ownerId]=${ownerId}`, session);
+      const expiredOwnerProjection = await request(client, 'GET', '/api/v2/deliveries', session);
+      expect(expiredOwnerFilter.statusCode).toBe(200);
+      expect(expiredOwnerFilter.body.data).toEqual([]);
+      expect((expiredOwnerProjection.body.data as JsonRecord[]).find((row) => row.id === deliveryId)).toMatchObject({
+        owner: { visibility: 'REDACTED', id: null },
+      });
+    } finally {
+      await testPool.query(`DELETE FROM org.membership WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, membershipId]);
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, userScopeId]);
+      await testPool.query(`DELETE FROM iam.user_data_scope WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, userScopeId]);
+    }
   });
 
   it('validates GET query and headers against the local operation and keeps the route out of the formal profile', async () => {
@@ -329,7 +384,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     );
     await testPool.query(
       'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-      [linkId, organizationId, fileIdForEvidence, 'DELIVERY', targetId, 'MILESTONE_EVIDENCE', viewerId, ownerId, otherGroupId],
+      [linkId, organizationId, fileIdForEvidence, 'DELIVERY', targetId, 'MILESTONE_EVIDENCE', viewerId, ownerId, staleGroupId],
     );
     await testPool.query(
       'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
@@ -337,7 +392,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     );
     await testPool.query(
       'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-      [exceptionLinkId, organizationId, exceptionFileId, 'DELIVERY', exceptionId, 'EXCEPTION_EVIDENCE', viewerId, ownerId, otherGroupId],
+      [exceptionLinkId, organizationId, exceptionFileId, 'DELIVERY', exceptionId, 'EXCEPTION_EVIDENCE', viewerId, ownerId, staleGroupId],
     );
     const localBaseUrl = requireState(baseUrl, viewer, pool);
     const freshViewer = await login(localBaseUrl, 'delivery-viewer@example.test');
@@ -374,6 +429,52 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         expect.objectContaining({ id: exceptionLinkId, targetId: exceptionId, file: expect.objectContaining({ fileId: exceptionFileId, status: 'AVAILABLE' }) }),
       ]),
     }));
+
+    const collisionTargetResult = await testPool.query<{ id: string }>(
+      `SELECT id::text AS id FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND code='SHIPPED'`,
+      [organizationId, pageDeliveryIds[0]],
+    );
+    const originalCollisionTargetId = collisionTargetResult.rows[0]?.id;
+    expect(originalCollisionTargetId).toBeDefined();
+    const collisionFileId = '00000000-0000-4000-8000-0000000018A8';
+    const collisionLinkId = '00000000-0000-4000-8000-0000000018A9';
+    const deliveryScopeResult = await testPool.query<{ id: string }>(
+      `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='DELIVERY'`,
+      [organizationId, viewerId],
+    );
+    const deliveryScopeId = deliveryScopeResult.rows[0]?.id;
+    expect(deliveryScopeId).toBeDefined();
+    try {
+      await testPool.query(
+        `INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status)
+         VALUES ($1,$2,$3,$4,'private/delivery-collision-object-key','collision-proof.pdf','application/pdf',32,'AVAILABLE')`,
+        [collisionFileId, organizationId, viewerId, groupId],
+      );
+      await testPool.query(`UPDATE operations.delivery_milestone SET id=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, originalCollisionTargetId, deliveryId]);
+      await testPool.query(
+        `INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id)
+         VALUES ($1,$2,$3,'DELIVERY',$4,'MILESTONE_EVIDENCE',$5,$6,$7)`,
+        [collisionLinkId, organizationId, collisionFileId, deliveryId, viewerId, ownerId, staleGroupId],
+      );
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
+      const childOnlySession = await login(localBaseUrl, 'delivery-viewer@example.test');
+      const childOnlyList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', childOnlySession);
+      expect(childOnlyList.statusCode).toBe(200);
+      const childOnlyDelivery = (childOnlyList.body.data as JsonRecord[]).find((row) => row.id === pageDeliveryIds[0]);
+      expect(JSON.stringify(childOnlyDelivery)).not.toContain(collisionFileId);
+
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
+      const bothParentsSession = await login(localBaseUrl, 'delivery-viewer@example.test');
+      const ambiguousList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', bothParentsSession);
+      expect(ambiguousList.statusCode).toBe(500);
+      expect(ambiguousList.body).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+      expect(JSON.stringify(ambiguousList.body)).not.toContain(collisionFileId);
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
+      await testPool.query(`UPDATE operations.delivery_milestone SET id=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryId, originalCollisionTargetId]);
+      await testPool.query(`DELETE FROM files.file_link WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, collisionLinkId]);
+      await testPool.query(`DELETE FROM files.file_object WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, collisionFileId]);
+    }
   });
 
   it('fails closed on an authorized legacy parent link and keeps it hidden without intersecting FILE authority', async () => {
@@ -412,15 +513,13 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect(JSON.stringify(ambiguous.body)).not.toContain(legacyLinkId);
 
       await testPool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=$1::uuid AND rp.permission_id=p.id AND p.code='file.read'`, ['00000000-0000-4000-8000-000000001860']);
-      const withoutFileRead = await login(client, 'delivery-viewer@example.test');
-      const hiddenByPermission = await request(client, 'GET', '/api/v2/deliveries', withoutFileRead);
+      const hiddenByPermission = await request(client, 'GET', '/api/v2/deliveries', authorized);
       expect(hiddenByPermission.statusCode).toBe(200);
       expect((hiddenByPermission.body.data as JsonRecord[]).find((row) => row.id === deliveryId)).toEqual(expect.objectContaining({ evidence: [] }));
 
       await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='file.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001860']);
       await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [fileScopeId]);
-      const disjointFileScope = await login(client, 'delivery-viewer@example.test');
-      const hiddenByScope = await request(client, 'GET', '/api/v2/deliveries', disjointFileScope);
+      const hiddenByScope = await request(client, 'GET', '/api/v2/deliveries', authorized);
       expect(hiddenByScope.statusCode).toBe(200);
       expect((hiddenByScope.body.data as JsonRecord[]).find((row) => row.id === deliveryId)).toEqual(expect.objectContaining({ evidence: [] }));
     } finally {
@@ -434,7 +533,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
 
 async function seedFixture(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO org.organization (id,code,name) VALUES ($1,'delivery-http','Delivery HTTP'),($2,'delivery-http-other','Delivery HTTP other')`, [organizationId, otherOrganizationId]);
-  await pool.query(`INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$3,'delivery-http-group','Delivery HTTP group'),($2,$4,'delivery-http-other-group','Delivery HTTP other group')`, [groupId, otherGroupId, organizationId, otherOrganizationId]);
+  await pool.query(`INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$3,'delivery-http-group','Delivery HTTP group'),($2,$4,'delivery-http-other-group','Delivery HTTP other group'),($5,$3,'delivery-http-stale-group','Delivery HTTP stale link group')`, [groupId, otherGroupId, organizationId, otherOrganizationId, staleGroupId]);
   const users = [
     [viewerId, organizationId, 'delivery-viewer', 'delivery-viewer@example.test', 'Delivery Viewer'],
     [noReadId, organizationId, 'delivery-no-read', 'delivery-no-read@example.test', 'No Delivery Read'],
