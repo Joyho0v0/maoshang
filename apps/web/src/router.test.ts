@@ -247,6 +247,62 @@ describe('application router', () => {
     expect(router.currentRoute.value.name).toBe('workspace');
   });
 
+  it('registers Documents routes only in local api mode and guards them with document.read', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const allowed = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 7,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['document.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 7,
+        },
+      },
+    });
+    await allowed.push('/documents');
+    await allowed.isReady();
+    expect(allowed.currentRoute.value.name).toBe('documents');
+    expect(allowed.currentRoute.value.meta.requiredCapability).toBe('document.read');
+
+    await allowed.push('/documents/document-1');
+    expect(allowed.currentRoute.value.name).toBe('document-detail');
+    expect(allowed.currentRoute.value.meta.requiredCapability).toBe('document.read');
+
+    const denied = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 7,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['delivery.read'],
+          scopeSummary: {},
+          authzVersion: 1,
+          serverSessionEpoch: 7,
+        },
+      },
+    });
+    await denied.push('/documents/document-1');
+    await denied.isReady();
+    expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
+  it('does not register Documents routes without explicit local api mode', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'fixture');
+    const router = createAppRouter(createMemoryHistory());
+
+    await router.push('/documents');
+    await router.isReady();
+
+    expect(router.currentRoute.value.name).toBe('workspace');
+  });
+
   it('does not register Tasks for test mode without an explicit local mode', async () => {
     vi.stubEnv('MODE', 'test');
     vi.stubEnv('DEV', true);

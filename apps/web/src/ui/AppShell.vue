@@ -19,6 +19,7 @@ const fixtureActor = inventoryFixtureActor();
 const fixtureCapabilities = import.meta.env.MODE === 'production' ? undefined : resolveFixtureCapabilities(globalThis.location.search);
 const includeStage9Navigation = import.meta.env.DEV
   && (import.meta.env.VITE_STAGE9_MODE === 'fixture' || import.meta.env.VITE_STAGE9_MODE === 'api');
+const includeStage9DocumentsNavigation = import.meta.env.DEV && import.meta.env.VITE_STAGE9_MODE === 'api';
 const inventoryApi = import.meta.env.MODE === 'production'
   ? createProductionInventoryApi(requireSessionRuntime(sessionRuntime))
   : createFixtureInventoryApi({
@@ -124,6 +125,12 @@ function inventoryFixtureActor(): 'submitter' | undefined {
             审计
           </RouterLink>
           <template v-if="includeStage9Navigation">
+            <RouterLink
+              v-if="includeStage9DocumentsNavigation && canNavigateV2('document.read')"
+              to="/documents"
+            >
+              文档
+            </RouterLink>
             <RouterLink
               v-if="canNavigateV2('delivery.read')"
               to="/deliveries"

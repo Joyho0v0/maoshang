@@ -12,6 +12,7 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
     ? configuredStage9Mode
     : undefined;
   const includeStage9TaskDetail = stage9Mode !== undefined;
+  const includeStage9Documents = stage9Mode === 'api';
 
   const router = createRouter({
     history,
@@ -208,6 +209,17 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
         name: 'admin-users',
         meta: { requiredCapability: 'user.list' },
         component: () => import('./pages/AdminUsersPage.vue'),
+      }] : []),
+      ...(includeStage9Documents ? [{
+        path: '/documents',
+        name: 'documents',
+        meta: { requiredCapability: 'document.read' },
+        component: () => import('./pages/DocumentsListRoute.vue'),
+      }, {
+        path: '/documents/:documentId',
+        name: 'document-detail',
+        meta: { requiredCapability: 'document.read' },
+        component: () => import('./pages/DocumentDetailRoute.vue'),
       }] : []),
       {
         path: '/admin/audit',

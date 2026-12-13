@@ -180,4 +180,76 @@ describe('AppShell', () => {
     wrapper.unmount();
     withoutDeliveryRead.unmount();
   });
+
+  it('shows the Documents list link only for document.read in explicit local api mode', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<p>首页</p>' } },
+        { path: '/documents', component: { template: '<p>文档</p>' } },
+      ],
+    });
+    await router.push('/');
+    await router.isReady();
+
+    const withDocumentRead = mount(AppShell, {
+      global: {
+        plugins: [router],
+        provide: {
+          'session-runtime': {
+            snapshot: {
+              status: 'authenticated',
+              epoch: 2,
+              identity: {
+                userId: 'user-1',
+                organizationId: 'org-1',
+                capabilities: ['document.read'],
+                scopeSummary: {},
+                authzVersion: 1,
+                serverSessionEpoch: 2,
+              },
+            },
+            subscribe: () => () => undefined,
+          },
+        },
+      },
+    });
+
+    expect(withDocumentRead.find('a[href="/documents"]').exists()).toBe(true);
+    withDocumentRead.unmount();
+
+    const withoutDocumentReadRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', component: { template: '<p>首页</p>' } }],
+    });
+    await withoutDocumentReadRouter.push('/');
+    await withoutDocumentReadRouter.isReady();
+    const withoutDocumentRead = mount(AppShell, {
+      global: {
+        plugins: [withoutDocumentReadRouter],
+        provide: {
+          'session-runtime': {
+            snapshot: {
+              status: 'authenticated',
+              epoch: 2,
+              identity: {
+                userId: 'user-1',
+                organizationId: 'org-1',
+                capabilities: ['delivery.read'],
+                scopeSummary: {},
+                authzVersion: 1,
+                serverSessionEpoch: 2,
+              },
+            },
+            subscribe: () => () => undefined,
+          },
+        },
+      },
+    });
+
+    expect(withoutDocumentRead.find('a[href="/documents"]').exists()).toBe(false);
+    withoutDocumentRead.unmount();
+  });
 });

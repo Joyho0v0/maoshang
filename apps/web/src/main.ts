@@ -34,16 +34,18 @@ async function start(): Promise<void> {
     ? configuredStage9Mode
     : undefined;
   if (stage9Mode !== undefined) {
-    const [taskRead, workspace, deliveryRead, admin] = await Promise.all([
+    const [taskRead, workspace, deliveryRead, admin, documentRead] = await Promise.all([
       import('./core/task-read-api'),
       import('./core/workspace-api'),
       import('./core/delivery-read-api'),
       import('./core/admin-api'),
+      import('./core/document-read-api'),
     ]);
     app.provide(taskRead.TASK_READ_API_KEY, taskRead.createTaskReadApi(sessionRuntime));
     app.provide(workspace.WORKSPACE_API_KEY, workspace.createWorkspaceApi(sessionRuntime));
     app.provide(deliveryRead.DELIVERY_READ_API_KEY, deliveryRead.createDeliveryReadApi(sessionRuntime));
     app.provide(admin.ADMIN_API_KEY, admin.createAdminApi(sessionRuntime));
+    app.provide(documentRead.DOCUMENT_READ_API_KEY, documentRead.createDocumentReadApi(sessionRuntime));
   }
   if (stage9Mode === 'fixture') {
     const [fixtureAdapter, taskFixtures, workspaceFixtures, deliveryFixtures, adminFixtures] = await Promise.all([
