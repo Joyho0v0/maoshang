@@ -137,6 +137,25 @@ describe('Admin read-only pages', () => {
     expect(wrapper.findAll('button').some((button) => /创建|授予|停用/.test(button.text()))).toBe(false);
   });
 
+  it('renders nullable email as a dash and searches fixture users by hidden login name', async () => {
+    const runtime = createRuntime(identity(['user.list']));
+    const { wrapper } = await mountAdminRoute('/admin/users', runtime);
+
+    await vi.waitFor(() => expect(wrapper.findAll('table[aria-label="组织用户只读列表"] tbody tr')).toHaveLength(2));
+    expect(wrapper.get('input[type="search"]').attributes('placeholder')).toBe('姓名或登录名');
+    const firstPageRows = wrapper.findAll('table[aria-label="组织用户只读列表"] tbody tr');
+    expect(firstPageRows[0]!.findAll('td')[1]!.text()).toBe('admin@example.test');
+    expect(firstPageRows[1]!.text()).toContain('林晓');
+    expect(firstPageRows[1]!.findAll('td')[1]!.text()).toBe('—');
+
+    await wrapper.get('input[type="search"]').setValue('lin.xiao');
+    await vi.waitFor(() => expect(wrapper.findAll('table[aria-label="组织用户只读列表"] tbody tr')).toHaveLength(1));
+    const searchedRow = wrapper.get('table[aria-label="组织用户只读列表"] tbody tr');
+    expect(searchedRow.text()).toContain('林晓');
+    expect(searchedRow.text()).not.toContain('lin.xiao');
+    expect(searchedRow.findAll('td')[1]!.text()).toBe('—');
+  });
+
   it.each([
     ['own', '演示管理员', '林晓'],
     ['empty-group', '当前范围没有可显示的用户', '演示管理员'],

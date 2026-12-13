@@ -257,7 +257,7 @@ function requireAdminApi(value: AdminApi | undefined): AdminApi {
             v-model="search"
             class="filter-input"
             type="search"
-            placeholder="姓名或邮箱"
+            placeholder="姓名或登录名"
             autocomplete="off"
           >
         </label>

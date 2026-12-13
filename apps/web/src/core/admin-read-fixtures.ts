@@ -1,10 +1,11 @@
-import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
+import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.4-review/types';
 
 import { getStage9Fixture } from './stage9-fixtures';
 import type { ApiRequest, HttpResponse } from './types';
 
 type OrganizationTreeV2 = components['schemas']['OrganizationTreeV2'];
 type IdentityUserPageV2 = components['schemas']['IdentityUserPageV2'];
+type IdentityUserFixture = IdentityUserPageV2['data'][number];
 type GrantableAccessCatalogV2 = components['schemas']['GrantableAccessCatalogV2'];
 
 const organizationId = '00000000-0000-4000-8000-000000000001';
@@ -35,7 +36,7 @@ const organizationTree: OrganizationTreeV2 = {
   ],
 };
 
-const users = [
+const users: IdentityUserFixture[] = [
   {
     id: currentUserId,
     organizationId,
@@ -51,7 +52,7 @@ const users = [
   {
     id: '00000000-0000-4000-8000-000000000102',
     organizationId,
-    email: 'lin@example.test',
+    email: null,
     displayName: '林晓',
     status: 'ACTIVE',
     roles: [{ visibility: 'VISIBLE', id: '00000000-0000-4000-8000-000000000302', label: '销售' }],
@@ -73,6 +74,12 @@ const users = [
     updatedAt: '2026-12-10T08:00:00Z',
   },
 ] satisfies IdentityUserPageV2['data'];
+
+const loginNames = new Map([
+  [currentUserId, 'demo.admin'],
+  ['00000000-0000-4000-8000-000000000102', 'lin.xiao'],
+  ['00000000-0000-4000-8000-000000000103', 'chen.he'],
+]);
 
 const allowedRole = getStage9Fixture('grantable-catalog-item-allowed')?.value;
 const deniedRole = getStage9Fixture('grantable-catalog-item-denied')?.value;
@@ -118,7 +125,7 @@ export const ADMIN_READ_FIXTURE_RESPONSES = Object.freeze({
         : users;
     const filteredUsers = search === undefined || search === ''
       ? visibleUsers
-      : visibleUsers.filter((candidate) => `${candidate.displayName} ${candidate.email}`.toLocaleLowerCase().includes(search));
+      : visibleUsers.filter((candidate) => `${candidate.displayName} ${loginNames.get(candidate.id) ?? ''}`.toLocaleLowerCase().includes(search));
     const page = cursor === secondPageCursor ? filteredUsers.slice(2) : filteredUsers.slice(0, 2);
     const nextCursor = cursor === null && filteredUsers.length > 2 ? secondPageCursor : null;
     return {

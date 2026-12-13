@@ -187,6 +187,21 @@ function jsonResponse(value: unknown, status = 200, headers: Record<string, stri
   });
 }
 
+function identityUser(id: string, email: string | null): Record<string, unknown> {
+  return {
+    id,
+    organizationId: '00000000-0000-4000-8000-000000000001',
+    email,
+    displayName: id === '00000000-0000-4000-8000-000000000101' ? '林晓' : '陈禾',
+    status: 'ACTIVE',
+    roles: [],
+    groups: [],
+    dataScopes: ['OWN'],
+    capabilities: [],
+    updatedAt: FIXED_DATE_TIME,
+  };
+}
+
 function recordedRequest(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
@@ -237,6 +252,48 @@ describe('Stage 9 review adapter', () => {
     expect(response.status).toBe(200);
     expect(response.data).toEqual({ data: [], page: { nextCursor: null, hasNext: false } });
     expect(fetchImpl).toHaveBeenCalledWith('/api/v2/tasks/55555555-5555-4555-8555-555555555555/activity?page%5Bsize%5D=20&sort=-occurredAt%2C-id', expect.objectContaining({ method: 'GET', credentials: 'include' }));
+  });
+
+  it('accepts the signed Admin 2.2.4 user response with required nullable and valid emails through the default API adapter', async () => {
+    const data = {
+      data: [
+        identityUser('00000000-0000-4000-8000-000000000101', null),
+        identityUser('00000000-0000-4000-8000-000000000102', 'chen@example.test'),
+      ],
+      page: { nextCursor: null, hasNext: false },
+    };
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(data));
+    const adapter = createStage9ReviewAdapter({ mode: 'api', fetch: fetchImpl });
+
+    const response = await adapter.request(createStage9Request('listOrganizationUsersV2', {
+      pathParams: { organizationId: '00000000-0000-4000-8000-000000000001' },
+      query: { 'page[size]': 20 },
+    }));
+
+    expect(response.status).toBe(200);
+    expect(response.data).toEqual(data);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      '/api/v2/organizations/00000000-0000-4000-8000-000000000001/users?page%5Bsize%5D=20',
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    );
+  });
+
+  it.each([
+    ['missing required email key', undefined],
+    ['invalid email format', 'not-an-email'],
+  ])('rejects a list response with %s using the default API validator', async (_label, email) => {
+    const user = identityUser('00000000-0000-4000-8000-000000000101', email as string | null);
+    if (email === undefined) delete user.email;
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({
+      data: [user],
+      page: { nextCursor: null, hasNext: false },
+    }));
+    const adapter = createStage9ReviewAdapter({ mode: 'api', fetch: fetchImpl });
+
+    await expect(adapter.request(createStage9Request('listOrganizationUsersV2', {
+      pathParams: { organizationId: '00000000-0000-4000-8000-000000000001' },
+      query: { 'page[size]': 20 },
+    }))).rejects.toThrow('Invalid response schema IdentityUserPageV2');
   });
 
   it('validates the generated response with the injected signed runtime document', async () => {

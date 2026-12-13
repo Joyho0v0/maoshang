@@ -1,0 +1,26 @@
+{
+  "candidateVersion": "2.2.4-review",
+  "bundleSha256": "6f91c7c7f8ab1d33c3a221b37b3ec656feb7f006d0fb1b2dad3656e7f067376e",
+  "source": {
+    "commit": "622de966a9579b18c57d5b54de53b372aae89a1e",
+    "tree": "c320952de82be2b2b323b17caad3760fc680acdc",
+    "openapi": "../2.2.4-review/openapi.yaml",
+    "openapiSha256": "49c858592047d0978c772e7c7c4a773ea55e8ccff47c0b3e4accee8d8d2b45b6"
+  },
+  "runtimeDocument": {
+    "path": "runtime-document.json",
+    "sha256": "461021dd6a4d2aee9c0b7772b381f8bd0d112bfe621c63e573d9383cc409eca0",
+    "base": "../2.2.0-review-validation-r1/runtime-document.json",
+    "baseSha256": "e1bb01cedad2ccd8b35a86a495956595a2e807146d6d023b54364ef8fa721ac1",
+    "generator": "generate-runtime-document.mjs",
+    "schemaSource": "#/components/schemas/IdentityUserV2/properties/email",
+    "responseBinding": "listOrganizationUsersV2 200 -> IdentityUserPageV2.data[].email"
+  },
+  "email": {
+    "required": true,
+    "nullable": true,
+    "format": "email",
+    "maxLength": 320
+  },
+  "preserved": "All schemas other than IdentityUserV2.properties.email are inherited unchanged from the base runtime document."
+}

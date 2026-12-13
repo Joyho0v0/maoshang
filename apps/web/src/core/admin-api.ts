@@ -1,4 +1,4 @@
-import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
+import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.4-review/types';
 
 import { pageStateForError, toDomainApiError, type DomainPageState } from './domain-api';
 import { stableStringify } from './security';
