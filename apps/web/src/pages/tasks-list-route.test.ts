@@ -175,6 +175,46 @@ describe('TasksListRoute', () => {
     queryClient.clear();
   });
 
+  it('returns to the prior page after the server rejects an invalid cursor', async () => {
+    const listTasks = vi.fn()
+      .mockResolvedValueOnce({ data: [taskDetailFixture], page: { nextCursor: 'expired-cursor', hasNext: true } })
+      .mockRejectedValueOnce(Object.assign(new Error('invalid cursor'), { status: 400 }));
+    const runtime = {
+      snapshot: {
+        status: 'authenticated' as const,
+        epoch: 4,
+        identity: {
+          userId: 'user-1', organizationId: 'org-1', capabilities: ['task.read'],
+          scopeSummary: { groups: ['group-1'] }, authzVersion: 2, serverSessionEpoch: 4,
+        },
+      },
+      subscribe: () => () => undefined,
+    } as unknown as SessionRuntime;
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/tasks', component: TasksListRoute }] });
+    await router.push('/tasks');
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient }]],
+        provide: {
+          'session-runtime': runtime,
+          [TASK_READ_API_KEY]: { listTasks, getTask: vi.fn(), listTaskActivity: vi.fn() } satisfies TaskReadApi,
+        },
+      },
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain(taskDetailFixture.title));
+    await wrapper.get('[aria-label="下一页"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="重试任务列表"]').exists()).toBe(true));
+    expect(wrapper.text()).not.toContain(taskDetailFixture.title);
+    await wrapper.get('[aria-label="上一页"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain(taskDetailFixture.title));
+    expect(listTasks).toHaveBeenCalledTimes(3);
+    expect(listTasks).toHaveBeenLastCalledWith({ 'page[size]': 20, sort: 'dueAt,id' });
+    wrapper.unmount();
+    queryClient.clear();
+  });
+
   it.each([
     ['mine', { 'filter[assigneeId]': 'user-1' }],
     ['team', {}],
