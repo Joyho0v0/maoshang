@@ -51,13 +51,13 @@ export class PostgresDeliveryListStore implements DeliveryReadStore {
     const size = query.size ?? 20;
     const sort = query.sort ?? DEFAULT_SORT;
     validateQuery(query, size, sort);
+    query = normalizeDeliveryListQuery(query);
     const scope = buildScopePredicate(principal, {
       organizationColumn: 'd.organization_id', ownerColumn: 'd.owner_user_id', groupColumn: 'd.owner_group_id',
     }, 'DELIVERY');
-    if (scope.sql === '1 = 0' || scope.sql === '1=0') return emptyPage();
-
     const binding = cursorBinding(principal, query, size, sort);
     const cursor = query.after === undefined ? undefined : decodeCursor(query.after, binding, sort);
+    if (scope.sql === '1 = 0' || scope.sql === '1=0') return emptyPage();
     const client = await this.pool.connect();
     let open = false;
     try {
@@ -78,7 +78,7 @@ export class PostgresDeliveryListStore implements DeliveryReadStore {
       }
       if (query.ownerId !== undefined) {
         const userScope = principal.permissions.has('user.list') ? principal.scopes.get('USER') : undefined;
-        if (query.ownerId === principal.userId) {
+        if (canonicalUuid(query.ownerId) === canonicalUuid(principal.userId)) {
           values.push(query.ownerId);
           conditions.push(`d.owner_user_id=$${values.length}::uuid`);
         } else if (userScope?.resourceType !== 'USER' || userScope.scopeType === 'OWN') {
@@ -89,7 +89,7 @@ export class PostgresDeliveryListStore implements DeliveryReadStore {
         } else {
           values.push(query.ownerId, [...userScope.groupIds]);
           const ownerParam = values.length - 1;
-          conditions.push(`d.owner_user_id=$${ownerParam}::uuid AND EXISTS (SELECT 1 FROM iam.user_account fu JOIN org.membership fm ON fm.organization_id=fu.organization_id AND fm.user_id=fu.id WHERE fu.organization_id=d.organization_id AND fu.id=d.owner_user_id AND fu.status='ACTIVE' AND fm.status='ACTIVE' AND fm.valid_from<=clock_timestamp() AND (fm.valid_to IS NULL OR fm.valid_to>clock_timestamp()) AND fm.business_group_id=ANY($${values.length}::uuid[]))`);
+          conditions.push(`d.owner_user_id=$${ownerParam}::uuid AND EXISTS (SELECT 1 FROM iam.user_account fu JOIN org.membership fm ON fm.organization_id=fu.organization_id AND fm.user_id=fu.id WHERE fu.organization_id=d.organization_id AND fu.id=d.owner_user_id AND fu.status='ACTIVE' AND fm.status='ACTIVE' AND fm.valid_from<=CURRENT_TIMESTAMP AND (fm.valid_to IS NULL OR fm.valid_to>CURRENT_TIMESTAMP) AND fm.business_group_id=ANY($${values.length}::uuid[]))`);
         }
       }
       if (query.groupIds !== undefined) {
@@ -206,8 +206,33 @@ function validateQuery(query: DeliveryListQuery, size: number, sort: string): vo
   if (query.exceptionSeverities && (new Set(query.exceptionSeverities).size !== query.exceptionSeverities.length || query.exceptionSeverities.some((value) => !SEVERITIES.has(value)))) throw new DomainProblemError('VALIDATION_FAILED', 400);
   for (const id of [query.orderId, query.ownerId, ...(query.groupIds ?? [])]) if (id !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new DomainProblemError('VALIDATION_FAILED', 400);
   for (const value of [query.plannedFrom, query.plannedTo]) if (value !== undefined && (Number.isNaN(Date.parse(value)) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(value))) throw new DomainProblemError('VALIDATION_FAILED', 400);
-  if (query.plannedFrom && query.plannedTo && query.plannedFrom >= query.plannedTo) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  if (query.plannedFrom && query.plannedTo && normalizeUtcTimestamp(query.plannedFrom) >= normalizeUtcTimestamp(query.plannedTo)) throw new DomainProblemError('VALIDATION_FAILED', 400);
 }
+
+export function normalizeDeliveryListQuery(query: DeliveryListQuery): DeliveryListQuery {
+  return {
+    ...query,
+    ...(query.orderId === undefined ? {} : { orderId: canonicalUuid(query.orderId) }),
+    ...(query.ownerId === undefined ? {} : { ownerId: canonicalUuid(query.ownerId) }),
+    ...(query.groupIds === undefined ? {} : { groupIds: query.groupIds.map(canonicalUuid).sort() }),
+    ...(query.plannedFrom === undefined ? {} : { plannedFrom: normalizeUtcTimestamp(query.plannedFrom) }),
+    ...(query.plannedTo === undefined ? {} : { plannedTo: normalizeUtcTimestamp(query.plannedTo) }),
+    ...(query.statuses === undefined ? {} : { statuses: [...query.statuses].sort() }),
+    ...(query.milestones === undefined ? {} : { milestones: [...query.milestones].sort() }),
+    ...(query.exceptionSeverities === undefined ? {} : { exceptionSeverities: [...query.exceptionSeverities].sort() }),
+  };
+}
+
+export function normalizeUtcTimestamp(value: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?Z$/.exec(value);
+  if (match === null || Number.isNaN(Date.parse(value))) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  const wholeSeconds = match[1]!;
+  const parsed = new Date(`${wholeSeconds}Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 19) !== wholeSeconds) throw new DomainProblemError('VALIDATION_FAILED', 400);
+  return `${wholeSeconds}.${(match[2] ?? '').padEnd(6, '0')}Z`;
+}
+
+function canonicalUuid(value: string): string { return value.toLowerCase(); }
 
 function addArray(conditions: string[], values: unknown[], column: string, filter: readonly string[] | undefined): void {
   if (filter === undefined) return;
@@ -240,7 +265,20 @@ function sortValue(row: ListRow, sort: string): string | null {
 }
 
 function cursorBinding(principal: AuthorizationPrincipal, query: DeliveryListQuery, size: number, sort: string): Record<string, unknown> {
-  return { version: 2, operation: 'listDeliveriesV2', resource: 'DELIVERIES', organization: principal.organizationId, actor: principal.userId, scope: [...principal.scopes.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, value.resourceType, value.scopeType, [...value.groupIds].sort()]), authzVersion: principal.authzVersion, sort, filters: { statuses: [...(query.statuses ?? [])].sort(), orderId: query.orderId ?? null, ownerId: query.ownerId ?? null, groupIds: [...(query.groupIds ?? [])].sort(), milestones: [...(query.milestones ?? [])].sort(), exceptionSeverities: [...(query.exceptionSeverities ?? [])].sort(), plannedFrom: query.plannedFrom ?? null, plannedTo: query.plannedTo ?? null }, pageSize: size };
+  return {
+    version: 2, operation: 'listDeliveriesV2', resource: 'DELIVERIES',
+    organization: canonicalUuid(principal.organizationId), actor: canonicalUuid(principal.userId),
+    scope: [...principal.scopes.entries()].sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, value]) => [key, value.resourceType, value.scopeType, value.groupIds.map(canonicalUuid).sort()]),
+    authzVersion: principal.authzVersion, sort,
+    filters: {
+      statuses: [...(query.statuses ?? [])].sort(), orderId: query.orderId ?? null, ownerId: query.ownerId ?? null,
+      groupIds: [...(query.groupIds ?? [])].sort(), milestones: [...(query.milestones ?? [])].sort(),
+      exceptionSeverities: [...(query.exceptionSeverities ?? [])].sort(),
+      plannedFrom: query.plannedFrom ?? null, plannedTo: query.plannedTo ?? null,
+    },
+    pageSize: size,
+  };
 }
 
 function encodeCursor(binding: Record<string, unknown>, sort: string, value: string | null, id: string): string {
@@ -254,8 +292,8 @@ function decodeCursor(cursor: string, binding: Record<string, unknown>, sort: st
   if (match === null || createHmac('sha256', cursorSecret()).update(match[1]!).digest('base64url') !== match[2]) throw new DomainProblemError('VALIDATION_FAILED', 400);
   try {
     const parsed = JSON.parse(Buffer.from(match[1]!, 'base64url').toString()) as Record<string, unknown>;
-    if (parsed.version !== 2 || parsed.bindingHash !== hash(binding) || parsed.sort !== sort || typeof parsed.id !== 'string' || !(typeof parsed.value === 'string' || parsed.value === null)) throw new Error('invalid');
-    return { value: parsed.value, id: parsed.id };
+    if (parsed.version !== 2 || parsed.bindingHash !== hash(binding) || parsed.sort !== sort || typeof parsed.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsed.id) || !(typeof parsed.value === 'string' || parsed.value === null)) throw new Error('invalid');
+    return { value: parsed.value, id: canonicalUuid(parsed.id) };
   } catch { throw new DomainProblemError('VALIDATION_FAILED', 400); }
 }
 
@@ -264,17 +302,17 @@ function cursorSecret(): string { return process.env.V2_CURSOR_SECRET ?? 'local-
 function emptyPage(): DeliveryPageApi { return { data: [], page: { hasNext: false, nextCursor: null } } as DeliveryPageApi; }
 function rebaseParams(sql: string, offset: number): string { return sql.replace(/\$(\d+)/g, (_all, number: string) => `$${Number(number) + offset}`); }
 function canFilterOrder(principal: AuthorizationPrincipal): boolean { return principal.permissions.has('order.read') && principal.scopes.get('ORDER')?.resourceType === 'ORDER'; }
-function visibleGroupFilter(principal: AuthorizationPrincipal, ids: readonly string[]): string[] { const scope = principal.scopes.get('ORGANIZATION'); if (!principal.permissions.has('organization.tree.read') || scope?.resourceType !== 'ORGANIZATION' || scope.scopeType === 'OWN') return []; return ids.filter((id) => scope.scopeType === 'ALL_ORG' || scope.groupIds.includes(id)); }
+function visibleGroupFilter(principal: AuthorizationPrincipal, ids: readonly string[]): string[] { const scope = principal.scopes.get('ORGANIZATION'); if (!principal.permissions.has('organization.tree.read') || scope?.resourceType !== 'ORGANIZATION' || scope.scopeType === 'OWN') return []; const allowed = new Set(scope.groupIds.map(canonicalUuid)); return ids.filter((id) => scope.scopeType === 'ALL_ORG' || allowed.has(canonicalUuid(id))); }
 
 async function visibleUserIds(client: PoolClient, principal: AuthorizationPrincipal, ids: readonly string[]): Promise<ReadonlySet<string>> {
   if (ids.length === 0) return new Set();
   const scope = principal.permissions.has('user.list') ? principal.scopes.get('USER') : undefined;
   const permitted = scope?.resourceType === 'USER' && scope.scopeType !== 'OWN';
-  const result = await client.query<{ id: string }>(`SELECT u.id::text AS id FROM iam.user_account u WHERE u.organization_id=$1::uuid AND u.id=ANY($2::uuid[]) AND u.status='ACTIVE' AND (u.id=$3::uuid OR ($4::boolean AND ($5::text='ALL_ORG' OR ($5::text='GROUP_SET' AND EXISTS (SELECT 1 FROM org.membership m WHERE m.organization_id=u.organization_id AND m.user_id=u.id AND m.status='ACTIVE' AND m.valid_from<=clock_timestamp() AND (m.valid_to IS NULL OR m.valid_to>clock_timestamp()) AND m.business_group_id=ANY($6::uuid[]))))))`, [principal.organizationId, ids, principal.userId, permitted, permitted ? scope?.scopeType : null, permitted ? scope?.groupIds ?? [] : []]);
+  const result = await client.query<{ id: string }>(`SELECT u.id::text AS id FROM iam.user_account u WHERE u.organization_id=$1::uuid AND u.id=ANY($2::uuid[]) AND u.status='ACTIVE' AND (u.id=$3::uuid OR ($4::boolean AND ($5::text='ALL_ORG' OR ($5::text='GROUP_SET' AND EXISTS (SELECT 1 FROM org.membership m WHERE m.organization_id=u.organization_id AND m.user_id=u.id AND m.status='ACTIVE' AND m.valid_from<=CURRENT_TIMESTAMP AND (m.valid_to IS NULL OR m.valid_to>CURRENT_TIMESTAMP) AND m.business_group_id=ANY($6::uuid[]))))))`, [principal.organizationId, ids, principal.userId, permitted, permitted ? scope?.scopeType : null, permitted ? scope?.groupIds ?? [] : []]);
   return new Set(result.rows.map(({ id }) => id));
 }
 
 function scopedPrincipal(id: string, label: string | null, visible: ReadonlySet<string>): Record<string, unknown> { return visible.has(id) ? visiblePrincipal(id, label) : redactedPrincipal(); }
 function visiblePrincipal(id: string | null, label: string | null): Record<string, unknown> { if (id === null || !label?.trim() || label.length > 256) throw new DomainProblemError('INTERNAL_ERROR', 500); return { visibility: 'VISIBLE', id, label }; }
 function redactedPrincipal(): Record<string, unknown> { return { visibility: 'REDACTED', id: null, label: null }; }
-function canReadGroup(principal: AuthorizationPrincipal, id: string | null, status: string | null): boolean { const scope = principal.scopes.get('ORGANIZATION'); return id !== null && status === 'ACTIVE' && principal.permissions.has('organization.tree.read') && scope?.resourceType === 'ORGANIZATION' && (scope.scopeType === 'ALL_ORG' || (scope.scopeType === 'GROUP_SET' && scope.groupIds.includes(id))); }
+function canReadGroup(principal: AuthorizationPrincipal, id: string | null, status: string | null): boolean { const scope = principal.scopes.get('ORGANIZATION'); return id !== null && status === 'ACTIVE' && principal.permissions.has('organization.tree.read') && scope?.resourceType === 'ORGANIZATION' && (scope.scopeType === 'ALL_ORG' || (scope.scopeType === 'GROUP_SET' && scope.groupIds.some((groupId) => canonicalUuid(groupId) === canonicalUuid(id)))); }

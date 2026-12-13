@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { DomainProblemError } from '../../../common/http/domain-error.js';
 import { authorize, type AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { CommandFailureError, type CommandResult } from '../../integration/idempotency/in-memory-idempotency-store.js';
 import type { PostgresClaim } from '../../integration/idempotency/postgres-idempotency-repository.js';
@@ -52,6 +54,8 @@ export class FileIntentExpiredError extends Error {
 }
 
 export class FilesService {
+  private readonly logger = new Logger(FilesService.name);
+
   constructor(
     private readonly store: PostgresFilesStore,
     private readonly objectStorage: ObjectStorageAdapter,
@@ -73,7 +77,7 @@ export class FilesService {
     const rows = await this.store.findDeliveryEvidence(client, principal.organizationId, deliveries.map(({ id }) => id));
     for (const row of rows) {
       const delivery = deliveries.find((candidate) => candidate.id === row.deliveryId);
-      if (delivery === undefined || row.status === FileState.REJECTED || row.status === FileState.QUARANTINED) continue;
+      if (delivery === undefined) continue;
       if (!authorize(principal, 'delivery.read', {
         organizationId: principal.organizationId, resourceType: 'DELIVERY',
         ...(delivery.ownerUserId === null ? {} : { ownerUserId: delivery.ownerUserId }),
@@ -81,6 +85,10 @@ export class FilesService {
       })) continue;
       if (!matchesScope(deliveryScope, principal.userId, delivery.ownerUserId, delivery.ownerGroupId)
         || !matchesScope(fileScope, principal.userId, row.createdBy, row.fileBusinessGroupId)) continue;
+      if (row.legacyParentId) {
+        this.logger.error('Ambiguous legacy Delivery file link encountered in authorized evidence projection.');
+        throw new DomainProblemError('INTERNAL_ERROR', 500);
+      }
 
       const purpose = row.targetType === 'MILESTONE' ? 'MILESTONE_EVIDENCE' : 'EXCEPTION_EVIDENCE';
       const evidence = {

@@ -84,12 +84,15 @@ describe('Delivery read service', () => {
     expect(missingScope).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
   });
 
-  it('returns an empty page for an empty GROUP_SET without touching the store', async () => {
+  it('delegates an empty GROUP_SET so the store can validate the cursor before returning an empty page', async () => {
     const store = storeReturning(response());
     const service = new DeliveryReadService(store);
     await expect(service.listDeliveries(principal({ scope: { resourceType: 'DELIVERY', scopeType: 'GROUP_SET', groupIds: [] } }), {}))
       .resolves.toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
-    expect(store.listDeliveries).not.toHaveBeenCalled();
+    expect(store.listDeliveries).toHaveBeenCalledWith(
+      expect.objectContaining({ scopes: expect.any(Map) }),
+      {},
+    );
   });
 
   it('delegates listing to the scoped store for a non-empty grant', async () => {

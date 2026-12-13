@@ -39,7 +39,6 @@ export class DeliveryReadService {
     if (principal.status !== 'ACTIVE' || !principal.permissions?.has('delivery.read')) throw new DomainProblemError('PERMISSION_DENIED', 403);
     const scope = principal.scopes?.get('DELIVERY');
     if (scope === undefined || scope.resourceType !== 'DELIVERY') throw new DomainProblemError('PERMISSION_DENIED', 403);
-    if (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) return { data: [], page: { hasNext: false, nextCursor: null } } as DeliveryPageApi;
     if (typeof this.store.listDeliveries !== 'function') throw internalError();
     return this.store.listDeliveries(principal, query);
   }
