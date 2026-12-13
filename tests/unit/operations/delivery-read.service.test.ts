@@ -47,8 +47,11 @@ function response(): DeliveryDetailApi {
   };
 }
 
-function storeReturning(value: DeliveryDetailApi | undefined): DeliveryReadStore & { getDelivery: ReturnType<typeof vi.fn> } {
-  return { getDelivery: vi.fn(async () => value) };
+function storeReturning(value: DeliveryDetailApi | undefined): DeliveryReadStore & { getDelivery: ReturnType<typeof vi.fn>; listDeliveries: ReturnType<typeof vi.fn> } {
+  return {
+    getDelivery: vi.fn(async () => value),
+    listDeliveries: vi.fn(async () => ({ data: [], page: { hasNext: false, nextCursor: null } })),
+  };
 }
 
 async function rejected(work: () => Promise<unknown>): Promise<unknown> {
@@ -61,6 +64,44 @@ async function rejected(work: () => Promise<unknown>): Promise<unknown> {
 }
 
 describe('Delivery read service', () => {
+  it('resolves listDeliveriesV2 only in the signed local business profile', () => {
+    const request = {
+      method: 'GET',
+      url: '/api/v2/deliveries',
+      routeOptions: { url: '/api/v2/deliveries' },
+    };
+
+    expect(v2OperationForRequest(request as never, 'JOYHO40_LOCAL')?.operationId).toBe('listDeliveriesV2');
+    expect(v2OperationForRequest(request as never, 'FORMAL_V2')).toBeUndefined();
+  });
+
+  it('requires delivery.read and a DELIVERY grant before listing', async () => {
+    const store = storeReturning(response());
+    const service = new DeliveryReadService(store);
+    const denied = await rejected(() => service.listDeliveries(principal({ permission: false }), {}));
+    expect(denied).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    const missingScope = await rejected(() => service.listDeliveries(principal(), {}));
+    expect(missingScope).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+  });
+
+  it('returns an empty page for an empty GROUP_SET without touching the store', async () => {
+    const store = storeReturning(response());
+    const service = new DeliveryReadService(store);
+    await expect(service.listDeliveries(principal({ scope: { resourceType: 'DELIVERY', scopeType: 'GROUP_SET', groupIds: [] } }), {}))
+      .resolves.toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
+    expect(store.listDeliveries).not.toHaveBeenCalled();
+  });
+
+  it('delegates listing to the scoped store for a non-empty grant', async () => {
+    const store = storeReturning(response());
+    const service = new DeliveryReadService(store);
+    const query = { size: 10, sort: '-updatedAt,-id' };
+    const current = principal({ scope: { resourceType: 'DELIVERY', scopeType: 'ALL_ORG', groupIds: [] } });
+
+    await expect(service.listDeliveries(current, query)).resolves.toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
+    expect(store.listDeliveries).toHaveBeenCalledWith(current, query);
+  });
+
   it('resolves the signed local detail contract without exposing it in the formal profile', () => {
     const request = {
       method: 'GET',

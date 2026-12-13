@@ -127,6 +127,30 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(grants.rows.map((row) => row.code)).toEqual(['delivery.read']);
   });
 
+  it('lists the scoped Delivery projection with bounded pagination headers and no Files disclosure without file.read', async () => {
+    const client = requireState(baseUrl, viewer, pool);
+    const requestId = '00000000-0000-4000-8000-000000001891';
+    const response = await request(client, 'GET', '/api/v2/deliveries?page[size]=1&sort=-updatedAt%2C-id', requireSession(viewer), { 'x-request-id': requestId });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-request-id')).toBe(requestId);
+    expect(Object.keys(response.body).sort()).toEqual(['data', 'page']);
+    expect(response.body.data).toHaveLength(1);
+    expect(response.body.data).toEqual([expect.objectContaining({
+      id: deliveryId,
+      organizationId,
+      evidence: [],
+      capabilities: [],
+      allowedTransitions: [],
+    })]);
+    expect(response.body.page).toEqual({ hasNext: false, nextCursor: null });
+
+    const hidden = await request(client, 'GET', '/api/v2/deliveries?filter[ownerId]=00000000-0000-4000-8000-000000001813', requireSession(outOfScope), {});
+    expect(hidden.statusCode).toBe(200);
+    expect(hidden.body).toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
+  });
+
   it('validates GET query and headers against the local operation and keeps the route out of the formal profile', async () => {
     const client = requireHttp(baseUrl);
     const session = requireSession(viewer);
@@ -179,6 +203,47 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       local: await deliveryFacts(requirePool(pool), deliveryId),
       foreign: await deliveryFacts(requirePool(pool), foreignDeliveryId),
     }).toEqual(before);
+  });
+
+  it('resolves list evidence through the real target and current file scope, ignoring cached link ownership', async () => {
+    const testPool = requirePool(pool);
+    const targetResult = await testPool.query<{ id: string }>(
+      'SELECT id::text AS id FROM operations.delivery_milestone WHERE organization_id=$1 AND delivery_id=$2 ORDER BY sequence_no LIMIT 1',
+      [organizationId, deliveryId],
+    );
+    const targetId = targetResult.rows[0]?.id;
+    expect(targetId).toBeDefined();
+    const fileIdForEvidence = '00000000-0000-4000-8000-000000001892';
+    const linkId = '00000000-0000-4000-8000-000000001893';
+    await testPool.query('INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code=$2 ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000001860', 'file.read']);
+    await testPool.query('INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,$4,$5)', ['00000000-0000-4000-8000-000000001894', organizationId, viewerId, 'FILE', 'ALL_ORG']);
+    await testPool.query(
+      'INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [fileIdForEvidence, organizationId, ownerId, groupId, 'private/delivery-evidence-test-object-key', 'proof.pdf', 'application/pdf', 32, 'AVAILABLE'],
+    );
+    await testPool.query(
+      'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [linkId, organizationId, fileIdForEvidence, 'DELIVERY', targetId, 'MILESTONE_EVIDENCE', viewerId, viewerId, groupId],
+    );
+    const localBaseUrl = requireState(baseUrl, viewer, pool);
+    const freshViewer = await login(localBaseUrl, 'delivery-viewer@example.test');
+    const visible = await request(localBaseUrl, 'GET', '/api/v2/deliveries', freshViewer, {});
+
+    expect(visible.statusCode).toBe(200);
+    expect(visible.body.data).toEqual([expect.objectContaining({
+      id: deliveryId,
+      evidence: [expect.objectContaining({
+        id: linkId,
+        targetType: 'MILESTONE',
+        targetId,
+        file: expect.objectContaining({
+          fileId: fileIdForEvidence,
+          purpose: 'MILESTONE_EVIDENCE',
+          status: 'AVAILABLE',
+          authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+        }),
+      })],
+    })]);
   });
 });
 

@@ -58,6 +58,53 @@ export class FilesService {
     private readonly orderResolver?: OrderFileAuthorizationResolver,
   ) {}
 
+  async listDeliveryEvidence(
+    client: PoolClient,
+    principal: AuthorizationPrincipal,
+    deliveries: readonly { readonly id: string; readonly ownerUserId: string | null; readonly ownerGroupId: string | null }[],
+  ): Promise<ReadonlyMap<string, readonly Record<string, unknown>[]>> {
+    const result = new Map<string, Record<string, unknown>[]>();
+    for (const delivery of deliveries) result.set(delivery.id, []);
+    const fileScope = principal.scopes.get('FILE');
+    const deliveryScope = principal.scopes.get('DELIVERY');
+    if (deliveries.length === 0 || !principal.permissions.has('file.read') || fileScope?.resourceType !== 'FILE'
+      || deliveryScope?.resourceType !== 'DELIVERY' || (fileScope.scopeType === 'GROUP_SET' && fileScope.groupIds.length === 0)) return result;
+
+    const rows = await this.store.findDeliveryEvidence(client, principal.organizationId, deliveries.map(({ id }) => id));
+    for (const row of rows) {
+      const delivery = deliveries.find((candidate) => candidate.id === row.deliveryId);
+      if (delivery === undefined || row.status === FileState.REJECTED || row.status === FileState.QUARANTINED) continue;
+      if (!authorize(principal, 'delivery.read', {
+        organizationId: principal.organizationId, resourceType: 'DELIVERY',
+        ...(delivery.ownerUserId === null ? {} : { ownerUserId: delivery.ownerUserId }),
+        ...(delivery.ownerGroupId === null ? {} : { businessGroupId: delivery.ownerGroupId }),
+      })) continue;
+      if (!matchesScope(deliveryScope, principal.userId, delivery.ownerUserId, delivery.ownerGroupId)
+        || !matchesScope(fileScope, principal.userId, row.createdBy, row.fileBusinessGroupId)) continue;
+
+      const purpose = row.targetType === 'MILESTONE' ? 'MILESTONE_EVIDENCE' : 'EXCEPTION_EVIDENCE';
+      const evidence = {
+        id: row.linkId,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        file: {
+          fileId: row.fileId,
+          resourceType: 'DELIVERY',
+          purpose,
+          status: row.status,
+          statusHref: `/api/v2/files/${row.fileId}`,
+          downloadIntentHref: `/api/v2/files/${row.fileId}/download-intents`,
+          authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+        },
+      };
+      result.get(row.deliveryId)?.push(evidence);
+    }
+    for (const evidence of result.values()) {
+      if (evidence.length > 100) throw new FileDependencyUnavailableError();
+    }
+    return result;
+  }
+
   async createUploadIntent(principal: AuthorizationPrincipal, input: FileCreateRequest, requestId: string, client: PoolClient): Promise<{ file: FileRecord; href: string; transfer: UploadTransfer }> {
     if (principal.status !== 'ACTIVE') throw new FileCommandFailureError(permissionDenied(requestId));
     let fileName: string;

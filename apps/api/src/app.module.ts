@@ -46,6 +46,7 @@ import { DEFAULT_TASK_EDIT_POLICY } from './modules/operations/tasks/domain/task
 import { TasksV2Controller } from './modules/operations/tasks/transport/tasks-v2.controller.js';
 import { DeliveryReadService } from './modules/operations/delivery/application/delivery-read.service.js';
 import { PostgresDeliveryReadStore } from './modules/operations/delivery/infrastructure/postgres-delivery-read.store.js';
+import { PostgresDeliveryListStore } from './modules/operations/delivery/infrastructure/postgres-delivery-list.store.js';
 import { DeliveryV2Controller } from './modules/operations/delivery/transport/delivery-v2.controller.js';
 import { WorkbenchQueryService } from './modules/workbench/application/workbench-query.service.js';
 import { PostgresWorkbenchStore } from './modules/workbench/infrastructure/postgres-workbench.store.js';
@@ -175,7 +176,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy, DEFAULT_TASK_EDIT_POLICY, new PostgresTaskReferencePolicy(database.pool)), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
     { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
     { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDeliveryReadStore(database.pool), inject: [DatabasePoolProvider] },
-    { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryReadStore) => new DeliveryReadService(store), inject: [PostgresDeliveryReadStore] },
+    { provide: PostgresDeliveryListStore, useFactory: (database: DatabasePoolProvider, files: FilesService) => new PostgresDeliveryListStore(database.pool, files), inject: [DatabasePoolProvider, FilesService] },
+    { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryListStore) => new DeliveryReadService(store), inject: [PostgresDeliveryListStore] },
     { provide: PostgresWorkbenchStore, useFactory: (database: DatabasePoolProvider) => new PostgresWorkbenchStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: WorkbenchQueryService, useFactory: (store: PostgresWorkbenchStore, timePolicy: TaskTimePolicy) => new WorkbenchQueryService(store, timePolicy), inject: [PostgresWorkbenchStore, 'TASK_TIME_POLICY'] },
   ],

@@ -107,6 +107,20 @@ interface LinkRow extends QueryResultRow {
   resource_business_group_id: string | null;
 }
 
+export interface DeliveryEvidenceRow {
+  readonly linkId: string;
+  readonly targetId: string;
+  readonly targetType: 'MILESTONE' | 'EXCEPTION';
+  readonly deliveryId: string;
+  readonly fileId: string;
+  readonly status: FileState;
+  readonly createdBy: string;
+  readonly fileBusinessGroupId: string | null;
+  readonly linkedOwnerId: string | null;
+  readonly linkedGroupId: string | null;
+  readonly linkedAt: string;
+}
+
 export class PostgresFilesStore {
   constructor(private readonly pool: Pool) {}
 
@@ -170,6 +184,42 @@ export class PostgresFilesStore {
       ...(row.resource_owner_id === null ? {} : { resourceOwnerId: row.resource_owner_id }),
       ...(row.resource_business_group_id === null ? {} : { resourceBusinessGroupId: row.resource_business_group_id }),
     })) };
+  }
+
+  async findDeliveryEvidence(client: PoolClient, organizationId: string, deliveryIds: readonly string[]): Promise<DeliveryEvidenceRow[]> {
+    if (deliveryIds.length === 0) return [];
+    const result = await client.query<{
+      link_id: string; target_id: string; target_type: 'MILESTONE' | 'EXCEPTION'; delivery_id: string;
+      file_id: string; status: FileState; created_by: string; file_business_group_id: string | null;
+      linked_owner_id: string | null; linked_group_id: string | null; linked_at: Date;
+    }>(
+      `SELECT fl.id::text AS link_id,fl.resource_id::text AS target_id,
+              CASE WHEN fl.purpose='MILESTONE_EVIDENCE' THEN 'MILESTONE' ELSE 'EXCEPTION' END AS target_type,
+              d.id::text AS delivery_id,fo.id::text AS file_id,fo.status,fo.created_by::text AS created_by,
+              fo.business_group_id::text AS file_business_group_id,
+              fl.resource_owner_id::text AS linked_owner_id,fl.resource_business_group_id::text AS linked_group_id,
+              fl.linked_at
+         FROM files.file_link fl
+         JOIN files.file_object fo ON fo.organization_id=fl.organization_id AND fo.id=fl.file_id
+         LEFT JOIN operations.delivery_milestone m
+           ON fl.purpose='MILESTONE_EVIDENCE' AND m.organization_id=fl.organization_id AND m.id=fl.resource_id
+         LEFT JOIN operations.delivery_exception e
+           ON fl.purpose='EXCEPTION_EVIDENCE' AND e.organization_id=fl.organization_id AND e.id=fl.resource_id
+         JOIN operations.delivery d
+           ON d.organization_id=fl.organization_id
+          AND d.id=COALESCE(m.delivery_id,e.delivery_id)
+          AND d.id=ANY($2::uuid[])
+        WHERE fl.organization_id=$1::uuid AND fl.resource_type='DELIVERY'
+          AND fl.purpose IN ('MILESTONE_EVIDENCE','EXCEPTION_EVIDENCE')
+        ORDER BY d.id,fl.linked_at,fl.id`,
+      [organizationId, [...deliveryIds]],
+    );
+    return result.rows.map((row) => ({
+      linkId: row.link_id, targetId: row.target_id, targetType: row.target_type, deliveryId: row.delivery_id,
+      fileId: row.file_id, status: row.status, createdBy: row.created_by,
+      fileBusinessGroupId: row.file_business_group_id, linkedOwnerId: row.linked_owner_id,
+      linkedGroupId: row.linked_group_id, linkedAt: row.linked_at.toISOString(),
+    }));
   }
 
   async findCompletionSnapshot(client: PoolClient, organizationId: string, fileId: string): Promise<CompletionSnapshot | undefined> {

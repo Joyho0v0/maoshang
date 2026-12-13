@@ -1,5 +1,22 @@
 import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import type { DeliverySnapshot } from '../domain/delivery.js';
+import type { components } from '../../../../../../../packages/contracts/openapi/v2/review/2.2.3-review/types.js';
+
+export type DeliveryPageApi = components['schemas']['DeliveryPageV2'];
+
+export interface DeliveryListQuery {
+  readonly after?: string;
+  readonly size?: number;
+  readonly statuses?: readonly string[];
+  readonly orderId?: string;
+  readonly ownerId?: string;
+  readonly groupIds?: readonly string[];
+  readonly milestones?: readonly string[];
+  readonly exceptionSeverities?: readonly string[];
+  readonly plannedFrom?: string;
+  readonly plannedTo?: string;
+  readonly sort?: string;
+}
 
 export type DeliveryMilestoneApi = Pick<DeliverySnapshot['milestones'][number], 'code' | 'status' | 'plannedAt' | 'actualAt' | 'location' | 'note'>;
 
@@ -52,4 +69,5 @@ export interface DeliveryDetailApi {
 export interface DeliveryReadStore {
   /** Returns only a same-organization Delivery inside the principal's live DELIVERY scope. */
   getDelivery(principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined>;
+  listDeliveries?(principal: AuthorizationPrincipal, query: DeliveryListQuery): Promise<DeliveryPageApi>;
 }
