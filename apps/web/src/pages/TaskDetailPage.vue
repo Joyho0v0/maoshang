@@ -21,61 +21,85 @@ withDefaults(defineProps<{
   activityState?: DomainPageState
   showStartAction?: boolean
   showCompleteAction?: boolean
+  showCancelAction?: boolean
   startEnabled?: boolean
   completeEnabled?: boolean
+  cancelEnabled?: boolean
   confirmStart?: boolean
   confirmComplete?: boolean
+  confirmCancel?: boolean
   canRecoverStart?: boolean
   canRecoverComplete?: boolean
+  canRecoverCancel?: boolean
   canRetryStartDetail?: boolean
   canRetryCompleteDetail?: boolean
+  canRetryCancelDetail?: boolean
   refreshingStartDetail?: boolean
   refreshingCompleteDetail?: boolean
+  refreshingCancelDetail?: boolean
   starting?: boolean
   completing?: boolean
+  cancelling?: boolean
   startNoteRequired?: boolean
   completeNoteRequired?: boolean
   startNote?: string
   completeNote?: string
+  cancelReason?: string
   startProblem?: ProblemDetails | undefined
   completeProblem?: ProblemDetails | undefined
+  cancelProblem?: ProblemDetails | undefined
   startNotice?: string
   completeNotice?: string
+  cancelNotice?: string
 }>(), {
   activityState: 'ready',
   showStartAction: false,
   showCompleteAction: false,
+  showCancelAction: false,
   startEnabled: false,
   completeEnabled: false,
+  cancelEnabled: false,
   confirmStart: false,
   confirmComplete: false,
+  confirmCancel: false,
   canRecoverStart: false,
   canRecoverComplete: false,
+  canRecoverCancel: false,
   canRetryStartDetail: false,
   canRetryCompleteDetail: false,
+  canRetryCancelDetail: false,
   refreshingStartDetail: false,
   refreshingCompleteDetail: false,
+  refreshingCancelDetail: false,
   starting: false,
   completing: false,
+  cancelling: false,
   startNoteRequired: false,
   completeNoteRequired: false,
   startNote: '',
   completeNote: '',
+  cancelReason: '',
   startProblem: undefined,
   completeProblem: undefined,
+  cancelProblem: undefined,
   startNotice: '',
   completeNotice: '',
+  cancelNotice: '',
 })
 
 const emit = defineEmits<{
   start: []
   complete: []
+  cancel: []
   recoverStart: []
   recoverComplete: []
+  recoverCancel: []
   retryStartDetail: []
   retryCompleteDetail: []
+  retryCancelDetail: []
   updateStartNote: [value: string]
   updateCompleteNote: [value: string]
+  updateCancelReason: [value: string]
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -90,6 +114,13 @@ function updateCompleteNote(event: unknown): void {
   const target = event.target
   if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
   emit('updateCompleteNote', target.value)
+}
+
+function updateCancelReason(event: unknown): void {
+  if (typeof event !== 'object' || event === null || !('target' in event)) return
+  const target = event.target
+  if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
+  emit('updateCancelReason', target.value)
 }
 
 const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
@@ -246,6 +277,69 @@ function activityMessage(state: DomainPageState | undefined) {
       <ProblemSummary
         v-if="completeProblem"
         :problem="completeProblem"
+      />
+    </section>
+    <section
+      v-if="showCancelAction || canRecoverCancel || canRetryCancelDetail || cancelling || cancelNotice || cancelProblem"
+      class="task-cancel-action"
+      aria-label="取消任务操作"
+    >
+      <button
+        v-if="showCancelAction"
+        type="button"
+        :disabled="cancelling || !cancelEnabled"
+        @click="emit('cancel')"
+      >
+        {{ cancelling ? '正在取消…' : confirmCancel ? '确认取消任务' : '取消任务' }}
+      </button>
+      <button
+        v-else-if="canRecoverCancel"
+        type="button"
+        :disabled="cancelling"
+        @click="emit('recoverCancel')"
+      >
+        {{ cancelling ? '正在查询结果…' : '查询取消结果' }}
+      </button>
+      <button
+        v-else-if="canRetryCancelDetail"
+        type="button"
+        :disabled="refreshingCancelDetail"
+        @click="emit('retryCancelDetail')"
+      >
+        {{ refreshingCancelDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+      </button>
+      <label
+        v-if="showCancelAction"
+        class="task-cancel-action__reason"
+      >
+        <span>取消原因（必填）</span>
+        <textarea
+          aria-label="取消原因"
+          :value="cancelReason"
+          :disabled="cancelling"
+          required
+          maxlength="2048"
+          rows="2"
+          @input="updateCancelReason"
+        />
+      </label>
+      <p
+        v-if="cancelNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ cancelNotice }}
+      </p>
+      <p
+        v-else-if="cancelling || refreshingCancelDetail"
+        role="status"
+        aria-live="polite"
+      >
+        {{ refreshingCancelDetail ? '正在读取最新任务详情…' : canRecoverCancel ? '正在查询取消结果…' : '正在提交取消命令…' }}
+      </p>
+      <ProblemSummary
+        v-if="cancelProblem"
+        :problem="cancelProblem"
       />
     </section>
     <PageState

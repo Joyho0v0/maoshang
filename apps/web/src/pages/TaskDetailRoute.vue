@@ -29,6 +29,13 @@ import {
   type TaskCompletePendingResult,
   type TaskCompleteResult,
 } from '../core/task-complete-api';
+import {
+  pendingTaskCancelFromRuntime,
+  TASK_CANCEL_API_KEY,
+  type TaskCancelApi,
+  type TaskCancelPendingResult,
+  type TaskCancelResult,
+} from '../core/task-cancel-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
 import TaskDetailPage from './TaskDetailPage.vue';
@@ -39,10 +46,12 @@ const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>(
 const api = requireTaskReadApi(inject<TaskReadApi | undefined>(TASK_READ_API_KEY));
 const startApi = inject<TaskStartApi | undefined>(TASK_START_API_KEY);
 const completeApi = inject<TaskCompleteApi | undefined>(TASK_COMPLETE_API_KEY);
+const cancelApi = inject<TaskCancelApi | undefined>(TASK_CANCEL_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 let active = true;
 let startGeneration = 0;
 let completeGeneration = 0;
+let cancelGeneration = 0;
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -63,6 +72,16 @@ const awaitingFreshCompleteDetail = shallowRef(false);
 const completedReceiptNeedsAuthoritativeDetail = shallowRef(false);
 const refreshingCompleteDetail = shallowRef(false);
 let freshCompleteDetailFetchStarted = false;
+const cancelling = shallowRef(false);
+const pendingCancel = shallowRef<TaskCancelPendingResult | undefined>();
+const cancelReason = shallowRef('');
+const cancelProblem = shallowRef<ProblemDetails>();
+const cancelNotice = shallowRef('');
+const needsCancelConfirmation = shallowRef(false);
+const awaitingFreshCancelDetail = shallowRef(false);
+const cancelReceiptNeedsAuthoritativeDetail = shallowRef(false);
+const refreshingCancelDetail = shallowRef(false);
+let freshCancelDetailFetchStarted = false;
 const activityRefreshVersion = shallowRef(0);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
@@ -71,19 +90,23 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   observedSessionContext = nextContext;
   resetStartState();
   resetCompleteState();
+  resetCancelState();
 });
 onUnmounted(() => {
   active = false;
   startGeneration += 1;
   completeGeneration += 1;
+  cancelGeneration += 1;
   unsubscribeSession();
 });
 
 pendingStart.value = findPendingStart(taskId.value);
 pendingComplete.value = findPendingComplete(taskId.value);
+pendingCancel.value = findPendingCancel(taskId.value);
 watch(taskId, () => {
   resetStartState();
   resetCompleteState();
+  resetCancelState();
 });
 const sessionContext = computed(() => taskReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value ?? {
@@ -137,6 +160,16 @@ watch(() => taskQuery.isFetching.value, (isFetching) => {
     }
   } else {
     freshCompleteDetailFetchStarted = false;
+  }
+  if (awaitingFreshCancelDetail.value) {
+    if (isFetching) {
+      freshCancelDetailFetchStarted = true;
+    } else if (freshCancelDetailFetchStarted) {
+      freshCancelDetailFetchStarted = false;
+      allowFreshCancelConfirmation(cancelReceiptNeedsAuthoritativeDetail.value);
+    }
+  } else {
+    freshCancelDetailFetchStarted = false;
   }
 }, { flush: 'sync' });
 
@@ -222,6 +255,36 @@ const canRecoverComplete = computed(() => completeApi !== undefined
   && !completing.value);
 const canRetryCompleteDetail = computed(() => awaitingFreshCompleteDetail.value
   && !refreshingCompleteDetail.value
+  && !taskQuery.isFetching.value);
+
+const cancelTransition = computed(() => task.value?.allowedTransitions.find((transition) => transition.action === 'CANCEL'
+  && transition.operationId === 'cancelTaskV2'
+  && transition.targetStatus === 'CANCELLED'));
+const taskCanCancel = computed(() => task.value !== null
+  && task.value.capabilities.includes('task.cancel')
+  && cancelTransition.value !== undefined
+  && !cancelTransition.value.requirements.note
+  && !cancelTransition.value.requirements.evidence);
+const hasCancelPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.cancel') === true);
+const cancelActionAvailable = computed(() => cancelApi !== undefined
+  && hasCancelPermission.value
+  && taskCanCancel.value
+  && isStrongTaskEtag(taskEtag.value)
+  && pendingCancel.value === undefined
+  && !awaitingFreshCancelDetail.value
+  && !cancelReceiptNeedsAuthoritativeDetail.value);
+const canCancel = computed(() => cancelActionAvailable.value
+  && !cancelling.value
+  && cancelReason.value.trim().length > 0
+  && cancelReason.value.trim().length <= 2048);
+const showConfirmCancel = computed(() => cancelActionAvailable.value && needsCancelConfirmation.value);
+const canRecoverCancel = computed(() => cancelApi !== undefined
+  && hasCancelPermission.value
+  && pendingCancel.value !== undefined
+  && !cancelling.value);
+const canRetryCancelDetail = computed(() => awaitingFreshCancelDetail.value
+  && !refreshingCancelDetail.value
   && !taskQuery.isFetching.value);
 
 const activityState = computed<DomainPageState>(() => {
@@ -329,6 +392,20 @@ function resetCompleteState(): void {
   refreshingCompleteDetail.value = false;
 }
 
+function resetCancelState(): void {
+  cancelGeneration += 1;
+  cancelling.value = false;
+  pendingCancel.value = findPendingCancel(taskId.value);
+  cancelReason.value = '';
+  cancelProblem.value = undefined;
+  cancelNotice.value = '';
+  needsCancelConfirmation.value = false;
+  awaitingFreshCancelDetail.value = false;
+  cancelReceiptNeedsAuthoritativeDetail.value = false;
+  freshCancelDetailFetchStarted = false;
+  refreshingCancelDetail.value = false;
+}
+
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (currentTaskId.length === 0 || context === undefined) return undefined;
@@ -353,6 +430,18 @@ function findPendingComplete(currentTaskId: string): TaskCompletePendingResult |
   return command === undefined ? undefined : pendingTaskCompleteFromRuntime(command, sessionRuntime, currentTaskId);
 }
 
+function findPendingCancel(currentTaskId: string): TaskCancelPendingResult | undefined {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (currentTaskId.length === 0 || context === undefined) return undefined;
+  const command = sessionRuntime.pendingCommands.list()
+    .filter((item) => item.operationId === 'cancelTaskV2'
+      && item.sessionEpoch === context.sessionEpoch
+      && item.status === 'in-flight'
+      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/cancel`)
+    .sort((left, right) => right.createdAt - left.createdAt)[0];
+  return command === undefined ? undefined : pendingTaskCancelFromRuntime(command, sessionRuntime, currentTaskId);
+}
+
 function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === startGeneration
@@ -363,6 +452,13 @@ function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string
 function isCurrentComplete(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === completeGeneration
+    && expectedTaskId === taskId.value
+    && isCurrentSession(expected);
+}
+
+function isCurrentCancel(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
+  return active
+    && generation === cancelGeneration
     && expectedTaskId === taskId.value
     && isCurrentSession(expected);
 }
@@ -415,6 +511,42 @@ async function completeTask(): Promise<void> {
   }
 }
 
+function updateCancelReason(value: string): void {
+  cancelReason.value = value;
+  needsCancelConfirmation.value = false;
+}
+
+async function cancelTask(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  const currentEtag = taskEtag.value;
+  if (!cancelActionAvailable.value || cancelApi === undefined || expected === undefined
+    || !isStrongTaskEtag(currentEtag) || cancelReason.value.trim().length === 0
+    || cancelReason.value.trim().length > 2048) return;
+  if (!needsCancelConfirmation.value) {
+    needsCancelConfirmation.value = true;
+    cancelNotice.value = '请确认取消此任务。';
+    return;
+  }
+
+  const generation = cancelGeneration;
+  cancelling.value = true;
+  cancelProblem.value = undefined;
+  cancelNotice.value = '';
+  needsCancelConfirmation.value = false;
+  awaitingFreshCancelDetail.value = false;
+  freshCancelDetailFetchStarted = false;
+  try {
+    const result = await cancelApi.cancelTask(currentTaskId, currentEtag, { reason: cancelReason.value.trim() });
+    await applyCancelResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    await handleCancelFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentCancel(expected, currentTaskId, generation)) cancelling.value = false;
+  }
+}
+
 async function recoverStart(): Promise<void> {
   const pending = pendingStart.value;
   const expected = sessionContext.value;
@@ -454,6 +586,27 @@ async function recoverComplete(): Promise<void> {
     await handleCompleteFailure(error, expected, currentTaskId, generation);
   } finally {
     if (isCurrentComplete(expected, currentTaskId, generation)) completing.value = false;
+  }
+}
+
+async function recoverCancel(): Promise<void> {
+  const pending = pendingCancel.value;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (pending === undefined || expected === undefined || cancelling.value) return;
+  const generation = cancelGeneration;
+  cancelling.value = true;
+  cancelProblem.value = undefined;
+  cancelNotice.value = '';
+  try {
+    const result = await pending.recover();
+    await applyCancelResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) pendingCancel.value = undefined;
+    await handleCancelFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentCancel(expected, currentTaskId, generation)) cancelling.value = false;
   }
 }
 
@@ -514,6 +667,38 @@ async function retryCompleteDetail(): Promise<void> {
       : '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
   } finally {
     if (isCurrentComplete(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
+  }
+}
+
+async function retryCancelDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (!awaitingFreshCancelDetail.value || expected === undefined || refreshingCancelDetail.value || taskQuery.isFetching.value) return;
+  const generation = cancelGeneration;
+  const previous = currentSessionData(taskQuery.data.value);
+  const isConfirmedReceipt = cancelReceiptNeedsAuthoritativeDetail.value;
+  refreshingCancelDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+      cancelProblem.value = toDomainApiError(refreshed.error).problem;
+      cancelNotice.value = cancelReceiptNeedsAuthoritativeDetail.value
+        ? '取消命令已确认，最新任务详情读取失败；刷新成功前不会再次提交取消命令。'
+        : '最新任务详情读取失败，刷新成功前不会再次提交取消命令。';
+      return;
+    }
+    allowFreshCancelConfirmation(isConfirmedReceipt);
+  } catch (error) {
+    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+    cancelProblem.value = toDomainApiError(error).problem;
+    cancelNotice.value = cancelReceiptNeedsAuthoritativeDetail.value
+      ? '取消命令已确认，最新任务详情读取失败；刷新成功前不会再次提交取消命令。'
+      : '最新任务详情读取失败，刷新成功前不会再次提交取消命令。';
+  } finally {
+    if (isCurrentCancel(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
   }
 }
 
@@ -691,6 +876,173 @@ async function applyCompleteResult(
   }
 }
 
+async function applyCancelResult(
+  result: TaskCancelResult,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  cancelProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingCancel.value = result;
+    cancelNotice.value = result.state === 'RESULT_UNKNOWN'
+      ? '取消结果尚未确认，请查询原命令状态。'
+      : '取消命令已受理，正在等待服务端结果。';
+    return;
+  }
+
+  pendingCancel.value = undefined;
+  cancelReason.value = '';
+  needsCancelConfirmation.value = false;
+  awaitingFreshCancelDetail.value = false;
+  freshCancelDetailFetchStarted = false;
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previous = currentSessionData(taskQuery.data.value);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  const cachedTask = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
+  const detailToRestore = result.kind === 'resource'
+    ? cachedTask !== undefined && cachedTask.data.task.version > result.data.version
+      ? cachedTask
+      : {
+        taskId: currentTaskId,
+        data: { task: result.data, ...(result.etag === undefined ? {} : { etag: result.etag }) },
+        ...expected,
+      }
+    : cachedTask ?? previous;
+  if (detailToRestore !== undefined) sessionRuntime.queryClient.setQueryData(detailKey, detailToRestore);
+
+  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
+    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
+  if (result.kind === 'succeeded-receipt') {
+    cancelReceiptNeedsAuthoritativeDetail.value = true;
+    if (canReadTaskDetail) {
+      awaitingFreshCancelDetail.value = true;
+      cancelNotice.value = '取消命令已确认，正在刷新任务信息。';
+    } else {
+      cancelNotice.value = '取消命令已确认。';
+    }
+  } else {
+    cancelReceiptNeedsAuthoritativeDetail.value = false;
+    cancelNotice.value = `取消命令已确认，任务当前状态为 ${result.data.status}。`;
+  }
+
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId: 'cancelTaskV2',
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentTaskId,
+    dependentTaskIds: { kind: 'unknown' },
+  });
+  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (detailToRestore !== undefined) sessionRuntime.queryClient.setQueryData(detailKey, detailToRestore);
+
+  if (result.kind === 'succeeded-receipt' && canReadTaskDetail) {
+    const wasAwaitingReceipt = cancelReceiptNeedsAuthoritativeDetail.value;
+    refreshingCancelDetail.value = true;
+    try {
+      const refreshed = await taskQuery.refetch();
+      if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+      if (refreshed.isError) {
+        restoreTaskDetail(detailKey, expected, currentTaskId, previous);
+        cancelProblem.value = toDomainApiError(refreshed.error).problem;
+        cancelNotice.value = '取消命令已确认，最新任务详情读取失败；刷新成功前不会再次提交取消命令。';
+      } else {
+        allowFreshCancelConfirmation(wasAwaitingReceipt);
+      }
+    } catch (error) {
+      if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+      restoreTaskDetail(detailKey, expected, currentTaskId, previous);
+      cancelProblem.value = toDomainApiError(error).problem;
+      cancelNotice.value = '取消命令已确认，最新任务详情读取失败；刷新成功前不会再次提交取消命令。';
+    } finally {
+      if (isCurrentCancel(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
+    }
+  }
+
+  const previousActivityKey = [
+    ...taskReadQueryKey('tasks:activity', currentTaskId, expected),
+    activityRefreshVersion.value,
+  ];
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
+  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  activityRefreshVersion.value += 1;
+}
+
+async function handleCancelFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  const problem = error instanceof PendingCommandFailedError
+    ? error.problem
+    : toDomainApiError(error).problem;
+  if (problem.status !== 409 && problem.status !== 412) {
+    needsCancelConfirmation.value = false;
+    cancelProblem.value = problem;
+    cancelNotice.value = '';
+    return;
+  }
+
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previouslyDisplayed = currentSessionData(taskQuery.data.value);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+  pendingCancel.value = undefined;
+  cancelProblem.value = undefined;
+  needsCancelConfirmation.value = false;
+  awaitingFreshCancelDetail.value = true;
+  freshCancelDetailFetchStarted = false;
+  cancelNotice.value = '任务信息已变化，已停止本次取消操作。正在刷新详情；检查最新状态后可再次确认。';
+  refreshingCancelDetail.value = true;
+  let refreshed: Awaited<ReturnType<typeof taskQuery.refetch>> | undefined;
+  try {
+    refreshed = await taskQuery.refetch();
+  } catch (refreshError) {
+    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+    cancelProblem.value = toDomainApiError(refreshError).problem;
+    cancelNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交取消命令。';
+    return;
+  } finally {
+    if (isCurrentCancel(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
+  }
+  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (refreshed?.isError) {
+    restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+    awaitingFreshCancelDetail.value = true;
+    cancelProblem.value = toDomainApiError(refreshed.error).problem;
+    cancelNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交取消命令。';
+    return;
+  }
+  allowFreshCancelConfirmation();
+}
+
+function allowFreshCancelConfirmation(preserveCancelReceipt = false): void {
+  const latestDetail = currentSessionData(taskQuery.data.value);
+  if (latestDetail === undefined || taskQuery.error.value !== null) return;
+  awaitingFreshCancelDetail.value = false;
+  freshCancelDetailFetchStarted = false;
+  cancelProblem.value = undefined;
+  if (cancelReceiptNeedsAuthoritativeDetail.value || preserveCancelReceipt) {
+    cancelReceiptNeedsAuthoritativeDetail.value = false;
+    cancelNotice.value = `取消命令已确认，任务当前状态为 ${latestDetail.data.task.status}。`;
+    return;
+  }
+  if (!cancelActionAvailable.value) {
+    needsCancelConfirmation.value = false;
+    cancelNotice.value = `任务详情已刷新，当前状态为 ${latestDetail.data.task.status}，取消操作不可用。`;
+    return;
+  }
+  needsCancelConfirmation.value = true;
+  cancelNotice.value = '任务详情已刷新，请检查最新状态后再确认取消。';
+}
+
 async function handleCompleteFailure(
   error: unknown,
   expected: TaskReadSessionContext,
@@ -853,33 +1205,47 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :activity-state="activityState"
     :show-start-action="startActionAvailable && !starting"
     :show-complete-action="completeActionAvailable && !completing"
+    :show-cancel-action="cancelActionAvailable && !cancelling"
     :start-enabled="canStartNormally || canConfirmStart"
     :complete-enabled="canCompleteNormally || canConfirmComplete"
+    :cancel-enabled="canCancel"
     :confirm-start="showConfirmStart"
     :confirm-complete="showConfirmComplete"
+    :confirm-cancel="showConfirmCancel"
     :start-note-required="startNoteRequired"
     :complete-note-required="completeNoteRequired"
     :start-note="startNote"
     :complete-note="completeNote"
+    :cancel-reason="cancelReason"
     :can-recover-start="canRecoverStart"
     :can-recover-complete="canRecoverComplete"
+    :can-recover-cancel="canRecoverCancel"
     :starting="starting"
     :completing="completing"
+    :cancelling="cancelling"
     :start-problem="startProblem"
     :complete-problem="completeProblem"
+    :cancel-problem="cancelProblem"
     :start-notice="startNotice"
     :complete-notice="completeNotice"
+    :cancel-notice="cancelNotice"
     :can-retry-start-detail="canRetryStartDetail"
     :can-retry-complete-detail="canRetryCompleteDetail"
+    :can-retry-cancel-detail="canRetryCancelDetail"
     :refreshing-start-detail="refreshingStartDetail"
     :refreshing-complete-detail="refreshingCompleteDetail"
+    :refreshing-cancel-detail="refreshingCancelDetail"
     @start="startTask"
     @complete="completeTask"
+    @cancel="cancelTask"
     @update-start-note="startNote = $event"
     @update-complete-note="completeNote = $event"
+    @update-cancel-reason="updateCancelReason"
     @recover-start="recoverStart"
     @recover-complete="recoverComplete"
+    @recover-cancel="recoverCancel"
     @retry-start-detail="retryStartDetail"
     @retry-complete-detail="retryCompleteDetail"
+    @retry-cancel-detail="retryCancelDetail"
   />
 </template>
