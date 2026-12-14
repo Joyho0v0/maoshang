@@ -222,7 +222,8 @@ async function concurrentEdges(edges: readonly [string, string][]): Promise<bool
     return await Promise.all(clients.map(async (client, index) => {
       await client.query('BEGIN'); ready += 1; if (ready === clients.length) open(); await gate;
       try {
-        await service.addDependency(principal, edges[index]![0], edges[index]![1], client);
+        const taskVersion = await client.query<{ version: number }>(`SELECT version FROM operations.task WHERE organization_id=$1 AND id=$2`, [organizationId, edges[index]![0]]);
+        await service.addDependency(principal, edges[index]![0], edges[index]![1], Number(taskVersion.rows[0]?.version), randomUUID(), client, randomUUID());
         await client.query('COMMIT');
         return true;
       } catch (error) {

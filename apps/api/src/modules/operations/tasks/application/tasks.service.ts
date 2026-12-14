@@ -13,12 +13,17 @@ import type {
   TaskUpdateInput,
   OptionalNoteInput,
   ReasonInput,
+  TaskCommentCreateInput,
+  TaskCommentApi,
+  TaskCommentListQuery,
+  TaskCommentPageApi,
 } from './tasks.ports.js';
 import type { PoolClient, Pool } from 'pg';
 
 const TASK_COMMAND_PERMISSIONS: Readonly<Record<string, string>> = {
   createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete',
   cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign',
+  addTaskDependencyV2: 'task.dependency', removeTaskDependencyV2: 'task.dependency', createTaskCommentV2: 'task.comment',
 };
 
 export class TasksService {
@@ -64,9 +69,39 @@ export class TasksService {
     return this.callDomain(() => this.store.reassignTask(client, principal, taskId, expectedVersion, input, requestId, commandId), taskId);
   }
 
-  async addDependency(principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string, client: PoolClient): Promise<void> {
+  async addDependency(principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string, expectedVersion: number, requestId: string, client: PoolClient, commandId: string): Promise<TaskApi> {
     this.require(principal, 'task.dependency');
-    await this.store.addDependency(client, principal, taskId, dependsOnTaskId);
+    this.require(principal, 'task.read');
+    return this.store.addDependency(client, principal, taskId, dependsOnTaskId, expectedVersion, requestId, commandId);
+  }
+
+  async removeDependency(principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string, expectedVersion: number, reason: string, requestId: string, client: PoolClient, commandId: string): Promise<TaskApi> {
+    this.require(principal, 'task.dependency');
+    this.require(principal, 'task.read');
+    return this.store.removeDependency(client, principal, taskId, dependsOnTaskId, expectedVersion, reason, requestId, commandId);
+  }
+
+  async listComments(principal: AuthorizationPrincipal, taskId: string, query: TaskCommentListQuery, executor: Pool | PoolClient): Promise<TaskCommentPageApi> {
+    this.require(principal, 'task.read');
+    const page = await this.store.listComments(executor, principal, taskId, query);
+    if (page === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    return page;
+  }
+
+  async createComment(principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskCommentCreateInput, requestId: string, client: PoolClient, commandId: string): Promise<TaskCommentApi> {
+    this.require(principal, 'task.comment');
+    this.require(principal, 'task.read');
+    return this.store.createComment(client, principal, taskId, expectedVersion, input, requestId, commandId);
+  }
+
+  async replayComment(principal: AuthorizationPrincipal, taskId: string, stored: TaskCommentApi, executor: Pool | PoolClient): Promise<TaskCommentApi> {
+    this.require(principal, 'task.comment');
+    this.require(principal, 'task.read');
+    const currentTask = await this.store.getTaskForReplay(executor, principal, taskId);
+    if (currentTask === undefined || stored.taskId !== taskId) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    const projected = await this.store.projectReplayComment(executor, principal, stored);
+    if (projected === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    return projected;
   }
 
   /** Re-checks the current command permission and live task scope before a terminal replay is exposed. */
@@ -74,6 +109,7 @@ export class TasksService {
     const permission = TASK_COMMAND_PERMISSIONS[operationId];
     if (permission === undefined) throw new DomainProblemError('PERMISSION_DENIED', 403);
     this.require(principal, permission);
+    if (operationId === 'addTaskDependencyV2' || operationId === 'removeTaskDependencyV2') this.require(principal, 'task.read');
     const current = await this.store.getTaskForReplay(executor, principal, taskId);
     if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     return current;
@@ -89,7 +125,7 @@ export class TasksService {
     return this.store.projectReplayTask(executor, principal, storedTask, current);
   }
 
-  async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly resource?: unknown; readonly problem?: { readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
+  async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly resource?: unknown; readonly resultHref?: string | null; readonly problem?: { readonly instance?: string; readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
     const permission = TASK_COMMAND_PERMISSIONS[operationId];
     if (permission === undefined) return;
     // Permission and TASK scope are checked even when a failed create has no
@@ -97,14 +133,20 @@ export class TasksService {
     // command; conversely, an authorized locator-less create failure must not
     // be turned into a fabricated Task.
     this.require(principal, permission);
-    const resource = status.resource as { readonly resourceType?: unknown; readonly resourceId?: unknown; readonly type?: unknown; readonly id?: unknown } | null | undefined;
+    const resource = status.resource as { readonly resourceType?: unknown; readonly resourceId?: unknown; readonly type?: unknown; readonly id?: unknown; readonly href?: unknown } | null | undefined;
     const meta = status.problem?.meta;
     const resourceType = resource?.resourceType ?? resource?.type ?? meta?.resourceType;
     const resourceId = resource?.resourceId ?? resource?.id ?? meta?.resourceId;
-    const resourceHref = typeof meta?.resourceHref === 'string' ? meta.resourceHref : undefined;
+    const resourceHref = typeof resource?.href === 'string' ? resource.href : typeof meta?.resourceHref === 'string' ? meta.resourceHref : status.problem?.instance ?? status.resultHref ?? undefined;
     const hrefTaskId = resourceHref === undefined ? undefined : taskIdFromCanonicalHref(resourceHref, resourceType);
     const targetId = resourceType === 'TASK' && typeof resourceId === 'string' ? resourceId : hrefTaskId;
     if (targetId === undefined) return;
+    if (operationId === 'createTaskCommentV2') {
+      this.require(principal, 'task.read');
+      const current = await this.store.getTaskForReplay(executor, principal, targetId);
+      if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+      return;
+    }
     await this.authorizeReplay(principal, operationId, targetId, executor);
   }
 
@@ -135,6 +177,12 @@ export class TasksService {
 }
 
 function taskIdFromCanonicalHref(value: string, resourceType: unknown): string | undefined {
+  if (resourceType === 'TASK_COMMENT') {
+    const commentMatch = /^\/api\/v2\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/comments\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.exec(value);
+    if (commentMatch !== null) return commentMatch[1];
+    const taskMatch = /^\/api\/v2\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(value);
+    return taskMatch?.[1];
+  }
   if (resourceType !== undefined && resourceType !== 'TASK') return undefined;
   const match = /^\/api\/v2\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(value);
   return match?.[1];

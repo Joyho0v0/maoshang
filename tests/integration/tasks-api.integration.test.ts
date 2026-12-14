@@ -114,6 +114,177 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(reassigned.json<JsonRecord>()).toMatchObject({ code: 'STATE_CONFLICT', status: 409, meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', currentState: 'CANCELLED' } });
   });
 
+  it.skipIf(databaseUrl === undefined)('adds and removes dependencies with live scope, ETags, idempotency and atomic task facts', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const source = await createTask(client, requireSession(admin), groupA, 'dependency source');
+    const target = await createTask(client, requireSession(admin), groupB, 'dependency target');
+    const sourceId = stringField(source.json<JsonRecord>(), 'id');
+    const targetId = stringField(target.json<JsonRecord>(), 'id');
+    const missingEtag = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(admin, `dependency-no-etag-${randomUUID()}`), payload: { dependsOnTaskId: targetId } });
+    expect(missingEtag.statusCode).toBe(428);
+    const missingCsrf = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': `dependency-no-csrf-${randomUUID()}`, 'if-match': '"v1"' }, payload: { dependsOnTaskId: targetId } });
+    expect(missingCsrf.statusCode).toBe(403);
+    expect(await taskFacts(database, sourceId)).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+    const addKey = `dependency-add-${randomUUID()}`;
+    const add = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(admin, addKey, '"v1"'), payload: { dependsOnTaskId: targetId } });
+    expect(add.statusCode, JSON.stringify(add.json<JsonRecord>())).toBe(200);
+    expect(add.headers.etag).toBe('"v2"');
+    expect(add.json<JsonRecord>().dependencies).toEqual([expect.objectContaining({ visibility: 'VISIBLE', taskId: targetId, blocking: true })]);
+    const staleAdd = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(admin, `dependency-stale-${randomUUID()}`, '"v1"'), payload: { dependsOnTaskId: targetId } });
+    expect(staleAdd.statusCode).toBe(412);
+    const afterAdd = await database.query<{ task_version: number; edge_count: number; activity_count: number; audit_count: number; outbox_count: number }>(
+      `SELECT t.version AS task_version,(SELECT count(*)::int FROM operations.task_dependency WHERE organization_id=$1 AND task_id=$2) edge_count,(SELECT count(*)::int FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2) activity_count,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2) audit_count,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) outbox_count FROM operations.task t WHERE t.organization_id=$1 AND t.id=$2`,
+      [organizationId, sourceId],
+    );
+    expect(afterAdd.rows[0]).toMatchObject({ edge_count: 1, activity_count: 2, audit_count: 2, outbox_count: 2 });
+    expect(Number(afterAdd.rows[0]?.task_version)).toBe(2);
+    const commandStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': addKey, 'x-command-operation': 'addTaskDependencyV2' } });
+    expect(commandStatus.statusCode).toBe(200);
+    expect(commandStatus.json<JsonRecord>()).toMatchObject({ state: 'SUCCEEDED', resultHref: `/api/v2/tasks/${sourceId}` });
+    const replay = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(admin, addKey, '"v1"'), payload: { dependsOnTaskId: targetId } });
+    expect(replay.statusCode).toBe(200);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.json<JsonRecord>()).toEqual(add.json<JsonRecord>());
+    const duplicate = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(admin, `dependency-duplicate-${randomUUID()}`, '"v2"'), payload: { dependsOnTaskId: targetId } });
+    expect(duplicate.statusCode).toBe(409);
+    expect(await taskFacts(database, sourceId)).toEqual({ task: 1, activity: 2, audit: 2, outbox: 2 });
+    expect((await database.query(`SELECT 1 FROM operations.task_dependency WHERE organization_id=$1 AND task_id=$2`, [organizationId, sourceId])).rowCount).toBe(1);
+
+    const scopedView = await client.inject({ method: 'GET', url: `/api/v2/tasks/${sourceId}`, headers: sessionHeaders(requireSession(scoped)) });
+    expect(scopedView.statusCode).toBe(200);
+    expect(scopedView.json<JsonRecord>().dependencies).toEqual([{ visibility: 'REDACTED', blocking: true }]);
+    expect(scopedView.json<JsonRecord>().capabilities).not.toContain('task.removeDependency');
+    const hiddenTarget = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(scoped, `dependency-hidden-${randomUUID()}`, '"v2"'), payload: { dependsOnTaskId: targetId } });
+    expect(hiddenTarget.statusCode, JSON.stringify(hiddenTarget.json<JsonRecord>())).toBe(404);
+
+    const missingRemoveEtag = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${sourceId}/dependencies/${targetId}`, headers: mutationHeaders(admin, `dependency-remove-no-etag-${randomUUID()}`), payload: { reason: 'dependency no longer required' } });
+    expect(missingRemoveEtag.statusCode).toBe(428);
+    const missingRemoveCsrf = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${sourceId}/dependencies/${targetId}`, headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': `dependency-remove-no-csrf-${randomUUID()}`, 'if-match': '"v2"' }, payload: { reason: 'dependency no longer required' } });
+    expect(missingRemoveCsrf.statusCode).toBe(403);
+    expect(await taskFacts(database, sourceId)).toEqual({ task: 1, activity: 2, audit: 2, outbox: 2 });
+    const removeKey = `dependency-remove-${randomUUID()}`;
+    const removePayload = { reason: 'dependency no longer required' };
+    const removed = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${sourceId}/dependencies/${targetId}`, headers: mutationHeaders(admin, removeKey, '"v2"'), payload: removePayload });
+    expect(removed.statusCode, JSON.stringify(removed.json<JsonRecord>())).toBe(200);
+    expect(removed.headers.etag).toBe('"v3"');
+    expect(removed.json<JsonRecord>().dependencies).toEqual([]);
+    const afterRemove = await database.query<{ task_version: number; edge_count: number; activity_count: number; audit_count: number; outbox_count: number }>(
+      `SELECT t.version AS task_version,(SELECT count(*)::int FROM operations.task_dependency WHERE organization_id=$1 AND task_id=$2) edge_count,(SELECT count(*)::int FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2) activity_count,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2) audit_count,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) outbox_count FROM operations.task t WHERE t.organization_id=$1 AND t.id=$2`,
+      [organizationId, sourceId],
+    );
+    expect(afterRemove.rows[0]).toMatchObject({ edge_count: 0, activity_count: 3, audit_count: 3, outbox_count: 3 });
+    expect(Number(afterRemove.rows[0]?.task_version)).toBe(3);
+    const removeStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': removeKey, 'x-command-operation': 'removeTaskDependencyV2' } });
+    expect(removeStatus.statusCode).toBe(200);
+    expect(removeStatus.json<JsonRecord>()).toMatchObject({ state: 'SUCCEEDED', resultHref: `/api/v2/tasks/${sourceId}` });
+    const removeReplay = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${sourceId}/dependencies/${targetId}`, headers: mutationHeaders(admin, removeKey, '"v2"'), payload: removePayload });
+    expect(removeReplay.statusCode).toBe(200);
+    expect(removeReplay.headers['idempotent-replay']).toBe('true');
+    expect(removeReplay.json<JsonRecord>()).toEqual(removed.json<JsonRecord>());
+  });
+
+  it.skipIf(databaseUrl === undefined)('rejects cross-organization, cyclic, and consumed dependency writes without partial business facts', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const source = await createTask(client, requireSession(admin), groupA, 'dependency rejection source');
+    const sourceId = stringField(source.json<JsonRecord>(), 'id');
+    const outside = await createTask(client, requireSession(otherOrg), otherGroup, 'dependency outside organization');
+    const outsideId = stringField(outside.json<JsonRecord>(), 'id');
+    const beforeCrossOrg = await taskFacts(database, sourceId);
+    const crossOrg = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(admin, `dependency-cross-org-${randomUUID()}`, '"v1"'), payload: { dependsOnTaskId: outsideId } });
+    expect(crossOrg.statusCode).toBe(404);
+    expect(await taskFacts(database, sourceId)).toEqual(beforeCrossOrg);
+
+    const prerequisite = await createTask(client, requireSession(admin), groupA, 'cycle prerequisite');
+    const prerequisiteId = stringField(prerequisite.json<JsonRecord>(), 'id');
+    const firstEdge = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(admin, `dependency-cycle-first-${randomUUID()}`, '"v1"'), payload: { dependsOnTaskId: prerequisiteId } });
+    expect(firstEdge.statusCode).toBe(200);
+    const beforeCycle = await taskFacts(database, prerequisiteId);
+    const cycle = await client.inject({ method: 'POST', url: `/api/v2/tasks/${prerequisiteId}/dependencies`, headers: mutationHeaders(admin, `dependency-cycle-second-${randomUUID()}`, '"v1"'), payload: { dependsOnTaskId: sourceId } });
+    expect(cycle.statusCode).toBe(409);
+    expect(await taskFacts(database, prerequisiteId)).toEqual(beforeCycle);
+
+    const consumedSource = await createTask(client, requireSession(admin), groupA, 'consumed dependency source');
+    const consumedSourceId = stringField(consumedSource.json<JsonRecord>(), 'id');
+    const consumedTarget = await createTask(client, requireSession(admin), groupA, 'consumed dependency target');
+    const consumedTargetId = stringField(consumedTarget.json<JsonRecord>(), 'id');
+    const linked = await client.inject({ method: 'POST', url: `/api/v2/tasks/${consumedSourceId}/dependencies`, headers: mutationHeaders(admin, `dependency-consumed-link-${randomUUID()}`, '"v1"'), payload: { dependsOnTaskId: consumedTargetId } });
+    expect(linked.statusCode).toBe(200);
+    const targetCompleted = await transition(client, requireSession(admin), consumedTargetId, 'complete', '"v1"', { note: 'allow dependent task to start' });
+    expect(targetCompleted.statusCode).toBe(200);
+    const dependentStarted = await transition(client, requireSession(admin), consumedSourceId, 'start', '"v2"', {});
+    expect(dependentStarted.statusCode).toBe(200);
+    const beforeConsumedRemoval = await taskFacts(database, consumedSourceId);
+    const consumedRemoval = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${consumedSourceId}/dependencies/${consumedTargetId}`, headers: mutationHeaders(admin, `dependency-consumed-remove-${randomUUID()}`, '"v3"'), payload: { reason: 'already consumed' } });
+    expect(consumedRemoval.statusCode).toBe(409);
+    expect(await taskFacts(database, consumedSourceId)).toEqual(beforeConsumedRemoval);
+  });
+
+  it.skipIf(databaseUrl === undefined)('creates append-only text comments with task-version ETags, replay, scoped keyset paging and zero unauthorized writes', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'comment parent');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const missingCommentEtag = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-no-etag-${randomUUID()}`), payload: { body: 'first plain text' } });
+    expect(missingCommentEtag.statusCode).toBe(428);
+    const missingCommentCsrf = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': `task-comment-no-csrf-${randomUUID()}`, 'if-match': '"v1"' }, payload: { body: 'first plain text' } });
+    expect(missingCommentCsrf.statusCode).toBe(403);
+    expect(await taskFacts(database, taskId)).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+    const firstKey = `task-comment-first-${randomUUID()}`;
+    const first = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, firstKey, '"v1"'), payload: { body: '  first plain text  ', fileIds: [] } });
+    expect(first.statusCode, JSON.stringify(first.json<JsonRecord>())).toBe(201);
+    expect(first.headers.etag).toBe('"v2"');
+    expect(first.headers.location).toBe(`/api/v2/tasks/${taskId}/comments/${stringField(first.json<JsonRecord>(), 'id')}`);
+    expect(first.json<JsonRecord>()).toMatchObject({ taskId, body: '  first plain text  ', version: 2, attachments: [] });
+    const replay = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, firstKey, '"v1"'), payload: { body: '  first plain text  ', fileIds: [] } });
+    expect(replay.statusCode).toBe(201);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.json<JsonRecord>()).toEqual(first.json<JsonRecord>());
+
+    const secondKey = `task-comment-second-${randomUUID()}`;
+    const second = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, secondKey, '"v2"'), payload: { body: 'second plain text' } });
+    expect(second.statusCode).toBe(201);
+    expect(second.json<JsonRecord>()).toMatchObject({ taskId, body: 'second plain text', version: 3 });
+    const commandStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': secondKey, 'x-command-operation': 'createTaskCommentV2' } });
+    expect(commandStatus.statusCode).toBe(200);
+    expect(commandStatus.json<JsonRecord>()).toMatchObject({ state: 'SUCCEEDED', resultHref: second.headers.location });
+    const firstPage = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments?page[size]=1`, headers: sessionHeaders(requireSession(admin)) });
+    expect(firstPage.statusCode).toBe(200);
+    expect((firstPage.json<JsonRecord>().data as JsonRecord[]).map((comment) => comment.body)).toEqual(['second plain text']);
+    const pageMeta = firstPage.json<JsonRecord>().page as JsonRecord;
+    expect(pageMeta).toMatchObject({ hasNext: true, nextCursor: expect.any(String) });
+    const cursor = stringField(pageMeta, 'nextCursor');
+    const next = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments?page[size]=1&page[after]=${encodeURIComponent(cursor)}`, headers: sessionHeaders(requireSession(admin)) });
+    expect(next.statusCode).toBe(200);
+    expect((next.json<JsonRecord>().data as JsonRecord[]).map((comment) => comment.body)).toEqual(['  first plain text  ']);
+    const invalidCursor = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments?page[size]=1&page[after]=${encodeURIComponent(`${stringField(pageMeta, 'nextCursor')}x`)}`, headers: sessionHeaders(requireSession(admin)) });
+    expect(invalidCursor.statusCode).toBe(400);
+    const otherTask = await createTask(client, requireSession(admin), groupA, 'comments cursor parent binding');
+    const otherTaskId = stringField(otherTask.json<JsonRecord>(), 'id');
+    const crossTaskCursor = await client.inject({ method: 'GET', url: `/api/v2/tasks/${otherTaskId}/comments?page[size]=1&page[after]=${encodeURIComponent(cursor)}`, headers: sessionHeaders(requireSession(admin)) });
+    expect(crossTaskCursor.statusCode).toBe(400);
+    const changedPageSizeCursor = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments?page[size]=2&page[after]=${encodeURIComponent(cursor)}`, headers: sessionHeaders(requireSession(admin)) });
+    expect(changedPageSizeCursor.statusCode).toBe(400);
+    const changedActorCursor = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments?page[size]=1&page[after]=${encodeURIComponent(cursor)}`, headers: sessionHeaders(requireSession(scoped)) });
+    expect(changedActorCursor.statusCode).toBe(400);
+
+    const invalidWhitespace = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-whitespace-${randomUUID()}`, '"v3"'), payload: { body: ' \t  ' } });
+    expect(invalidWhitespace.statusCode).toBe(400);
+    const unsupportedFiles = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-files-${randomUUID()}`, '"v3"'), payload: { body: 'files are not linked in this slice', fileIds: [randomUUID()] } });
+    expect(unsupportedFiles.statusCode).toBe(400);
+    await expect(database.query(`UPDATE operations.task_comment SET body='changed' WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rejects.toMatchObject({ code: '55000' });
+
+    const beforeDenied = await database.query<{ task_version: number; comment_count: number; activity_count: number; audit_count: number; outbox_count: number }>(
+      `SELECT t.version AS task_version,(SELECT count(*)::int FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2) comment_count,(SELECT count(*)::int FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2) activity_count,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2) audit_count,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) outbox_count FROM operations.task t WHERE t.organization_id=$1 AND t.id=$2`,
+      [organizationId, taskId],
+    );
+    const denied = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(editor, `task-comment-denied-${randomUUID()}`, '"v3"'), payload: { body: 'not authorized' } });
+    expect(denied.statusCode).toBe(403);
+    const afterDenied = await database.query(`SELECT t.version AS task_version,(SELECT count(*)::int FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2) comment_count,(SELECT count(*)::int FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2) activity_count,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2) audit_count,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) outbox_count FROM operations.task t WHERE t.organization_id=$1 AND t.id=$2`, [organizationId, taskId]);
+    expect(afterDenied.rows[0]).toEqual(beforeDenied.rows[0]);
+  });
+
   it.skipIf(databaseUrl === undefined)('serves only the scoped organization user list with nullable email and keyset pagination', async () => {
     const client = requireState(http, admin, pool);
     const first = await client.inject({
@@ -816,8 +987,8 @@ async function seedIdentity(pool: pg.Pool): Promise<void> {
   const users = [[adminId, organizationId, 'lb01-admin-subject', 'lb01-admin@example.test', 'Admin'], [scopedId, organizationId, 'lb01-scoped-subject', 'lb01-scoped@example.test', 'Scoped'], [editorId, organizationId, 'lb01-editor-subject', 'lb01-editor@example.test', 'Editor'], [emptyScopeId, organizationId, 'lb01-empty-subject', 'lb01-empty@example.test', 'Empty'], [otherOrgUserId, otherOrganizationId, 'lb01-other-subject', 'lb01-other@example.test', 'Other'], [futureUserId, organizationId, 'lb01-future-subject', 'lb01-future@example.test', 'Future'], [expiredUserId, organizationId, 'lb01-expired-subject', 'lb01-expired@example.test', 'Expired'], [wrongGroupUserId, organizationId, 'lb01-wrong-group-subject', 'lb01-wrong-group@example.test', 'Wrong group']] as const;
   for (const [id, org, subject, username, label] of users) await pool.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5) ON CONFLICT (id) DO NOTHING`, [id, org, subject, username, label]);
   await pool.query(`INSERT INTO iam.role (id, organization_id, code, name, is_system) VALUES ($1,$2,'TASK_OPERATOR','Task operator',false),($3,$2,'TASK_EDITOR','Task editor',false),($4,$2,'TASK_EMPTY','Task empty scope',false),($5,$6,'TASK_OPERATOR_OTHER','Task operator other',false) ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001720', organizationId, '00000000-0000-4000-8000-000000001721', '00000000-0000-4000-8000-000000001722', '00000000-0000-4000-8000-000000001723', otherOrganizationId]);
-  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001720', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'organization.tree.read', 'user.list']]);
-  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001723', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'organization.tree.read']]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001720', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.dependency', 'task.comment', 'organization.tree.read', 'user.list']]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001723', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.dependency', 'task.comment', 'organization.tree.read']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001721', ['task.read', 'task.update']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = 'task.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001722']);
   const bindings = [['00000000-0000-4000-8000-000000001730', adminId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001731', scopedId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001732', editorId, '00000000-0000-4000-8000-000000001721'], ['00000000-0000-4000-8000-000000001733', emptyScopeId, '00000000-0000-4000-8000-000000001722'], ['00000000-0000-4000-8000-000000001734', otherOrgUserId, '00000000-0000-4000-8000-000000001723']] as const;

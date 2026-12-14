@@ -4,7 +4,7 @@ import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { buildScopePredicate, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import { DEFAULT_TASK_EDIT_POLICY, Task, taskReadonlyFields, type TaskEditPolicy, type TaskSnapshot } from '../domain/task.js';
-import type { ActivityPageApi, ReassignInput, TaskApi, TaskCreateInput, TaskListQuery, TaskPageApi, TaskReferencePolicy, TaskStore, TaskUpdateInput, OptionalNoteInput, TaskCompleteInput, ReasonInput, TaskTimePolicy } from '../application/tasks.ports.js';
+import type { ActivityPageApi, ReassignInput, TaskApi, TaskCreateInput, TaskListQuery, TaskPageApi, TaskReferencePolicy, TaskStore, TaskUpdateInput, OptionalNoteInput, TaskCompleteInput, ReasonInput, TaskTimePolicy, TaskCommentApi, TaskCommentCreateInput, TaskCommentListQuery, TaskCommentPageApi } from '../application/tasks.ports.js';
 
 interface TaskRow extends QueryResultRow {
   id: string; organization_id: string; origin: 'MANUAL' | 'SYSTEM'; task_type: string; source_type: string | null; source_id: string | null;
@@ -16,6 +16,17 @@ interface TaskRow extends QueryResultRow {
 
 interface ActivityRow extends QueryResultRow {
   id: string; action: string; actor_user_id: string | null; actor_label: string | null; reason: string | null; note: string | null; occurred_at: Date; request_id: string;
+}
+
+interface TaskCommentRow extends QueryResultRow {
+  id: string;
+  task_id: string;
+  body: string;
+  author_user_id: string;
+  author_label: string | null;
+  created_at: Date;
+  cursor_created_at_utc: string;
+  task_version: number | string;
 }
 
 interface TaskKeysetRow extends TaskRow {
@@ -245,17 +256,116 @@ export class PostgresTasksStore implements TaskStore {
     return this.projectReassignmentReceipt(client, principal, taskId);
   }
 
-  async addDependency(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string): Promise<void> {
+  async addDependency(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string, expectedVersion: number, requestId: string, commandId: string): Promise<TaskApi> {
     await lockTaskGraph(client, principal.organizationId);
-    const source = await this.load(client, principal, taskId);
-    const target = await this.load(client, principal, dependsOnTaskId);
-    if (source === undefined || target === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
-    await client.query(`INSERT INTO operations.task_dependency (organization_id,task_id,depends_on_task_id,created_by) VALUES ($1,$2,$3,$4)`, [principal.organizationId, taskId, dependsOnTaskId, principal.userId]);
+    const source = await this.lockVisible(client, principal, taskId, expectedVersion, true);
+    const target = await this.load(client, principal, dependsOnTaskId, true);
+    if (target === undefined || !visible(principal, target)) throw taskNotFound(taskId);
+    this.assertDependencyEditable(source);
+    if (taskId === dependsOnTaskId) throw taskStateConflict(taskId, source.status, 'DEPENDENCY_CYCLE');
+    try {
+      await client.query(`INSERT INTO operations.task_dependency (organization_id,task_id,depends_on_task_id,created_by) VALUES ($1,$2,$3,$4)`, [principal.organizationId, taskId, dependsOnTaskId, principal.userId]);
+    } catch (error) {
+      throw dependencyWriteError(error, taskId, source.status);
+    }
+    await this.writeDependencyMutation(client, principal, source, taskId, 'TASK_DEPENDENCY_ADDED', null, requestId, commandId, 'task.dependency.added', 'task.dependency.added', { dependsOnTaskId });
+    return this.project(client, principal, taskId);
   }
 
-  private async lockVisible(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number): Promise<TaskRow> {
+  async removeDependency(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string, expectedVersion: number, reason: string, requestId: string, commandId: string): Promise<TaskApi> {
+    await lockTaskGraph(client, principal.organizationId);
+    const source = await this.lockVisible(client, principal, taskId, expectedVersion, true);
+    const target = await this.load(client, principal, dependsOnTaskId, true);
+    if (target === undefined || !visible(principal, target)) throw taskNotFound(taskId);
+    this.assertDependencyEditable(source);
+    if (typeof reason !== 'string' || reason.trim().length === 0 || Array.from(reason).length > 2048) throw taskValidationError(taskId, 'reason', 'INVALID_REASON');
+    const removed = await client.query(`DELETE FROM operations.task_dependency WHERE organization_id=$1 AND task_id=$2 AND depends_on_task_id=$3`, [principal.organizationId, taskId, dependsOnTaskId]);
+    if (removed.rowCount !== 1) throw taskNotFound(taskId);
+    await this.writeDependencyMutation(client, principal, source, taskId, 'TASK_DEPENDENCY_REMOVED', reason, requestId, commandId, 'task.dependency.removed', 'task.dependency.removed', { dependsOnTaskId, reason });
+    return this.project(client, principal, taskId);
+  }
+
+  private assertDependencyEditable(source: TaskRow): void {
+    if (source.status !== 'TODO') throw taskStateConflict(source.id, source.status, 'DEPENDENCY_TASK_NOT_EDITABLE');
+  }
+
+  private async writeDependencyMutation(client: PoolClient, principal: AuthorizationPrincipal, source: TaskRow, taskId: string, activityAction: string, reason: string | null, requestId: string, commandId: string, auditAction: string, eventType: string, payload: Record<string, unknown>): Promise<void> {
+    const version = Number(source.version) + 1;
+    await client.query(`UPDATE operations.task SET version=$3,updated_by=$4,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$5`, [principal.organizationId, taskId, version, principal.userId, source.version]);
+    await appendActivity(client, principal, taskId, activityAction, reason, null, requestId);
+    await appendAudit(client, principal, auditAction, taskId, requestId, { commandId, version, ...payload });
+    const eventPayload = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'reason'));
+    await appendOutbox(client, principal.organizationId, taskId, eventType, { taskId, commandId, requestId, version, ...eventPayload });
+  }
+
+  async listComments(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string, query: TaskCommentListQuery): Promise<TaskCommentPageApi | undefined> {
+    const parent = await this.load(executor, principal, taskId);
+    if (parent === undefined || !visible(principal, parent)) return undefined;
+    const sort = query.sort ?? '-createdAt,-id';
+    if (sort !== '-createdAt,-id' && sort !== 'createdAt,id') throw new DomainProblemError('VALIDATION_FAILED', 400);
+    const pageSize = query.size ?? 20;
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) throw new DomainProblemError('VALIDATION_FAILED', 400);
+    const binding = taskCommentCursorBinding(principal, taskId, sort, pageSize);
+    const cursor = query.after === undefined ? undefined : decodeTaskCursor(query.after, sort, binding);
+    if (cursor !== undefined && typeof cursor.value !== 'string') throw new DomainProblemError('VALIDATION_FAILED', 400);
+    const values: unknown[] = [principal.organizationId, taskId];
+    const conditions = ['c.organization_id=$1', 'c.task_id=$2'];
+    if (cursor !== undefined) {
+      const comparator = sort.startsWith('-') ? '<' : '>';
+      values.push(cursor.value, cursor.id);
+      conditions.push(`(c.created_at ${comparator} $${values.length - 1}::timestamptz OR (c.created_at=$${values.length - 1}::timestamptz AND c.id ${comparator} $${values.length}::uuid))`);
+    }
+    values.push(pageSize + 1);
+    const direction = sort.startsWith('-') ? 'DESC' : 'ASC';
+    const rows = await executor.query<TaskCommentRow>(`SELECT c.id,c.task_id,c.body,c.author_user_id,u.display_name AS author_label,c.created_at,t.version AS task_version,to_char(c.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_created_at_utc FROM operations.task_comment c JOIN operations.task t ON t.organization_id=c.organization_id AND t.id=c.task_id LEFT JOIN iam.user_account u ON u.organization_id=c.organization_id AND u.id=c.author_user_id WHERE ${conditions.join(' AND ')} ORDER BY c.created_at ${direction},c.id ${direction} LIMIT $${values.length}`, values);
+    const pageRows = rows.rows.slice(0, pageSize);
+    const last = pageRows.at(-1);
+    const data = await Promise.all(pageRows.map((row) => this.commentApi(principal, row)));
+    return { data, page: { hasNext: rows.rows.length > pageSize, nextCursor: rows.rows.length > pageSize && last !== undefined ? encodeTaskCursor(sort, binding, requireUtcMicrosecondCursor(last.cursor_created_at_utc, 'cursor_created_at_utc'), last.id) : null } };
+  }
+
+  async createComment(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskCommentCreateInput, requestId: string, commandId: string): Promise<TaskCommentApi> {
+    const parent = await this.lockVisible(client, principal, taskId, expectedVersion, true);
+    const body = input?.body;
+    const fileIds = input?.fileIds ?? [];
+    if (typeof body !== 'string' || body.trim().length === 0 || Array.from(body).length > 8192 || !Array.isArray(fileIds) || fileIds.length > 20 || fileIds.some((fileId) => typeof fileId !== 'string') || new Set(fileIds).size !== fileIds.length) {
+      throw taskValidationError(taskId, 'body', 'INVALID_COMMENT_BODY');
+    }
+    if (fileIds.length > 0) throw taskValidationError(taskId, 'fileIds', 'TASK_COMMENT_FILES_UNSUPPORTED');
+    const commentId = randomUUID();
+    const version = Number(parent.version) + 1;
+    const inserted = await client.query<{ id: string; created_at: Date }>(`INSERT INTO operations.task_comment (id,organization_id,task_id,author_user_id,body) VALUES ($1,$2,$3,$4,$5) RETURNING id,created_at`, [commentId, principal.organizationId, taskId, principal.userId, body]);
+    await client.query(`UPDATE operations.task SET version=$3,updated_by=$4,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2 AND version=$5`, [principal.organizationId, taskId, version, principal.userId, parent.version]);
+    await appendActivity(client, principal, taskId, 'TASK_COMMENTED', null, null, requestId);
+    await appendAudit(client, principal, 'task.commented', taskId, requestId, { commandId, commentId, version });
+    await appendOutbox(client, principal.organizationId, taskId, 'task.comment.created', { taskId, commentId, commandId, requestId, version });
+    const row: TaskCommentRow = { id: commentId, task_id: taskId, body, author_user_id: principal.userId, author_label: null, created_at: inserted.rows[0]!.created_at, cursor_created_at_utc: '', task_version: version };
+    return this.commentApi(principal, row);
+  }
+
+  async projectReplayComment(executor: Pool | PoolClient, principal: AuthorizationPrincipal, stored: TaskCommentApi): Promise<TaskCommentApi | undefined> {
+    const parent = await this.load(executor, principal, stored.taskId);
+    if (parent === undefined || !visible(principal, parent)) return undefined;
+    if (stored.author.visibility === 'REDACTED' || !await this.referencePolicy.canReadUser(principal, stored.author.id)) return { ...stored, author: { visibility: 'REDACTED', id: null, label: null } };
+    return stored;
+  }
+
+  private async commentApi(principal: AuthorizationPrincipal, row: TaskCommentRow): Promise<TaskCommentApi> {
+    const authorVisible = await this.referencePolicy.canReadUser(principal, row.author_user_id);
+    return {
+      id: row.id,
+      taskId: row.task_id,
+      body: row.body,
+      author: authorVisible ? { visibility: 'VISIBLE', id: row.author_user_id, label: row.author_label ?? row.author_user_id } : { visibility: 'REDACTED', id: null, label: null },
+      attachments: [],
+      createdAt: row.created_at.toISOString(),
+      version: Number(row.task_version),
+    } as TaskCommentApi;
+  }
+
+  private async lockVisible(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, includeResourceLocator = false): Promise<TaskRow> {
     const row = await this.load(client, principal, taskId, true);
-    if (row === undefined || !visible(principal, row)) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    if (row === undefined || !visible(principal, row)) throw includeResourceLocator ? taskNotFound(taskId) : new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     if (Number(row.version) !== expectedVersion) throw new DomainProblemError('PRECONDITION_FAILED', 412, { kind: 'VERSION_CONFLICT', currentVersion: Number(row.version), currentEtag: `"v${row.version}"`, resourceHref: `/api/v2/tasks/${taskId}` });
     return row;
   }
@@ -309,7 +419,8 @@ export class PostgresTasksStore implements TaskStore {
     const snapshot = toSnapshot(row);
     const blocking = dependencies.rows.some((dependency) => dependency.status !== 'COMPLETED');
     const dependentConsumed = dependents.rows.some((dependent) => dependent.status === 'IN_PROGRESS' || dependent.status === 'COMPLETED');
-    const task = { id: row.id, organizationId: row.organization_id, origin: row.origin, taskType: row.task_type, source: row.source_type === null ? null : sourceVisible ? { visibility: 'VISIBLE', type: row.source_type, id: row.source_id, label: row.source_type, href: `/api/v2/${row.source_type.toLowerCase()}s/${row.source_id}` } : { visibility: 'REDACTED', type: row.source_type, id: null, label: null, href: null }, title: row.title, description: row.description, status: row.status, priority: row.priority, progress: row.progress, completionMode: row.completion_mode, assignee: row.assignee_user_id === null ? null : assigneeVisible ? { visibility: 'VISIBLE', id: row.assignee_user_id, label: row.assignee_label ?? row.assignee_user_id } : { visibility: 'REDACTED', id: null, label: null }, ownerGroup: groupVisible ? { visibility: 'VISIBLE', id: row.owner_group_id, label: row.owner_group_label } : { visibility: 'REDACTED', id: null, label: null }, dueAt: row.due_at?.toISOString() ?? null, timeZone: row.time_zone, dependencies: dependencyApi, commentsCount: Number(row.comments_count), capabilities: capabilities(principal, snapshot, blocking, dependentConsumed, this.editPolicy), allowedTransitions: transitions(principal, snapshot, blocking, dependentConsumed, this.editPolicy), readonlyFields: taskReadonlyFields(snapshot, this.editPolicy), audit: { createdBy: createdByVisible ? { visibility: 'VISIBLE', id: row.created_by, label: row.created_by_label } : { visibility: 'REDACTED', id: null, label: null }, createdAt: row.created_at.toISOString(), updatedBy: updatedByVisible ? { visibility: 'VISIBLE', id: row.updated_by, label: row.updated_by_label } : { visibility: 'REDACTED', id: null, label: null }, updatedAt: row.updated_at.toISOString() }, version: Number(row.version) };
+    const visibleDependencyCount = dependencyApi.filter((dependency) => dependency.visibility === 'VISIBLE').length;
+    const task = { id: row.id, organizationId: row.organization_id, origin: row.origin, taskType: row.task_type, source: row.source_type === null ? null : sourceVisible ? { visibility: 'VISIBLE', type: row.source_type, id: row.source_id, label: row.source_type, href: `/api/v2/${row.source_type.toLowerCase()}s/${row.source_id}` } : { visibility: 'REDACTED', type: row.source_type, id: null, label: null, href: null }, title: row.title, description: row.description, status: row.status, priority: row.priority, progress: row.progress, completionMode: row.completion_mode, assignee: row.assignee_user_id === null ? null : assigneeVisible ? { visibility: 'VISIBLE', id: row.assignee_user_id, label: row.assignee_label ?? row.assignee_user_id } : { visibility: 'REDACTED', id: null, label: null }, ownerGroup: groupVisible ? { visibility: 'VISIBLE', id: row.owner_group_id, label: row.owner_group_label } : { visibility: 'REDACTED', id: null, label: null }, dueAt: row.due_at?.toISOString() ?? null, timeZone: row.time_zone, dependencies: dependencyApi, commentsCount: Number(row.comments_count), capabilities: capabilities(principal, snapshot, blocking, dependentConsumed, this.editPolicy, visibleDependencyCount), allowedTransitions: transitions(principal, snapshot, blocking, dependentConsumed, this.editPolicy), readonlyFields: taskReadonlyFields(snapshot, this.editPolicy), audit: { createdBy: createdByVisible ? { visibility: 'VISIBLE', id: row.created_by, label: row.created_by_label } : { visibility: 'REDACTED', id: null, label: null }, createdAt: row.created_at.toISOString(), updatedBy: updatedByVisible ? { visibility: 'VISIBLE', id: row.updated_by, label: row.updated_by_label } : { visibility: 'REDACTED', id: null, label: null }, updatedAt: row.updated_at.toISOString() }, version: Number(row.version) };
     return task as unknown as TaskApi;
   }
 
@@ -439,14 +550,19 @@ function visible(principal: AuthorizationPrincipal, row: Pick<TaskRow, 'organiza
   return scope.groupIds.includes(row.owner_group_id);
 }
 
-function capabilities(principal: AuthorizationPrincipal, snapshot: TaskSnapshot, blocking: boolean, dependentConsumed: boolean, editPolicy: TaskEditPolicy): string[] {
+function capabilities(principal: AuthorizationPrincipal, snapshot: TaskSnapshot, blocking: boolean, dependentConsumed: boolean, editPolicy: TaskEditPolicy, dependencyCount: number): string[] {
   const result: string[] = [];
   const editable = editPolicy.editableFields(snapshot);
   if (principal.permissions.has('task.read')) result.push('task.readActivity');
+  if (principal.permissions.has('task.read') && principal.permissions.has('task.comment')) result.push('task.comment');
   if (snapshot.status !== 'COMPLETED' && snapshot.status !== 'CANCELLED') {
     if (principal.permissions.has('task.update') && editable.size > 0) result.push('task.update');
     if (principal.permissions.has('task.reassign')) result.push('task.reassign');
     if (principal.permissions.has('task.cancel')) result.push('task.cancel');
+    if (snapshot.status === 'TODO' && principal.permissions.has('task.read') && principal.permissions.has('task.dependency')) {
+      result.push('task.addDependency');
+      if (dependencyCount > 0) result.push('task.removeDependency');
+    }
     if (!blocking && principal.permissions.has('task.start') && snapshot.status === 'TODO' && snapshot.completionMode === 'MANUAL_ACTION') result.push('task.start');
     if (!blocking && principal.permissions.has('task.complete') && snapshot.completionMode === 'MANUAL_ACTION' && (snapshot.status === 'TODO' || snapshot.status === 'IN_PROGRESS')) result.push('task.complete');
   } else if (!dependentConsumed && principal.permissions.has('task.reopen')) {
@@ -502,6 +618,11 @@ function cursorBinding(query: TaskListQuery, principal: AuthorizationPrincipal, 
 
 function activityCursorBinding(principal: AuthorizationPrincipal, taskId: string, sort: string, pageSize: number): Record<string, unknown> {
   return { operation: 'listTaskActivityV2', resource: 'TASK_ACTIVITY', organization: principal.organizationId, actor: principal.userId, taskId, authzVersion: principal.authzVersion, scope: normalizedScopes(principal), sort, pageSize };
+}
+
+function taskCommentCursorBinding(principal: AuthorizationPrincipal, taskId: string, sort: string, pageSize: number): Record<string, unknown> {
+  const scopeFingerprint = createHash('sha256').update(JSON.stringify(normalizedScopes(principal))).digest('hex');
+  return { version: 2, operation: 'listTaskCommentsV2', resource: 'TASKS', organization: principal.organizationId, actor: principal.userId, taskId, scopeFingerprint, authzVersion: principal.authzVersion, sort, filters: {}, pageSize };
 }
 
 function normalizedScopes(principal: AuthorizationPrincipal): readonly unknown[] {
@@ -607,4 +728,29 @@ async function appendAudit(client: PoolClient, principal: AuthorizationPrincipal
 
 async function appendOutbox(client: PoolClient, organizationId: string, taskId: string, eventType: string, payload: Record<string, unknown>): Promise<void> {
   await client.query(`INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload) VALUES ($1,$2,'TASK',$3,$4,$5::jsonb)`, [randomUUID(), organizationId, taskId, eventType, JSON.stringify(payload)]);
+}
+
+function taskStateConflict(taskId: string, currentState: string, reasonCode: string): DomainProblemError {
+  return new DomainProblemError('STATE_CONFLICT', 409, { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: taskId, reasonCode, currentState, resourceHref: `/api/v2/tasks/${taskId}` });
+}
+
+function taskNotFound(taskId: string): DomainProblemError {
+  return new DomainProblemError('RESOURCE_NOT_FOUND', 404, { resourceType: 'TASK', resourceId: taskId, resourceHref: `/api/v2/tasks/${taskId}` });
+}
+
+function taskValidationError(taskId: string, field: string, code: string): DomainProblemError {
+  return new DomainProblemError('VALIDATION_FAILED', 400, {
+    violations: [{ field, code, message: 'The request is invalid.' }],
+    resourceType: 'TASK',
+    resourceId: taskId,
+    resourceHref: `/api/v2/tasks/${taskId}`,
+  });
+}
+
+function dependencyWriteError(error: unknown, taskId: string, currentState: string): unknown {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return error;
+  const code = (error as { code?: unknown }).code;
+  if (code === '23505') return taskStateConflict(taskId, currentState, 'DEPENDENCY_ALREADY_EXISTS');
+  if (code === '23514') return taskStateConflict(taskId, currentState, 'DEPENDENCY_CYCLE');
+  return error;
 }

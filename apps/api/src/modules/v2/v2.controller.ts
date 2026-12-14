@@ -24,7 +24,7 @@ import { toV2Problem } from '../../common/http/v2-problem-projection.js';
 
 type V2Request = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
-const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2']);
+const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2', 'addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
 type Stage = 'INITIAL_CONTACT' | 'QUOTING' | 'QUOTE_FOLLOW_UP' | 'DEPOSIT_PENDING' | 'DEPOSIT_CONFIRMED' | 'FULFILLMENT' | 'FOB_COMPLETED' | 'CLOSED';
 type Status = 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED';
 
@@ -593,6 +593,15 @@ export function projectV2Problem(error: unknown, request: V2Request): ProblemErr
     return new ProblemError({ ...original, retryable: false, meta: projected });
   }
   if (original.code === 'VERSION_CONFLICT') return new ProblemError({ ...original, retryable: false, meta: { ...projected, kind: 'VERSION_CONFLICT' } });
+  if (original.code === 'RESOURCE_NOT_FOUND' && typeof projected.resourceHref === 'string') {
+    const problem = { ...original };
+    delete problem.meta;
+    problem.instance = projected.resourceHref;
+    return new ProblemError(problem);
+  }
+  if (original.code === 'VALIDATION_FAILED' && typeof projected.resourceHref === 'string') {
+    return new ProblemError({ ...original, instance: projected.resourceHref, meta: { ...(Array.isArray(projected.violations) ? { violations: projected.violations } : {}) } });
+  }
   if (original.code === 'FILE_NOT_READY') {
     const fileId = typeof projected.fileId === 'string' ? projected.fileId : pathParam(request, 'fileId');
     return new ProblemError({ ...original, retryable: true, meta: { ...projected, kind: 'FILE_NOT_READY', ...(fileId === undefined ? {} : { statusHref: `/api/v2/files/${fileId}` }) } });

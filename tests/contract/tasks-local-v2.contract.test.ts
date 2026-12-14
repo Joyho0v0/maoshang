@@ -5,18 +5,22 @@ import { operations as previousCandidateOperations } from '../../packages/contra
 import { operations as candidateOperations } from '../../packages/contracts/openapi/v2/review/2.2.4-review/client.js';
 
 describe('JOYHO-40 local Tasks v2 profile', () => {
-  it('allowlists exactly the ten implemented task operations and their permissions', () => {
+  it('allowlists the implemented task operations and their permissions', () => {
     expect(LOCAL_TASK_OPERATION_IDS).toEqual([
       'listTasksV2',
       'createTaskV2',
       'getTaskV2',
       'updateTaskV2',
       'listTaskActivityV2',
+      'listTaskCommentsV2',
+      'createTaskCommentV2',
       'startTaskV2',
       'completeTaskV2',
       'cancelTaskV2',
       'reopenTaskV2',
       'reassignTaskV2',
+      'addTaskDependencyV2',
+      'removeTaskDependencyV2',
     ]);
     expect(localTaskOperation('startTaskV2')).toMatchObject({ method: 'POST', path: '/tasks/{taskId}/start', permission: 'task.start' });
     expect(localTaskOperation('createTaskV2')).toMatchObject({ method: 'POST', path: '/tasks', permission: 'task.create' });
@@ -27,8 +31,31 @@ describe('JOYHO-40 local Tasks v2 profile', () => {
       expect(local.method).toBe(candidate.method);
       expect(local.path).toBe(candidate.path);
       expect(candidate).toEqual(previousCandidate);
-      expect(local.idempotent).toBe(operationId !== 'listTasksV2' && operationId !== 'getTaskV2' && operationId !== 'listTaskActivityV2');
+      expect(local.idempotent).toBe(operationId !== 'listTasksV2' && operationId !== 'getTaskV2' && operationId !== 'listTaskActivityV2' && operationId !== 'listTaskCommentsV2');
       expect(local.ifMatch).toBe((candidate.parameters ?? []).some((parameter) => parameter.in === 'header' && parameter.name.toLowerCase() === 'if-match'));
+    }
+  });
+
+  it('routes only the signed dependency and text-comment operations in the local profile', () => {
+    const cases = [
+      { operationId: 'listTaskCommentsV2', method: 'GET', path: '/tasks/{taskId}/comments', permission: 'task.read', ifMatch: false, idempotent: false },
+      { operationId: 'createTaskCommentV2', method: 'POST', path: '/tasks/{taskId}/comments', permission: 'task.comment', capability: 'task.comment', ifMatch: true, idempotent: true },
+      { operationId: 'addTaskDependencyV2', method: 'POST', path: '/tasks/{taskId}/dependencies', permission: 'task.dependency', capability: 'task.addDependency', ifMatch: true, idempotent: true },
+      { operationId: 'removeTaskDependencyV2', method: 'DELETE', path: '/tasks/{taskId}/dependencies/{dependsOnTaskId}', permission: 'task.dependency', capability: 'task.removeDependency', ifMatch: true, idempotent: true },
+    ] as const;
+
+    for (const item of cases) {
+      const operationId = item.operationId as keyof typeof candidateOperations;
+      const local = localTaskOperation(operationId as never);
+      const candidate = candidateOperations[operationId];
+      expect(local).toMatchObject(item);
+      expect(local.method).toBe(candidate.method);
+      expect(local.path).toBe(candidate.path);
+      expect(candidate).toEqual(previousCandidateOperations[operationId]);
+      const routePath = item.path.replaceAll('{taskId}', ':taskId').replaceAll('{dependsOnTaskId}', ':dependsOnTaskId');
+      const request = { method: item.method, url: `/api/v2${routePath}`, routeOptions: { url: `/api/v2${routePath}` } };
+      expect(v2OperationForRequest(request as never, 'JOYHO40_LOCAL')?.operationId).toBe(item.operationId);
+      expect(v2OperationForRequest(request as never, 'FORMAL_V2')).toBeUndefined();
     }
   });
 
