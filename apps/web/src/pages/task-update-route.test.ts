@@ -183,6 +183,194 @@ describe('TaskDetailRoute updateTaskV2', () => {
     expect(wrapper.text()).toContain('更新命令已确认');
   });
 
+  it('rebuilds a conflict retry from fields the user changed and the latest editable projection', async () => {
+    let detailReads = 0;
+    const patchRequests: Array<{ etag?: string; body?: unknown }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) {
+          return { status: 200, data: editableTask(), headers: { ETag: '"v1"' } };
+        }
+        if (detailReads === 2) {
+          return {
+            status: 200,
+            data: editableTask({ description: 'Concurrent description', readonlyFields: ['priority'], version: 2 }),
+            headers: { ETag: '"v2"' },
+          };
+        }
+        return {
+          status: 200,
+          data: editableTask({ title: 'My title', description: 'Concurrent description', readonlyFields: ['priority'], version: 3 }),
+          headers: { ETag: '"v3"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        const etag = request.headers?.['If-Match'];
+        patchRequests.push({
+          ...(etag === undefined ? {} : { etag }),
+          body: typeof request.body === 'string' ? JSON.parse(request.body) : request.body,
+        });
+        if (patchRequests.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+            code: 'PRECONDITION_FAILED', retryable: false,
+          } });
+        }
+        return {
+          status: 200,
+          data: editableTask({ title: 'My title', description: 'Concurrent description', readonlyFields: ['priority'], version: 3 }),
+          headers: { ETag: '"v3"' },
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('My title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests[0]?.body).toEqual({ title: 'My title' });
+    expect(wrapper.find('[aria-label="优先级"]').exists()).toBe(false);
+    expect(button(wrapper, '确认保存更改').exists()).toBe(true);
+
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests[1]).toEqual({ etag: '"v2"', body: { title: 'My title' } });
+  });
+
+  it('does not rewrite the original dueAt precision when only the title changes', async () => {
+    const patchRequests: unknown[] = [];
+    const dueAt = '2026-12-20T00:00:45.123Z';
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        return { status: 200, data: editableTask({ dueAt }), headers: { ETag: '"v1"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        patchRequests.push(typeof request.body === 'string' ? JSON.parse(request.body) : request.body);
+        return { status: 200, data: editableTask({ title: 'New title', dueAt, version: 2 }), headers: { ETag: '"v2"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('New title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toEqual([{ title: 'New title' }]);
+  });
+
+  it('does not carry a previous command receipt into a later failed update', async () => {
+    let detailReads = 0;
+    let patchCount = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 3) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Dependency unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', retryable: true,
+          } });
+        }
+        const version = detailReads === 1 ? 1 : 2;
+        return {
+          status: 200,
+          data: editableTask({ title: version === 1 ? 'Original title' : 'First update', version }),
+          headers: { ETag: `"v${version}"` },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        patchCount += 1;
+        if (patchCount === 1) {
+          return { status: 200, data: editableTask({ title: 'First update', version: 2 }), headers: { ETag: '"v2"' } };
+        }
+        throw new DomainApiError({ problem: {
+          type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+          code: 'PRECONDITION_FAILED', retryable: false,
+        } });
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('First update');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('更新命令已确认');
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('Second update');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchCount).toBe(2);
+    expect(wrapper.text()).toContain('最新任务详情读取失败；读取成功前不会提交更新命令。');
+    expect(wrapper.text()).not.toContain('更新命令已确认');
+  });
+
+  it('keeps the edit draft and exposes a GET-only retry after conflict refresh fails', async () => {
+    let detailReads = 0;
+    let patchCount = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 2) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Dependency unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', retryable: true,
+          } });
+        }
+        const version = detailReads === 1 ? 1 : 2;
+        return {
+          status: 200,
+          data: editableTask({ title: version === 1 ? 'Original title' : 'Fresh title', version }),
+          headers: { ETag: `"v${version}"` },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        patchCount += 1;
+        if (patchCount === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+            code: 'PRECONDITION_FAILED', retryable: false,
+          } });
+        }
+        return { status: 200, data: editableTask({ title: 'My title', version: 3 }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('My title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('[aria-label="任务标题"]').element).toHaveProperty('value', 'My title');
+    expect(button(wrapper, '重试读取最新详情').exists()).toBe(true);
+    expect(patchCount).toBe(1);
+
+    await button(wrapper, '重试读取最新详情').trigger('click');
+    await flushPromises();
+    expect(patchCount).toBe(1);
+    expect(button(wrapper, '确认保存更改').exists()).toBe(true);
+
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+    expect(patchCount).toBe(2);
+  });
+
   it('keeps the successful receipt when the post-update detail read fails', async () => {
     let detailReads = 0;
     let patchRequests = 0;

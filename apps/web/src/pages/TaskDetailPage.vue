@@ -714,6 +714,14 @@ function activityMessage(state: DomainPageState | undefined) {
         >
           取消编辑
         </button>
+        <button
+          v-if="canRetryUpdateDetail"
+          type="button"
+          :disabled="refreshingUpdateDetail"
+          @click="emit('retryUpdateDetail')"
+        >
+          {{ refreshingUpdateDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+        </button>
       </template>
       <button
         v-else-if="canRecoverUpdate"
