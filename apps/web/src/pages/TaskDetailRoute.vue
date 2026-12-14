@@ -2351,7 +2351,7 @@ async function applyTaskUpdateResult(
     if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
   }
 
-  if (activityQueryEnabled.value) {
+  if (result.kind === 'resource' && activityQueryEnabled.value) {
     try {
       await activityQuery.refetch();
     } catch {

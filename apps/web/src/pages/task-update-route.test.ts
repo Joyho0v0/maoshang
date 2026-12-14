@@ -176,6 +176,88 @@ describe('TaskDetailRoute updateTaskV2', () => {
     expect(wrapper.text()).toContain('TASK_UPDATED');
   });
 
+  it('refreshes activity once after recovering a succeeded update command', async () => {
+    const requests: Array<{
+      operationId: string | undefined;
+      idempotencyKey: string | undefined;
+      commandOperation: string | undefined;
+    }> = [];
+    let detailReads = 0;
+    let activityReads = 0;
+    let patchRequests = 0;
+    const updatedTask = editableTask({ title: 'Updated title', taskCapabilities: ['task.update'], version: 2 });
+    const updatedActivity = {
+      ...taskActivityFixture,
+      data: [{ ...taskActivityFixture.data[0]!, action: 'TASK_UPDATED' }],
+    };
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push({
+        operationId: request.operationId,
+        idempotencyKey: request.idempotencyKey,
+        commandOperation: request.headers?.['X-Command-Operation'],
+      });
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: detailReads === 1 ? editableTask({ taskCapabilities: ['task.update'] }) : updatedTask,
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return {
+          status: 200,
+          data: activityReads === 1
+            ? { data: [], page: { nextCursor: null, hasNext: false } }
+            : updatedActivity,
+          headers: {},
+        };
+      }
+      if (request.operationId === 'updateTaskV2') {
+        patchRequests += 1;
+        return { status: 202, data: {}, headers: {} };
+      }
+      if (request.operationId === 'getCommandStatusV2') {
+        return {
+          status: 200,
+          data: {
+            commandId: 'update-command', operationId: 'updateTaskV2', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z',
+            expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 200,
+            resource: { resourceType: 'TASK', resourceId: taskId, href: `/api/v2/tasks/${taskId}` },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    }, ['task.read', 'task.update']);
+
+    expect(activityReads).toBe(1);
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('Updated title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+    expect(button(wrapper, '查询保存结果').exists()).toBe(true);
+
+    await button(wrapper, '查询保存结果').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toBe(1);
+    expect(requests.find((request) => request.operationId === 'getCommandStatusV2')?.idempotencyKey)
+      .toBe(requests.find((request) => request.operationId === 'updateTaskV2')?.idempotencyKey);
+    expect(requests.find((request) => request.operationId === 'getCommandStatusV2')?.commandOperation)
+      .toBe('updateTaskV2');
+    expect(requests.map((request) => request.operationId)).toEqual([
+      'getTaskV2', 'listTaskActivityV2', 'updateTaskV2', 'getCommandStatusV2', 'getTaskV2', 'listTaskActivityV2',
+    ]);
+    expect(requests.filter((request) => request.operationId === 'getTaskV2')).toHaveLength(2);
+    expect(activityReads).toBe(2);
+    expect(wrapper.text()).toContain('TASK_UPDATED');
+  });
+
   it('refreshes after 412 and waits for explicit confirmation with the new ETag and key', async () => {
     let detailReads = 0;
     const patchRequests: Array<{ etag?: string; key?: string; body?: unknown }> = [];
