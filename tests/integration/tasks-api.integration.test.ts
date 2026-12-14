@@ -207,6 +207,10 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       expect(first.headers.etag).toBe('"v2"');
       expect(first.json<JsonRecord>()).toMatchObject({ id: taskId, version: 2, capabilities: [], allowedTransitions: [] });
       expect(await taskFacts(database, taskId)).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+      expect(await taskVersion(database, taskId)).toBe(2);
+      const idempotencyAfterWrite = await reassignmentIdempotencyEvidence(database, scopedId, key);
+      expect(idempotencyAfterWrite).toHaveLength(1);
+      expect(idempotencyAfterWrite[0]).toMatchObject({ state: 'SUCCEEDED', httpStatus: 200, resourceType: 'TASK', resourceId: taskId, resourceVersion: 2, resourceHref: `/api/v2/tasks/${taskId}` });
 
       const hiddenRead = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}`, headers: sessionHeaders(requireSession(scoped)) });
       expect(hiddenRead.statusCode).toBe(404);
@@ -214,7 +218,17 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       expect(hiddenActivity.statusCode).toBe(404);
       const hiddenReplay = await client.inject(request);
       expect(hiddenReplay.statusCode).toBe(404);
+      const hiddenCommandStatus = await client.inject({
+        method: 'GET',
+        url: '/api/v2/commands/status',
+        headers: { ...sessionHeaders(requireSession(scoped)), 'idempotency-key': key, 'x-command-operation': 'reassignTaskV2' },
+      });
+      expect(hiddenCommandStatus.statusCode).toBe(404);
+      expect(hiddenCommandStatus.json<JsonRecord>()).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+      for (const field of ['commandId', 'operationId', 'state', 'httpStatus', 'resource', 'resultHref']) expect(hiddenCommandStatus.json<JsonRecord>()).not.toHaveProperty(field);
       expect(await taskFacts(database, taskId)).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+      expect(await taskVersion(database, taskId)).toBe(2);
+      expect(await reassignmentIdempotencyEvidence(database, scopedId, key)).toEqual(idempotencyAfterWrite);
 
       const newAssigneeRead = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}`, headers: sessionHeaders(requireSession(admin)) });
       expect(newAssigneeRead.statusCode).toBe(200);
@@ -241,6 +255,17 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(first.headers.etag).toBe('"v2"');
     const factsAfterWrite = await taskFacts(database, taskId);
     expect(factsAfterWrite).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+    expect(await taskVersion(database, taskId)).toBe(2);
+    const idempotencyAfterWrite = await reassignmentIdempotencyEvidence(database, scopedId, key);
+    expect(idempotencyAfterWrite).toHaveLength(1);
+    expect(idempotencyAfterWrite[0]).toMatchObject({ state: 'SUCCEEDED', httpStatus: 200, resourceType: 'TASK', resourceId: taskId, resourceVersion: 2, resourceHref: `/api/v2/tasks/${taskId}` });
+    const visibleCommandStatus = await client.inject({
+      method: 'GET',
+      url: '/api/v2/commands/status',
+      headers: { ...sessionHeaders(requireSession(scoped)), 'idempotency-key': key, 'x-command-operation': 'reassignTaskV2' },
+    });
+    expect(visibleCommandStatus.statusCode).toBe(200);
+    expect(visibleCommandStatus.json<JsonRecord>()).toMatchObject({ state: 'SUCCEEDED', operationId: 'reassignTaskV2', httpStatus: 200 });
 
     const replay = await client.inject(request);
     expect(replay.statusCode).toBe(200);
@@ -248,6 +273,40 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(replay.headers.etag).toBe('"v2"');
     expect(replay.json<JsonRecord>()).toEqual(first.json<JsonRecord>());
     expect(await taskFacts(database, taskId)).toEqual(factsAfterWrite);
+    expect(await taskVersion(database, taskId)).toBe(2);
+    expect(await reassignmentIdempotencyEvidence(database, scopedId, key)).toEqual(idempotencyAfterWrite);
+  });
+
+  it.skipIf(databaseUrl === undefined)('returns local Tasks CSRF and precondition statuses for missing safety headers', async () => {
+    const client = requireState(http, admin, pool);
+    const session = requireSession(admin);
+    const database = requirePool(pool);
+    const created = await createTask(client, session, groupA, 'missing safety header checks');
+    expect(created.statusCode).toBe(201);
+    const taskId = stringField(created.json<JsonRecord>(), 'id');
+    const payload = { assigneeUserId: scopedId, reason: 'safety header check' };
+    const before = await taskFacts(database, taskId);
+    const withoutCsrf = await client.inject({
+      method: 'POST', url: `/api/v2/tasks/${taskId}/reassign`,
+      headers: { cookie: session.cookie, 'idempotency-key': `missing-csrf-${randomUUID()}`, 'if-match': '"v1"' }, payload,
+    });
+    const withoutIdempotency = await client.inject({
+      method: 'POST', url: `/api/v2/tasks/${taskId}/reassign`,
+      headers: { cookie: session.cookie, 'x-csrf-token': session.csrf, 'if-match': '"v1"' }, payload,
+    });
+    const withoutIfMatch = await client.inject({
+      method: 'POST', url: `/api/v2/tasks/${taskId}/reassign`,
+      headers: { cookie: session.cookie, 'x-csrf-token': session.csrf, 'idempotency-key': `missing-if-match-${randomUUID()}` }, payload,
+    });
+
+    expect(withoutCsrf.statusCode).toBe(403);
+    expect(withoutCsrf.json<JsonRecord>()).toMatchObject({ code: 'CSRF_FAILED', status: 403 });
+    expect(withoutIdempotency.statusCode).toBe(428);
+    expect(withoutIdempotency.json<JsonRecord>()).toMatchObject({ code: 'PRECONDITION_REQUIRED', status: 428 });
+    expect(withoutIfMatch.statusCode).toBe(428);
+    expect(withoutIfMatch.json<JsonRecord>()).toMatchObject({ code: 'PRECONDITION_REQUIRED', status: 428 });
+    expect(await taskFacts(database, taskId)).toEqual(before);
+    expect(await taskVersion(database, taskId)).toBe(1);
   });
 
   it.skipIf(databaseUrl === undefined)('rejects invalid reassignment targets and guards without changing task facts', async () => {
@@ -784,6 +843,16 @@ function stringField(value: JsonRecord, key: string): string { const field = val
 function principalForAdmin(): AuthorizationPrincipal { return { userId: adminId, organizationId, status: 'ACTIVE', permissions: new Set(['task.read', 'organization.tree.read']), scopes: new Map([['TASK', { resourceType: 'TASK', scopeType: 'ALL_ORG', groupIds: [] }]]), authzVersion: 1, sessionEpoch: 1 }; }
 async function insertSystemTask(pool: pg.Pool, ownerGroupId: string, actorId: string): Promise<string> { const id = randomUUID(); await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,rule_key,source_type,source_id,occurrence_key,title,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by) VALUES ($1,$2,$3,'SYSTEM','SYSTEM_EVENT','LB01_SYSTEM_RULE','ORDER',$4,'LB01_SYSTEM_OCCURRENCE',$5,'Asia/Shanghai','MEDIUM','TODO',0,'SOURCE_EVENT',1,$6,$6)`, [id, organizationId, ownerGroupId, randomUUID(), 'system event task', actorId]); return id; }
 async function taskFacts(pool: pg.Pool, taskId: string): Promise<{ task: number; activity: number; audit: number; outbox: number }> { const result = await pool.query<{ task: number; activity: number; audit: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM operations.task WHERE organization_id=$1 AND id=$2) task,(SELECT count(*)::int FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2) activity,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2) audit,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) outbox`, [organizationId, taskId]); return result.rows[0] as { task: number; activity: number; audit: number; outbox: number }; }
+async function taskVersion(pool: pg.Pool, taskId: string): Promise<number | undefined> { const result = await pool.query<{ version: string | number }>('SELECT version FROM operations.task WHERE organization_id=$1 AND id=$2', [organizationId, taskId]); const version = result.rows[0]?.version; return version === undefined ? undefined : Number(version); }
+async function reassignmentIdempotencyEvidence(pool: pg.Pool, actorId: string, key: string): Promise<Array<{ state: string; httpStatus: number | null; resourceType: string | null; resourceId: string | null; resourceVersion: number | null; resourceHref: string | null }>> {
+  const result = await pool.query<{ state: string; httpStatus: number | null; resourceType: string | null; resourceId: string | null; resourceVersion: number | null; resourceHref: string | null }>(
+    `SELECT state,http_status AS "httpStatus",resource_type AS "resourceType",resource_id AS "resourceId",resource_version AS "resourceVersion",resource_href AS "resourceHref"
+       FROM integration.idempotency_record
+      WHERE organization_id=$1 AND actor_user_id=$2 AND operation_id='reassignTaskV2' AND key_hash=$3`,
+    [organizationId, actorId, createHash('sha256').update(key).digest()],
+  );
+  return result.rows;
+}
 async function insertInProgressIdempotency(pool: pg.Pool, actorId: string, orgId: string, operationId: string, key: string, body: JsonRecord, expired: boolean): Promise<void> { const requestHash = canonicalRequestHash({ method: 'POST', path: '/api/v2/tasks', body }); const lease = expired ? "clock_timestamp() - interval '1 second'" : "clock_timestamp() + interval '1 hour'"; await pool.query(`INSERT INTO integration.idempotency_record (id,organization_id,actor_user_id,operation_id,key_hash,request_hash,state,owner_token,lease_expires_at,expires_at) VALUES ($1,$2,$3,$4,$5,$6,'IN_PROGRESS',$7,${lease},clock_timestamp()+interval '1 day')`, [randomUUID(), orgId, actorId, operationId, createHash('sha256').update(key).digest(), createHash('sha256').update(requestHash).digest(), randomBytes(32)]); }
 async function seedPagingTasks(pool: pg.Pool, actorId: string): Promise<string[]> {
   const rows = [['00000000-0000-4000-8000-001000000001', '2026-03-08T05:30:00.000Z', 'LOW', 'tie one'], ['00000000-0000-4000-8000-001000000002', '2026-03-08T04:30:00.000Z', 'MEDIUM', 'tie two'], ['00000000-0000-4000-8000-001000000003', '2026-11-01T04:30:00.000Z', 'HIGH', 'ordered three'], ['00000000-0000-4000-8000-001000000004', '2026-11-01T03:30:00.000Z', 'URGENT', 'ordered four'], ['00000000-0000-4000-8000-001000000005', null, 'LOW', 'null tail one'], ['00000000-0000-4000-8000-001000000006', null, 'LOW', 'null tail two'], ['00000000-0000-4000-8000-001000000007', '2026-01-01T00:00:00.000Z', 'MEDIUM', 'same timestamp one'], ['00000000-0000-4000-8000-001000000008', '2026-01-01T00:00:00.000Z', 'MEDIUM', 'same timestamp two']] as const;

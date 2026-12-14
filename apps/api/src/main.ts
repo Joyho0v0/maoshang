@@ -26,6 +26,7 @@ import type { BusinessContractProfile } from './modules/v2/local-business-contra
 export async function createApp(options: { config?: RuntimeConfig; env?: Record<string, string | undefined>; authenticationProvider?: AuthenticationProvider; localBusinessContract?: BusinessContractProfile } = {}): Promise<NestFastifyApplication> {
   const config = options.config ?? loadRuntimeConfig(options.env);
   if (options.localBusinessContract === 'JOYHO40_LOCAL' && config.nodeEnv !== 'development' && config.nodeEnv !== 'test') throw new Error(config.nodeEnv === 'production' ? 'JOYHO40_LOCAL business contract is not allowed in production.' : 'JOYHO40_LOCAL business contract is allowed only in development and test.');
+  if (options.localBusinessContract === 'JOYHO40_LOCAL' && (config.v2CursorSecret === undefined || config.v2CursorSecret.length < 32)) throw new Error('V2_CURSOR_SECRET must be at least 32 characters when the local Identity user list is enabled.');
   const contractDocument = parse(await readFile(join(process.cwd(), 'packages/contracts/openapi/openapi.yaml'), 'utf8')) as Record<string, unknown>;
   const v2ContractDocument = parse(await readFile(join(process.cwd(), options.localBusinessContract === 'JOYHO40_LOCAL' ? 'packages/contracts/openapi/v2/review/2.2.4-review/openapi.yaml' : 'packages/contracts/openapi/v2/openapi.yaml'), 'utf8')) as Record<string, unknown>;
   const contractValidator = createContractValidator(contractDocument);

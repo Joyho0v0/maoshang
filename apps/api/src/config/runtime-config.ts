@@ -37,7 +37,6 @@ export function loadRuntimeConfig(env: Record<string, string | undefined> = proc
   const sessionSecret = env.SESSION_SECRET;
   if (sessionSecret === undefined || sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters.');
   const v2CursorSecret = optionalPublic(env, 'V2_CURSOR_SECRET');
-  if (v2CursorSecret !== undefined && v2CursorSecret.length < 32) throw new Error('V2_CURSOR_SECRET must be at least 32 characters.');
   const inventoryLifecycleAlertSink = env.INVENTORY_LIFECYCLE_ALERT_SINK;
   if (inventoryLifecycleAlertSink !== undefined && inventoryLifecycleAlertSink !== 'CONTROLLED' && inventoryLifecycleAlertSink !== 'EMAIL') throw new Error('INVENTORY_LIFECYCLE_ALERT_SINK must be CONTROLLED or EMAIL when configured.');
   if (inventoryLifecycleAlertSink === 'CONTROLLED' && (nodeEnv === 'staging' || nodeEnv === 'production')) throw new Error('CONTROLLED inventory lifecycle alert sink is disabled outside development and test.');

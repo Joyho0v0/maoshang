@@ -47,4 +47,17 @@ describe('API module provider wiring', () => {
       await app.close();
     }
   });
+
+  it('limits the cursor signing-key requirement to the local Identity list profile', async () => {
+    const shortKeyConfig = { nodeEnv: 'test', databaseUrl: 'postgres://127.0.0.1:59999/unused', sessionSecret: 's'.repeat(32), v2CursorSecret: 'short' } as const;
+    await expect(createApp({ config: shortKeyConfig, localBusinessContract: 'JOYHO40_LOCAL' })).rejects.toThrow(/V2_CURSOR_SECRET/);
+
+    const formalApp = await createApp({ config: shortKeyConfig });
+    try {
+      await formalApp.init();
+      expect(formalApp).toBeDefined();
+    } finally {
+      await formalApp.close();
+    }
+  });
 });
