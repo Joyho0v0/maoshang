@@ -243,7 +243,67 @@ describe('TaskDetailRoute updateTaskV2', () => {
     expect(patchRequests[1]).toEqual({ etag: '"v2"', body: { title: 'My title' } });
   });
 
-  it('does not rewrite the original dueAt precision when only the title changes', async () => {
+  it('drops a reverted description before rebuilding a conflict retry', async () => {
+    let detailReads = 0;
+    const patchRequests: Array<{ etag?: string; body?: unknown }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: editableTask(), headers: { ETag: '"v1"' } };
+        if (detailReads === 2) {
+          return {
+            status: 200,
+            data: editableTask({ description: 'Concurrent description', version: 2 }),
+            headers: { ETag: '"v2"' },
+          };
+        }
+        return {
+          status: 200,
+          data: editableTask({ title: 'My title', description: 'Concurrent description', version: 3 }),
+          headers: { ETag: '"v3"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        const etag = request.headers?.['If-Match'];
+        patchRequests.push({
+          ...(etag === undefined ? {} : { etag }),
+          body: typeof request.body === 'string' ? JSON.parse(request.body) : request.body,
+        });
+        if (patchRequests.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+            code: 'PRECONDITION_FAILED', retryable: false,
+          } });
+        }
+        return {
+          status: 200,
+          data: editableTask({ title: 'My title', description: 'Concurrent description', version: 3 }),
+          headers: { ETag: '"v3"' },
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务说明"]').setValue('Temporary description');
+    await wrapper.get('[aria-label="任务说明"]').setValue('Original description');
+    await wrapper.get('[aria-label="任务标题"]').setValue('My title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests[0]?.body).toEqual({ title: 'My title' });
+    expect(wrapper.get('[aria-label="任务说明"]').element).toHaveProperty('value', 'Concurrent description');
+    expect(button(wrapper, '确认保存更改').exists()).toBe(true);
+
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests[1]).toEqual({ etag: '"v2"', body: { title: 'My title' } });
+  });
+
+  it('drops dueAt when changed away and back to its original displayed value', async () => {
     const patchRequests: unknown[] = [];
     const dueAt = '2026-12-20T00:00:45.123Z';
     const { wrapper } = await mountTaskRoute(async (request) => {
@@ -259,6 +319,15 @@ describe('TaskDetailRoute updateTaskV2', () => {
     });
 
     await button(wrapper, '编辑任务').trigger('click');
+    const dueAtInput = wrapper.get('[aria-label="截止时间"]');
+    const originalDisplayedDueAt = (dueAtInput.element as HTMLInputElement).value;
+    await dueAtInput.setValue('2026-12-21T00:00');
+    await dueAtInput.setValue(originalDisplayedDueAt);
+    const saveButton = button(wrapper, '保存更改');
+    expect(saveButton.attributes('disabled')).toBeDefined();
+    await saveButton.trigger('click');
+    expect(patchRequests).toHaveLength(0);
+
     await wrapper.get('[aria-label="任务标题"]').setValue('New title');
     await button(wrapper, '保存更改').trigger('click');
     await button(wrapper, '确认保存更改').trigger('click');

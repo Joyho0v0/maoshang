@@ -186,10 +186,11 @@ const pendingUpdate = shallowRef<TaskUpdatePendingResult | undefined>();
 const updateEditing = shallowRef(false);
 const updateTitle = shallowRef('');
 const updateDescription = shallowRef('');
-const updatePriority = shallowRef<TaskUpdateRequest['priority'] | ''>('');
+const updatePriority = shallowRef<NonNullable<TaskUpdateRequest['priority']> | ''>('');
 const updateDueAt = shallowRef('');
 const updateProgress = shallowRef('');
 const editedUpdateFields = shallowRef<ReadonlySet<keyof TaskUpdateRequest>>(new Set());
+const updateDraftBaseline = shallowRef<TaskUpdateDraft>();
 const updateProblem = shallowRef<ProblemDetails>();
 const updateNotice = shallowRef('');
 const needsUpdateConfirmation = shallowRef(false);
@@ -205,6 +206,14 @@ const refreshingUpdateDetail = shallowRef(false);
 const updateDetailUnreadable = shallowRef(false);
 const updateCommandDenied = shallowRef(false);
 const activityRefreshVersion = shallowRef(0);
+
+type TaskUpdateDraft = {
+  title: string;
+  description: string;
+  priority: NonNullable<TaskUpdateRequest['priority']> | '';
+  dueAt: string;
+  progress: string;
+};
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
   sessionSnapshot.value = snapshot;
@@ -865,6 +874,7 @@ function resetUpdateState(): void {
   updateDueAt.value = '';
   updateProgress.value = '';
   editedUpdateFields.value = new Set();
+  updateDraftBaseline.value = undefined;
   updateProblem.value = undefined;
   updateNotice.value = '';
   needsUpdateConfirmation.value = false;
@@ -1196,11 +1206,13 @@ function updateReassignReason(value: string): void {
 function editTask(): void {
   const currentTask = task.value;
   if (!updateActionAvailable.value || currentTask === null) return;
-  updateTitle.value = currentTask.title;
-  updateDescription.value = currentTask.description ?? '';
-  updatePriority.value = currentTask.priority;
-  updateDueAt.value = formatLocalDateTime(currentTask.dueAt);
-  updateProgress.value = String(currentTask.progress);
+  const baseline = taskUpdateDraftFromTask(currentTask);
+  updateDraftBaseline.value = baseline;
+  updateTitle.value = baseline.title;
+  updateDescription.value = baseline.description;
+  updatePriority.value = baseline.priority;
+  updateDueAt.value = baseline.dueAt;
+  updateProgress.value = baseline.progress;
   editedUpdateFields.value = new Set();
   updateProblem.value = undefined;
   updateNotice.value = '';
@@ -1216,38 +1228,42 @@ function cancelTaskUpdate(): void {
   needsUpdateConfirmation.value = false;
   updateConfirmationContext.value = undefined;
   editedUpdateFields.value = new Set();
+  updateDraftBaseline.value = undefined;
   updateProblem.value = undefined;
   updateNotice.value = '';
 }
 
 function setUpdateTitle(value: string): void {
   updateTitle.value = value;
-  markUpdateFieldEdited('title');
+  markUpdateFieldEdited('title', value);
 }
 
 function setUpdateDescription(value: string): void {
   updateDescription.value = value;
-  markUpdateFieldEdited('description');
+  markUpdateFieldEdited('description', value);
 }
 
 function setUpdatePriority(value: string): void {
-  updatePriority.value = value as TaskUpdateRequest['priority'] | '';
-  markUpdateFieldEdited('priority');
+  updatePriority.value = value as NonNullable<TaskUpdateRequest['priority']> | '';
+  markUpdateFieldEdited('priority', updatePriority.value);
 }
 
 function setUpdateDueAt(value: string): void {
   updateDueAt.value = value;
-  markUpdateFieldEdited('dueAt');
+  markUpdateFieldEdited('dueAt', value);
 }
 
 function setUpdateProgress(value: string): void {
   updateProgress.value = value;
-  markUpdateFieldEdited('progress');
+  markUpdateFieldEdited('progress', value);
 }
 
-function markUpdateFieldEdited(field: keyof TaskUpdateRequest): void {
+function markUpdateFieldEdited(field: keyof TaskUpdateRequest, value: string): void {
+  const baseline = updateDraftBaseline.value;
+  if (baseline === undefined) return;
   const edited = new Set(editedUpdateFields.value);
-  edited.add(field);
+  if (isUpdateDraftFieldChanged(field, value, baseline)) edited.add(field);
+  else edited.delete(field);
   editedUpdateFields.value = edited;
   invalidateUpdateConfirmation();
 }
@@ -1324,19 +1340,58 @@ function sameOptionalInstant(left: string | null, right: string | null | undefin
 function rebaseTaskUpdateDraft(currentTask: TaskV2): void {
   if (currentTask.id !== taskId.value) return;
   const editable = new Set(updateFieldsFor(currentTask));
-  const edited = new Set(editedUpdateFields.value);
+  const previouslyEdited = editedUpdateFields.value;
+  const latestBaseline = taskUpdateDraftFromTask(currentTask);
+  const draft: TaskUpdateDraft = {
+    title: previouslyEdited.has('title') && editable.has('title') ? updateTitle.value : latestBaseline.title,
+    description: previouslyEdited.has('description') && editable.has('description')
+      ? updateDescription.value
+      : latestBaseline.description,
+    priority: previouslyEdited.has('priority') && editable.has('priority')
+      ? updatePriority.value
+      : latestBaseline.priority,
+    dueAt: previouslyEdited.has('dueAt') && editable.has('dueAt') ? updateDueAt.value : latestBaseline.dueAt,
+    progress: previouslyEdited.has('progress') && editable.has('progress')
+      ? updateProgress.value
+      : latestBaseline.progress,
+  };
+
+  updateDraftBaseline.value = latestBaseline;
+  updateTitle.value = draft.title;
+  updateDescription.value = draft.description;
+  updatePriority.value = draft.priority;
+  updateDueAt.value = draft.dueAt;
+  updateProgress.value = draft.progress;
+
+  const edited = new Set<keyof TaskUpdateRequest>();
   for (const field of ['title', 'description', 'priority', 'dueAt', 'progress'] as const) {
-    if (edited.has(field) && editable.has(field)) continue;
-    edited.delete(field);
-    switch (field) {
-      case 'title': updateTitle.value = currentTask.title; break;
-      case 'description': updateDescription.value = currentTask.description ?? ''; break;
-      case 'priority': updatePriority.value = currentTask.priority; break;
-      case 'dueAt': updateDueAt.value = formatLocalDateTime(currentTask.dueAt); break;
-      case 'progress': updateProgress.value = String(currentTask.progress); break;
-    }
+    if (editable.has(field) && isUpdateDraftFieldChanged(field, draft[field], latestBaseline)) edited.add(field);
   }
   editedUpdateFields.value = edited;
+}
+
+function taskUpdateDraftFromTask(currentTask: TaskV2): TaskUpdateDraft {
+  return {
+    title: currentTask.title,
+    description: currentTask.description ?? '',
+    priority: currentTask.priority,
+    dueAt: formatLocalDateTime(currentTask.dueAt),
+    progress: String(currentTask.progress),
+  };
+}
+
+function isUpdateDraftFieldChanged(
+  field: keyof TaskUpdateRequest,
+  value: string,
+  baseline: TaskUpdateDraft,
+): boolean {
+  switch (field) {
+    case 'title': return value.trim() !== baseline.title.trim();
+    case 'description': return value.trim() !== baseline.description.trim();
+    case 'priority': return value !== baseline.priority;
+    case 'dueAt': return value !== baseline.dueAt;
+    case 'progress': return value !== baseline.progress;
+  }
 }
 
 async function updateTask(): Promise<void> {
@@ -2205,6 +2260,7 @@ async function applyTaskUpdateResult(
   if (result.kind === 'pending') {
     pendingUpdate.value = result;
     updateEditing.value = false;
+    updateDraftBaseline.value = undefined;
     needsUpdateConfirmation.value = false;
     updateConfirmationContext.value = undefined;
     updateNotice.value = result.state === 'RESULT_UNKNOWN'
@@ -2223,6 +2279,7 @@ async function applyTaskUpdateResult(
   updateDueAt.value = '';
   updateProgress.value = '';
   editedUpdateFields.value = new Set();
+  updateDraftBaseline.value = undefined;
   updateReceiptConfirmed.value = true;
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const previousActivityKey = [
