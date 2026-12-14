@@ -1186,6 +1186,7 @@ function handleCancelDetailReadFailure(
   fallback: ScopedRead<TaskDetailData> | undefined,
 ): void {
   const status = toDomainApiError(error).problem.status;
+  if (cancelDetailUnreadable.value) return;
   if (status === 403 || status === 404) {
     cancelDetailUnreadable.value = true;
     activityRefreshVersion.value += 1;
