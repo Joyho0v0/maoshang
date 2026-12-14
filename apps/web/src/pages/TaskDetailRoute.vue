@@ -143,6 +143,7 @@ const reassignReceiptNeedsAuthoritativeDetail = shallowRef(false);
 const refreshingReassignDetail = shallowRef(false);
 const reassignDetailUnreadable = shallowRef(false);
 const reassignCommandDenied = shallowRef(false);
+const reassignResultUnknown = shallowRef(false);
 let freshReassignDetailFetchStarted = false;
 let freshReassignDetailDataUpdateCount = 0;
 const activityRefreshVersion = shallowRef(0);
@@ -171,6 +172,7 @@ pendingStart.value = findPendingStart(taskId.value);
 pendingComplete.value = findPendingComplete(taskId.value);
 pendingCancel.value = findPendingCancel(taskId.value);
 pendingReopen.value = findPendingReopen(taskId.value);
+resetReassignState();
 watch(taskId, () => {
   resetStartState();
   resetCompleteState();
@@ -279,7 +281,11 @@ watch(() => taskQuery.isFetching.value, (isFetching) => {
         allowFreshReassignDetail();
       } else if (wasUnreadable) {
         reassignProblem.value = undefined;
-        reassignNotice.value = '任务详情已重新读取，当前权限范围内的数据已恢复。';
+        reassignNotice.value = reassignResultUnknown.value
+          ? '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。'
+          : reassignCommandDenied.value
+            ? '改派操作被拒绝；改派操作不可用，已停用本会话中的改派入口。'
+            : '任务详情已重新读取，当前权限范围内的数据已恢复。';
         activityRefreshVersion.value += 1;
       }
     }
@@ -370,6 +376,7 @@ const reassignActionAvailable = computed(() => reassignApi !== undefined
   && isStrongTaskEtag(taskEtag.value)
   && pendingReassign.value === undefined
   && !awaitingFreshReassignDetail.value
+  && !reassignResultUnknown.value
   && !reassignReceiptNeedsAuthoritativeDetail.value
   && !reassignCommandDenied.value);
 const canReassignFromForm = computed(() => reassignActionAvailable.value
@@ -567,6 +574,11 @@ interface TaskDetailData {
   readonly etag?: string | undefined;
 }
 
+interface ReassignSessionRouteState {
+  readonly commandDenied: boolean;
+  readonly resultUnknown: boolean;
+}
+
 async function readForQueryKey<T>(
   family: 'tasks:detail' | 'tasks:activity',
   queryKey: readonly unknown[],
@@ -703,8 +715,50 @@ function resetReassignState(): void {
   refreshingReassignDetail.value = false;
   reassignDetailUnreadable.value = false;
   reassignCommandDenied.value = false;
+  reassignResultUnknown.value = false;
   freshReassignDetailFetchStarted = false;
   freshReassignDetailDataUpdateCount = 0;
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  pendingReassign.value = findPendingReassign(taskId.value);
+  if (context === undefined) return;
+  const saved = reassignSessionRouteState(taskId.value, context);
+  reassignCommandDenied.value = saved.commandDenied;
+  reassignResultUnknown.value = saved.resultUnknown || pendingReassign.value?.state === 'RESULT_UNKNOWN';
+  if (reassignResultUnknown.value) {
+    saveReassignSessionRouteState(taskId.value, context, { resultUnknown: true });
+    reassignNotice.value = '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
+  } else if (reassignCommandDenied.value) {
+    reassignNotice.value = '改派操作被拒绝；改派操作不可用，已停用本会话中的改派入口。';
+  }
+}
+
+function reassignSessionRouteStateKey(currentTaskId: string, context: TaskReadSessionContext): string {
+  return JSON.stringify([
+    'tasks:reassign-route-state',
+    currentTaskId,
+    context.scopeFingerprint,
+    context.authzVersion,
+  ]);
+}
+
+function reassignSessionRouteState(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+): ReassignSessionRouteState {
+  return sessionRuntime.queryCache.get<ReassignSessionRouteState>(
+    reassignSessionRouteStateKey(currentTaskId, context),
+    context.sessionEpoch,
+  ) ?? { commandDenied: false, resultUnknown: false };
+}
+
+function saveReassignSessionRouteState(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+  patch: Partial<ReassignSessionRouteState>,
+): void {
+  const key = reassignSessionRouteStateKey(currentTaskId, context);
+  const previous = reassignSessionRouteState(currentTaskId, context);
+  sessionRuntime.queryCache.set(key, { ...previous, ...patch }, context.sessionEpoch);
 }
 
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
@@ -1101,7 +1155,11 @@ async function recoverReassign(): Promise<void> {
     await applyReassignResult(result, expected, currentTaskId, generation);
   } catch (error) {
     if (!isCurrentReassign(expected, currentTaskId, generation)) return;
-    if (error instanceof PendingCommandFailedError) pendingReassign.value = undefined;
+    if (error instanceof PendingCommandFailedError) {
+      pendingReassign.value = undefined;
+      reassignResultUnknown.value = false;
+      saveReassignSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    }
     await handleReassignFailure(error, expected, currentTaskId, generation, 'recovery');
   } finally {
     if (isCurrentReassign(expected, currentTaskId, generation)) reassigning.value = false;
@@ -1672,13 +1730,20 @@ async function applyReassignResult(
   reassignProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingReassign.value = result;
-    reassignNotice.value = result.state === 'RESULT_UNKNOWN'
+    reassignResultUnknown.value = reassignResultUnknown.value || result.state === 'RESULT_UNKNOWN';
+    if (reassignResultUnknown.value) {
+      const context = sessionContext.value;
+      if (context !== undefined) saveReassignSessionRouteState(currentTaskId, context, { resultUnknown: true });
+    }
+    reassignNotice.value = reassignResultUnknown.value
       ? '改派结果尚未确认，请查询原命令状态。'
       : '改派命令已受理，正在等待服务端结果。';
     return;
   }
 
   pendingReassign.value = undefined;
+  reassignResultUnknown.value = false;
+  saveReassignSessionRouteState(currentTaskId, expected, { resultUnknown: false });
   reassignAssignee.value = '';
   reassignReason.value = '';
   needsReassignConfirmation.value = false;
@@ -1799,7 +1864,14 @@ async function handleReassignFailure(
     : toDomainApiError(error).problem;
   if (problem.status !== 409 && problem.status !== 412) {
     if (problem.status === 403 || problem.status === 404) {
-      if (source === 'submit' && problem.status === 403) reassignCommandDenied.value = true;
+      if (source === 'submit' && problem.status === 403) {
+        reassignCommandDenied.value = true;
+        saveReassignSessionRouteState(currentTaskId, expected, { commandDenied: true });
+      }
+      if (source === 'recovery' && problem.status === 404 && !(error instanceof PendingCommandFailedError)) {
+        reassignResultUnknown.value = true;
+        saveReassignSessionRouteState(currentTaskId, expected, { resultUnknown: true });
+      }
       await refreshReassignAfterAccessFailure(problem, expected, currentTaskId, generation, source);
       return;
     }
@@ -1910,8 +1982,16 @@ function allowFreshReassignDetail(): void {
   reassignReceiptNeedsAuthoritativeDetail.value = false;
   reassignProblem.value = undefined;
   if (wasWaiting) activityRefreshVersion.value += 1;
+  if (reassignResultUnknown.value) {
+    reassignNotice.value = '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
+    return;
+  }
   if (hadReceipt) {
     reassignNotice.value = `改派命令已确认，当前任务状态为 ${latestDetail.data.task.status}。`;
+    return;
+  }
+  if (reassignCommandDenied.value) {
+    reassignNotice.value = '改派操作被拒绝；改派操作不可用，已停用本会话中的改派入口。';
     return;
   }
   if (!reassignActionAvailable.value || !isStrongTaskEtag(latestDetail.data.etag)) {

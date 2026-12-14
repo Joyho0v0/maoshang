@@ -197,7 +197,10 @@ async function mountTaskRoute(
   runtime.observeIdentity(currentIdentity, user);
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/tasks/:taskId', component: TaskDetailRoute }],
+    routes: [
+      { path: '/tasks/:taskId', component: TaskDetailRoute },
+      { path: '/elsewhere', component: { template: '<div>Elsewhere</div>' } },
+    ],
   });
   await router.push(`/tasks/${taskId}`);
   await router.isReady();
@@ -2911,6 +2914,172 @@ describe('TaskDetailRoute task actions', () => {
     const statusRequest = requests.find((request) => request.operationId === 'getCommandStatusV2');
     expect(statusRequest?.idempotencyKey).toBe(post?.idempotencyKey);
     expect(statusRequest?.headers?.['X-Command-Operation']).toBe('reassignTaskV2');
+  });
+
+  it('keeps a direct reassignment 403 denial disabled after leaving and returning to the task in the same session', async () => {
+    const assigneeId = '00000000-0000-4000-8000-000000000956';
+    let detailReads = 0;
+    let reassignPosts = 0;
+    const { wrapper, router, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: { ...reassignableTask({ version: detailReads }), title: `同会话详情 v${detailReads}` },
+          headers: { ETag: `"v${detailReads}"` },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listOrganizationUsersV2') {
+        return {
+          status: 200,
+          data: { data: [{ id: assigneeId, organizationId: 'org-a', email: null, displayName: '改派目标', status: 'ACTIVE', roles: [], groups: [], dataScopes: ['OWN'], capabilities: [], updatedAt: '2026-12-14T00:00:00Z' }], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'reassignTaskV2') {
+        reassignPosts += 1;
+        throw new DomainApiError({ problem: {
+          type: 'urn:autoflow:problem:forbidden', title: 'Reassignment denied', status: 403,
+          code: 'FORBIDDEN', requestId: 'reassign-denial-survives-navigation', retryable: false,
+        } });
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.reassign', 'user.list'] });
+    const originalEpoch = runtime.snapshot.epoch;
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('改派目标'));
+    await wrapper.find('select[aria-label="改派负责人"]').setValue(assigneeId);
+    await wrapper.find('textarea[aria-label="改派原因"]').setValue('confirm denied action remains disabled');
+    await buttonWithText(wrapper, '改派任务').trigger('click');
+    await buttonWithText(wrapper, '确认改派任务').trigger('click');
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    expect(wrapper.text()).toContain('同会话详情 v2');
+    expect(wrapper.find('select[aria-label="改派负责人"]').exists()).toBe(false);
+
+    await router.push('/elsewhere');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Elsewhere');
+    await router.push(`/tasks/${taskId}`);
+    await vi.waitFor(() => expect(detailReads).toBe(3));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('同会话详情 v3'));
+
+    expect(runtime.snapshot.epoch).toBe(originalEpoch);
+    expect(wrapper.text()).toContain('改派操作被拒绝');
+    expect(wrapper.find('select[aria-label="改派负责人"]').exists()).toBe(false);
+    expect(wrapper.findAll('button').some((button) => button.text().trim() === '改派任务')).toBe(false);
+    expect(reassignPosts).toBe(1);
+  });
+
+  it('retains an OWN-hidden 202 recovery association and notice across same-session navigation and detail refreshes', async () => {
+    const assigneeId = '00000000-0000-4000-8000-000000000957';
+    const requests: Array<{ operationId?: string; idempotencyKey?: string; headers?: Record<string, string> }> = [];
+    let detailReads = 0;
+    let activityReads = 0;
+    let reassignPosts = 0;
+    let statusReads = 0;
+    const { wrapper, router, runtime } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: { ...reassignableTask(), title: '改派前私有详情' }, headers: { ETag: '"v1"' } };
+        if (detailReads === 2) throw new DomainApiError({ problem: {
+          type: 'urn:autoflow:problem:resource-not-found', title: 'Task not found', status: 404,
+          code: 'RESOURCE_NOT_FOUND', requestId: 'reassign-detail-hidden-after-status-404', retryable: false,
+        } });
+        return {
+          status: 200,
+          data: { ...reassignableTask({ version: detailReads + 2 }), title: `当前权限恢复详情 v${detailReads}` },
+          headers: { ETag: `"v${detailReads + 2}"` },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return {
+          status: 200,
+          data: { ...taskActivityFixture, data: taskActivityFixture.data.map((item) => ({ ...item, note: `当前权限活动 ${activityReads}` })) },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'listOrganizationUsersV2') {
+        return {
+          status: 200,
+          data: { data: [{ id: assigneeId, organizationId: 'org-a', email: null, displayName: 'OWN 转出目标', status: 'ACTIVE', roles: [], groups: [], dataScopes: ['OWN'], capabilities: [], updatedAt: '2026-12-14T00:00:00Z' }], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'reassignTaskV2') {
+        reassignPosts += 1;
+        return { status: 202, data: {}, headers: {} };
+      }
+      if (request.operationId === 'getCommandStatusV2') {
+        statusReads += 1;
+        throw new DomainApiError({ problem: {
+          type: 'urn:autoflow:problem:resource-not-found', title: 'Command result not found', status: 404,
+          code: 'RESOURCE_NOT_FOUND', requestId: `reassign-status-hidden-${statusReads}`, retryable: false,
+        } });
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.reassign', 'user.list'] });
+    const originalEpoch = runtime.snapshot.epoch;
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('OWN 转出目标'));
+    await wrapper.find('select[aria-label="改派负责人"]').setValue(assigneeId);
+    await wrapper.find('textarea[aria-label="改派原因"]').setValue('transfer out of OWN scope');
+    await buttonWithText(wrapper, '改派任务').trigger('click');
+    await buttonWithText(wrapper, '确认改派任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询改派结果'));
+    const post = requests.find((request) => request.operationId === 'reassignTaskV2');
+    expect(post?.idempotencyKey).toEqual(expect.any(String));
+    await buttonWithText(wrapper, '查询改派结果').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('无法确认改派结果'));
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    expect(wrapper.text()).not.toContain('改派前私有详情');
+    expect(wrapper.text()).not.toContain('当前权限活动 1');
+    expect(wrapper.text()).not.toContain('可见的前置任务');
+    expect(wrapper.find('select[aria-label="改派负责人"]').exists()).toBe(false);
+
+    const readContext = taskReadSessionContext(runtime.snapshot);
+    if (readContext === undefined) throw new Error('Expected an authenticated task read context.');
+    await runtime.queryClient.refetchQueries({
+      queryKey: taskReadQueryKey('tasks:detail', taskId, readContext),
+      exact: true,
+    });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('当前权限恢复详情 v3'));
+    expect(wrapper.text()).toContain('无法确认改派结果');
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(1));
+    await vi.waitFor(() => expect(wrapper.text()).toContain(`当前权限活动 ${activityReads}`));
+
+    await router.push('/elsewhere');
+    await flushPromises();
+    await router.push(`/tasks/${taskId}`);
+    await vi.waitFor(() => expect(detailReads).toBe(4));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('当前权限恢复详情 v4'));
+    expect(wrapper.text()).toContain('无法确认改派结果');
+    expect(wrapper.find('select[aria-label="改派负责人"]').exists()).toBe(false);
+    expect(buttonWithText(wrapper, '查询改派结果').exists()).toBe(true);
+
+    await buttonWithText(wrapper, '查询改派结果').trigger('click');
+    await vi.waitFor(() => expect(statusReads).toBe(2));
+    await vi.waitFor(() => expect(detailReads).toBe(5));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('当前权限恢复详情 v5'));
+    expect(wrapper.text()).toContain('无法确认改派结果');
+    expect(runtime.snapshot.epoch).toBe(originalEpoch);
+    expect(reassignPosts).toBe(1);
+    const statusRequests = requests.filter((request) => request.operationId === 'getCommandStatusV2');
+    expect(statusRequests).toHaveLength(2);
+    expect(statusRequests.every((request) => request.idempotencyKey === post?.idempotencyKey)).toBe(true);
+    expect(statusRequests.every((request) => request.headers?.['X-Command-Operation'] === 'reassignTaskV2')).toBe(true);
+    expect(requests.filter((request) => request.operationId === 'reassignTaskV2')).toHaveLength(1);
+
+    const nextIdentity = identity('org-b', ['task.read', 'task.reassign', 'user.list'], 2);
+    runtime.observeIdentity(nextIdentity, userFor(nextIdentity));
+    await vi.waitFor(() => expect(detailReads).toBe(6));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('当前权限恢复详情 v6'));
+    expect(runtime.snapshot.epoch).not.toBe(originalEpoch);
+    expect(wrapper.text()).not.toContain('无法确认改派结果');
+    expect(wrapper.findAll('button').some((button) => button.text().trim() === '查询改派结果')).toBe(false);
+    expect(reassignPosts).toBe(1);
   });
 
   it.each([403, 404])('keeps the command receipt while hiding old task data after reassignment read %s', async (status) => {
