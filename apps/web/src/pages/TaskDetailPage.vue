@@ -3,8 +3,10 @@ import type { components } from '../../../../packages/contracts/openapi/v2/revie
 
 import type { DomainPageState } from '../core/domain-api'
 import PageState, { type PageStateKind } from '../ui/PageState.vue'
+import ProblemSummary from '../ui/ProblemSummary.vue'
 import TaskActivityFeed from '../ui/TaskActivityFeed.vue'
 import TaskDependencyList from '../ui/TaskDependencyList.vue'
+import type { ProblemDetails } from '../core/types'
 
 type TaskV2 = components['schemas']['TaskV2']
 type TaskSummary = Pick<TaskV2, 'title' | 'status' | 'progress' | 'priority' | 'description' | 'dueAt' | 'taskType'>
@@ -17,9 +19,40 @@ withDefaults(defineProps<{
   dependencies: TaskDependency[]
   activities: ActivityItem[]
   activityState?: DomainPageState
+  showStartAction?: boolean
+  startEnabled?: boolean
+  confirmStart?: boolean
+  canRecoverStart?: boolean
+  starting?: boolean
+  startNoteRequired?: boolean
+  startNote?: string
+  startProblem?: ProblemDetails | undefined
+  startNotice?: string
 }>(), {
   activityState: 'ready',
+  showStartAction: false,
+  startEnabled: false,
+  confirmStart: false,
+  canRecoverStart: false,
+  starting: false,
+  startNoteRequired: false,
+  startNote: '',
+  startProblem: undefined,
+  startNotice: '',
 })
+
+const emit = defineEmits<{
+  start: []
+  recoverStart: []
+  updateStartNote: [value: string]
+}>()
+
+function updateStartNote(event: unknown): void {
+  if (typeof event !== 'object' || event === null || !('target' in event)) return
+  const target = event.target
+  if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
+  emit('updateStartNote', target.value)
+}
 
 const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
   loading: { heading: '正在加载任务', message: '正在读取任务详情。' },
@@ -115,6 +148,63 @@ function activityMessage(state: DomainPageState | undefined) {
             />
           </div>
         </div>
+      </section>
+
+      <section
+        v-if="showStartAction || canRecoverStart || starting || startNotice || startProblem"
+        class="task-start-action"
+        aria-label="开始任务"
+      >
+        <button
+          v-if="showStartAction"
+          type="button"
+          aria-label="start-task"
+          :disabled="starting || !startEnabled"
+          @click="emit('start')"
+        >
+          {{ starting ? '正在开始…' : confirmStart ? '确认开始任务' : '开始任务' }}
+        </button>
+        <button
+          v-else-if="canRecoverStart"
+          type="button"
+          aria-label="recover-task-start"
+          :disabled="starting"
+          @click="emit('recoverStart')"
+        >
+          {{ starting ? '正在查询结果…' : '查询开始结果' }}
+        </button>
+        <label
+          v-if="showStartAction && startNoteRequired"
+          class="task-start-action__note"
+        >
+          <span>开始说明</span>
+          <textarea
+            aria-label="开始说明"
+            :value="startNote"
+            :disabled="starting"
+            required
+            rows="2"
+            @input="updateStartNote"
+          />
+        </label>
+        <p
+          v-if="startNotice"
+          role="status"
+          aria-live="polite"
+        >
+          {{ startNotice }}
+        </p>
+        <p
+          v-else-if="starting"
+          role="status"
+          aria-live="polite"
+        >
+          {{ canRecoverStart ? '正在查询开始结果…' : '正在提交开始命令…' }}
+        </p>
+        <ProblemSummary
+          v-if="startProblem"
+          :problem="startProblem"
+        />
       </section>
 
       <TaskDependencyList :dependencies="dependencies" />

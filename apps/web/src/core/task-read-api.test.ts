@@ -38,6 +38,18 @@ describe('Task read API', () => {
     expect(requests.every((request) => !['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method))).toBe(true);
   });
 
+  it('retains the task detail ETag for conditional task commands', async () => {
+    const runtime: Pick<SessionRuntime, 'request'> = {
+      async request<T>(): Promise<HttpResponse<T>> {
+        return { status: 200, data: taskDetailFixture as T, headers: { ETag: '"v3"' } };
+      },
+    };
+    const response = await createTaskReadApi(runtime).getTaskWithMetadata?.(taskDetailFixture.id);
+
+    expect(response?.data).toEqual(taskDetailFixture);
+    expect(response?.headers.ETag).toBe('"v3"');
+  });
+
   it.each([
     [403, 'forbidden'],
     [404, 'empty'],

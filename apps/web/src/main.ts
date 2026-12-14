@@ -48,8 +48,12 @@ async function start(): Promise<void> {
     app.provide(documentRead.DOCUMENT_READ_API_KEY, documentRead.createDocumentReadApi(sessionRuntime));
   }
   if (stage9Mode === 'api') {
-    const taskCreate = await import('./core/task-create-api');
+    const [taskCreate, taskStart] = await Promise.all([
+      import('./core/task-create-api'),
+      import('./core/task-start-api'),
+    ]);
     app.provide(taskCreate.TASK_CREATE_API_KEY, taskCreate.createTaskCreateApi(sessionRuntime));
+    app.provide(taskStart.TASK_START_API_KEY, taskStart.createTaskStartApi(sessionRuntime));
   }
   if (stage9Mode === 'fixture') {
     const [fixtureAdapter, taskFixtures, workspaceFixtures, deliveryFixtures, adminFixtures] = await Promise.all([

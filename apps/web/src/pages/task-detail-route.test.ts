@@ -23,6 +23,7 @@ function createSessionRuntime(): SessionRuntime {
       },
     },
     subscribe: () => () => undefined,
+    pendingCommands: { list: () => [] },
   };
   return runtime as unknown as SessionRuntime;
 }

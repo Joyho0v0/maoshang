@@ -6,7 +6,7 @@ import { createStage9Request, type ReadInput } from './stage9-contract';
 import { stableStringify } from './security';
 import type { SessionRuntime } from './session-runtime';
 import { toDomainApiError } from './domain-api';
-import type { SessionIdentity, SessionSnapshot } from './types';
+import type { HttpResponse, SessionIdentity, SessionSnapshot } from './types';
 
 export type TaskV2 = components['schemas']['TaskV2'];
 export type TaskActivityPageV2 = components['schemas']['ActivityPageV2'];
@@ -16,6 +16,7 @@ export type TaskListQuery = NonNullable<ReadInput<'listTasksV2'>['query']>;
 export interface TaskReadApi {
   listTasks(query?: TaskListQuery): Promise<TaskPageV2>;
   getTask(taskId: string): Promise<TaskV2>;
+  getTaskWithMetadata?(taskId: string): Promise<HttpResponse<TaskV2>>;
   listTaskActivity(taskId: string): Promise<TaskActivityPageV2>;
 }
 
@@ -68,17 +69,18 @@ export function taskReadQueryKey(
 }
 
 export function createTaskReadApi(runtime: Pick<SessionRuntime, 'request'>): TaskReadApi {
+  const getTaskWithMetadata = (taskId: string): Promise<HttpResponse<TaskV2>> => runtime.request<TaskV2>(
+    createStage9Request('getTaskV2', { pathParams: { taskId } }),
+  );
   return {
     async listTasks(query = {}): Promise<TaskPageV2> {
       const response = await runtime.request<TaskPageV2>(createStage9Request('listTasksV2', { query }));
       return response.data;
     },
     async getTask(taskId): Promise<TaskV2> {
-      const response = await runtime.request<TaskV2>(createStage9Request('getTaskV2', {
-        pathParams: { taskId },
-      }));
-      return response.data;
+      return (await getTaskWithMetadata(taskId)).data;
     },
+    getTaskWithMetadata,
     async listTaskActivity(taskId): Promise<TaskActivityPageV2> {
       const response = await runtime.request<TaskActivityPageV2>(createStage9Request('listTaskActivityV2', {
         pathParams: { taskId },
