@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { focusManager, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import { DomainApiError } from '../core/domain-api';
@@ -429,6 +429,52 @@ describe('TaskDetailRoute task dependency commands', () => {
     expect(wrapper.text()).not.toContain('此前可见的前置任务');
     expect(wrapper.text()).not.toContain('确认从');
     expect(wrapper.find('[aria-label="移除原因"]').exists()).toBe(false);
+  });
+
+  it('clears a remove draft when a normal focus refresh redacts the dependency and revokes removal', async () => {
+    const writes: ApiRequest[] = [];
+    let detailReads = 0;
+    const visibleDependencyTask = taskWithDependencyCapabilities([
+      {
+        visibility: 'VISIBLE', taskId: '00000000-0000-4000-8000-000000000904',
+        title: '此前可见的前置任务', status: 'TODO', blocking: true,
+      },
+    ]);
+    const redactedDependencyTask = taskWithDependencyCapabilities([
+      { visibility: 'REDACTED', blocking: true },
+    ], []);
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: detailReads === 1 ? visibleDependencyTask : redactedDependencyTask,
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTasksV2') {
+        return { status: 200, data: { data: [], page: { nextCursor: null, hasNext: false } }, headers: {} };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'removeTaskDependencyV2') writes.push(request);
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    expect(wrapper.text()).toContain('此前可见的前置任务');
+    await button(wrapper, '移除前置任务').trigger('click');
+    await wrapper.get('[aria-label="移除原因"]').setValue('不再需要该前置任务');
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    await flushPromises();
+
+    expect(writes).toHaveLength(0);
+    expect(wrapper.text()).toContain('不可见的前置任务');
+    expect(wrapper.text()).toContain('阻塞中');
+    expect(wrapper.text()).not.toContain('此前可见的前置任务');
+    expect(wrapper.find('[aria-label="移除原因"]').exists()).toBe(false);
+    expect(wrapper.findAll('button').some((candidate) => candidate.text().includes('确认移除前置任务'))).toBe(false);
   });
 
   it('loads more current task candidates before showing the empty state', async () => {

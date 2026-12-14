@@ -375,7 +375,10 @@ const unsubscribeDependencyDetailSuccess = sessionRuntime.queryClient.getQueryCa
   if (event.query !== currentQuery) return;
   const latestDetail = currentSessionData(event.query.state.data as ScopedRead<TaskDetailData> | undefined);
   if (latestDetail === undefined || !isCurrentSession(latestDetail)) return;
-  if (!dependencyDetailUnreadable.value && !awaitingFreshDependencyDetail.value) return;
+  if (!dependencyDetailUnreadable.value && !awaitingFreshDependencyDetail.value) {
+    reconcileDependencyRemoveDraft(latestDetail.data.task);
+    return;
+  }
   allowFreshDependencyDetail(dependencyRefreshNeedsConfirmation.value);
 });
 
