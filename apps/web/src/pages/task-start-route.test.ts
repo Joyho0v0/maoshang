@@ -175,9 +175,13 @@ describe('TaskDetailRoute task actions', () => {
   it('requires explicit confirmation and a reason before cancelling with the current strong ETag', async () => {
     const cancellations: Array<{ etag?: string; idempotencyKey?: string; body?: unknown }> = [];
     let activityReads = 0;
+    let detailReads = 0;
     const { wrapper } = await mountTaskRoute(async (request) => {
       if (request.operationId === 'getTaskV2') {
-        return { status: 200, data: cancellableTask(), headers: { ETag: '"v2"' } };
+        detailReads += 1;
+        return detailReads === 1
+          ? { status: 200, data: cancellableTask(), headers: { ETag: '"v2"' } }
+          : { status: 200, data: cancellableTask({ version: 4, status: 'CANCELLED' }), headers: { ETag: '"v4"' } };
       }
       if (request.operationId === 'listTaskActivityV2') {
         activityReads += 1;
@@ -216,6 +220,212 @@ describe('TaskDetailRoute task actions', () => {
     expect(wrapper.findAll('button').some((button) => button.text().includes('取消任务'))).toBe(false);
   });
 
+  it('refetches authoritative detail and activity after a direct cancellation DTO', async () => {
+    let detailReads = 0;
+    let activityReads = 0;
+    const cancellations: Array<{ etag?: string; idempotencyKey?: string }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return detailReads === 1
+          ? { status: 200, data: cancellableTask(), headers: { ETag: '"v2"' } }
+          : {
+            status: 200,
+            data: { ...cancellableTask({ status: 'CANCELLED', version: 4 }), title: '取消后的权威详情' },
+            headers: { ETag: '"v4"' },
+          };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return {
+          status: 200,
+          data: {
+            ...taskActivityFixture,
+            data: taskActivityFixture.data.map((activity) => ({ ...activity, note: `活动读取 ${activityReads}` })),
+          },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'cancelTaskV2') {
+        cancellations.push(request);
+        return { status: 200, data: cancellableTask({ status: 'CANCELLED', version: 3 }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.cancel'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消任务'));
+    await wrapper.find('textarea[aria-label="取消原因"]').setValue('重复任务');
+    await buttonWithText(wrapper, '取消任务').trigger('click');
+    await buttonWithText(wrapper, '确认取消任务').trigger('click');
+
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    await vi.waitFor(() => expect(activityReads).toBe(2));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消后的权威详情'));
+    expect(wrapper.text()).toContain('CANCELLED');
+    expect(wrapper.text()).toContain('活动读取 2');
+    expect(cancellations).toHaveLength(1);
+  });
+
+  it.each([403, 404])('preserves the recovered cancellation receipt and hides stale data after detail %s', async (status) => {
+    let detailReads = 0;
+    const requests: Array<{ operationId?: string }> = [];
+    const priorActivity = {
+      ...taskActivityFixture,
+      data: taskActivityFixture.data.map((activity) => ({ ...activity, note: '不可继续显示的旧活动' })),
+    };
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads > 1) {
+          throw new DomainApiError({ problem: {
+            type: status === 403 ? 'urn:autoflow:problem:forbidden' : 'urn:autoflow:problem:resource-not-found',
+            title: status === 403 ? 'Task access denied' : 'Task not found',
+            status,
+            code: status === 403 ? 'FORBIDDEN' : 'RESOURCE_NOT_FOUND',
+            requestId: `cancel-read-${status}`,
+            retryable: false,
+          } });
+        }
+        return {
+          status: 200,
+          data: { ...cancellableTask(), title: '不得继续展示的旧任务标题' },
+          headers: { ETag: '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: priorActivity, headers: {} };
+      if (request.operationId === 'cancelTaskV2') return { status: 202, data: {}, headers: {} };
+      if (request.operationId === 'getCommandStatusV2') {
+        return {
+          status: 200,
+          data: {
+            commandId: 'cancel-read-command', operationId: 'cancelTaskV2', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z',
+            expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 200,
+            resource: { resourceType: 'TASK', resourceId: taskId, href: `/api/v2/tasks/${taskId}` },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.cancel'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消任务'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('不可继续显示的旧活动'));
+    await wrapper.find('textarea[aria-label="取消原因"]').setValue('重复任务');
+    await buttonWithText(wrapper, '取消任务').trigger('click');
+    await buttonWithText(wrapper, '确认取消任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询取消结果'));
+    await buttonWithText(wrapper, '查询取消结果').trigger('click');
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消命令已确认'));
+    expect(wrapper.text()).toContain('最新任务详情读取失败');
+    expect(wrapper.text()).toContain(status === 403 ? '当前身份无权访问' : '任务不可见');
+    expect(wrapper.text()).not.toContain('不得继续展示的旧任务标题');
+    expect(wrapper.text()).not.toContain('可见的前置任务');
+    expect(wrapper.text()).not.toContain('不可继续显示的旧活动');
+    expect(wrapper.findAll('button').some((button) => button.text() === '取消任务')).toBe(false);
+    expect(requests.filter((request) => request.operationId === 'cancelTaskV2')).toHaveLength(1);
+    expect(detailReads).toBe(2);
+  });
+
+  it.each([403, 404])('does not restore old detail when a manual cancellation reread returns %s', async (status) => {
+    let detailReads = 0;
+    const requests: Array<{ operationId?: string }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 2) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Task temporarily unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', requestId: 'cancel-read-retry-503', retryable: true,
+          } });
+        }
+        if (detailReads === 3) {
+          throw new DomainApiError({ problem: {
+            type: status === 403 ? 'urn:autoflow:problem:forbidden' : 'urn:autoflow:problem:resource-not-found',
+            title: status === 403 ? 'Task access denied' : 'Task not found',
+            status,
+            code: status === 403 ? 'FORBIDDEN' : 'RESOURCE_NOT_FOUND',
+            requestId: `cancel-retry-${status}`,
+            retryable: false,
+          } });
+        }
+        return detailReads === 1
+          ? { status: 200, data: { ...cancellableTask(), title: '旧任务标题' }, headers: { ETag: '"v2"' } }
+          : { status: 200, data: cancellableTask({ status: 'CANCELLED', version: 3 }), headers: { ETag: '"v3"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        return {
+          status: 200,
+          data: {
+            ...taskActivityFixture,
+            data: taskActivityFixture.data.map((activity) => ({ ...activity, note: '旧任务活动' })),
+          },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'cancelTaskV2') {
+        return { status: 200, data: cancellableTask({ status: 'CANCELLED', version: 3 }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.cancel'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消任务'));
+    await wrapper.find('textarea[aria-label="取消原因"]').setValue('重复任务');
+    await buttonWithText(wrapper, '取消任务').trigger('click');
+    await buttonWithText(wrapper, '确认取消任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新任务详情读取失败'));
+    expect(detailReads).toBe(2);
+    await buttonWithText(wrapper, '重试读取最新详情').trigger('click');
+
+    await vi.waitFor(() => expect(detailReads).toBe(3));
+    await vi.waitFor(() => expect(wrapper.text()).toContain(status === 403 ? '当前身份无权访问' : '任务不可见'));
+    expect(wrapper.text()).not.toContain('旧任务标题');
+    expect(wrapper.text()).not.toContain('旧任务活动');
+    expect(wrapper.text()).not.toContain('可见的前置任务');
+    expect(wrapper.findAll('button').some((button) => button.text() === '取消任务')).toBe(false);
+    expect(requests.filter((request) => request.operationId === 'cancelTaskV2')).toHaveLength(1);
+  });
+
+  it('invalidates a cancellation confirmation when the detail ETag changes', async () => {
+    let detailReads = 0;
+    const cancellations: Array<{ etag?: string; idempotencyKey?: string }> = [];
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: cancellableTask({ version: 2 }), headers: { ETag: '"v2"' } };
+        if (detailReads === 2) return { status: 200, data: cancellableTask({ version: 3 }), headers: { ETag: '"v3"' } };
+        return { status: 200, data: cancellableTask({ status: 'CANCELLED', version: 5 }), headers: { ETag: '"v5"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'cancelTaskV2') {
+        cancellations.push(request);
+        return { status: 200, data: cancellableTask({ status: 'CANCELLED', version: 4 }), headers: { ETag: '"v4"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.cancel'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消任务'));
+    await wrapper.find('textarea[aria-label="取消原因"]').setValue('重复任务');
+    await buttonWithText(wrapper, '取消任务').trigger('click');
+    expect(cancellations).toHaveLength(0);
+
+    const context = taskReadSessionContext(runtime.snapshot);
+    if (context === undefined) throw new Error('Expected an authenticated task read context.');
+    await runtime.queryClient.invalidateQueries({ queryKey: taskReadQueryKey('tasks:detail', taskId, context), exact: true });
+    await vi.waitFor(() => expect(buttonWithText(wrapper, '取消任务').exists()).toBe(true));
+    expect(cancellations).toHaveLength(0);
+
+    await buttonWithText(wrapper, '取消任务').trigger('click');
+    await buttonWithText(wrapper, '确认取消任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('CANCELLED'));
+    expect(cancellations).toHaveLength(1);
+    expect(cancellations[0]?.etag).toBe('"v3"');
+  });
+
   it.each([
     { label: 'missing functional permission', capabilities: ['task.read'], task: cancellableTask(), etag: '"v2"' },
     { label: 'missing resource capability', capabilities: ['task.read', 'task.cancel'], task: cancellableTask({ resourceCapability: false }), etag: '"v2"' },
@@ -246,8 +456,11 @@ describe('TaskDetailRoute task actions', () => {
         detailReads += 1;
         return {
           status: 200,
-          data: cancellableTask({ version: detailReads === 1 ? 2 : 3 }),
-          headers: { ETag: detailReads === 1 ? '"v2"' : '"v3"' },
+          data: cancellableTask({
+            version: detailReads === 1 ? 2 : detailReads === 2 ? 3 : 5,
+            status: detailReads > 2 ? 'CANCELLED' : 'IN_PROGRESS',
+          }),
+          headers: { ETag: detailReads === 1 ? '"v2"' : detailReads === 2 ? '"v3"' : '"v5"' },
         };
       }
       if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
@@ -294,6 +507,9 @@ describe('TaskDetailRoute task actions', () => {
             type: 'urn:autoflow:problem:dependency-unavailable', title: 'Task service unavailable', status: 503,
             code: 'DEPENDENCY_UNAVAILABLE', requestId: 'cancel-detail-503', retryable: true,
           } });
+        }
+        if (detailReads > 3) {
+          return { status: 200, data: cancellableTask({ version: 5, status: 'CANCELLED' }), headers: { ETag: '"v5"' } };
         }
         return {
           status: 200,
@@ -390,8 +606,14 @@ describe('TaskDetailRoute task actions', () => {
       ...taskActivityFixture,
       data: taskActivityFixture.data.map((activity) => ({ ...activity, note: '取消后活动' })),
     };
+    let detailReads = 0;
     const { wrapper } = await mountTaskRoute(async (request) => {
-      if (request.operationId === 'getTaskV2') return { status: 200, data: cancellableTask(), headers: { ETag: '"v2"' } };
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return detailReads === 1
+          ? { status: 200, data: cancellableTask(), headers: { ETag: '"v2"' } }
+          : { status: 200, data: cancellableTask({ version: 3, status: 'CANCELLED' }), headers: { ETag: '"v3"' } };
+      }
       if (request.operationId === 'listTaskActivityV2') {
         activityReads += 1;
         return activityReads === 1
@@ -425,9 +647,9 @@ describe('TaskDetailRoute task actions', () => {
     const { wrapper, runtime } = await mountTaskRoute(async (request) => {
       if (request.operationId === 'getTaskV2') {
         detailReads += 1;
-        return detailReads === 1
-          ? { status: 200, data: cancellableTask(), headers: { ETag: '"v2"' } }
-          : olderDetail.promise;
+        if (detailReads === 1) return { status: 200, data: cancellableTask(), headers: { ETag: '"v2"' } };
+        if (detailReads === 2) return olderDetail.promise;
+        return { status: 200, data: cancellableTask({ status: 'CANCELLED', version: 4 }), headers: { ETag: '"v4"' } };
       }
       if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
       if (request.operationId === 'cancelTaskV2') {
@@ -455,6 +677,70 @@ describe('TaskDetailRoute task actions', () => {
     expect(wrapper.findAll('button').some((button) => button.text().includes('取消任务'))).toBe(false);
     expect(runtime.queryClient.getQueryData(detailKey)).toMatchObject({
       data: { task: { status: 'CANCELLED', version: 4 }, etag: '"v4"' },
+    });
+  });
+
+  it('keeps the latest readable detail visible while cancelling an older in-flight detail read', async () => {
+    const olderDetail = deferred<HttpResponse<unknown>>();
+    const afterCancelDetail = deferred<HttpResponse<unknown>>();
+    let detailReads = 0;
+    let activityReads = 0;
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: { ...cancellableTask(), title: '初始详情 v1' }, headers: { ETag: '"v1"' } };
+        if (detailReads === 2) return { status: 200, data: { ...cancellableTask({ version: 3 }), title: '最新详情 v3' }, headers: { ETag: '"v3"' } };
+        if (detailReads === 3) return olderDetail.promise;
+        return afterCancelDetail.promise;
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'cancelTaskV2') {
+        return { status: 200, data: cancellableTask({ status: 'CANCELLED', version: 4 }), headers: { ETag: '"v4"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.cancel'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消任务'));
+    const context = taskReadSessionContext(runtime.snapshot);
+    if (context === undefined) throw new Error('Expected an authenticated task read context.');
+    const detailKey = taskReadQueryKey('tasks:detail', taskId, context);
+    await runtime.queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新详情 v3'));
+
+    const inFlightRead = runtime.queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
+    await vi.waitFor(() => expect(detailReads).toBe(3));
+    const activityReadsBeforeCancel = activityReads;
+    await wrapper.find('textarea[aria-label="取消原因"]').setValue('重复任务');
+    await buttonWithText(wrapper, '取消任务').trigger('click');
+    await buttonWithText(wrapper, '确认取消任务').trigger('click');
+
+    await vi.waitFor(() => expect(detailReads).toBe(4));
+    expect(wrapper.text()).toContain('取消命令已确认');
+    expect(wrapper.text()).toContain('CANCELLED');
+    expect(wrapper.text()).not.toContain('连接中断');
+    expect(runtime.queryClient.getQueryData(detailKey)).toMatchObject({
+      data: { task: { status: 'CANCELLED', version: 4 }, etag: '"v4"' },
+    });
+
+    afterCancelDetail.resolve({
+      status: 200,
+      data: { ...cancellableTask({ status: 'CANCELLED', version: 5 }), title: '取消后权威详情 v5' },
+      headers: { ETag: '"v5"' },
+    });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('取消后权威详情 v5'));
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(activityReadsBeforeCancel));
+    olderDetail.resolve({ status: 200, data: { ...cancellableTask({ version: 2 }), title: '迟到的旧详情 v2' }, headers: { ETag: '"v2"' } });
+    await inFlightRead;
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('取消后权威详情 v5');
+    expect(wrapper.text()).not.toContain('迟到的旧详情 v2');
+    expect(wrapper.text()).toContain('CANCELLED');
+    expect(runtime.queryClient.getQueryData(detailKey)).toMatchObject({
+      data: { task: { status: 'CANCELLED', version: 5 }, etag: '"v5"' },
     });
   });
 

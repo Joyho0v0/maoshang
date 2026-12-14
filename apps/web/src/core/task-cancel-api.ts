@@ -98,7 +98,7 @@ export function createTaskCancelApi(
       state: command.state === 'result-unknown' ? 'RESULT_UNKNOWN' : 'IN_PROGRESS',
       recover: async () => {
         const response = await runtime.recoverPendingCommand(command.id, {
-          shouldHydrateResult: () => canReadTask(runtime.snapshot),
+          shouldHydrateResult: () => false,
         });
         if (response.status === 202) return pendingFromCommand(command.id, taskId);
         return resultFromResponse(response, taskId, true);
@@ -119,11 +119,6 @@ function assertTaskCancelAllowed(snapshot: SessionRuntime['snapshot']): void {
     || snapshot.identity?.capabilities.includes('task.cancel') !== true) {
     throw new TaskCancelForbiddenError();
   }
-}
-
-function canReadTask(snapshot: SessionRuntime['snapshot']): boolean {
-  return snapshot.status === 'authenticated'
-    && snapshot.identity?.capabilities.includes('task.read') === true;
 }
 
 function resultFromResponse(
@@ -184,7 +179,7 @@ export function pendingTaskCancelFromRuntime(
     state: command.state === 'result-unknown' ? 'RESULT_UNKNOWN' : 'IN_PROGRESS',
     recover: async () => {
       const response = await runtime.recoverPendingCommand(command.id, {
-        shouldHydrateResult: () => canReadTask(runtime.snapshot),
+        shouldHydrateResult: () => false,
       });
       if (response.status === 202) {
         const next = runtime.pendingCommands.get(command.id);
