@@ -1,9 +1,9 @@
 import type { FastifyRequest } from 'fastify';
 import { operations, type OperationId, type OperationInputMap } from '../../../../../packages/contracts/openapi/v2/client.js';
-import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.3-review/client.js';
+import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.4-review/client.js';
 import type { RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { buildProblem, normalizeRequestId, ProblemError } from '../../common/http/problem.js';
-import { LOCAL_TASK_OPERATION_IDS, type BusinessContractProfile } from './local-business-contract.js';
+import { LOCAL_IDENTITY_OPERATION_IDS, LOCAL_TASK_OPERATION_IDS, type BusinessContractProfile } from './local-business-contract.js';
 
 type V2Parameter = { readonly name: string; readonly in: 'path' | 'query' | 'header'; readonly required?: boolean; readonly schema?: object };
 type V2ResponseContract = { readonly schema?: string; readonly headers?: Readonly<Record<string, { readonly required?: boolean; readonly schema?: object }>> };
@@ -14,7 +14,11 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
   const path = route.replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
   const formal = (Object.values(operations) as V2Operation[]).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
   if (formal !== undefined || profile !== 'JOYHO40_LOCAL') return formal;
-  return LOCAL_TASK_OPERATION_IDS.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
+  const localOperationsForProfile = [
+    ...LOCAL_TASK_OPERATION_IDS.map((id) => localOperations[id] as unknown as V2Operation),
+    ...LOCAL_IDENTITY_OPERATION_IDS.map((id) => localOperations[id] as unknown as V2Operation),
+  ];
+  return localOperationsForProfile.find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
 }
 
 export function isV2Request(request: FastifyRequest): boolean {

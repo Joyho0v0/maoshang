@@ -242,7 +242,7 @@ export class PostgresTasksStore implements TaskStore {
     await appendActivity(client, principal, taskId, 'TASK_REASSIGNED', input.reason, null, requestId);
     await appendAudit(client, principal, 'task.reassigned', taskId, requestId, { commandId, assigneeUserId: input.assigneeUserId });
     await appendOutbox(client, principal.organizationId, taskId, 'task.reassigned', { taskId, commandId, requestId });
-    return this.project(client, principal, taskId);
+    return this.projectReassignmentReceipt(client, principal, taskId);
   }
 
   async addDependency(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string): Promise<void> {
@@ -286,6 +286,15 @@ export class PostgresTasksStore implements TaskStore {
     const row = await this.load(executor, principal, taskId);
     if (row === undefined) throw new Error('Task disappeared after mutation.');
     return this.projectRow(executor, principal, row);
+  }
+
+  private async projectReassignmentReceipt(executor: PoolClient, principal: AuthorizationPrincipal, taskId: string): Promise<TaskApi> {
+    const result = await executor.query<TaskRow>(`${taskSelect()} WHERE t.organization_id=$1 AND t.id=$2`, [principal.organizationId, taskId]);
+    const row = result.rows[0];
+    if (row === undefined) throw new Error('Task disappeared after reassignment.');
+    const projected = await this.projectRow(executor, principal, row);
+    if (visible(principal, row)) return projected;
+    return { ...projected, capabilities: [], allowedTransitions: [] };
   }
 
   private async projectRow(executor: Pool | PoolClient, principal: AuthorizationPrincipal, row: TaskRow): Promise<TaskApi> {

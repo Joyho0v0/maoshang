@@ -14,6 +14,8 @@ export const LOCAL_TASK_OPERATION_IDS = [
   'reassignTaskV2',
 ] as const;
 
+export const LOCAL_IDENTITY_OPERATION_IDS = ['listOrganizationUsersV2'] as const;
+
 export type LocalTaskOperationId = (typeof LOCAL_TASK_OPERATION_IDS)[number];
 
 export interface LocalTaskOperation {

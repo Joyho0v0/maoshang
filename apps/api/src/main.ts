@@ -20,14 +20,14 @@ import { IDEMPOTENCY_REPOSITORY } from './modules/integration/idempotency/postgr
 import { FilesService } from './modules/files/application/files.service.js';
 import type { AuthenticationProvider } from './modules/identity/application/session.service.js';
 import { createV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/runtime-validator.js';
-import { createV2RuntimeValidator as createLocalV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.3-review/runtime-validator.js';
+import { createV2RuntimeValidator as createLocalV2RuntimeValidator } from '../../../packages/contracts/openapi/v2/review/2.2.4-review/runtime-validator.js';
 import type { BusinessContractProfile } from './modules/v2/local-business-contract.js';
 
 export async function createApp(options: { config?: RuntimeConfig; env?: Record<string, string | undefined>; authenticationProvider?: AuthenticationProvider; localBusinessContract?: BusinessContractProfile } = {}): Promise<NestFastifyApplication> {
   const config = options.config ?? loadRuntimeConfig(options.env);
   if (options.localBusinessContract === 'JOYHO40_LOCAL' && config.nodeEnv !== 'development' && config.nodeEnv !== 'test') throw new Error(config.nodeEnv === 'production' ? 'JOYHO40_LOCAL business contract is not allowed in production.' : 'JOYHO40_LOCAL business contract is allowed only in development and test.');
   const contractDocument = parse(await readFile(join(process.cwd(), 'packages/contracts/openapi/openapi.yaml'), 'utf8')) as Record<string, unknown>;
-  const v2ContractDocument = parse(await readFile(join(process.cwd(), options.localBusinessContract === 'JOYHO40_LOCAL' ? 'packages/contracts/openapi/v2/review/2.2.3-review/openapi.yaml' : 'packages/contracts/openapi/v2/openapi.yaml'), 'utf8')) as Record<string, unknown>;
+  const v2ContractDocument = parse(await readFile(join(process.cwd(), options.localBusinessContract === 'JOYHO40_LOCAL' ? 'packages/contracts/openapi/v2/review/2.2.4-review/openapi.yaml' : 'packages/contracts/openapi/v2/openapi.yaml'), 'utf8')) as Record<string, unknown>;
   const contractValidator = createContractValidator(contractDocument);
   const v2ContractValidator = options.localBusinessContract === 'JOYHO40_LOCAL' ? createLocalV2RuntimeValidator(v2ContractDocument) : createV2RuntimeValidator(v2ContractDocument);
   const app = await NestFactory.create<NestFastifyApplication>(AppModule.register(config, contractValidator, v2ContractValidator, options.authenticationProvider, options.localBusinessContract), new FastifyAdapter({ logger: false }));

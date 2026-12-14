@@ -23,6 +23,7 @@ const emptyScopeId = '00000000-0000-4000-8000-000000001713';
 const otherOrgUserId = '00000000-0000-4000-8000-000000001714';
 const futureUserId = '00000000-0000-4000-8000-000000001715';
 const expiredUserId = '00000000-0000-4000-8000-000000001716';
+const wrongGroupUserId = '00000000-0000-4000-8000-000000001717';
 
 type Session = { cookie: string; csrf: string };
 type JsonRecord = Record<string, unknown>;
@@ -47,7 +48,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     process.env.TASK_ORGANIZATION_TIMEZONES_JSON = JSON.stringify({ [organizationId]: 'Asia/Shanghai', [otherOrganizationId]: 'Asia/Shanghai' });
     process.env.TASK_FIXED_NOW = '2026-11-23T00:00:00.000Z';
     app = await createApp({
-      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 's'.repeat(32) },
+      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 's'.repeat(32), v2CursorSecret: 'lb01-integration-cursor-signing-key-2026' },
       authenticationProvider: new ControlledAuthenticationProvider([
         { username: 'lb01-admin@example.test', subject: 'lb01-admin-subject', passwordHash: hashControlledPassword('pw') },
         { username: 'lb01-scoped@example.test', subject: 'lb01-scoped-subject', passwordHash: hashControlledPassword('pw') },
@@ -111,6 +112,204 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     const reassigned = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/reassign`, headers: mutationHeaders(admin, 'task-reassign-operations', '"v6"'), payload: { assigneeUserId: null, reason: 'clear assignee' } });
     expect(reassigned.statusCode).toBe(409);
     expect(reassigned.json<JsonRecord>()).toMatchObject({ code: 'STATE_CONFLICT', status: 409, meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', currentState: 'CANCELLED' } });
+  });
+
+  it.skipIf(databaseUrl === undefined)('serves only the scoped organization user list with nullable email and keyset pagination', async () => {
+    const client = requireState(http, admin, pool);
+    const first = await client.inject({
+      method: 'GET',
+      url: `/api/v2/organizations/${organizationId}/users?page[size]=2`,
+      headers: sessionHeaders(requireSession(admin)),
+    });
+    expect(first.statusCode, JSON.stringify(first.json<JsonRecord>())).toBe(200);
+    expect(first.headers['cache-control']).toBe('no-store');
+    const firstBody = first.json<JsonRecord>();
+    const firstRows = firstBody.data as JsonRecord[];
+    expect(firstRows).toHaveLength(2);
+    expect(firstRows.every((row) => row.email === null)).toBe(true);
+    expect(firstBody.page).toMatchObject({ hasNext: true, nextCursor: expect.any(String) });
+
+    const cursor = stringField(firstBody.page as JsonRecord, 'nextCursor');
+    const second = await client.inject({
+      method: 'GET',
+      url: `/api/v2/organizations/${organizationId}/users?page[size]=2&page[after]=${encodeURIComponent(cursor)}`,
+      headers: sessionHeaders(requireSession(admin)),
+    });
+    expect(second.statusCode, JSON.stringify(second.json<JsonRecord>())).toBe(200);
+    const secondRows = second.json<JsonRecord>().data as JsonRecord[];
+    expect(secondRows).toHaveLength(2);
+    expect(secondRows.every((row) => row.email === null)).toBe(true);
+    expect(secondRows.some((row) => firstRows.some((firstRow) => firstRow.id === row.id))).toBe(false);
+
+    const database = requirePool(pool);
+    await database.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, scopedId]);
+    await database.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) SELECT s.id,$1,$3 FROM iam.user_data_scope s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.resource_type='USER' ON CONFLICT DO NOTHING`, [organizationId, scopedId, groupA]);
+    try {
+      const groupScoped = await client.inject({
+        method: 'GET',
+        url: `/api/v2/organizations/${organizationId}/users?page[size]=20`,
+        headers: sessionHeaders(requireSession(scoped)),
+      });
+      expect(groupScoped.statusCode, JSON.stringify(groupScoped.json<JsonRecord>())).toBe(200);
+      const groupScopedRows = groupScoped.json<JsonRecord>().data as JsonRecord[];
+      expect(groupScopedRows.length).toBeGreaterThan(0);
+      expect(groupScopedRows.every((row) => {
+        const groups = row.groups as JsonRecord[];
+        return groups.some((group) => group.id === groupA) && groups.every((group) => group.id === groupA);
+      })).toBe(true);
+
+      await database.query(`DELETE FROM iam.data_scope_group WHERE scope_id IN (SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER')`, [organizationId, scopedId]);
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, scopedId]);
+      const ownScoped = await client.inject({
+        method: 'GET',
+        url: `/api/v2/organizations/${organizationId}/users?page[size]=20`,
+        headers: sessionHeaders(requireSession(scoped)),
+      });
+      expect(ownScoped.statusCode, JSON.stringify(ownScoped.json<JsonRecord>())).toBe(200);
+      expect((ownScoped.json<JsonRecord>().data as JsonRecord[]).map((row) => row.id)).toEqual([scopedId]);
+
+      await database.query(`DELETE FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, adminId]);
+      try {
+        const noUserScope = await client.inject({ method: 'GET', url: `/api/v2/organizations/${organizationId}/users`, headers: sessionHeaders(requireSession(admin)) });
+        expect(noUserScope.statusCode).toBe(403);
+      } finally {
+        await database.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'USER','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001755', organizationId, adminId]);
+      }
+
+      const denied = await client.inject({ method: 'GET', url: `/api/v2/organizations/${organizationId}/users`, headers: sessionHeaders(requireSession(editor)) });
+      expect(denied.statusCode).toBe(403);
+      const hiddenOrganization = await client.inject({ method: 'GET', url: `/api/v2/organizations/${otherOrganizationId}/users`, headers: sessionHeaders(requireSession(admin)) });
+      expect(hiddenOrganization.statusCode).toBe(404);
+    } finally {
+      await database.query(`DELETE FROM iam.data_scope_group WHERE scope_id IN (SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER')`, [organizationId, scopedId]);
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, scopedId]);
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('returns the first OWN reassignment receipt and hides later reads and replay after scope loss', async () => {
+    const client = requireState(http, scoped, pool);
+    const database = requirePool(pool);
+    const { assigned: taskId } = await seedOwnTasks(database);
+    await database.query(`DELETE FROM iam.data_scope_group WHERE scope_id IN (SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK')`, [organizationId, scopedId]);
+    await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
+    const key = `own-reassign-${randomUUID()}`;
+    const request = {
+      method: 'POST' as const,
+      url: `/api/v2/tasks/${taskId}/reassign`,
+      headers: mutationHeaders(scoped, key, '"v1"'),
+      payload: { assigneeUserId: adminId, reason: 'transfer outside own scope' },
+    };
+    try {
+      const first = await client.inject(request);
+      expect(first.statusCode, JSON.stringify(first.json<JsonRecord>())).toBe(200);
+      expect(first.headers.etag).toBe('"v2"');
+      expect(first.json<JsonRecord>()).toMatchObject({ id: taskId, version: 2, capabilities: [], allowedTransitions: [] });
+      expect(await taskFacts(database, taskId)).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+
+      const hiddenRead = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}`, headers: sessionHeaders(requireSession(scoped)) });
+      expect(hiddenRead.statusCode).toBe(404);
+      const hiddenActivity = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/activity?page[size]=20`, headers: sessionHeaders(requireSession(scoped)) });
+      expect(hiddenActivity.statusCode).toBe(404);
+      const hiddenReplay = await client.inject(request);
+      expect(hiddenReplay.statusCode).toBe(404);
+      expect(await taskFacts(database, taskId)).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+
+      const newAssigneeRead = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}`, headers: sessionHeaders(requireSession(admin)) });
+      expect(newAssigneeRead.statusCode).toBe(200);
+      expect(newAssigneeRead.json<JsonRecord>()).toMatchObject({ id: taskId, version: 2, assignee: { visibility: 'VISIBLE', id: adminId } });
+    } finally {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
+      await database.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) SELECT s.id,$1,$3 FROM iam.user_data_scope s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.resource_type='TASK' ON CONFLICT DO NOTHING`, [organizationId, scopedId, groupA]);
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('replays a reassignment receipt while the actor remains in scope without repeating writes', async () => {
+    const client = requireState(http, scoped, pool);
+    const database = requirePool(pool);
+    const { assigned: taskId } = await seedOwnTasks(database);
+    const key = `visible-reassign-${randomUUID()}`;
+    const request = {
+      method: 'POST' as const,
+      url: `/api/v2/tasks/${taskId}/reassign`,
+      headers: mutationHeaders(scoped, key, '"v1"'),
+      payload: { assigneeUserId: adminId, reason: 'transfer within visible group' },
+    };
+    const first = await client.inject(request);
+    expect(first.statusCode, JSON.stringify(first.json<JsonRecord>())).toBe(200);
+    expect(first.headers.etag).toBe('"v2"');
+    const factsAfterWrite = await taskFacts(database, taskId);
+    expect(factsAfterWrite).toEqual({ task: 1, activity: 1, audit: 1, outbox: 1 });
+
+    const replay = await client.inject(request);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.headers.etag).toBe('"v2"');
+    expect(replay.json<JsonRecord>()).toEqual(first.json<JsonRecord>());
+    expect(await taskFacts(database, taskId)).toEqual(factsAfterWrite);
+  });
+
+  it.skipIf(databaseUrl === undefined)('rejects invalid reassignment targets and guards without changing task facts', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const invalidTargets = [
+      { label: 'missing user', userId: randomUUID() },
+      { label: 'another organization', userId: otherOrgUserId },
+      { label: 'wrong task group', userId: wrongGroupUserId },
+      { label: 'future membership', userId: futureUserId },
+      { label: 'expired membership', userId: expiredUserId },
+    ];
+    for (const [index, { label, userId }] of invalidTargets.entries()) {
+      const created = await createTask(client, requireSession(admin), groupA, `reject ${label}`);
+      expect(created.statusCode).toBe(201);
+      const taskId = stringField(created.json<JsonRecord>(), 'id');
+      const before = await taskFacts(database, taskId);
+      const rejected = await client.inject({
+        method: 'POST',
+        url: `/api/v2/tasks/${taskId}/reassign`,
+        headers: mutationHeaders(admin, `invalid-target-${index}-${randomUUID()}`, '"v1"'),
+        payload: { assigneeUserId: userId, reason: `reject ${label}` },
+      });
+      expect(rejected.statusCode, label).toBe(400);
+      expect(await taskFacts(database, taskId)).toEqual(before);
+    }
+
+    const permissionTask = await createTask(client, requireSession(admin), groupA, 'reject reassignment without permission');
+    const permissionTaskId = stringField(permissionTask.json<JsonRecord>(), 'id');
+    const beforePermission = await taskFacts(database, permissionTaskId);
+    const denied = await client.inject({
+      method: 'POST',
+      url: `/api/v2/tasks/${permissionTaskId}/reassign`,
+      headers: mutationHeaders(editor, `no-reassign-permission-${randomUUID()}`, '"v1"'),
+      payload: { assigneeUserId: adminId, reason: 'missing permission' },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(await taskFacts(database, permissionTaskId)).toEqual(beforePermission);
+
+    const staleTask = await createTask(client, requireSession(admin), groupA, 'reject stale reassignment');
+    const staleTaskId = stringField(staleTask.json<JsonRecord>(), 'id');
+    const beforeStale = await taskFacts(database, staleTaskId);
+    const stale = await client.inject({
+      method: 'POST',
+      url: `/api/v2/tasks/${staleTaskId}/reassign`,
+      headers: mutationHeaders(admin, `stale-reassign-${randomUUID()}`, '"v2"'),
+      payload: { assigneeUserId: adminId, reason: 'stale ETag' },
+    });
+    expect(stale.statusCode).toBe(412);
+    expect(await taskFacts(database, staleTaskId)).toEqual(beforeStale);
+
+    const terminalTask = await createTask(client, requireSession(admin), groupA, 'reject terminal reassignment');
+    const terminalTaskId = stringField(terminalTask.json<JsonRecord>(), 'id');
+    const cancelled = await transition(client, requireSession(admin), terminalTaskId, 'cancel', '"v1"', { reason: 'terminal target fixture' });
+    expect(cancelled.statusCode).toBe(200);
+    const beforeTerminal = await taskFacts(database, terminalTaskId);
+    const terminal = await client.inject({
+      method: 'POST',
+      url: `/api/v2/tasks/${terminalTaskId}/reassign`,
+      headers: mutationHeaders(admin, `terminal-reassign-${randomUUID()}`, '"v2"'),
+      payload: { assigneeUserId: adminId, reason: 'terminal task' },
+    });
+    expect(terminal.statusCode).toBe(409);
+    expect(await taskFacts(database, terminalTaskId)).toEqual(beforeTerminal);
   });
 
   it.skipIf(databaseUrl === undefined)('filters due buckets against the organization day in different PostgreSQL session time zones', async () => {
@@ -553,7 +752,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
 async function seedIdentity(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO org.organization (id, code, name) VALUES ($1, 'lb01-http', 'LB-01 HTTP'), ($2, 'lb01-other', 'LB-01 Other') ON CONFLICT (id) DO NOTHING`, [organizationId, otherOrganizationId]);
   await pool.query(`INSERT INTO org.business_group (id, organization_id, code, name) VALUES ($1,$3,'lb01-a','LB-01 A'),($2,$3,'lb01-b','LB-01 B'),($4,$5,'lb01-other','LB-01 Other') ON CONFLICT (id) DO NOTHING`, [groupA, groupB, organizationId, otherGroup, otherOrganizationId]);
-  const users = [[adminId, organizationId, 'lb01-admin-subject', 'lb01-admin@example.test', 'Admin'], [scopedId, organizationId, 'lb01-scoped-subject', 'lb01-scoped@example.test', 'Scoped'], [editorId, organizationId, 'lb01-editor-subject', 'lb01-editor@example.test', 'Editor'], [emptyScopeId, organizationId, 'lb01-empty-subject', 'lb01-empty@example.test', 'Empty'], [otherOrgUserId, otherOrganizationId, 'lb01-other-subject', 'lb01-other@example.test', 'Other'], [futureUserId, organizationId, 'lb01-future-subject', 'lb01-future@example.test', 'Future'], [expiredUserId, organizationId, 'lb01-expired-subject', 'lb01-expired@example.test', 'Expired']] as const;
+  const users = [[adminId, organizationId, 'lb01-admin-subject', 'lb01-admin@example.test', 'Admin'], [scopedId, organizationId, 'lb01-scoped-subject', 'lb01-scoped@example.test', 'Scoped'], [editorId, organizationId, 'lb01-editor-subject', 'lb01-editor@example.test', 'Editor'], [emptyScopeId, organizationId, 'lb01-empty-subject', 'lb01-empty@example.test', 'Empty'], [otherOrgUserId, otherOrganizationId, 'lb01-other-subject', 'lb01-other@example.test', 'Other'], [futureUserId, organizationId, 'lb01-future-subject', 'lb01-future@example.test', 'Future'], [expiredUserId, organizationId, 'lb01-expired-subject', 'lb01-expired@example.test', 'Expired'], [wrongGroupUserId, organizationId, 'lb01-wrong-group-subject', 'lb01-wrong-group@example.test', 'Wrong group']] as const;
   for (const [id, org, subject, username, label] of users) await pool.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5) ON CONFLICT (id) DO NOTHING`, [id, org, subject, username, label]);
   await pool.query(`INSERT INTO iam.role (id, organization_id, code, name, is_system) VALUES ($1,$2,'TASK_OPERATOR','Task operator',false),($3,$2,'TASK_EDITOR','Task editor',false),($4,$2,'TASK_EMPTY','Task empty scope',false),($5,$6,'TASK_OPERATOR_OTHER','Task operator other',false) ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001720', organizationId, '00000000-0000-4000-8000-000000001721', '00000000-0000-4000-8000-000000001722', '00000000-0000-4000-8000-000000001723', otherOrganizationId]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001720', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'organization.tree.read', 'user.list']]);
@@ -563,6 +762,7 @@ async function seedIdentity(pool: pg.Pool): Promise<void> {
   const bindings = [['00000000-0000-4000-8000-000000001730', adminId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001731', scopedId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001732', editorId, '00000000-0000-4000-8000-000000001721'], ['00000000-0000-4000-8000-000000001733', emptyScopeId, '00000000-0000-4000-8000-000000001722'], ['00000000-0000-4000-8000-000000001734', otherOrgUserId, '00000000-0000-4000-8000-000000001723']] as const;
   for (const [id, user, role] of bindings) await pool.query(`INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING`, [id, user === otherOrgUserId ? otherOrganizationId : organizationId, user, role]);
   await pool.query(`INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from,valid_to) VALUES ($1,$2,$3,$4,true,'ACTIVE',DEFAULT,DEFAULT),($5,$2,$6,$4,true,'ACTIVE',DEFAULT,DEFAULT),($7,$2,$8,$4,true,'ACTIVE',DEFAULT,DEFAULT),($9,$2,$10,$4,true,'ACTIVE',DEFAULT,DEFAULT),($11,$12,$13,$14,true,'ACTIVE',DEFAULT,DEFAULT),($15,$2,$16,$4,true,'ACTIVE',$17,NULL),($18,$2,$19,$4,true,'ACTIVE','2026-11-20T00:00:00Z','2026-11-22T00:00:00Z') ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001740', organizationId, adminId, groupA, '00000000-0000-4000-8000-000000001741', scopedId, '00000000-0000-4000-8000-000000001742', editorId, '00000000-0000-4000-8000-000000001743', emptyScopeId, '00000000-0000-4000-8000-000000001744', otherOrganizationId, otherOrgUserId, otherGroup, '00000000-0000-4000-8000-000000001745', futureUserId, '2026-11-24T00:00:00Z', '00000000-0000-4000-8000-000000001746', expiredUserId]);
+  await pool.query(`INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status) VALUES ($1,$2,$3,$4,true,'ACTIVE') ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001747', organizationId, wrongGroupUserId, groupB]);
   await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'TASK','ALL_ORG'),($4,$2,$5,'TASK','GROUP_SET'),($6,$2,$7,'TASK','ALL_ORG'),($8,$2,$9,'TASK','GROUP_SET'),($10,$11,$12,'TASK','ALL_ORG'),($13,$2,$3,'USER','ALL_ORG'),($14,$2,$5,'USER','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001750', organizationId, adminId, '00000000-0000-4000-8000-000000001751', scopedId, '00000000-0000-4000-8000-000000001752', editorId, '00000000-0000-4000-8000-000000001753', emptyScopeId, '00000000-0000-4000-8000-000000001754', otherOrganizationId, otherOrgUserId, '00000000-0000-4000-8000-000000001755', '00000000-0000-4000-8000-000000001756']);
   await pool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) SELECT s.id,$1,$2 FROM iam.user_data_scope s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.resource_type='TASK' ON CONFLICT DO NOTHING`, [organizationId, groupA, scopedId]);
 }

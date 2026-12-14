@@ -1,0 +1,40 @@
+{
+  "status": "LOCAL_REVIEW_DRAFT",
+  "candidateVersion": "2.2.4-review",
+  "baseVersion": "2.2.3-review",
+  "basePath": "/api/v2",
+  "operationIds": [
+    "getCurrentOrganizationTreeV2",
+    "listOrganizationUsersV2",
+    "getGrantableAccessCatalogV2"
+  ],
+  "scope": {
+    "operationId": "listOrganizationUsersV2",
+    "method": "GET",
+    "path": "/organizations/{organizationId}/users",
+    "response": "200 IdentityUserPageV2",
+    "changedSchema": "IdentityUserV2.email"
+  },
+  "emailCompatibility": {
+    "required": true,
+    "nullable": true,
+    "format": "email",
+    "maxLength": 320,
+    "absentTrustedSourceValue": null,
+    "emailShapedUsernameIsTrustedSource": false,
+    "sourceRequirementForNonNull": "confirmed authoritative Identity data keyed by organization and user"
+  },
+  "files": {
+    "client.ts": "e19ba6ce81aa3c14c7b2b0c315d9f3de592d2da7f383b27bd700aff861554e5f",
+    "consumer-fixtures.json": "607c09ec4eb7462b0f7413757e66d751cc5fd3cc06913e156c52f1d5dc875a06",
+    "openapi.yaml": "49c858592047d0978c772e7c7c4a773ea55e8ccff47c0b3e4accee8d8d2b45b6",
+    "runtime-validator.ts": "5de58d122c4a8bfdc9bb76f11c2be3407bd6f4c8c32a638cc80976c98c429443",
+    "types.ts": "f0e26fd514eb9c88f12b2a4a9008726ecbc810ceeb08fe027c29fadb14d07bc0"
+  },
+  "contentBinding": {
+    "algorithm": "sha256",
+    "bundleSha256": "6f91c7c7f8ab1d33c3a221b37b3ec656feb7f006d0fb1b2dad3656e7f067376e",
+    "manifestExcludedFromBundle": true,
+    "recordEncoding": "sorted UTF-8 records: filename, NUL, lowercase file SHA-256, LF"
+  }
+}
