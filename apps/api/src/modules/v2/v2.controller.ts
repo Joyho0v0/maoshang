@@ -25,6 +25,7 @@ import { toV2Problem } from '../../common/http/v2-problem-projection.js';
 type V2Request = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
 const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2', 'addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
+const TASK_SCOPED_WRITE_OPERATION_IDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
 type Stage = 'INITIAL_CONTACT' | 'QUOTING' | 'QUOTE_FOLLOW_UP' | 'DEPOSIT_PENDING' | 'DEPOSIT_CONFIRMED' | 'FULFILLMENT' | 'FOB_COMPLETED' | 'CLOSED';
 type Status = 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED';
 
@@ -110,12 +111,20 @@ export class V2Controller {
     const key = header(request, 'idempotency-key');
     const operationId = header(request, 'x-command-operation');
     if (key === undefined || operationId === undefined) throw this.problem(400, 'VALIDATION_FAILED', 'Idempotency-Key and X-Command-Operation are required', request);
-    const status = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key }));
+    let taskScopedWriteStatus: Awaited<ReturnType<PostgresIdempotencyRepository['statusByKeyV2ForAuthorization']>>;
+    let status: CommandStatus | undefined;
+    if (TASK_SCOPED_WRITE_OPERATION_IDS.has(operationId)) {
+      taskScopedWriteStatus = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2ForAuthorization(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key }));
+      status = taskScopedWriteStatus?.status;
+    } else {
+      status = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key }));
+      taskScopedWriteStatus = undefined;
+    }
     if (status === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
     if (this.localBusinessContract === 'JOYHO40_LOCAL' && TASK_COMMAND_OPERATION_IDS.has(operationId)) {
       if (this.tasks === undefined) throw this.problem(500, 'INTERNAL_ERROR', 'Local Tasks security provider is unavailable', request);
       try {
-        await this.tasks.authorizeCommandStatus(principal, operationId, status, this.pool);
+        await this.tasks.authorizeCommandStatus(principal, operationId, taskScopedWriteStatus === undefined ? status : { ...status, authorizationResource: taskScopedWriteStatus.authorizationResource }, this.pool);
       } catch (error) {
         if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw this.problem(404, 'RESOURCE_NOT_FOUND', 'Resource not found', request);
         throw error;

@@ -15,6 +15,7 @@ import type { ActivityPageApi, ReassignInput, TaskApi, TaskCompleteInput, TaskCr
 
 type TaskRequest = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
+const TASK_SCOPED_COMMAND_OPERATION_IDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
 
 @Controller('api/v2')
 export class TasksV2Controller {
@@ -137,8 +138,13 @@ export class TasksV2Controller {
     const key = header(request, 'idempotency-key');
     if (key === undefined) throw new ProblemError(buildProblem({ status: 428, code: 'PRECONDITION_REQUIRED', title: 'Idempotency-Key is required', requestId: requestId(request), retryable: false }));
     const ifMatch = header(request, 'if-match');
+    const params = request.params;
+    const taskId = typeof params === 'object' && params !== null && 'taskId' in params ? stringValue((params as Record<string, unknown>).taskId) : undefined;
+    const authorizationResource = TASK_SCOPED_COMMAND_OPERATION_IDS.has(operationId) && taskId !== undefined
+      ? { type: 'TASK', id: taskId, href: `/api/v2/tasks/${taskId}` }
+      : undefined;
     try {
-      const outcome = await this.idempotency.execute({ actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key, requestHash: canonicalRequestHash({ method: request.method, path: request.url.split('?')[0] ?? request.url, query: canonicalQuery(request), body: request.body, ...(ifMatch === undefined ? {} : { ifMatch }) }) }, async (client, claim) => {
+      const outcome = await this.idempotency.execute({ actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key, requestHash: canonicalRequestHash({ method: request.method, path: request.url.split('?')[0] ?? request.url, query: canonicalQuery(request), body: request.body, ...(ifMatch === undefined ? {} : { ifMatch }) }), ...(authorizationResource === undefined ? {} : { authorizationResource }) }, async (client, claim) => {
         try {
           const result = await work(client, claim);
           const responseHeaders = result.headers === undefined
@@ -164,6 +170,14 @@ export class TasksV2Controller {
         return { ...stored, body: await this.tasks.replayComment(principal, stored.body.taskId, stored.body, this.pool) };
       });
       if (isCommandStatus(outcome)) {
+        try {
+          await this.tasks.authorizeCommandStatus(principal, operationId, outcome, this.pool);
+        } catch (authorizationError) {
+          if (authorizationError instanceof DomainProblemError && authorizationError.status === 404) {
+            throw new ProblemError(buildProblem({ status: 404, code: 'RESOURCE_NOT_FOUND', title: 'Resource not found', requestId: requestId(request), retryable: false }));
+          }
+          throw authorizationError;
+        }
         if (outcome.state === 'RECOVERY_REQUIRED') throw recoveryProblem(request, reply, operationId);
         reply.code(202).header('content-location', '/api/v2/commands/status').header('retry-after', String(Math.max(1, Math.ceil(outcome.retryAfterMs / 1000))));
         setMutationHeaders(reply, request);
@@ -179,7 +193,7 @@ export class TasksV2Controller {
       if (error instanceof CommandFailureError) {
         if (error.replayed) reply.header('idempotent-replay', 'true');
         try {
-          await this.tasks.authorizeCommandStatus(principal, operationId, { problem: error.problem }, this.pool);
+          await this.tasks.authorizeCommandStatus(principal, operationId, { ...(authorizationResource === undefined ? {} : { authorizationResource }), problem: error.problem }, this.pool);
         } catch (authorizationError) {
           if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
             throw new ProblemError(buildProblem({ status: authorizationError.status, code: authorizationError.status === 404 ? 'RESOURCE_NOT_FOUND' : 'PERMISSION_DENIED', title: authorizationError.status === 404 ? 'Resource not found' : 'Permission denied', requestId: requestId(request), retryable: false }));

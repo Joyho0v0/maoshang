@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { createApp } from '../../apps/api/src/main.js';
 import { canonicalRequestHash } from '../../apps/api/src/common/security/canonical-request.js';
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
+import { SessionService } from '../../apps/api/src/modules/identity/application/session.service.js';
 import { PostgresTasksStore } from '../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import type { AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
 import type { TaskTimePolicy } from '../../apps/api/src/modules/operations/tasks/application/tasks.ports.js';
@@ -24,6 +25,7 @@ const otherOrgUserId = '00000000-0000-4000-8000-000000001714';
 const futureUserId = '00000000-0000-4000-8000-000000001715';
 const expiredUserId = '00000000-0000-4000-8000-000000001716';
 const wrongGroupUserId = '00000000-0000-4000-8000-000000001717';
+const commentWriterId = '00000000-0000-4000-8000-000000001718';
 
 type Session = { cookie: string; csrf: string };
 type JsonRecord = Record<string, unknown>;
@@ -37,6 +39,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
   let scoped: Session | undefined;
   let editor: Session | undefined;
   let emptyScope: Session | undefined;
+  let commentWriter: Session | undefined;
   let otherOrg: Session | undefined;
   const previousTimeZones = process.env.TASK_ORGANIZATION_TIMEZONES_JSON;
   const previousFixedNow = process.env.TASK_FIXED_NOW;
@@ -55,6 +58,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
         { username: 'lb01-editor@example.test', subject: 'lb01-editor-subject', passwordHash: hashControlledPassword('pw') },
         { username: 'lb01-empty@example.test', subject: 'lb01-empty-subject', passwordHash: hashControlledPassword('pw') },
         { username: 'lb01-other@example.test', subject: 'lb01-other-subject', passwordHash: hashControlledPassword('pw') },
+        { username: 'lb01-comment-writer@example.test', subject: 'lb01-comment-writer-subject', passwordHash: hashControlledPassword('pw') },
       ]),
       localBusinessContract: 'JOYHO40_LOCAL',
     });
@@ -65,6 +69,8 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     editor = await login(http, 'lb01-editor@example.test');
     emptyScope = await login(http, 'lb01-empty@example.test');
     otherOrg = await login(http, 'lb01-other@example.test');
+    const commentWriterSession = await app.get(SessionService).createSession({ provider: 'LOCAL_PASSWORD', username: 'lb01-comment-writer@example.test', password: 'pw' });
+    commentWriter = { cookie: `session_id=${commentWriterSession.sessionToken}`, csrf: commentWriterSession.document.csrfToken };
   });
 
   afterAll(async () => {
@@ -221,11 +227,62 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(await taskFacts(database, consumedSourceId)).toEqual(beforeConsumedRemoval);
   });
 
+  it.skipIf(databaseUrl === undefined)('enforces the 100 dependency contract limit using hidden edges without advancing business facts on overflow', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const source = await createTask(client, requireSession(admin), groupA, 'dependency contract limit');
+    const sourceId = stringField(source.json<JsonRecord>(), 'id');
+    const hiddenTargetIds = Array.from({ length: 99 }, () => randomUUID());
+    await database.query(
+      `INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by)
+       SELECT target_id,$1,$2,'MANUAL','LIMIT_TARGET','hidden dependency target','Asia/Shanghai','MEDIUM','TODO',0,'MANUAL_ACTION',1,$3,$3
+         FROM unnest($4::uuid[]) AS target_id`,
+      [organizationId, groupB, adminId, hiddenTargetIds],
+    );
+    await database.query(
+      `INSERT INTO operations.task_dependency (organization_id,task_id,depends_on_task_id,created_by)
+       SELECT $1,$2,target_id,$3 FROM unnest($4::uuid[]) AS target_id`,
+      [organizationId, sourceId, adminId, hiddenTargetIds],
+    );
+
+    const atNinetyNine = await client.inject({ method: 'GET', url: `/api/v2/tasks/${sourceId}`, headers: sessionHeaders(requireSession(scoped)) });
+    expect(atNinetyNine.statusCode).toBe(200);
+    expect((atNinetyNine.json<JsonRecord>().dependencies as JsonRecord[])).toHaveLength(99);
+    expect((atNinetyNine.json<JsonRecord>().dependencies as JsonRecord[]).every((dependency) => dependency.visibility === 'REDACTED')).toBe(true);
+    expect(atNinetyNine.json<JsonRecord>().capabilities).toContain('task.addDependency');
+
+    const hundredthTarget = await createTask(client, requireSession(admin), groupA, 'visible hundredth dependency');
+    const hundredthTargetId = stringField(hundredthTarget.json<JsonRecord>(), 'id');
+    const hundredth = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(scoped, `dependency-limit-100-${randomUUID()}`, '"v1"'), payload: { dependsOnTaskId: hundredthTargetId } });
+    expect(hundredth.statusCode, JSON.stringify(hundredth.json<JsonRecord>())).toBe(200);
+    expect(hundredth.headers.etag).toBe('"v2"');
+    expect((hundredth.json<JsonRecord>().dependencies as JsonRecord[])).toHaveLength(100);
+
+    const atOneHundred = await client.inject({ method: 'GET', url: `/api/v2/tasks/${sourceId}`, headers: sessionHeaders(requireSession(scoped)) });
+    expect(atOneHundred.statusCode).toBe(200);
+    expect(atOneHundred.json<JsonRecord>().capabilities).not.toContain('task.addDependency');
+    const overflowTarget = await createTask(client, requireSession(admin), groupA, 'overflow dependency target');
+    const overflowTargetId = stringField(overflowTarget.json<JsonRecord>(), 'id');
+    const overflowKey = `dependency-limit-101-${randomUUID()}`;
+    const beforeOverflow = await taskFacts(database, sourceId);
+    const beforeOverflowVersion = await taskVersion(database, sourceId);
+    const overflow = await client.inject({ method: 'POST', url: `/api/v2/tasks/${sourceId}/dependencies`, headers: mutationHeaders(scoped, overflowKey, '"v2"'), payload: { dependsOnTaskId: overflowTargetId } });
+    expect(overflow.statusCode).toBe(409);
+    expect(overflow.json<JsonRecord>()).toMatchObject({ code: 'STATE_CONFLICT', meta: { reasonCode: 'DEPENDENCY_LIMIT_REACHED', currentState: 'TODO' } });
+    expect(await taskFacts(database, sourceId)).toEqual(beforeOverflow);
+    expect(await taskVersion(database, sourceId)).toBe(beforeOverflowVersion);
+    expect((await database.query(`SELECT 1 FROM operations.task_dependency WHERE organization_id=$1 AND task_id=$2`, [organizationId, sourceId])).rowCount).toBe(100);
+    expect((await database.query(`SELECT 1 FROM integration.idempotency_record WHERE organization_id=$1 AND actor_user_id=$2 AND operation_id='addTaskDependencyV2' AND key_hash=$3 AND state='SUCCEEDED'`, [organizationId, scopedId, createHash('sha256').update(overflowKey).digest()])).rowCount).toBe(0);
+  });
+
   it.skipIf(databaseUrl === undefined)('creates append-only text comments with task-version ETags, replay, scoped keyset paging and zero unauthorized writes', async () => {
     const client = requireState(http, admin, pool);
     const database = requirePool(pool);
     const task = await createTask(client, requireSession(admin), groupA, 'comment parent');
     const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const emptyPage = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(requireSession(admin)) });
+    expect(emptyPage.statusCode).toBe(200);
+    expect(emptyPage.json<JsonRecord>()).toMatchObject({ data: [], page: { hasNext: false, nextCursor: null } });
     const missingCommentEtag = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-no-etag-${randomUUID()}`), payload: { body: 'first plain text' } });
     expect(missingCommentEtag.statusCode).toBe(428);
     const missingCommentCsrf = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': `task-comment-no-csrf-${randomUUID()}`, 'if-match': '"v1"' }, payload: { body: 'first plain text' } });
@@ -283,6 +340,89 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(denied.statusCode).toBe(403);
     const afterDenied = await database.query(`SELECT t.version AS task_version,(SELECT count(*)::int FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2) comment_count,(SELECT count(*)::int FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2) activity_count,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2) audit_count,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) outbox_count FROM operations.task t WHERE t.organization_id=$1 AND t.id=$2`, [organizationId, taskId]);
     expect(afterDenied.rows[0]).toEqual(beforeDenied.rows[0]);
+
+    let version = 3;
+    for (const body of ['a'.repeat(8192), 'b'.repeat(8193), '😀'.repeat(10_000)]) {
+      const accepted = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-length-${randomUUID()}`, `"v${version}"`), payload: { body } });
+      expect(accepted.statusCode, JSON.stringify(accepted.json<JsonRecord>())).toBe(201);
+      version += 1;
+      expect(accepted.headers.etag).toBe(`"v${version}"`);
+    }
+    const beforeTooLong = await taskFacts(database, taskId);
+    const beforeTooLongVersion = await taskVersion(database, taskId);
+    const tooLong = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-length-10001-${randomUUID()}`, `"v${version}"`), payload: { body: '😀'.repeat(10_001) } });
+    expect(tooLong.statusCode).toBe(400);
+    expect(await taskFacts(database, taskId)).toEqual(beforeTooLong);
+    expect(await taskVersion(database, taskId)).toBe(beforeTooLongVersion);
+    expect((await database.query(`SELECT count(*)::int AS comment_count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.comment_count).toBe(5);
+  });
+
+  it.skipIf(databaseUrl === undefined)('allows task.comment-only writers to create and recover their receipt, then hides it when parent scope is revoked', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const writer = requireSession(commentWriter);
+    const task = await createTask(client, requireSession(admin), groupA, 'comment-only writer parent');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const key = `comment-only-${randomUUID()}`;
+    const payload = { body: 'writer has comment permission only', fileIds: [] };
+    const created = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, key, '"v1"'), payload });
+    expect(created.statusCode, JSON.stringify(created.json<JsonRecord>())).toBe(201);
+    const replay = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, key, '"v1"'), payload });
+    expect(replay.statusCode).toBe(201);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    const listDenied = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(writer) });
+    expect(listDenied.statusCode).toBe(403);
+    const status = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(writer), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
+    expect(status.statusCode).toBe(200);
+    expect(status.json<JsonRecord>()).toMatchObject({ state: 'SUCCEEDED', resultHref: created.headers.location });
+
+    try {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, commentWriterId]);
+      const hiddenStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(writer), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
+      expect(hiddenStatus.statusCode).toBe(404);
+      expect(JSON.stringify(hiddenStatus.json<JsonRecord>())).not.toContain(taskId);
+      expect(JSON.stringify(hiddenStatus.json<JsonRecord>())).not.toContain(stringField(created.json<JsonRecord>(), 'id'));
+      const hiddenReplay = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, key, '"v1"'), payload });
+      expect(hiddenReplay.statusCode).toBe(404);
+      expect(JSON.stringify(hiddenReplay.json<JsonRecord>())).not.toContain(taskId);
+    } finally {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, commentWriterId]);
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('authorizes pending command status and duplicate 202 against the current parent TASK scope', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'pending dependency parent');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const target = await createTask(client, requireSession(admin), groupA, 'pending dependency target');
+    const body = { dependsOnTaskId: stringField(target.json<JsonRecord>(), 'id') };
+    const key = `pending-dependency-${randomUUID()}`;
+    const path = `/api/v2/tasks/${taskId}/dependencies`;
+    await insertInProgressIdempotency(requirePool(pool), adminId, organizationId, 'addTaskDependencyV2', key, body, false, { path, ifMatch: '"v1"', resourceId: taskId });
+
+    const authorizedStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': key, 'x-command-operation': 'addTaskDependencyV2' } });
+    expect(authorizedStatus.statusCode).toBe(200);
+    expect(authorizedStatus.json<JsonRecord>()).toMatchObject({ state: 'IN_PROGRESS', resource: null });
+    expect(authorizedStatus.json<JsonRecord>()).not.toHaveProperty('authorizationResource');
+    const pendingDuplicate = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: body });
+    expect(pendingDuplicate.statusCode).toBe(202);
+    expect(pendingDuplicate.json<JsonRecord>()).toMatchObject({ state: 'IN_PROGRESS', resource: null });
+    expect(pendingDuplicate.json<JsonRecord>()).not.toHaveProperty('authorizationResource');
+
+    try {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
+      const hiddenStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': key, 'x-command-operation': 'addTaskDependencyV2' } });
+      expect(hiddenStatus.statusCode).toBe(404);
+      expect(JSON.stringify(hiddenStatus.json<JsonRecord>())).not.toContain(taskId);
+      expect(JSON.stringify(hiddenStatus.json<JsonRecord>())).not.toContain('IN_PROGRESS');
+      const hiddenDuplicate = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: body });
+      expect(hiddenDuplicate.statusCode).toBe(404);
+      expect(JSON.stringify(hiddenDuplicate.json<JsonRecord>())).not.toContain(taskId);
+      expect(JSON.stringify(hiddenDuplicate.json<JsonRecord>())).not.toContain('IN_PROGRESS');
+    } finally {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
+    }
   });
 
   it.skipIf(databaseUrl === undefined)('serves only the scoped organization user list with nullable email and keyset pagination', async () => {
@@ -984,19 +1124,22 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
 async function seedIdentity(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO org.organization (id, code, name) VALUES ($1, 'lb01-http', 'LB-01 HTTP'), ($2, 'lb01-other', 'LB-01 Other') ON CONFLICT (id) DO NOTHING`, [organizationId, otherOrganizationId]);
   await pool.query(`INSERT INTO org.business_group (id, organization_id, code, name) VALUES ($1,$3,'lb01-a','LB-01 A'),($2,$3,'lb01-b','LB-01 B'),($4,$5,'lb01-other','LB-01 Other') ON CONFLICT (id) DO NOTHING`, [groupA, groupB, organizationId, otherGroup, otherOrganizationId]);
-  const users = [[adminId, organizationId, 'lb01-admin-subject', 'lb01-admin@example.test', 'Admin'], [scopedId, organizationId, 'lb01-scoped-subject', 'lb01-scoped@example.test', 'Scoped'], [editorId, organizationId, 'lb01-editor-subject', 'lb01-editor@example.test', 'Editor'], [emptyScopeId, organizationId, 'lb01-empty-subject', 'lb01-empty@example.test', 'Empty'], [otherOrgUserId, otherOrganizationId, 'lb01-other-subject', 'lb01-other@example.test', 'Other'], [futureUserId, organizationId, 'lb01-future-subject', 'lb01-future@example.test', 'Future'], [expiredUserId, organizationId, 'lb01-expired-subject', 'lb01-expired@example.test', 'Expired'], [wrongGroupUserId, organizationId, 'lb01-wrong-group-subject', 'lb01-wrong-group@example.test', 'Wrong group']] as const;
+  const users = [[adminId, organizationId, 'lb01-admin-subject', 'lb01-admin@example.test', 'Admin'], [scopedId, organizationId, 'lb01-scoped-subject', 'lb01-scoped@example.test', 'Scoped'], [editorId, organizationId, 'lb01-editor-subject', 'lb01-editor@example.test', 'Editor'], [emptyScopeId, organizationId, 'lb01-empty-subject', 'lb01-empty@example.test', 'Empty'], [otherOrgUserId, otherOrganizationId, 'lb01-other-subject', 'lb01-other@example.test', 'Other'], [futureUserId, organizationId, 'lb01-future-subject', 'lb01-future@example.test', 'Future'], [expiredUserId, organizationId, 'lb01-expired-subject', 'lb01-expired@example.test', 'Expired'], [wrongGroupUserId, organizationId, 'lb01-wrong-group-subject', 'lb01-wrong-group@example.test', 'Wrong group'], [commentWriterId, organizationId, 'lb01-comment-writer-subject', 'lb01-comment-writer@example.test', 'Comment writer']] as const;
   for (const [id, org, subject, username, label] of users) await pool.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5) ON CONFLICT (id) DO NOTHING`, [id, org, subject, username, label]);
-  await pool.query(`INSERT INTO iam.role (id, organization_id, code, name, is_system) VALUES ($1,$2,'TASK_OPERATOR','Task operator',false),($3,$2,'TASK_EDITOR','Task editor',false),($4,$2,'TASK_EMPTY','Task empty scope',false),($5,$6,'TASK_OPERATOR_OTHER','Task operator other',false) ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001720', organizationId, '00000000-0000-4000-8000-000000001721', '00000000-0000-4000-8000-000000001722', '00000000-0000-4000-8000-000000001723', otherOrganizationId]);
+  await pool.query(`INSERT INTO iam.role (id, organization_id, code, name, is_system) VALUES ($1,$2,'TASK_OPERATOR','Task operator',false),($3,$2,'TASK_EDITOR','Task editor',false),($4,$2,'TASK_EMPTY','Task empty scope',false),($5,$6,'TASK_OPERATOR_OTHER','Task operator other',false),($7,$2,'TASK_COMMENT_WRITER','Task comment writer',false) ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001720', organizationId, '00000000-0000-4000-8000-000000001721', '00000000-0000-4000-8000-000000001722', '00000000-0000-4000-8000-000000001723', otherOrganizationId, '00000000-0000-4000-8000-000000001724']);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001720', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.dependency', 'task.comment', 'organization.tree.read', 'user.list']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001723', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.dependency', 'task.comment', 'organization.tree.read']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001721', ['task.read', 'task.update']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = 'task.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001722']);
-  const bindings = [['00000000-0000-4000-8000-000000001730', adminId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001731', scopedId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001732', editorId, '00000000-0000-4000-8000-000000001721'], ['00000000-0000-4000-8000-000000001733', emptyScopeId, '00000000-0000-4000-8000-000000001722'], ['00000000-0000-4000-8000-000000001734', otherOrgUserId, '00000000-0000-4000-8000-000000001723']] as const;
+  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = 'task.comment' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001724']);
+  const bindings = [['00000000-0000-4000-8000-000000001730', adminId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001731', scopedId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001732', editorId, '00000000-0000-4000-8000-000000001721'], ['00000000-0000-4000-8000-000000001733', emptyScopeId, '00000000-0000-4000-8000-000000001722'], ['00000000-0000-4000-8000-000000001734', otherOrgUserId, '00000000-0000-4000-8000-000000001723'], ['00000000-0000-4000-8000-000000001735', commentWriterId, '00000000-0000-4000-8000-000000001724']] as const;
   for (const [id, user, role] of bindings) await pool.query(`INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING`, [id, user === otherOrgUserId ? otherOrganizationId : organizationId, user, role]);
   await pool.query(`INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from,valid_to) VALUES ($1,$2,$3,$4,true,'ACTIVE',$20,NULL),($5,$2,$6,$4,true,'ACTIVE',$20,NULL),($7,$2,$8,$4,true,'ACTIVE',$20,NULL),($9,$2,$10,$4,true,'ACTIVE',$20,NULL),($11,$12,$13,$14,true,'ACTIVE',$20,NULL),($15,$2,$16,$4,true,'ACTIVE',$17,NULL),($18,$2,$19,$4,true,'ACTIVE','2026-11-20T00:00:00Z','2026-11-22T00:00:00Z') ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001740', organizationId, adminId, groupA, '00000000-0000-4000-8000-000000001741', scopedId, '00000000-0000-4000-8000-000000001742', editorId, '00000000-0000-4000-8000-000000001743', emptyScopeId, '00000000-0000-4000-8000-000000001744', otherOrganizationId, otherOrgUserId, otherGroup, '00000000-0000-4000-8000-000000001745', futureUserId, '2026-11-24T00:00:00Z', '00000000-0000-4000-8000-000000001746', expiredUserId, '2026-11-22T00:00:00Z']);
   await pool.query(`INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from) VALUES ($1,$2,$3,$4,true,'ACTIVE','2026-11-22T00:00:00Z') ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001747', organizationId, wrongGroupUserId, groupB]);
+  await pool.query(`INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from) VALUES ($1,$2,$3,$4,true,'ACTIVE','2026-11-22T00:00:00Z') ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001748', organizationId, commentWriterId, groupA]);
   await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'TASK','ALL_ORG'),($4,$2,$5,'TASK','GROUP_SET'),($6,$2,$7,'TASK','ALL_ORG'),($8,$2,$9,'TASK','GROUP_SET'),($10,$11,$12,'TASK','ALL_ORG'),($13,$2,$3,'USER','ALL_ORG'),($14,$2,$5,'USER','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001750', organizationId, adminId, '00000000-0000-4000-8000-000000001751', scopedId, '00000000-0000-4000-8000-000000001752', editorId, '00000000-0000-4000-8000-000000001753', emptyScopeId, '00000000-0000-4000-8000-000000001754', otherOrganizationId, otherOrgUserId, '00000000-0000-4000-8000-000000001755', '00000000-0000-4000-8000-000000001756']);
   await pool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) SELECT s.id,$1,$2 FROM iam.user_data_scope s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.resource_type='TASK' ON CONFLICT DO NOTHING`, [organizationId, groupA, scopedId]);
+  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'TASK','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001757', organizationId, commentWriterId]);
 }
 
 function createPayload(ownerGroupId: string, title: string, extra: JsonRecord = {}): JsonRecord { return { taskType: 'MANUAL_ACTION', title, priority: 'MEDIUM', ownerGroupId, completionMode: 'MANUAL_ACTION', ...extra }; }
@@ -1024,7 +1167,16 @@ async function reassignmentIdempotencyEvidence(pool: pg.Pool, actorId: string, k
   );
   return result.rows;
 }
-async function insertInProgressIdempotency(pool: pg.Pool, actorId: string, orgId: string, operationId: string, key: string, body: JsonRecord, expired: boolean): Promise<void> { const requestHash = canonicalRequestHash({ method: 'POST', path: '/api/v2/tasks', body }); const lease = expired ? "clock_timestamp() - interval '1 second'" : "clock_timestamp() + interval '1 hour'"; await pool.query(`INSERT INTO integration.idempotency_record (id,organization_id,actor_user_id,operation_id,key_hash,request_hash,state,owner_token,lease_expires_at,expires_at) VALUES ($1,$2,$3,$4,$5,$6,'IN_PROGRESS',$7,${lease},clock_timestamp()+interval '1 day')`, [randomUUID(), orgId, actorId, operationId, createHash('sha256').update(key).digest(), createHash('sha256').update(requestHash).digest(), randomBytes(32)]); }
+async function insertInProgressIdempotency(pool: pg.Pool, actorId: string, orgId: string, operationId: string, key: string, body: JsonRecord, expired: boolean, options: { path?: string; ifMatch?: string; resourceId?: string } = {}): Promise<void> {
+  const requestHash = canonicalRequestHash({ method: 'POST', path: options.path ?? '/api/v2/tasks', query: {}, body, ...(options.ifMatch === undefined ? {} : { ifMatch: options.ifMatch }) });
+  const lease = expired ? "clock_timestamp() - interval '1 second'" : "clock_timestamp() + interval '1 hour'";
+  const taskHref = options.resourceId === undefined ? null : `/api/v2/tasks/${options.resourceId}`;
+  await pool.query(
+    `INSERT INTO integration.idempotency_record (id,organization_id,actor_user_id,operation_id,key_hash,request_hash,state,owner_token,lease_expires_at,expires_at,resource_type,resource_id,resource_href)
+     VALUES ($1,$2,$3,$4,$5,$6,'IN_PROGRESS',$7,${lease},clock_timestamp()+interval '1 day',$8,$9,$10)`,
+    [randomUUID(), orgId, actorId, operationId, createHash('sha256').update(key).digest(), createHash('sha256').update(requestHash).digest(), randomBytes(32), options.resourceId === undefined ? null : 'TASK', options.resourceId ?? null, taskHref],
+  );
+}
 async function seedPagingTasks(pool: pg.Pool, actorId: string): Promise<string[]> {
   const rows = [['00000000-0000-4000-8000-001000000001', '2026-03-08T05:30:00.000Z', 'LOW', 'tie one'], ['00000000-0000-4000-8000-001000000002', '2026-03-08T04:30:00.000Z', 'MEDIUM', 'tie two'], ['00000000-0000-4000-8000-001000000003', '2026-11-01T04:30:00.000Z', 'HIGH', 'ordered three'], ['00000000-0000-4000-8000-001000000004', '2026-11-01T03:30:00.000Z', 'URGENT', 'ordered four'], ['00000000-0000-4000-8000-001000000005', null, 'LOW', 'null tail one'], ['00000000-0000-4000-8000-001000000006', null, 'LOW', 'null tail two'], ['00000000-0000-4000-8000-001000000007', '2026-01-01T00:00:00.000Z', 'MEDIUM', 'same timestamp one'], ['00000000-0000-4000-8000-001000000008', '2026-01-01T00:00:00.000Z', 'MEDIUM', 'same timestamp two']] as const;
   for (const [id, dueAt, priority, title] of rows) await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,assignee_user_id,due_at,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by,updated_at) VALUES ($1,$2,$3,'MANUAL','LB01_PAGING',$4,$5,$6,'Asia/Shanghai',$7,'TODO',0,'MANUAL_ACTION',1,$5,$5,'2026-01-01T00:00:00.000Z') ON CONFLICT (id) DO NOTHING`, [id, organizationId, groupA, title, actorId, dueAt, priority]);

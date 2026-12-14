@@ -76,6 +76,8 @@ export interface CommandStatus {
 /** Internal lease/fencing state; never serialize this as public CommandStatus. */
 export interface InternalCommandStatus extends CommandStatus {
   attemptCount: number;
+  /** Internal-only task locator used to re-check authorization for pending commands. */
+  authorizationResource?: ResourceReference | null;
 }
 
 export class IdempotencyConflictError extends Error {

@@ -90,13 +90,11 @@ export class TasksService {
 
   async createComment(principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskCommentCreateInput, requestId: string, client: PoolClient, commandId: string): Promise<TaskCommentApi> {
     this.require(principal, 'task.comment');
-    this.require(principal, 'task.read');
     return this.store.createComment(client, principal, taskId, expectedVersion, input, requestId, commandId);
   }
 
   async replayComment(principal: AuthorizationPrincipal, taskId: string, stored: TaskCommentApi, executor: Pool | PoolClient): Promise<TaskCommentApi> {
     this.require(principal, 'task.comment');
-    this.require(principal, 'task.read');
     const currentTask = await this.store.getTaskForReplay(executor, principal, taskId);
     if (currentTask === undefined || stored.taskId !== taskId) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
     const projected = await this.store.projectReplayComment(executor, principal, stored);
@@ -125,7 +123,7 @@ export class TasksService {
     return this.store.projectReplayTask(executor, principal, storedTask, current);
   }
 
-  async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly resource?: unknown; readonly resultHref?: string | null; readonly problem?: { readonly instance?: string; readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
+  async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly authorizationResource?: unknown; readonly resource?: unknown; readonly resultHref?: string | null; readonly problem?: { readonly instance?: string; readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
     const permission = TASK_COMMAND_PERMISSIONS[operationId];
     if (permission === undefined) return;
     // Permission and TASK scope are checked even when a failed create has no
@@ -133,16 +131,24 @@ export class TasksService {
     // command; conversely, an authorized locator-less create failure must not
     // be turned into a fabricated Task.
     this.require(principal, permission);
+    const authorizationResource = status.authorizationResource as { readonly type?: unknown; readonly id?: unknown; readonly href?: unknown } | null | undefined;
     const resource = status.resource as { readonly resourceType?: unknown; readonly resourceId?: unknown; readonly type?: unknown; readonly id?: unknown; readonly href?: unknown } | null | undefined;
     const meta = status.problem?.meta;
-    const resourceType = resource?.resourceType ?? resource?.type ?? meta?.resourceType;
-    const resourceId = resource?.resourceId ?? resource?.id ?? meta?.resourceId;
-    const resourceHref = typeof resource?.href === 'string' ? resource.href : typeof meta?.resourceHref === 'string' ? meta.resourceHref : status.problem?.instance ?? status.resultHref ?? undefined;
+    const resourceType = authorizationResource?.type ?? resource?.resourceType ?? resource?.type ?? meta?.resourceType;
+    const resourceId = authorizationResource?.id ?? resource?.resourceId ?? resource?.id ?? meta?.resourceId;
+    const resourceHref = typeof authorizationResource?.href === 'string'
+      ? authorizationResource.href
+      : typeof resource?.href === 'string' ? resource.href : typeof meta?.resourceHref === 'string' ? meta.resourceHref : status.problem?.instance ?? status.resultHref ?? undefined;
     const hrefTaskId = resourceHref === undefined ? undefined : taskIdFromCanonicalHref(resourceHref, resourceType);
     const targetId = resourceType === 'TASK' && typeof resourceId === 'string' ? resourceId : hrefTaskId;
-    if (targetId === undefined) return;
+    if (targetId === undefined) {
+      if (operationId === 'addTaskDependencyV2' || operationId === 'removeTaskDependencyV2' || operationId === 'createTaskCommentV2') {
+        throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+      }
+      return;
+    }
     if (operationId === 'createTaskCommentV2') {
-      this.require(principal, 'task.read');
+      this.require(principal, 'task.comment');
       const current = await this.store.getTaskForReplay(executor, principal, targetId);
       if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
       return;
