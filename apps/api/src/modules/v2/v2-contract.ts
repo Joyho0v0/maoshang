@@ -39,7 +39,8 @@ export function validateV2Request(request: FastifyRequest, operation: V2Operatio
     const container = parameter.in === 'path' ? params : parameter.in === 'query' ? query : headers;
     const raw = parameter.in === 'header' ? findHeader(headers, parameter.name) : container?.[parameter.name];
     if (raw === undefined) {
-      if (parameter.required) violations.push({ field: parameter.name, code: 'MISSING_PARAMETER', message: `Missing ${parameter.in} parameter: ${parameter.name}` });
+      const safetyHeader = parameter.in === 'header' && ['x-csrf-token', 'idempotency-key', 'if-match'].includes(parameter.name.toLowerCase());
+      if (parameter.required && !safetyHeader) violations.push({ field: parameter.name, code: 'MISSING_PARAMETER', message: `Missing ${parameter.in} parameter: ${parameter.name}` });
       continue;
     }
     if (parameter.in === 'query' && Array.isArray(raw) && (parameter.schema as { readonly type?: unknown } | undefined)?.type !== 'array') {
