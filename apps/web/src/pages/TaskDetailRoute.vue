@@ -371,12 +371,12 @@ async function applyStartResult(
   if (result.kind === 'resource') {
     const cachedTask = sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey);
     const currentCachedTask = currentSessionData(cachedTask);
-    const taskToKeep = currentCachedTask !== undefined
+    const keepCachedTask = currentCachedTask !== undefined
       && currentCachedTask.data.task.version > result.data.version
-      ? currentCachedTask.data.task
-      : result.data;
-    if (taskToKeep === result.data) {
-      const refreshedTask: ScopedRead<TaskDetailData> = {
+    const taskToKeep = keepCachedTask ? currentCachedTask.data.task : result.data;
+    const refreshedTask: ScopedRead<TaskDetailData> = keepCachedTask
+      ? currentCachedTask
+      : {
         taskId: currentTaskId,
         data: {
           task: result.data,
@@ -384,8 +384,9 @@ async function applyStartResult(
         },
         ...expected,
       };
-      sessionRuntime.queryClient.setQueryData(detailKey, refreshedTask);
-    }
+    // Restore query success after cancelling a stale read; TanStack Query marks
+    // the cancellation as an error even when the cached detail is newer.
+    sessionRuntime.queryClient.setQueryData(detailKey, refreshedTask);
     startNotice.value = `开始命令已确认，任务当前状态为 ${taskToKeep.status}。`;
   } else if (canReadTaskDetail) {
     try {

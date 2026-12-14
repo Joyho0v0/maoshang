@@ -479,6 +479,90 @@ describe('TaskDetailRoute start action', () => {
     expect(wrapper.findAll('button').some((button) => button.text().includes('开始任务'))).toBe(false);
   });
 
+  it('keeps the newer displayed detail when a confirmed start cancels an older in-flight read', async () => {
+    const startResponse = deferred<HttpResponse<unknown>>();
+    const olderDetailResponse = deferred<HttpResponse<unknown>>();
+    let detailReads = 0;
+    let signalStartRequestStarted!: () => void;
+    let signalOlderReadStarted!: () => void;
+    const startRequestStarted = new Promise<void>((resolve) => { signalStartRequestStarted = resolve; });
+    const olderReadStarted = new Promise<void>((resolve) => { signalOlderReadStarted = resolve; });
+    let activityReads = 0;
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: todoTask({ version: 1 }), headers: { ETag: '"v1"' } };
+        if (detailReads === 2) {
+          return {
+            status: 200,
+            data: { ...todoTask({ version: 3, status: 'COMPLETED' }), title: 'Completed task v3' },
+            headers: { ETag: '"v3"' },
+          };
+        }
+        if (detailReads === 3) {
+          signalOlderReadStarted();
+          return olderDetailResponse.promise;
+        }
+        throw new Error(`Unexpected task detail read: ${detailReads}`);
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'startTaskV2') {
+        signalStartRequestStarted();
+        return startResponse.promise;
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(0));
+    await buttonWithText(wrapper, '开始任务').trigger('click');
+    await startRequestStarted;
+
+    const context = taskReadSessionContext(runtime.snapshot);
+    if (context === undefined) throw new Error('Expected an authenticated task read context.');
+    const detailKey = taskReadQueryKey('tasks:detail', taskId, context);
+    const newerRead = runtime.queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    await newerRead;
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Completed task v3');
+      expect(wrapper.text()).toContain('COMPLETED');
+    });
+
+    const activityReadsBeforeStartConfirmation = activityReads;
+    const olderRead = runtime.queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
+    await olderReadStarted;
+    startResponse.resolve({
+      status: 200,
+      data: todoTask({ version: 2, status: 'IN_PROGRESS' }),
+      headers: { ETag: '"v2"' },
+    });
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(activityReadsBeforeStartConfirmation));
+
+    expect(wrapper.text()).toContain('开始命令已确认，任务当前状态为 COMPLETED。');
+    expect(wrapper.text()).toContain('Completed task v3');
+    expect(wrapper.text()).toContain('COMPLETED');
+    expect(wrapper.text()).not.toContain('任务服务暂时不可用');
+    expect(wrapper.findAll('button').some((button) => button.text().includes('开始任务'))).toBe(false);
+
+    const cachedDetail = runtime.queryClient.getQueryData(detailKey) as {
+      readonly data: { readonly task: { readonly version: number }; readonly etag?: string };
+    } | undefined;
+    expect(cachedDetail?.data.task.version).toBe(3);
+    expect(cachedDetail?.data.etag).toBe('"v3"');
+
+    await olderRead;
+    olderDetailResponse.resolve({ status: 200, data: todoTask({ version: 1 }), headers: { ETag: '"v1"' } });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Completed task v3');
+    expect(wrapper.text()).toContain('COMPLETED');
+    expect(runtime.queryClient.getQueryData(detailKey)).toMatchObject({ data: { task: { version: 3 }, etag: '"v3"' } });
+    expect(wrapper.findAll('button').some((button) => button.text().includes('开始任务'))).toBe(false);
+  });
+
   it('discards a late start response after the session epoch changes', async () => {
     const startResponse = deferred<HttpResponse<unknown>>();
     let startRequestStarted!: () => void;
