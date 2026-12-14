@@ -104,6 +104,8 @@ const awaitingFreshReopenDetail = shallowRef(false);
 const reopenReceiptNeedsAuthoritativeDetail = shallowRef(false);
 const refreshingReopenDetail = shallowRef(false);
 const reopenDetailUnreadable = shallowRef(false);
+let freshReopenDetailFetchStarted = false;
+let freshReopenDetailDataUpdateCount = 0;
 const activityRefreshVersion = shallowRef(0);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
@@ -140,9 +142,10 @@ const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value
   scopeFingerprint: 'unauthenticated',
   authzVersion: 0,
 });
+const taskDetailQueryKey = computed(() => taskReadQueryKey('tasks:detail', taskId.value, queryContext.value));
 
 const taskQuery = useQuery({
-  queryKey: computed(() => taskReadQueryKey('tasks:detail', taskId.value, queryContext.value)),
+  queryKey: taskDetailQueryKey,
   queryFn: ({ queryKey }) => readForQueryKey('tasks:detail', queryKey, async (id) => {
     const response = api.getTaskWithMetadata === undefined
       ? { data: await api.getTask(id), headers: {} }
@@ -199,6 +202,33 @@ watch(() => taskQuery.isFetching.value, (isFetching) => {
   } else {
     freshCancelDetailFetchStarted = false;
   }
+  if (isFetching) {
+    freshReopenDetailFetchStarted = true;
+    freshReopenDetailDataUpdateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
+  } else if (freshReopenDetailFetchStarted) {
+    freshReopenDetailFetchStarted = false;
+    const fetchedDataUpdateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
+    const completedSuccessfully = fetchedDataUpdateCount > freshReopenDetailDataUpdateCount;
+    freshReopenDetailDataUpdateCount = fetchedDataUpdateCount;
+    if (completedSuccessfully && taskQuery.error.value === null && currentSessionData(taskQuery.data.value) !== undefined) {
+      if (awaitingFreshReopenDetail.value) {
+        allowFreshReopenConfirmation(reopenReceiptNeedsAuthoritativeDetail.value);
+      } else if (reopenDetailUnreadable.value) {
+        reopenDetailUnreadable.value = false;
+        if (reopenProblem.value?.status === 403 || reopenProblem.value?.status === 404) {
+          reopenProblem.value = undefined;
+        }
+      }
+    }
+  }
+}, { flush: 'sync' });
+
+watch(() => taskQuery.error.value, (error) => {
+  if (error === null || reopenDetailUnreadable.value) return;
+  const status = toDomainApiError(error).problem.status;
+  if (status !== 403 && status !== 404) return;
+  reopenDetailUnreadable.value = true;
+  activityRefreshVersion.value += 1;
 }, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
@@ -499,6 +529,8 @@ function resetReopenState(): void {
   reopenReceiptNeedsAuthoritativeDetail.value = false;
   refreshingReopenDetail.value = false;
   reopenDetailUnreadable.value = false;
+  freshReopenDetailFetchStarted = false;
+  freshReopenDetailDataUpdateCount = 0;
 }
 
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
@@ -1248,10 +1280,13 @@ async function applyReopenResult(
   awaitingFreshReopenDetail.value = false;
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const previous = currentSessionData(taskQuery.data.value);
+  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
+    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
   if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  const wasDetailUnreadable = reopenDetailUnreadable.value;
   const cachedTask = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
-  const detailToRestore = result.kind === 'resource'
+  const detailToRestore = wasDetailUnreadable ? undefined : result.kind === 'resource'
     ? cachedTask !== undefined && cachedTask.data.task.version > result.data.version
       ? cachedTask
       : {
@@ -1262,10 +1297,8 @@ async function applyReopenResult(
     : cachedTask ?? previous;
   if (detailToRestore !== undefined) sessionRuntime.queryClient.setQueryData(detailKey, detailToRestore);
 
-  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
-    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
   reopenReceiptNeedsAuthoritativeDetail.value = result.kind === 'succeeded-receipt' || canReadTaskDetail;
-  reopenDetailUnreadable.value = result.kind === 'succeeded-receipt' && canReadTaskDetail;
+  reopenDetailUnreadable.value = wasDetailUnreadable || (result.kind === 'succeeded-receipt' && canReadTaskDetail);
   if (canReadTaskDetail) {
     awaitingFreshReopenDetail.value = true;
     reopenNotice.value = '重开命令已确认，正在刷新任务信息。';
