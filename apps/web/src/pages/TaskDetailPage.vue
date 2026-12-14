@@ -22,84 +22,108 @@ withDefaults(defineProps<{
   showStartAction?: boolean
   showCompleteAction?: boolean
   showCancelAction?: boolean
+  showReopenAction?: boolean
   startEnabled?: boolean
   completeEnabled?: boolean
   cancelEnabled?: boolean
+  reopenEnabled?: boolean
   confirmStart?: boolean
   confirmComplete?: boolean
   confirmCancel?: boolean
+  confirmReopen?: boolean
   canRecoverStart?: boolean
   canRecoverComplete?: boolean
   canRecoverCancel?: boolean
+  canRecoverReopen?: boolean
   canRetryStartDetail?: boolean
   canRetryCompleteDetail?: boolean
   canRetryCancelDetail?: boolean
+  canRetryReopenDetail?: boolean
   refreshingStartDetail?: boolean
   refreshingCompleteDetail?: boolean
   refreshingCancelDetail?: boolean
+  refreshingReopenDetail?: boolean
   starting?: boolean
   completing?: boolean
   cancelling?: boolean
+  reopening?: boolean
   startNoteRequired?: boolean
   completeNoteRequired?: boolean
   startNote?: string
   completeNote?: string
   cancelReason?: string
+  reopenReason?: string
   startProblem?: ProblemDetails | undefined
   completeProblem?: ProblemDetails | undefined
   cancelProblem?: ProblemDetails | undefined
+  reopenProblem?: ProblemDetails | undefined
   startNotice?: string
   completeNotice?: string
   cancelNotice?: string
+  reopenNotice?: string
 }>(), {
   activityState: 'ready',
   showStartAction: false,
   showCompleteAction: false,
   showCancelAction: false,
+  showReopenAction: false,
   startEnabled: false,
   completeEnabled: false,
   cancelEnabled: false,
+  reopenEnabled: false,
   confirmStart: false,
   confirmComplete: false,
   confirmCancel: false,
+  confirmReopen: false,
   canRecoverStart: false,
   canRecoverComplete: false,
   canRecoverCancel: false,
+  canRecoverReopen: false,
   canRetryStartDetail: false,
   canRetryCompleteDetail: false,
   canRetryCancelDetail: false,
+  canRetryReopenDetail: false,
   refreshingStartDetail: false,
   refreshingCompleteDetail: false,
   refreshingCancelDetail: false,
+  refreshingReopenDetail: false,
   starting: false,
   completing: false,
   cancelling: false,
+  reopening: false,
   startNoteRequired: false,
   completeNoteRequired: false,
   startNote: '',
   completeNote: '',
   cancelReason: '',
+  reopenReason: '',
   startProblem: undefined,
   completeProblem: undefined,
   cancelProblem: undefined,
+  reopenProblem: undefined,
   startNotice: '',
   completeNotice: '',
   cancelNotice: '',
+  reopenNotice: '',
 })
 
 const emit = defineEmits<{
   start: []
   complete: []
   cancel: []
+  reopen: []
   recoverStart: []
   recoverComplete: []
   recoverCancel: []
+  recoverReopen: []
   retryStartDetail: []
   retryCompleteDetail: []
   retryCancelDetail: []
+  retryReopenDetail: []
   updateStartNote: [value: string]
   updateCompleteNote: [value: string]
   updateCancelReason: [value: string]
+  updateReopenReason: [value: string]
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -121,6 +145,13 @@ function updateCancelReason(event: unknown): void {
   const target = event.target
   if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
   emit('updateCancelReason', target.value)
+}
+
+function updateReopenReason(event: unknown): void {
+  if (typeof event !== 'object' || event === null || !('target' in event)) return
+  const target = event.target
+  if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
+  emit('updateReopenReason', target.value)
 }
 
 const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
@@ -340,6 +371,69 @@ function activityMessage(state: DomainPageState | undefined) {
       <ProblemSummary
         v-if="cancelProblem"
         :problem="cancelProblem"
+      />
+    </section>
+    <section
+      v-if="showReopenAction || canRecoverReopen || canRetryReopenDetail || reopening || reopenNotice || reopenProblem"
+      class="task-reopen-action"
+      aria-label="重开任务操作"
+    >
+      <button
+        v-if="showReopenAction"
+        type="button"
+        :disabled="reopening || !reopenEnabled"
+        @click="emit('reopen')"
+      >
+        {{ reopening ? '正在重开…' : confirmReopen ? '确认重开任务' : '重开任务' }}
+      </button>
+      <button
+        v-else-if="canRecoverReopen"
+        type="button"
+        :disabled="reopening"
+        @click="emit('recoverReopen')"
+      >
+        {{ reopening ? '正在查询结果…' : '查询重开结果' }}
+      </button>
+      <button
+        v-else-if="canRetryReopenDetail"
+        type="button"
+        :disabled="refreshingReopenDetail"
+        @click="emit('retryReopenDetail')"
+      >
+        {{ refreshingReopenDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+      </button>
+      <label
+        v-if="showReopenAction"
+        class="task-reopen-action__reason"
+      >
+        <span>重开原因（必填）</span>
+        <textarea
+          aria-label="重开原因"
+          :value="reopenReason"
+          :disabled="reopening"
+          required
+          maxlength="2048"
+          rows="2"
+          @input="updateReopenReason"
+        />
+      </label>
+      <p
+        v-if="reopenNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ reopenNotice }}
+      </p>
+      <p
+        v-else-if="reopening || refreshingReopenDetail"
+        role="status"
+        aria-live="polite"
+      >
+        {{ refreshingReopenDetail ? '正在读取最新任务详情…' : canRecoverReopen ? '正在查询重开结果…' : '正在提交重开命令…' }}
+      </p>
+      <ProblemSummary
+        v-if="reopenProblem"
+        :problem="reopenProblem"
       />
     </section>
     <PageState

@@ -8,6 +8,7 @@ import { createTaskReadApi, taskReadQueryKey, taskReadSessionContext, TASK_READ_
 import { taskActivityFixture, taskDetailFixture } from '../core/task-read-fixtures';
 import { createTaskCompleteApi, TASK_COMPLETE_API_KEY } from '../core/task-complete-api';
 import { createTaskCancelApi, TASK_CANCEL_API_KEY } from '../core/task-cancel-api';
+import { createTaskReopenApi, TASK_REOPEN_API_KEY } from '../core/task-reopen-api';
 import { createTaskStartApi, TASK_START_API_KEY } from '../core/task-start-api';
 import type { ContractAdapter, HttpResponse, SessionIdentity, SessionUser } from '../core/types';
 import TaskDetailRoute from './TaskDetailRoute.vue';
@@ -121,6 +122,28 @@ function cancellableTask(options: {
   };
 }
 
+function reopenableTask(options: {
+  readonly version?: number;
+  readonly resourceCapability?: boolean;
+  readonly transition?: boolean;
+  readonly status?: 'COMPLETED' | 'CANCELLED' | 'TODO' | 'IN_PROGRESS';
+} = {}) {
+  const allowedTransitions = options.transition === false ? [] : [{
+    action: 'REOPEN' as const,
+    operationId: 'reopenTaskV2' as const,
+    targetStatus: 'TODO' as const,
+    requirements: { reason: true, note: false, evidence: false },
+  }];
+  return {
+    ...taskDetailFixture,
+    title: '等待重开的已完成任务',
+    status: options.status ?? 'COMPLETED',
+    version: options.version ?? 4,
+    capabilities: options.resourceCapability === false ? [] : ['task.reopen'],
+    allowedTransitions,
+  };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
@@ -164,6 +187,7 @@ async function mountTaskRoute(
         [TASK_READ_API_KEY]: createTaskReadApi(runtime),
         [TASK_COMPLETE_API_KEY]: createTaskCompleteApi(runtime),
         [TASK_CANCEL_API_KEY]: createTaskCancelApi(runtime),
+        [TASK_REOPEN_API_KEY]: createTaskReopenApi(runtime),
         [TASK_START_API_KEY]: createTaskStartApi(runtime),
       },
     },
@@ -172,6 +196,287 @@ async function mountTaskRoute(
 }
 
 describe('TaskDetailRoute task actions', () => {
+  it('reopens an authorized task after collecting a reason and explicit confirmation', async () => {
+    const reopenRequests: Array<{ etag?: string; idempotencyKey?: string; body?: unknown }> = [];
+    let detailReads = 0;
+    let activityReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return detailReads === 1
+          ? { status: 200, data: reopenableTask(), headers: { ETag: '"v4"' } }
+          : { status: 200, data: reopenableTask({ status: 'TODO', version: 6, transition: false }), headers: { ETag: '"v6"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'reopenTaskV2') {
+        reopenRequests.push(request);
+        return {
+          status: 200,
+          data: reopenableTask({ status: 'TODO', version: 5, transition: false }),
+          headers: { ETag: '"v5"', 'X-Request-ID': 'reopen-request-1' },
+        };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.reopen'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('重开任务'));
+    const reason = wrapper.find('textarea[aria-label="重开原因"]');
+    expect(reason.exists()).toBe(true);
+    expect(buttonWithText(wrapper, '重开任务').attributes('disabled')).toBeDefined();
+    await reason.setValue('  经复核后重新处理  ');
+    await buttonWithText(wrapper, '重开任务').trigger('click');
+    expect(reopenRequests).toHaveLength(0);
+    await buttonWithText(wrapper, '确认重开任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('TODO'));
+    await vi.waitFor(() => expect(detailReads).toBeGreaterThan(1));
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(1));
+
+    expect(reopenRequests).toHaveLength(1);
+    expect(reopenRequests[0]).toMatchObject({ etag: '"v4"', idempotencyKey: expect.any(String) });
+    expect(JSON.parse(reopenRequests[0]?.body as string)).toEqual({ reason: '经复核后重新处理' });
+    expect(wrapper.text()).toContain('重开命令已确认');
+    expect(wrapper.findAll('button').some((button) => button.text().includes('重开任务'))).toBe(false);
+  });
+
+  it.each([403, 404])('keeps stale detail hidden through a failed retry after a reopen receipt and %s', async (status) => {
+    const requests: Array<{ operationId?: string; idempotencyKey?: string }> = [];
+    let detailReads = 0;
+    let activityReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) {
+          return {
+            status: 200,
+            data: { ...reopenableTask(), title: '不可继续显示的旧重开详情' },
+            headers: { ETag: '"v4"' },
+          };
+        }
+        if (detailReads === 2) {
+          throw new DomainApiError({ problem: {
+            type: status === 403 ? 'urn:autoflow:problem:forbidden' : 'urn:autoflow:problem:resource-not-found',
+            title: status === 403 ? 'Task access denied' : 'Task not found',
+            status,
+            code: status === 403 ? 'FORBIDDEN' : 'RESOURCE_NOT_FOUND',
+            requestId: `reopen-read-${status}`,
+            retryable: false,
+          } });
+        }
+        if (detailReads === 3) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable',
+            title: 'Task service temporarily unavailable',
+            status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE',
+            requestId: `reopen-retry-${status}`,
+            retryable: true,
+          } });
+        }
+        return {
+          status: 200,
+          data: {
+            ...reopenableTask({ status: 'TODO', version: 7, transition: false }),
+            title: '恢复后的新重开详情',
+            dependencies: [],
+          },
+          headers: { ETag: '"v7"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return {
+          status: 200,
+          data: {
+            ...taskActivityFixture,
+            data: taskActivityFixture.data.map((activity) => ({
+              ...activity,
+              note: activityReads === 1 ? '不可继续显示的旧重开活动' : '恢复后的新重开活动',
+            })),
+          },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'reopenTaskV2') return { status: 202, data: {}, headers: {} };
+      if (request.operationId === 'getCommandStatusV2') {
+        return {
+          status: 200,
+          data: {
+            commandId: 'reopen-unreadable-command', operationId: 'reopenTaskV2', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z',
+            expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 200,
+            resource: { resourceType: 'TASK', resourceId: taskId, href: `/api/v2/tasks/${taskId}` },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.reopen'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('不可继续显示的旧重开详情'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('不可继续显示的旧重开活动'));
+    await wrapper.find('textarea[aria-label="重开原因"]').setValue('复核后重新开启');
+    await buttonWithText(wrapper, '重开任务').trigger('click');
+    await buttonWithText(wrapper, '确认重开任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询重开结果'));
+    await buttonWithText(wrapper, '查询重开结果').trigger('click');
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain(status === 403 ? '当前身份无权访问' : '任务不可见'));
+    expect(wrapper.text()).toContain('重开命令已确认');
+    expect(wrapper.text()).toContain('重试读取最新详情');
+    expect(wrapper.text()).not.toContain('不可继续显示的旧重开详情');
+    expect(wrapper.text()).not.toContain('可见的前置任务');
+    expect(wrapper.text()).not.toContain('不可继续显示的旧重开活动');
+    expect(wrapper.findAll('button').some((button) => button.text() === '重开任务')).toBe(false);
+
+    await buttonWithText(wrapper, '重试读取最新详情').trigger('click');
+    await vi.waitFor(() => expect(detailReads).toBe(3));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新任务详情读取失败'));
+    await vi.waitFor(() => expect(wrapper.findAll('button').some((button) => button.text() === '重试读取最新详情')).toBe(true));
+    expect(wrapper.text()).toContain('重开命令已确认');
+    expect(wrapper.text()).not.toContain('不可继续显示的旧重开详情');
+    expect(wrapper.text()).not.toContain('可见的前置任务');
+    expect(wrapper.text()).not.toContain('不可继续显示的旧重开活动');
+    expect(wrapper.findAll('button').some((button) => button.text() === '重开任务')).toBe(false);
+
+    const activityReadsBeforeSuccess = activityReads;
+    await buttonWithText(wrapper, '重试读取最新详情').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('恢复后的新重开详情'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('恢复后的新重开活动'));
+    expect(wrapper.text()).toContain('TODO');
+    expect(wrapper.text()).not.toContain('不可继续显示的旧重开详情');
+    expect(wrapper.text()).not.toContain('不可继续显示的旧重开活动');
+    expect(wrapper.findAll('button').some((button) => button.text() === '重开任务')).toBe(false);
+    expect(detailReads).toBe(4);
+    expect(activityReads).toBeGreaterThan(activityReadsBeforeSuccess);
+    const reopenPosts = requests.filter((request) => request.operationId === 'reopenTaskV2');
+    const commandStatusReads = requests.filter((request) => request.operationId === 'getCommandStatusV2');
+    expect(reopenPosts).toHaveLength(1);
+    expect(commandStatusReads).toHaveLength(1);
+    expect(commandStatusReads[0]?.idempotencyKey).toBe(reopenPosts[0]?.idempotencyKey);
+  });
+
+  it('discards a late reopen result after the session epoch changes', async () => {
+    const reopenResponse = deferred<HttpResponse<unknown>>();
+    let signalReopenStarted!: () => void;
+    const reopenStarted = new Promise<void>((resolve) => { signalReopenStarted = resolve; });
+    let detailReads = 0;
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: { ...reopenableTask(), title: detailReads === 1 ? '旧会话任务详情' : '新会话任务详情' },
+          headers: { ETag: '"v4"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'reopenTaskV2') {
+        signalReopenStarted();
+        return reopenResponse.promise;
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.reopen'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('旧会话任务详情'));
+    await wrapper.find('textarea[aria-label="重开原因"]').setValue('复核后重新开启');
+    await buttonWithText(wrapper, '重开任务').trigger('click');
+    await buttonWithText(wrapper, '确认重开任务').trigger('click');
+    await reopenStarted;
+
+    const nextIdentity = identity('org-b', ['task.read', 'task.reopen'], 2);
+    runtime.observeIdentity(nextIdentity, userFor(nextIdentity));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('新会话任务详情'));
+    reopenResponse.resolve({
+      status: 200,
+      data: { ...reopenableTask({ status: 'TODO', version: 5, transition: false }), title: '旧会话重开回执' },
+      headers: { ETag: '"v5"' },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('新会话任务详情');
+    expect(wrapper.text()).not.toContain('旧会话重开回执');
+    expect(wrapper.text()).not.toContain('重开命令已确认');
+  });
+
+  it.each([
+    { label: 'functional permission is missing', capabilities: ['task.read', 'task.reopen'], resourceCapability: false, transition: true, etag: '"v4"' },
+    { label: 'session permission is missing', capabilities: ['task.read'], resourceCapability: true, transition: true, etag: '"v4"' },
+    { label: 'server transition is absent', capabilities: ['task.read', 'task.reopen'], resourceCapability: true, transition: false, etag: '"v4"' },
+    { label: 'strong ETag is absent', capabilities: ['task.read', 'task.reopen'], resourceCapability: true, transition: true, etag: undefined },
+  ])('does not show or dispatch reopen when $label', async ({ capabilities, resourceCapability, transition, etag }) => {
+    const reopenRequests: unknown[] = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        return { status: 200, data: reopenableTask({ resourceCapability, transition }), headers: etag === undefined ? {} : { ETag: etag } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'reopenTaskV2') reopenRequests.push(request);
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('等待重开的已完成任务'));
+    expect(wrapper.text()).not.toContain('重开任务');
+    expect(reopenRequests).toHaveLength(0);
+  });
+
+  it('requires a fresh explicit confirmation and ETag after a reopen precondition failure', async () => {
+    const reopenRequests: Array<{ etag?: string; idempotencyKey?: string }> = [];
+    let detailReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: reopenableTask(), headers: { ETag: '"v4"' } };
+        if (detailReads === 2) return { status: 200, data: reopenableTask({ version: 5 }), headers: { ETag: '"v5"' } };
+        return { status: 200, data: reopenableTask({ status: 'TODO', version: 7, transition: false }), headers: { ETag: '"v7"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'reopenTaskV2') {
+        reopenRequests.push(request);
+        if (reopenRequests.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+            code: 'PRECONDITION_FAILED', requestId: 'reopen-412', retryable: false,
+          } });
+        }
+        return { status: 200, data: reopenableTask({ status: 'TODO', version: 6, transition: false }), headers: { ETag: '"v6"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.reopen'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('重开任务'));
+    await wrapper.find('textarea[aria-label="重开原因"]').setValue('复核通过');
+    await buttonWithText(wrapper, '重开任务').trigger('click');
+    await buttonWithText(wrapper, '确认重开任务').trigger('click');
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('请检查最新状态后再确认重开'));
+    expect(reopenRequests).toHaveLength(1);
+    expect(reopenRequests[0]?.etag).toBe('"v4"');
+
+    await buttonWithText(wrapper, '确认重开任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('TODO'));
+    expect(reopenRequests).toHaveLength(2);
+    expect(reopenRequests.map((request) => request.etag)).toEqual(['"v4"', '"v5"']);
+    expect(reopenRequests[0]?.idempotencyKey).not.toBe(reopenRequests[1]?.idempotencyKey);
+  });
+
+  it('shows reopen only when the current identity and resource allow the signed transition', async () => {
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        return { status: 200, data: reopenableTask(), headers: { ETag: '"v4"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.reopen'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('重开任务'));
+    expect(wrapper.text()).toContain('等待重开的已完成任务');
+  });
+
   it('requires explicit confirmation and a reason before cancelling with the current strong ETag', async () => {
     const cancellations: Array<{ etag?: string; idempotencyKey?: string; body?: unknown }> = [];
     let activityReads = 0;

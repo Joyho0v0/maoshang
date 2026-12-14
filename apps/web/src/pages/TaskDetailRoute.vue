@@ -36,6 +36,13 @@ import {
   type TaskCancelPendingResult,
   type TaskCancelResult,
 } from '../core/task-cancel-api';
+import {
+  pendingTaskReopenFromRuntime,
+  TASK_REOPEN_API_KEY,
+  type TaskReopenApi,
+  type TaskReopenPendingResult,
+  type TaskReopenResult,
+} from '../core/task-reopen-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
 import TaskDetailPage from './TaskDetailPage.vue';
@@ -47,11 +54,13 @@ const api = requireTaskReadApi(inject<TaskReadApi | undefined>(TASK_READ_API_KEY
 const startApi = inject<TaskStartApi | undefined>(TASK_START_API_KEY);
 const completeApi = inject<TaskCompleteApi | undefined>(TASK_COMPLETE_API_KEY);
 const cancelApi = inject<TaskCancelApi | undefined>(TASK_CANCEL_API_KEY);
+const reopenApi = inject<TaskReopenApi | undefined>(TASK_REOPEN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 let active = true;
 let startGeneration = 0;
 let completeGeneration = 0;
 let cancelGeneration = 0;
+let reopenGeneration = 0;
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -84,6 +93,17 @@ const cancelReceiptNeedsAuthoritativeDetail = shallowRef(false);
 const refreshingCancelDetail = shallowRef(false);
 const cancelDetailUnreadable = shallowRef(false);
 let freshCancelDetailFetchStarted = false;
+const reopening = shallowRef(false);
+const pendingReopen = shallowRef<TaskReopenPendingResult | undefined>();
+const reopenReason = shallowRef('');
+const reopenProblem = shallowRef<ProblemDetails>();
+const reopenNotice = shallowRef('');
+const needsReopenConfirmation = shallowRef(false);
+const reopenConfirmationContext = shallowRef<{ readonly taskId: string; readonly etag: string }>();
+const awaitingFreshReopenDetail = shallowRef(false);
+const reopenReceiptNeedsAuthoritativeDetail = shallowRef(false);
+const refreshingReopenDetail = shallowRef(false);
+const reopenDetailUnreadable = shallowRef(false);
 const activityRefreshVersion = shallowRef(0);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
@@ -93,22 +113,26 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   resetStartState();
   resetCompleteState();
   resetCancelState();
+  resetReopenState();
 });
 onUnmounted(() => {
   active = false;
   startGeneration += 1;
   completeGeneration += 1;
   cancelGeneration += 1;
+  reopenGeneration += 1;
   unsubscribeSession();
 });
 
 pendingStart.value = findPendingStart(taskId.value);
 pendingComplete.value = findPendingComplete(taskId.value);
 pendingCancel.value = findPendingCancel(taskId.value);
+pendingReopen.value = findPendingReopen(taskId.value);
 watch(taskId, () => {
   resetStartState();
   resetCompleteState();
   resetCancelState();
+  resetReopenState();
 });
 const sessionContext = computed(() => taskReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value ?? {
@@ -137,7 +161,8 @@ const activityQuery = useQuery({
   enabled: computed(() => taskId.value.length > 0
     && currentSessionData(taskQuery.data.value) !== undefined
     && taskQuery.error.value === null
-    && !cancelDetailUnreadable.value),
+    && !cancelDetailUnreadable.value
+    && !reopenDetailUnreadable.value),
 });
 
 const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.value));
@@ -179,6 +204,7 @@ watch(() => taskQuery.isFetching.value, (isFetching) => {
 const state = computed<DomainPageState>(() => {
   if (taskId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
+  if (reopenDetailUnreadable.value && taskQuery.error.value === null) return 'loading';
   if (taskQuery.isPending.value) return 'loading';
   if (taskQuery.error.value !== null) return taskPageStateForError(taskQuery.error.value);
   return taskForCurrentSession.value === undefined ? 'empty' : 'ready';
@@ -188,14 +214,23 @@ const task = computed(() => state.value === 'ready' ? taskForCurrentSession.valu
 const taskEtag = computed(() => taskForCurrentSession.value?.data.etag);
 watch(() => [taskId.value, taskEtag.value, taskQuery.error.value] as const, ([currentTaskId, currentEtag, error]) => {
   const confirmation = cancelConfirmationContext.value;
-  if (!needsCancelConfirmation.value || confirmation === undefined) return;
-  if (error === null && confirmation.taskId === currentTaskId && confirmation.etag === currentEtag) return;
-  needsCancelConfirmation.value = false;
-  cancelConfirmationContext.value = undefined;
-  cancelNotice.value = '任务详情已更新，请检查最新信息后重新确认取消。';
+  if (needsCancelConfirmation.value && confirmation !== undefined
+    && !(error === null && confirmation.taskId === currentTaskId && confirmation.etag === currentEtag)) {
+    needsCancelConfirmation.value = false;
+    cancelConfirmationContext.value = undefined;
+    cancelNotice.value = '任务详情已更新，请检查最新信息后重新确认取消。';
+  }
+  const reopenConfirmation = reopenConfirmationContext.value;
+  if (needsReopenConfirmation.value && reopenConfirmation !== undefined
+    && !(error === null && reopenConfirmation.taskId === currentTaskId && reopenConfirmation.etag === currentEtag)) {
+    needsReopenConfirmation.value = false;
+    reopenConfirmationContext.value = undefined;
+    reopenNotice.value = '任务详情已更新，请检查最新信息后重新确认重开。';
+  }
 }, { flush: 'sync' });
 const dependencies = computed(() => task.value?.dependencies ?? []);
 const activities = computed(() => !cancelDetailUnreadable.value && activityQuery.error.value === null
+  && !reopenDetailUnreadable.value
   ? activityForCurrentSession.value?.data.data ?? []
   : []);
 
@@ -298,6 +333,36 @@ const canRecoverCancel = computed(() => cancelApi !== undefined
   && !cancelling.value);
 const canRetryCancelDetail = computed(() => awaitingFreshCancelDetail.value
   && !refreshingCancelDetail.value
+  && !taskQuery.isFetching.value);
+
+const reopenTransition = computed(() => task.value?.allowedTransitions.find((transition) => transition.action === 'REOPEN'
+  && transition.operationId === 'reopenTaskV2'
+  && transition.targetStatus === 'TODO'));
+const taskCanReopen = computed(() => task.value !== null
+  && task.value.capabilities.includes('task.reopen')
+  && reopenTransition.value !== undefined
+  && !reopenTransition.value.requirements.note
+  && !reopenTransition.value.requirements.evidence);
+const hasReopenPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.reopen') === true);
+const reopenActionAvailable = computed(() => reopenApi !== undefined
+  && hasReopenPermission.value
+  && taskCanReopen.value
+  && isStrongTaskEtag(taskEtag.value)
+  && pendingReopen.value === undefined
+  && !awaitingFreshReopenDetail.value
+  && !reopenReceiptNeedsAuthoritativeDetail.value);
+const canReopen = computed(() => reopenActionAvailable.value
+  && !reopening.value
+  && reopenReason.value.trim().length > 0
+  && reopenReason.value.trim().length <= 2048);
+const showConfirmReopen = computed(() => reopenActionAvailable.value && needsReopenConfirmation.value);
+const canRecoverReopen = computed(() => reopenApi !== undefined
+  && hasReopenPermission.value
+  && pendingReopen.value !== undefined
+  && !reopening.value);
+const canRetryReopenDetail = computed(() => awaitingFreshReopenDetail.value
+  && !refreshingReopenDetail.value
   && !taskQuery.isFetching.value);
 
 const activityState = computed<DomainPageState>(() => {
@@ -421,6 +486,21 @@ function resetCancelState(): void {
   refreshingCancelDetail.value = false;
 }
 
+function resetReopenState(): void {
+  reopenGeneration += 1;
+  reopening.value = false;
+  pendingReopen.value = findPendingReopen(taskId.value);
+  reopenReason.value = '';
+  reopenProblem.value = undefined;
+  reopenNotice.value = '';
+  needsReopenConfirmation.value = false;
+  reopenConfirmationContext.value = undefined;
+  awaitingFreshReopenDetail.value = false;
+  reopenReceiptNeedsAuthoritativeDetail.value = false;
+  refreshingReopenDetail.value = false;
+  reopenDetailUnreadable.value = false;
+}
+
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (currentTaskId.length === 0 || context === undefined) return undefined;
@@ -457,6 +537,18 @@ function findPendingCancel(currentTaskId: string): TaskCancelPendingResult | und
   return command === undefined ? undefined : pendingTaskCancelFromRuntime(command, sessionRuntime, currentTaskId);
 }
 
+function findPendingReopen(currentTaskId: string): TaskReopenPendingResult | undefined {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (currentTaskId.length === 0 || context === undefined) return undefined;
+  const command = sessionRuntime.pendingCommands.list()
+    .filter((item) => item.operationId === 'reopenTaskV2'
+      && item.sessionEpoch === context.sessionEpoch
+      && item.status === 'in-flight'
+      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/reopen`)
+    .sort((left, right) => right.createdAt - left.createdAt)[0];
+  return command === undefined ? undefined : pendingTaskReopenFromRuntime(command, sessionRuntime, currentTaskId);
+}
+
 function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === startGeneration
@@ -474,6 +566,13 @@ function isCurrentComplete(expected: TaskReadSessionContext, expectedTaskId: str
 function isCurrentCancel(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === cancelGeneration
+    && expectedTaskId === taskId.value
+    && isCurrentSession(expected);
+}
+
+function isCurrentReopen(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
+  return active
+    && generation === reopenGeneration
     && expectedTaskId === taskId.value
     && isCurrentSession(expected);
 }
@@ -572,6 +671,51 @@ async function cancelTask(): Promise<void> {
   }
 }
 
+function updateReopenReason(value: string): void {
+  reopenReason.value = value;
+  needsReopenConfirmation.value = false;
+  reopenConfirmationContext.value = undefined;
+}
+
+async function reopenTask(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  const currentEtag = taskEtag.value;
+  if (!reopenActionAvailable.value || reopenApi === undefined || expected === undefined
+    || !isStrongTaskEtag(currentEtag) || reopenReason.value.trim().length === 0
+    || reopenReason.value.trim().length > 2048) return;
+  if (!needsReopenConfirmation.value) {
+    reopenConfirmationContext.value = { taskId: currentTaskId, etag: currentEtag };
+    needsReopenConfirmation.value = true;
+    reopenNotice.value = '请确认重开此任务。';
+    return;
+  }
+  const confirmation = reopenConfirmationContext.value;
+  if (confirmation === undefined || confirmation.taskId !== currentTaskId || confirmation.etag !== currentEtag) {
+    needsReopenConfirmation.value = false;
+    reopenConfirmationContext.value = undefined;
+    reopenNotice.value = '任务详情版本已变化，请检查最新信息并重新确认重开。';
+    return;
+  }
+
+  const generation = reopenGeneration;
+  reopening.value = true;
+  reopenProblem.value = undefined;
+  reopenNotice.value = '';
+  needsReopenConfirmation.value = false;
+  reopenConfirmationContext.value = undefined;
+  awaitingFreshReopenDetail.value = false;
+  try {
+    const result = await reopenApi.reopenTask(currentTaskId, confirmation.etag, { reason: reopenReason.value.trim() });
+    await applyReopenResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    await handleReopenFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentReopen(expected, currentTaskId, generation)) reopening.value = false;
+  }
+}
+
 async function recoverStart(): Promise<void> {
   const pending = pendingStart.value;
   const expected = sessionContext.value;
@@ -632,6 +776,27 @@ async function recoverCancel(): Promise<void> {
     await handleCancelFailure(error, expected, currentTaskId, generation);
   } finally {
     if (isCurrentCancel(expected, currentTaskId, generation)) cancelling.value = false;
+  }
+}
+
+async function recoverReopen(): Promise<void> {
+  const pending = pendingReopen.value;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (pending === undefined || expected === undefined || reopening.value) return;
+  const generation = reopenGeneration;
+  reopening.value = true;
+  reopenProblem.value = undefined;
+  reopenNotice.value = '';
+  try {
+    const result = await pending.recover();
+    await applyReopenResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) pendingReopen.value = undefined;
+    await handleReopenFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentReopen(expected, currentTaskId, generation)) reopening.value = false;
   }
 }
 
@@ -736,6 +901,50 @@ async function retryCancelDetail(): Promise<void> {
       : '最新任务详情读取失败，刷新成功前不会再次提交取消命令。';
   } finally {
     if (isCurrentCancel(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
+  }
+}
+
+async function retryReopenDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (!awaitingFreshReopenDetail.value || expected === undefined || refreshingReopenDetail.value || taskQuery.isFetching.value) return;
+  const generation = reopenGeneration;
+  const previous = currentSessionData(taskQuery.data.value);
+  const isConfirmedReceipt = reopenReceiptNeedsAuthoritativeDetail.value;
+  refreshingReopenDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleReopenDetailReadFailure(
+        refreshed.error,
+        taskReadQueryKey('tasks:detail', currentTaskId, expected),
+        expected,
+        currentTaskId,
+        previous,
+      );
+      reopenProblem.value = toDomainApiError(refreshed.error).problem;
+      reopenNotice.value = reopenReceiptNeedsAuthoritativeDetail.value
+        ? '重开命令已确认，最新任务详情读取失败；刷新成功前不会再次提交重开命令。'
+        : '最新任务详情读取失败，刷新成功前不会再次提交重开命令。';
+      return;
+    }
+    allowFreshReopenConfirmation(isConfirmedReceipt);
+  } catch (error) {
+    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    handleReopenDetailReadFailure(
+      error,
+      taskReadQueryKey('tasks:detail', currentTaskId, expected),
+      expected,
+      currentTaskId,
+      previous,
+    );
+    reopenProblem.value = toDomainApiError(error).problem;
+    reopenNotice.value = reopenReceiptNeedsAuthoritativeDetail.value
+      ? '重开命令已确认，最新任务详情读取失败；刷新成功前不会再次提交重开命令。'
+      : '最新任务详情读取失败，刷新成功前不会再次提交重开命令。';
+  } finally {
+    if (isCurrentReopen(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
   }
 }
 
@@ -1016,6 +1225,183 @@ async function applyCancelResult(
   activityRefreshVersion.value += 1;
 }
 
+async function applyReopenResult(
+  result: TaskReopenResult,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  reopenProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingReopen.value = result;
+    reopenNotice.value = result.state === 'RESULT_UNKNOWN'
+      ? '重开结果尚未确认，请查询原命令状态。'
+      : '重开命令已受理，正在等待服务端结果。';
+    return;
+  }
+
+  pendingReopen.value = undefined;
+  reopenReason.value = '';
+  needsReopenConfirmation.value = false;
+  reopenConfirmationContext.value = undefined;
+  awaitingFreshReopenDetail.value = false;
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previous = currentSessionData(taskQuery.data.value);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  const cachedTask = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
+  const detailToRestore = result.kind === 'resource'
+    ? cachedTask !== undefined && cachedTask.data.task.version > result.data.version
+      ? cachedTask
+      : {
+        taskId: currentTaskId,
+        data: { task: result.data, ...(result.etag === undefined ? {} : { etag: result.etag }) },
+        ...expected,
+      }
+    : cachedTask ?? previous;
+  if (detailToRestore !== undefined) sessionRuntime.queryClient.setQueryData(detailKey, detailToRestore);
+
+  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
+    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
+  reopenReceiptNeedsAuthoritativeDetail.value = result.kind === 'succeeded-receipt' || canReadTaskDetail;
+  reopenDetailUnreadable.value = result.kind === 'succeeded-receipt' && canReadTaskDetail;
+  if (canReadTaskDetail) {
+    awaitingFreshReopenDetail.value = true;
+    reopenNotice.value = '重开命令已确认，正在刷新任务信息。';
+  } else if (result.kind === 'succeeded-receipt') {
+    reopenNotice.value = '重开命令已确认。';
+  } else {
+    reopenReceiptNeedsAuthoritativeDetail.value = false;
+    reopenNotice.value = `重开命令已确认，任务当前状态为 ${result.data.status}。`;
+  }
+
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId: 'reopenTaskV2',
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentTaskId,
+    dependentTaskIds: { kind: 'unknown' },
+  });
+  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (detailToRestore !== undefined) sessionRuntime.queryClient.setQueryData(detailKey, detailToRestore);
+
+  if (canReadTaskDetail) {
+    const wasAwaitingReceipt = reopenReceiptNeedsAuthoritativeDetail.value;
+    const detailAfterMutation = result.kind === 'resource' ? detailToRestore : previous;
+    refreshingReopenDetail.value = true;
+    try {
+      const refreshed = await taskQuery.refetch();
+      if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+      if (refreshed.isError) {
+        handleReopenDetailReadFailure(refreshed.error, detailKey, expected, currentTaskId, detailAfterMutation);
+        reopenProblem.value = toDomainApiError(refreshed.error).problem;
+        reopenNotice.value = '重开命令已确认，最新任务详情读取失败；刷新成功前不会再次提交重开命令。';
+      } else {
+        allowFreshReopenConfirmation(wasAwaitingReceipt);
+      }
+    } catch (error) {
+      if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+      handleReopenDetailReadFailure(error, detailKey, expected, currentTaskId, detailAfterMutation);
+      reopenProblem.value = toDomainApiError(error).problem;
+      reopenNotice.value = '重开命令已确认，最新任务详情读取失败；刷新成功前不会再次提交重开命令。';
+    } finally {
+      if (isCurrentReopen(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
+    }
+  }
+
+  if (canReadTaskDetail) {
+    const previousActivityKey = [
+      ...taskReadQueryKey('tasks:activity', currentTaskId, expected),
+      activityRefreshVersion.value,
+    ];
+    await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
+    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    activityRefreshVersion.value += 1;
+  }
+}
+
+async function handleReopenFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  const problem = error instanceof PendingCommandFailedError
+    ? error.problem
+    : toDomainApiError(error).problem;
+  if (problem.status !== 409 && problem.status !== 412) {
+    reopenProblem.value = problem;
+    reopenNotice.value = '';
+    return;
+  }
+
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previouslyDisplayed = currentSessionData(taskQuery.data.value);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (!reopenDetailUnreadable.value) restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+  pendingReopen.value = undefined;
+  reopenProblem.value = undefined;
+  needsReopenConfirmation.value = false;
+  reopenConfirmationContext.value = undefined;
+  awaitingFreshReopenDetail.value = true;
+  reopenNotice.value = '任务信息已变化，已停止本次重开操作。正在刷新详情；检查最新状态后可再次确认。';
+  refreshingReopenDetail.value = true;
+  let refreshed: Awaited<ReturnType<typeof taskQuery.refetch>> | undefined;
+  try {
+    refreshed = await taskQuery.refetch();
+  } catch (refreshError) {
+    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    handleReopenDetailReadFailure(refreshError, detailKey, expected, currentTaskId, previouslyDisplayed);
+    reopenProblem.value = toDomainApiError(refreshError).problem;
+    reopenNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交重开命令。';
+    return;
+  } finally {
+    if (isCurrentReopen(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
+  }
+  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (refreshed?.isError) {
+    handleReopenDetailReadFailure(refreshed.error, detailKey, expected, currentTaskId, previouslyDisplayed);
+    awaitingFreshReopenDetail.value = true;
+    reopenProblem.value = toDomainApiError(refreshed.error).problem;
+    reopenNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交重开命令。';
+    return;
+  }
+  allowFreshReopenConfirmation();
+}
+
+function allowFreshReopenConfirmation(preserveReopenReceipt = false): void {
+  const latestDetail = currentSessionData(taskQuery.data.value);
+  if (latestDetail === undefined || taskQuery.error.value !== null) return;
+  reopenDetailUnreadable.value = false;
+  awaitingFreshReopenDetail.value = false;
+  reopenProblem.value = undefined;
+  if (reopenReceiptNeedsAuthoritativeDetail.value || preserveReopenReceipt) {
+    reopenReceiptNeedsAuthoritativeDetail.value = false;
+    reopenNotice.value = `重开命令已确认，任务当前状态为 ${latestDetail.data.task.status}。`;
+    return;
+  }
+  if (!reopenActionAvailable.value) {
+    needsReopenConfirmation.value = false;
+    reopenConfirmationContext.value = undefined;
+    reopenNotice.value = `任务详情已刷新，当前状态为 ${latestDetail.data.task.status}，重开操作不可用。`;
+    return;
+  }
+  const currentEtag = latestDetail.data.etag;
+  if (!isStrongTaskEtag(currentEtag)) {
+    needsReopenConfirmation.value = false;
+    reopenConfirmationContext.value = undefined;
+    reopenNotice.value = '最新任务详情缺少有效版本信息，暂时不能确认重开。';
+    return;
+  }
+  reopenConfirmationContext.value = { taskId: latestDetail.taskId, etag: currentEtag };
+  needsReopenConfirmation.value = true;
+  reopenNotice.value = '任务详情已刷新，请检查最新状态后再确认重开。';
+}
+
 async function handleCancelFailure(
   error: unknown,
   expected: TaskReadSessionContext,
@@ -1195,6 +1581,23 @@ function handleCancelDetailReadFailure(
   restoreTaskDetail(detailKey, expected, currentTaskId, fallback);
 }
 
+function handleReopenDetailReadFailure(
+  error: unknown,
+  detailKey: readonly unknown[],
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  fallback: ScopedRead<TaskDetailData> | undefined,
+): void {
+  const status = toDomainApiError(error).problem.status;
+  if (reopenDetailUnreadable.value) return;
+  if (status === 403 || status === 404) {
+    reopenDetailUnreadable.value = true;
+    activityRefreshVersion.value += 1;
+    return;
+  }
+  restoreTaskDetail(detailKey, expected, currentTaskId, fallback);
+}
+
 async function handleStartFailure(
   error: unknown,
   expected: TaskReadSessionContext,
@@ -1279,46 +1682,60 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :show-start-action="startActionAvailable && !starting"
     :show-complete-action="completeActionAvailable && !completing"
     :show-cancel-action="cancelActionAvailable && !cancelling"
+    :show-reopen-action="reopenActionAvailable && !reopening"
     :start-enabled="canStartNormally || canConfirmStart"
     :complete-enabled="canCompleteNormally || canConfirmComplete"
     :cancel-enabled="canCancel"
+    :reopen-enabled="canReopen"
     :confirm-start="showConfirmStart"
     :confirm-complete="showConfirmComplete"
     :confirm-cancel="showConfirmCancel"
+    :confirm-reopen="showConfirmReopen"
     :start-note-required="startNoteRequired"
     :complete-note-required="completeNoteRequired"
     :start-note="startNote"
     :complete-note="completeNote"
     :cancel-reason="cancelReason"
+    :reopen-reason="reopenReason"
     :can-recover-start="canRecoverStart"
     :can-recover-complete="canRecoverComplete"
     :can-recover-cancel="canRecoverCancel"
+    :can-recover-reopen="canRecoverReopen"
     :starting="starting"
     :completing="completing"
     :cancelling="cancelling"
+    :reopening="reopening"
     :start-problem="startProblem"
     :complete-problem="completeProblem"
     :cancel-problem="cancelProblem"
+    :reopen-problem="reopenProblem"
     :start-notice="startNotice"
     :complete-notice="completeNotice"
     :cancel-notice="cancelNotice"
+    :reopen-notice="reopenNotice"
     :can-retry-start-detail="canRetryStartDetail"
     :can-retry-complete-detail="canRetryCompleteDetail"
     :can-retry-cancel-detail="canRetryCancelDetail"
+    :can-retry-reopen-detail="canRetryReopenDetail"
     :refreshing-start-detail="refreshingStartDetail"
     :refreshing-complete-detail="refreshingCompleteDetail"
     :refreshing-cancel-detail="refreshingCancelDetail"
+    :refreshing-reopen-detail="refreshingReopenDetail"
     @start="startTask"
     @complete="completeTask"
     @cancel="cancelTask"
+    @reopen="reopenTask"
     @update-start-note="startNote = $event"
     @update-complete-note="completeNote = $event"
     @update-cancel-reason="updateCancelReason"
+    @update-reopen-reason="updateReopenReason"
     @recover-start="recoverStart"
     @recover-complete="recoverComplete"
     @recover-cancel="recoverCancel"
+    @recover-reopen="recoverReopen"
     @retry-start-detail="retryStartDetail"
     @retry-complete-detail="retryCompleteDetail"
     @retry-cancel-detail="retryCancelDetail"
+    @retry-reopen-detail="retryReopenDetail"
   />
 </template>

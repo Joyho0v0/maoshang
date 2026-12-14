@@ -48,16 +48,18 @@ async function start(): Promise<void> {
     app.provide(documentRead.DOCUMENT_READ_API_KEY, documentRead.createDocumentReadApi(sessionRuntime));
   }
   if (stage9Mode === 'api') {
-    const [taskCreate, taskStart, taskComplete, taskCancel] = await Promise.all([
+    const [taskCreate, taskStart, taskComplete, taskCancel, taskReopen] = await Promise.all([
       import('./core/task-create-api'),
       import('./core/task-start-api'),
       import('./core/task-complete-api'),
       import('./core/task-cancel-api'),
+      import('./core/task-reopen-api'),
     ]);
     app.provide(taskCreate.TASK_CREATE_API_KEY, taskCreate.createTaskCreateApi(sessionRuntime));
     app.provide(taskStart.TASK_START_API_KEY, taskStart.createTaskStartApi(sessionRuntime));
     app.provide(taskComplete.TASK_COMPLETE_API_KEY, taskComplete.createTaskCompleteApi(sessionRuntime));
     app.provide(taskCancel.TASK_CANCEL_API_KEY, taskCancel.createTaskCancelApi(sessionRuntime));
+    app.provide(taskReopen.TASK_REOPEN_API_KEY, taskReopen.createTaskReopenApi(sessionRuntime));
   }
   if (stage9Mode === 'fixture') {
     const [fixtureAdapter, taskFixtures, workspaceFixtures, deliveryFixtures, adminFixtures] = await Promise.all([
