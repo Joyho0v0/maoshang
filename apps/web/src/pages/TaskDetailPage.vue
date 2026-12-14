@@ -10,8 +10,11 @@ import type { ProblemDetails } from '../core/types'
 
 type TaskV2 = components['schemas']['TaskV2']
 type TaskSummary = Pick<TaskV2, 'title' | 'status' | 'progress' | 'priority' | 'description' | 'dueAt' | 'taskType'>
+  & Partial<Pick<TaskV2, 'assignee'>>
 type TaskDependency = components['schemas']['TaskDependencyV2']
 type ActivityItem = components['schemas']['ActivityItemV2']
+type AssigneeCandidate = { readonly id: string; readonly label: string }
+const UNASSIGNED_ASSIGNEE = '__unassigned__'
 
 withDefaults(defineProps<{
   state: DomainPageState
@@ -23,14 +26,17 @@ withDefaults(defineProps<{
   showCompleteAction?: boolean
   showCancelAction?: boolean
   showReopenAction?: boolean
+  showReassignAction?: boolean
   startEnabled?: boolean
   completeEnabled?: boolean
   cancelEnabled?: boolean
   reopenEnabled?: boolean
+  reassignEnabled?: boolean
   confirmStart?: boolean
   confirmComplete?: boolean
   confirmCancel?: boolean
   confirmReopen?: boolean
+  confirmReassign?: boolean
   canRecoverStart?: boolean
   canRecoverComplete?: boolean
   canRecoverCancel?: boolean
@@ -39,42 +45,55 @@ withDefaults(defineProps<{
   canRetryCompleteDetail?: boolean
   canRetryCancelDetail?: boolean
   canRetryReopenDetail?: boolean
+  canRecoverReassign?: boolean
+  canRetryReassignDetail?: boolean
   refreshingStartDetail?: boolean
   refreshingCompleteDetail?: boolean
   refreshingCancelDetail?: boolean
   refreshingReopenDetail?: boolean
+  refreshingReassignDetail?: boolean
   starting?: boolean
   completing?: boolean
   cancelling?: boolean
   reopening?: boolean
+  reassigning?: boolean
   startNoteRequired?: boolean
   completeNoteRequired?: boolean
   startNote?: string
   completeNote?: string
   cancelReason?: string
   reopenReason?: string
+  reassignAssignee?: string
+  reassignCandidates?: AssigneeCandidate[]
+  reassignReason?: string
   startProblem?: ProblemDetails | undefined
   completeProblem?: ProblemDetails | undefined
   cancelProblem?: ProblemDetails | undefined
   reopenProblem?: ProblemDetails | undefined
+  reassignProblem?: ProblemDetails | undefined
   startNotice?: string
   completeNotice?: string
   cancelNotice?: string
   reopenNotice?: string
+  reassignNotice?: string
+  reassignCandidateNotice?: string
 }>(), {
   activityState: 'ready',
   showStartAction: false,
   showCompleteAction: false,
   showCancelAction: false,
   showReopenAction: false,
+  showReassignAction: false,
   startEnabled: false,
   completeEnabled: false,
   cancelEnabled: false,
   reopenEnabled: false,
+  reassignEnabled: false,
   confirmStart: false,
   confirmComplete: false,
   confirmCancel: false,
   confirmReopen: false,
+  confirmReassign: false,
   canRecoverStart: false,
   canRecoverComplete: false,
   canRecoverCancel: false,
@@ -83,28 +102,38 @@ withDefaults(defineProps<{
   canRetryCompleteDetail: false,
   canRetryCancelDetail: false,
   canRetryReopenDetail: false,
+  canRecoverReassign: false,
+  canRetryReassignDetail: false,
   refreshingStartDetail: false,
   refreshingCompleteDetail: false,
   refreshingCancelDetail: false,
   refreshingReopenDetail: false,
+  refreshingReassignDetail: false,
   starting: false,
   completing: false,
   cancelling: false,
   reopening: false,
+  reassigning: false,
   startNoteRequired: false,
   completeNoteRequired: false,
   startNote: '',
   completeNote: '',
   cancelReason: '',
   reopenReason: '',
+  reassignAssignee: '',
+  reassignCandidates: () => [],
+  reassignReason: '',
   startProblem: undefined,
   completeProblem: undefined,
   cancelProblem: undefined,
   reopenProblem: undefined,
+  reassignProblem: undefined,
   startNotice: '',
   completeNotice: '',
   cancelNotice: '',
   reopenNotice: '',
+  reassignNotice: '',
+  reassignCandidateNotice: '',
 })
 
 const emit = defineEmits<{
@@ -112,18 +141,23 @@ const emit = defineEmits<{
   complete: []
   cancel: []
   reopen: []
+  reassign: []
   recoverStart: []
   recoverComplete: []
   recoverCancel: []
   recoverReopen: []
+  recoverReassign: []
   retryStartDetail: []
   retryCompleteDetail: []
   retryCancelDetail: []
   retryReopenDetail: []
+  retryReassignDetail: []
   updateStartNote: [value: string]
   updateCompleteNote: [value: string]
   updateCancelReason: [value: string]
   updateReopenReason: [value: string]
+  updateReassignAssignee: [value: string]
+  updateReassignReason: [value: string]
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -152,6 +186,20 @@ function updateReopenReason(event: unknown): void {
   const target = event.target
   if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
   emit('updateReopenReason', target.value)
+}
+
+function updateReassignAssignee(event: unknown): void {
+  if (typeof event !== 'object' || event === null || !('target' in event)) return
+  const target = event.target
+  if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
+  emit('updateReassignAssignee', target.value)
+}
+
+function updateReassignReason(event: unknown): void {
+  if (typeof event !== 'object' || event === null || !('target' in event)) return
+  const target = event.target
+  if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
+  emit('updateReassignReason', target.value)
 }
 
 const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
@@ -436,6 +484,96 @@ function activityMessage(state: DomainPageState | undefined) {
         :problem="reopenProblem"
       />
     </section>
+    <section
+      v-if="showReassignAction || canRecoverReassign || canRetryReassignDetail || reassigning || reassignNotice || reassignProblem"
+      class="task-reassign-action"
+      aria-label="改派任务操作"
+    >
+      <template v-if="showReassignAction">
+        <label class="task-reassign-action__assignee">
+          <span>改派负责人</span>
+          <select
+            aria-label="改派负责人"
+            :value="reassignAssignee"
+            :disabled="reassigning"
+            @change="updateReassignAssignee"
+          >
+            <option
+              value=""
+              disabled
+            >
+              请选择负责人
+            </option>
+            <option
+              v-for="candidate in reassignCandidates"
+              :key="candidate.id"
+              :value="candidate.id"
+            >
+              {{ candidate.label }}
+            </option>
+            <option :value="UNASSIGNED_ASSIGNEE">
+              取消分配
+            </option>
+          </select>
+        </label>
+        <p v-if="reassignCandidateNotice">
+          {{ reassignCandidateNotice }}
+        </p>
+        <label class="task-reassign-action__reason">
+          <span>改派原因（必填）</span>
+          <textarea
+            aria-label="改派原因"
+            :value="reassignReason"
+            :disabled="reassigning"
+            required
+            maxlength="2048"
+            rows="2"
+            @input="updateReassignReason"
+          />
+        </label>
+        <button
+          type="button"
+          :disabled="reassigning || !reassignEnabled"
+          @click="emit('reassign')"
+        >
+          {{ reassigning ? '正在改派…' : confirmReassign ? '确认改派任务' : '改派任务' }}
+        </button>
+      </template>
+      <button
+        v-else-if="canRecoverReassign"
+        type="button"
+        :disabled="reassigning"
+        @click="emit('recoverReassign')"
+      >
+        {{ reassigning ? '正在查询结果…' : '查询改派结果' }}
+      </button>
+      <button
+        v-else-if="canRetryReassignDetail"
+        type="button"
+        :disabled="refreshingReassignDetail"
+        @click="emit('retryReassignDetail')"
+      >
+        {{ refreshingReassignDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+      </button>
+      <p
+        v-if="reassignNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ reassignNotice }}
+      </p>
+      <p
+        v-else-if="reassigning || refreshingReassignDetail"
+        role="status"
+        aria-live="polite"
+      >
+        {{ refreshingReassignDetail ? '正在读取最新任务详情…' : canRecoverReassign ? '正在查询改派结果…' : '正在提交改派命令…' }}
+      </p>
+      <ProblemSummary
+        v-if="reassignProblem"
+        :problem="reassignProblem"
+      />
+    </section>
     <PageState
       v-if="state !== 'ready' || !task"
       :state="pageStateKind(state)"
@@ -468,6 +606,10 @@ function activityMessage(state: DomainPageState | undefined) {
           <div>
             <dt>优先级</dt>
             <dd>{{ task.priority }}</dd>
+          </div>
+          <div>
+            <dt>负责人</dt>
+            <dd>{{ task.assignee?.visibility === 'VISIBLE' ? task.assignee.label : task.assignee?.visibility === 'REDACTED' ? '受限' : '未分配' }}</dd>
           </div>
           <div>
             <dt>类型</dt>

@@ -4,6 +4,13 @@ import { useQuery } from '@tanstack/vue-query';
 import { useRoute } from 'vue-router';
 
 import { toDomainApiError, type DomainPageState } from '../core/domain-api';
+import {
+  ADMIN_API_KEY,
+  adminReadQueryKey,
+  adminReadSessionContext,
+  sameAdminReadContext,
+  type AdminApi,
+} from '../core/admin-api';
 import { applyStage9MutationEffects } from '../core/stage9-cache';
 import {
   TASK_READ_API_KEY,
@@ -43,24 +50,35 @@ import {
   type TaskReopenPendingResult,
   type TaskReopenResult,
 } from '../core/task-reopen-api';
+import {
+  pendingTaskReassignFromRuntime,
+  TASK_REASSIGN_API_KEY,
+  type TaskReassignApi,
+  type TaskReassignPendingResult,
+  type TaskReassignResult,
+} from '../core/task-reassign-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
 import TaskDetailPage from './TaskDetailPage.vue';
 
 const route = useRoute();
 const taskId = computed(() => typeof route.params.taskId === 'string' ? route.params.taskId : '');
+const UNASSIGNED_ASSIGNEE = '__unassigned__';
 const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>('session-runtime'));
 const api = requireTaskReadApi(inject<TaskReadApi | undefined>(TASK_READ_API_KEY));
 const startApi = inject<TaskStartApi | undefined>(TASK_START_API_KEY);
 const completeApi = inject<TaskCompleteApi | undefined>(TASK_COMPLETE_API_KEY);
 const cancelApi = inject<TaskCancelApi | undefined>(TASK_CANCEL_API_KEY);
 const reopenApi = inject<TaskReopenApi | undefined>(TASK_REOPEN_API_KEY);
+const reassignApi = inject<TaskReassignApi | undefined>(TASK_REASSIGN_API_KEY);
+const adminApi = inject<AdminApi | undefined>(ADMIN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 let active = true;
 let startGeneration = 0;
 let completeGeneration = 0;
 let cancelGeneration = 0;
 let reopenGeneration = 0;
+let reassignGeneration = 0;
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -106,6 +124,26 @@ const refreshingReopenDetail = shallowRef(false);
 const reopenDetailUnreadable = shallowRef(false);
 let freshReopenDetailFetchStarted = false;
 let freshReopenDetailDataUpdateCount = 0;
+const reassigning = shallowRef(false);
+const pendingReassign = shallowRef<TaskReassignPendingResult | undefined>();
+const reassignAssignee = shallowRef('');
+const reassignReason = shallowRef('');
+const reassignProblem = shallowRef<ProblemDetails>();
+const reassignNotice = shallowRef('');
+const needsReassignConfirmation = shallowRef(false);
+const reassignConfirmationContext = shallowRef<{
+  readonly taskId: string;
+  readonly etag: string;
+  readonly assigneeUserId: string;
+  readonly reason: string;
+  readonly context: TaskReadSessionContext;
+}>();
+const awaitingFreshReassignDetail = shallowRef(false);
+const reassignReceiptNeedsAuthoritativeDetail = shallowRef(false);
+const refreshingReassignDetail = shallowRef(false);
+const reassignDetailUnreadable = shallowRef(false);
+let freshReassignDetailFetchStarted = false;
+let freshReassignDetailDataUpdateCount = 0;
 const activityRefreshVersion = shallowRef(0);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
@@ -116,6 +154,7 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   resetCompleteState();
   resetCancelState();
   resetReopenState();
+  resetReassignState();
 });
 onUnmounted(() => {
   active = false;
@@ -123,6 +162,7 @@ onUnmounted(() => {
   completeGeneration += 1;
   cancelGeneration += 1;
   reopenGeneration += 1;
+  reassignGeneration += 1;
   unsubscribeSession();
 });
 
@@ -135,6 +175,7 @@ watch(taskId, () => {
   resetCompleteState();
   resetCancelState();
   resetReopenState();
+  resetReassignState();
 });
 const sessionContext = computed(() => taskReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value ?? {
@@ -165,7 +206,8 @@ const activityQuery = useQuery({
     && currentSessionData(taskQuery.data.value) !== undefined
     && taskQuery.error.value === null
     && !cancelDetailUnreadable.value
-    && !reopenDetailUnreadable.value),
+    && !reopenDetailUnreadable.value
+    && !reassignDetailUnreadable.value),
 });
 
 const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.value));
@@ -221,20 +263,45 @@ watch(() => taskQuery.isFetching.value, (isFetching) => {
       }
     }
   }
+  if (isFetching) {
+    freshReassignDetailFetchStarted = true;
+    freshReassignDetailDataUpdateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
+  } else if (freshReassignDetailFetchStarted) {
+    freshReassignDetailFetchStarted = false;
+    const fetchedDataUpdateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
+    const completedSuccessfully = fetchedDataUpdateCount > freshReassignDetailDataUpdateCount;
+    freshReassignDetailDataUpdateCount = fetchedDataUpdateCount;
+    if (completedSuccessfully && taskQuery.error.value === null && currentSessionData(taskQuery.data.value) !== undefined) {
+      const wasUnreadable = reassignDetailUnreadable.value;
+      reassignDetailUnreadable.value = false;
+      if (awaitingFreshReassignDetail.value) {
+        allowFreshReassignDetail();
+      } else if (wasUnreadable) {
+        reassignProblem.value = undefined;
+        reassignNotice.value = '任务详情已重新读取，当前权限范围内的数据已恢复。';
+        activityRefreshVersion.value += 1;
+      }
+    }
+  }
 }, { flush: 'sync' });
 
 watch(() => taskQuery.error.value, (error) => {
-  if (error === null || reopenDetailUnreadable.value) return;
+  if (error === null) return;
   const status = toDomainApiError(error).problem.status;
   if (status !== 403 && status !== 404) return;
+  const wasUnreadable = reopenDetailUnreadable.value;
   reopenDetailUnreadable.value = true;
-  activityRefreshVersion.value += 1;
+  if (reassigning.value || pendingReassign.value !== undefined
+    || awaitingFreshReassignDetail.value || reassignReceiptNeedsAuthoritativeDetail.value) {
+    reassignDetailUnreadable.value = true;
+  }
+  if (!wasUnreadable) activityRefreshVersion.value += 1;
 }, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
   if (taskId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
-  if (reopenDetailUnreadable.value && taskQuery.error.value === null) return 'loading';
+  if ((reopenDetailUnreadable.value || reassignDetailUnreadable.value) && taskQuery.error.value === null) return 'loading';
   if (taskQuery.isPending.value) return 'loading';
   if (taskQuery.error.value !== null) return taskPageStateForError(taskQuery.error.value);
   return taskForCurrentSession.value === undefined ? 'empty' : 'ready';
@@ -242,6 +309,68 @@ const state = computed<DomainPageState>(() => {
 
 const task = computed(() => state.value === 'ready' ? taskForCurrentSession.value?.data.task ?? null : null);
 const taskEtag = computed(() => taskForCurrentSession.value?.data.etag);
+const hasReassignPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.reassign') === true);
+const taskCanReassign = computed(() => task.value !== null
+  && task.value.capabilities.includes('task.reassign')
+  && !task.value.readonlyFields.includes('assignee'));
+const assigneeListContext = computed(() => adminReadSessionContext(sessionSnapshot.value, 'user.list'));
+const assigneeCandidatesQuery = useQuery({
+  queryKey: computed(() => adminReadQueryKey('listOrganizationUsersV2', assigneeListContext.value)),
+  enabled: computed(() => adminApi !== undefined
+    && reassignApi !== undefined
+    && hasReassignPermission.value
+    && assigneeListContext.value !== undefined
+    && taskCanReassign.value
+    && isStrongTaskEtag(taskEtag.value)),
+  queryFn: async () => {
+    const requestedContext = assigneeListContext.value;
+    if (adminApi === undefined || requestedContext === undefined) throw new SessionEpochChangedError();
+    const data = await adminApi.listOrganizationUsers(requestedContext);
+    if (!sameAdminReadContext(requestedContext, assigneeListContext.value)) throw new SessionEpochChangedError();
+    return { context: requestedContext, data };
+  },
+});
+const assigneeCandidates = computed(() => {
+  const result = assigneeCandidatesQuery.data.value;
+  const context = assigneeListContext.value;
+  return result !== undefined
+    && sameAdminReadContext(result.context, context)
+    ? result.data.data.filter((user) => user.status === 'ACTIVE' && user.organizationId === context?.organizationId)
+    : [];
+});
+const assigneeCandidateOptions = computed(() => assigneeCandidates.value.map((candidate) => ({
+  id: candidate.id,
+  label: candidate.displayName,
+})));
+const reassignCandidateNotice = computed(() => {
+  if (!taskCanReassign.value) return '';
+  if (assigneeListContext.value === undefined) return '当前身份无权读取负责人名单，只能取消分配。';
+  if (assigneeCandidatesQuery.isError.value) return '负责人名单读取失败，只能取消分配或稍后重试。';
+  if (assigneeCandidatesQuery.isSuccess.value && assigneeCandidates.value.length === 0) return '当前没有可选负责人，只能取消分配。';
+  return '';
+});
+const reassignActionAvailable = computed(() => reassignApi !== undefined
+  && hasReassignPermission.value
+  && taskCanReassign.value
+  && isStrongTaskEtag(taskEtag.value)
+  && pendingReassign.value === undefined
+  && !awaitingFreshReassignDetail.value
+  && !reassignReceiptNeedsAuthoritativeDetail.value);
+const canReassignFromForm = computed(() => reassignActionAvailable.value
+  && reassignReason.value.trim().length > 0
+  && reassignReason.value.trim().length <= 2048
+  && (reassignAssignee.value === UNASSIGNED_ASSIGNEE
+    || assigneeCandidates.value.some((candidate) => candidate.id === reassignAssignee.value)));
+const canReassign = computed(() => canReassignFromForm.value && !reassigning.value);
+const showConfirmReassign = computed(() => reassignActionAvailable.value && needsReassignConfirmation.value);
+const canRecoverReassign = computed(() => reassignApi !== undefined
+  && hasReassignPermission.value
+  && pendingReassign.value !== undefined
+  && !reassigning.value);
+const canRetryReassignDetail = computed(() => awaitingFreshReassignDetail.value
+  && !refreshingReassignDetail.value
+  && !taskQuery.isFetching.value);
 watch(() => [taskId.value, taskEtag.value, taskQuery.error.value] as const, ([currentTaskId, currentEtag, error]) => {
   const confirmation = cancelConfirmationContext.value;
   if (needsCancelConfirmation.value && confirmation !== undefined
@@ -257,10 +386,21 @@ watch(() => [taskId.value, taskEtag.value, taskQuery.error.value] as const, ([cu
     reopenConfirmationContext.value = undefined;
     reopenNotice.value = '任务详情已更新，请检查最新信息后重新确认重开。';
   }
+  const reassignConfirmation = reassignConfirmationContext.value;
+  if (needsReassignConfirmation.value && reassignConfirmation !== undefined
+    && !(error === null
+      && reassignConfirmation.taskId === currentTaskId
+      && reassignConfirmation.etag === currentEtag
+      && sameReadContext(reassignConfirmation.context, sessionContext.value))) {
+    needsReassignConfirmation.value = false;
+    reassignConfirmationContext.value = undefined;
+    reassignNotice.value = '任务详情或会话已更新，请检查最新信息后重新确认改派。';
+  }
 }, { flush: 'sync' });
 const dependencies = computed(() => task.value?.dependencies ?? []);
 const activities = computed(() => !cancelDetailUnreadable.value && activityQuery.error.value === null
   && !reopenDetailUnreadable.value
+  && !reassignDetailUnreadable.value
   ? activityForCurrentSession.value?.data.data ?? []
   : []);
 
@@ -533,6 +673,24 @@ function resetReopenState(): void {
   freshReopenDetailDataUpdateCount = 0;
 }
 
+function resetReassignState(): void {
+  reassignGeneration += 1;
+  reassigning.value = false;
+  pendingReassign.value = findPendingReassign(taskId.value);
+  reassignAssignee.value = '';
+  reassignReason.value = '';
+  reassignProblem.value = undefined;
+  reassignNotice.value = '';
+  needsReassignConfirmation.value = false;
+  reassignConfirmationContext.value = undefined;
+  awaitingFreshReassignDetail.value = false;
+  reassignReceiptNeedsAuthoritativeDetail.value = false;
+  refreshingReassignDetail.value = false;
+  reassignDetailUnreadable.value = false;
+  freshReassignDetailFetchStarted = false;
+  freshReassignDetailDataUpdateCount = 0;
+}
+
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (currentTaskId.length === 0 || context === undefined) return undefined;
@@ -581,6 +739,18 @@ function findPendingReopen(currentTaskId: string): TaskReopenPendingResult | und
   return command === undefined ? undefined : pendingTaskReopenFromRuntime(command, sessionRuntime, currentTaskId);
 }
 
+function findPendingReassign(currentTaskId: string): TaskReassignPendingResult | undefined {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (currentTaskId.length === 0 || context === undefined) return undefined;
+  const command = sessionRuntime.pendingCommands.list()
+    .filter((item) => item.operationId === 'reassignTaskV2'
+      && item.sessionEpoch === context.sessionEpoch
+      && item.status === 'in-flight'
+      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/reassign`)
+    .sort((left, right) => right.createdAt - left.createdAt)[0];
+  return command === undefined ? undefined : pendingTaskReassignFromRuntime(command, sessionRuntime, currentTaskId);
+}
+
 function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === startGeneration
@@ -605,6 +775,13 @@ function isCurrentCancel(expected: TaskReadSessionContext, expectedTaskId: strin
 function isCurrentReopen(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === reopenGeneration
+    && expectedTaskId === taskId.value
+    && isCurrentSession(expected);
+}
+
+function isCurrentReassign(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
+  return active
+    && generation === reassignGeneration
     && expectedTaskId === taskId.value
     && isCurrentSession(expected);
 }
@@ -707,6 +884,68 @@ function updateReopenReason(value: string): void {
   reopenReason.value = value;
   needsReopenConfirmation.value = false;
   reopenConfirmationContext.value = undefined;
+}
+
+function updateReassignAssignee(value: string): void {
+  reassignAssignee.value = value;
+  needsReassignConfirmation.value = false;
+  reassignConfirmationContext.value = undefined;
+}
+
+function updateReassignReason(value: string): void {
+  reassignReason.value = value;
+  needsReassignConfirmation.value = false;
+  reassignConfirmationContext.value = undefined;
+}
+
+async function reassignTask(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  const currentEtag = taskEtag.value;
+  if (!canReassign.value || reassignApi === undefined || expected === undefined || !isStrongTaskEtag(currentEtag)) return;
+  if (!needsReassignConfirmation.value) {
+    reassignConfirmationContext.value = {
+      taskId: currentTaskId,
+      etag: currentEtag,
+      assigneeUserId: reassignAssignee.value,
+      reason: reassignReason.value.trim(),
+      context: expected,
+    };
+    needsReassignConfirmation.value = true;
+    reassignNotice.value = '请核对负责人和原因后确认改派。';
+    return;
+  }
+  const confirmation = reassignConfirmationContext.value;
+  if (confirmation === undefined
+    || confirmation.taskId !== currentTaskId
+    || confirmation.etag !== currentEtag
+    || confirmation.assigneeUserId !== reassignAssignee.value
+    || confirmation.reason !== reassignReason.value.trim()
+    || !sameReadContext(confirmation.context, expected)) {
+    needsReassignConfirmation.value = false;
+    reassignConfirmationContext.value = undefined;
+    reassignNotice.value = '任务、会话或负责人信息已变化，请检查后重新确认改派。';
+    return;
+  }
+
+  const generation = reassignGeneration;
+  reassigning.value = true;
+  reassignProblem.value = undefined;
+  reassignNotice.value = '';
+  needsReassignConfirmation.value = false;
+  reassignConfirmationContext.value = undefined;
+  try {
+    const result = await reassignApi.reassignTask(currentTaskId, confirmation.etag, {
+      assigneeUserId: confirmation.assigneeUserId === UNASSIGNED_ASSIGNEE ? null : confirmation.assigneeUserId,
+      reason: confirmation.reason,
+    });
+    await applyReassignResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    await handleReassignFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentReassign(expected, currentTaskId, generation)) reassigning.value = false;
+  }
 }
 
 async function reopenTask(): Promise<void> {
@@ -829,6 +1068,27 @@ async function recoverReopen(): Promise<void> {
     await handleReopenFailure(error, expected, currentTaskId, generation);
   } finally {
     if (isCurrentReopen(expected, currentTaskId, generation)) reopening.value = false;
+  }
+}
+
+async function recoverReassign(): Promise<void> {
+  const pending = pendingReassign.value;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (pending === undefined || expected === undefined || reassigning.value) return;
+  const generation = reassignGeneration;
+  reassigning.value = true;
+  reassignProblem.value = undefined;
+  reassignNotice.value = '';
+  try {
+    const result = await pending.recover();
+    await applyReassignResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) pendingReassign.value = undefined;
+    await handleReassignFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentReassign(expected, currentTaskId, generation)) reassigning.value = false;
   }
 }
 
@@ -977,6 +1237,36 @@ async function retryReopenDetail(): Promise<void> {
       : '最新任务详情读取失败，刷新成功前不会再次提交重开命令。';
   } finally {
     if (isCurrentReopen(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
+  }
+}
+
+async function retryReassignDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (!awaitingFreshReassignDetail.value || expected === undefined || refreshingReassignDetail.value || taskQuery.isFetching.value) return;
+  const generation = reassignGeneration;
+  refreshingReassignDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleReassignDetailReadFailure(refreshed.error);
+      reassignProblem.value = toDomainApiError(refreshed.error).problem;
+      reassignNotice.value = reassignReceiptNeedsAuthoritativeDetail.value
+        ? '改派命令已确认，当前身份无法读取最新详情；成功重试前会继续隐藏旧数据。'
+        : '最新任务详情读取失败；成功重试前不会再次提交改派命令。';
+      return;
+    }
+    allowFreshReassignDetail();
+  } catch (error) {
+    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    handleReassignDetailReadFailure(error);
+    reassignProblem.value = toDomainApiError(error).problem;
+    reassignNotice.value = reassignReceiptNeedsAuthoritativeDetail.value
+      ? '改派命令已确认，当前身份无法读取最新详情；成功重试前会继续隐藏旧数据。'
+      : '最新任务详情读取失败；成功重试前不会再次提交改派命令。';
+  } finally {
+    if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
   }
 }
 
@@ -1356,6 +1646,81 @@ async function applyReopenResult(
   }
 }
 
+async function applyReassignResult(
+  result: TaskReassignResult,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  reassignProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingReassign.value = result;
+    reassignNotice.value = result.state === 'RESULT_UNKNOWN'
+      ? '改派结果尚未确认，请查询原命令状态。'
+      : '改派命令已受理，正在等待服务端结果。';
+    return;
+  }
+
+  pendingReassign.value = undefined;
+  reassignAssignee.value = '';
+  reassignReason.value = '';
+  needsReassignConfirmation.value = false;
+  reassignConfirmationContext.value = undefined;
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previousActivityKey = [
+    ...taskReadQueryKey('tasks:activity', currentTaskId, expected),
+    activityRefreshVersion.value,
+  ];
+  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
+    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
+  reassignReceiptNeedsAuthoritativeDetail.value = true;
+  awaitingFreshReassignDetail.value = canReadTaskDetail;
+  reassignDetailUnreadable.value = canReadTaskDetail;
+  reassignNotice.value = result.kind === 'resource'
+    ? `改派命令已确认，服务端返回任务状态 ${result.data.status}，正在刷新当前权限范围内的详情。`
+    : '改派命令已确认，正在刷新当前权限范围内的详情。';
+
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
+  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId: 'reassignTaskV2',
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentTaskId,
+  });
+  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+
+  if (canReadTaskDetail) {
+    refreshingReassignDetail.value = true;
+    try {
+      const refreshed = await taskQuery.refetch();
+      if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+      if (refreshed.isError) {
+        handleReassignDetailReadFailure(refreshed.error);
+        reassignProblem.value = toDomainApiError(refreshed.error).problem;
+        reassignNotice.value = '改派命令已确认，最新任务详情读取失败；成功重试前会继续隐藏旧数据。';
+      } else {
+        allowFreshReassignDetail();
+      }
+    } catch (error) {
+      if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+      handleReassignDetailReadFailure(error);
+      reassignProblem.value = toDomainApiError(error).problem;
+      reassignNotice.value = '改派命令已确认，最新任务详情读取失败；成功重试前会继续隐藏旧数据。';
+    } finally {
+      if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
+    }
+  } else {
+    awaitingFreshReassignDetail.value = false;
+    reassignDetailUnreadable.value = true;
+  }
+}
+
 async function handleReopenFailure(
   error: unknown,
   expected: TaskReadSessionContext,
@@ -1404,6 +1769,93 @@ async function handleReopenFailure(
     return;
   }
   allowFreshReopenConfirmation();
+}
+
+async function handleReassignFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  const problem = error instanceof PendingCommandFailedError
+    ? error.problem
+    : toDomainApiError(error).problem;
+  if (problem.status !== 409 && problem.status !== 412) {
+    reassignProblem.value = problem;
+    reassignNotice.value = '';
+    return;
+  }
+
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  pendingReassign.value = undefined;
+  reassignDetailUnreadable.value = true;
+  needsReassignConfirmation.value = false;
+  reassignConfirmationContext.value = undefined;
+  awaitingFreshReassignDetail.value = true;
+  reassignProblem.value = undefined;
+  reassignNotice.value = '任务信息已变化，已停止本次改派。正在刷新详情；检查负责人和原因后再确认。';
+  refreshingReassignDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleReassignDetailReadFailure(refreshed.error);
+      reassignProblem.value = toDomainApiError(refreshed.error).problem;
+      reassignNotice.value = '最新任务详情读取失败；成功重试前不会再次提交改派命令。';
+      return;
+    }
+    allowFreshReassignDetail();
+  } catch (refreshError) {
+    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    handleReassignDetailReadFailure(refreshError);
+    reassignProblem.value = toDomainApiError(refreshError).problem;
+    reassignNotice.value = '最新任务详情读取失败；成功重试前不会再次提交改派命令。';
+  } finally {
+    if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
+  }
+}
+
+function allowFreshReassignDetail(): void {
+  if (!awaitingFreshReassignDetail.value && !reassignDetailUnreadable.value
+    && !reassignReceiptNeedsAuthoritativeDetail.value) return;
+  const latestDetail = currentSessionData(taskQuery.data.value);
+  if (latestDetail === undefined || taskQuery.error.value !== null) return;
+  const wasWaiting = awaitingFreshReassignDetail.value || reassignDetailUnreadable.value;
+  const hadReceipt = reassignReceiptNeedsAuthoritativeDetail.value;
+  reassignDetailUnreadable.value = false;
+  awaitingFreshReassignDetail.value = false;
+  reassignReceiptNeedsAuthoritativeDetail.value = false;
+  reassignProblem.value = undefined;
+  if (wasWaiting) activityRefreshVersion.value += 1;
+  if (hadReceipt) {
+    reassignNotice.value = `改派命令已确认，当前任务状态为 ${latestDetail.data.task.status}。`;
+    return;
+  }
+  if (!reassignActionAvailable.value || !isStrongTaskEtag(latestDetail.data.etag)) {
+    needsReassignConfirmation.value = false;
+    reassignConfirmationContext.value = undefined;
+    reassignNotice.value = `任务详情已刷新，当前状态为 ${latestDetail.data.task.status}，改派操作不可用。`;
+    return;
+  }
+  if (!canReassignFromForm.value) {
+    needsReassignConfirmation.value = false;
+    reassignConfirmationContext.value = undefined;
+    reassignNotice.value = '任务详情已刷新，请重新选择授权名单中的负责人并检查原因。';
+    return;
+  }
+  const context = sessionContext.value;
+  if (context === undefined) return;
+  reassignConfirmationContext.value = {
+    taskId: latestDetail.taskId,
+    etag: latestDetail.data.etag,
+    assigneeUserId: reassignAssignee.value,
+    reason: reassignReason.value.trim(),
+    context,
+  };
+  needsReassignConfirmation.value = true;
+  reassignNotice.value = '任务详情已刷新，请核对负责人和原因后重新确认改派。';
 }
 
 function allowFreshReopenConfirmation(preserveReopenReceipt = false): void {
@@ -1631,6 +2083,13 @@ function handleReopenDetailReadFailure(
   restoreTaskDetail(detailKey, expected, currentTaskId, fallback);
 }
 
+function handleReassignDetailReadFailure(error: unknown): void {
+  const status = toDomainApiError(error).problem.status;
+  const alreadyUnreadable = reassignDetailUnreadable.value;
+  reassignDetailUnreadable.value = true;
+  if (!alreadyUnreadable && (status === 403 || status === 404)) activityRefreshVersion.value += 1;
+}
+
 async function handleStartFailure(
   error: unknown,
   expected: TaskReadSessionContext,
@@ -1716,59 +2175,77 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :show-complete-action="completeActionAvailable && !completing"
     :show-cancel-action="cancelActionAvailable && !cancelling"
     :show-reopen-action="reopenActionAvailable && !reopening"
+    :show-reassign-action="reassignActionAvailable && !reassigning"
     :start-enabled="canStartNormally || canConfirmStart"
     :complete-enabled="canCompleteNormally || canConfirmComplete"
     :cancel-enabled="canCancel"
     :reopen-enabled="canReopen"
+    :reassign-enabled="canReassign"
     :confirm-start="showConfirmStart"
     :confirm-complete="showConfirmComplete"
     :confirm-cancel="showConfirmCancel"
     :confirm-reopen="showConfirmReopen"
+    :confirm-reassign="showConfirmReassign"
     :start-note-required="startNoteRequired"
     :complete-note-required="completeNoteRequired"
     :start-note="startNote"
     :complete-note="completeNote"
     :cancel-reason="cancelReason"
     :reopen-reason="reopenReason"
+    :reassign-assignee="reassignAssignee"
+    :reassign-candidates="assigneeCandidateOptions"
+    :reassign-reason="reassignReason"
+    :reassign-candidate-notice="reassignCandidateNotice"
     :can-recover-start="canRecoverStart"
     :can-recover-complete="canRecoverComplete"
     :can-recover-cancel="canRecoverCancel"
     :can-recover-reopen="canRecoverReopen"
+    :can-recover-reassign="canRecoverReassign"
     :starting="starting"
     :completing="completing"
     :cancelling="cancelling"
     :reopening="reopening"
+    :reassigning="reassigning"
     :start-problem="startProblem"
     :complete-problem="completeProblem"
     :cancel-problem="cancelProblem"
     :reopen-problem="reopenProblem"
+    :reassign-problem="reassignProblem"
     :start-notice="startNotice"
     :complete-notice="completeNotice"
     :cancel-notice="cancelNotice"
     :reopen-notice="reopenNotice"
+    :reassign-notice="reassignNotice"
     :can-retry-start-detail="canRetryStartDetail"
     :can-retry-complete-detail="canRetryCompleteDetail"
     :can-retry-cancel-detail="canRetryCancelDetail"
     :can-retry-reopen-detail="canRetryReopenDetail"
+    :can-retry-reassign-detail="canRetryReassignDetail"
     :refreshing-start-detail="refreshingStartDetail"
     :refreshing-complete-detail="refreshingCompleteDetail"
     :refreshing-cancel-detail="refreshingCancelDetail"
     :refreshing-reopen-detail="refreshingReopenDetail"
+    :refreshing-reassign-detail="refreshingReassignDetail"
     @start="startTask"
     @complete="completeTask"
     @cancel="cancelTask"
     @reopen="reopenTask"
+    @reassign="reassignTask"
     @update-start-note="startNote = $event"
     @update-complete-note="completeNote = $event"
     @update-cancel-reason="updateCancelReason"
     @update-reopen-reason="updateReopenReason"
+    @update-reassign-assignee="updateReassignAssignee"
+    @update-reassign-reason="updateReassignReason"
     @recover-start="recoverStart"
     @recover-complete="recoverComplete"
     @recover-cancel="recoverCancel"
     @recover-reopen="recoverReopen"
+    @recover-reassign="recoverReassign"
     @retry-start-detail="retryStartDetail"
     @retry-complete-detail="retryCompleteDetail"
     @retry-cancel-detail="retryCancelDetail"
     @retry-reopen-detail="retryReopenDetail"
+    @retry-reassign-detail="retryReassignDetail"
   />
 </template>
