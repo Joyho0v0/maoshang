@@ -47,6 +47,60 @@ describe('Postgres idempotency transaction safety', () => {
     expect(JSON.stringify(result?.status)).not.toContain(taskId);
   });
 
+  it('preserves a valid non-v4 TASK authorization locator from the ledger', async () => {
+    const now = new Date('2026-12-14T00:00:00.000Z');
+    const taskId = '00000000-0000-1000-8000-000000000003';
+    const row = {
+      id: '00000000-0000-4000-8000-000000000005',
+      organization_id: '00000000-0000-4000-8000-000000000002',
+      actor_user_id: '00000000-0000-4000-8000-000000000001',
+      operation_id: 'addTaskDependencyV2',
+      key_hash: Buffer.alloc(32, 1),
+      request_hash: Buffer.alloc(32, 2),
+      state: 'IN_PROGRESS',
+      owner_token: Buffer.alloc(32, 3),
+      lease_expires_at: now,
+      attempt_count: 1,
+      started_at: now,
+      completed_at: null,
+      expires_at: new Date('2026-12-15T00:00:00.000Z'),
+      http_status: null,
+      response_body: null,
+      response_headers: null,
+      resource_type: 'TASK',
+      resource_id: taskId,
+      resource_version: null,
+      problem_body: null,
+      resource_href: `/api/v2/tasks/${taskId}`,
+      lease_expired: false,
+      lease_remaining_ms: 1000,
+    };
+    let locatorFields: { resource_type: string | null; resource_id: string | null; resource_href: string | null } = {
+      resource_type: row.resource_type,
+      resource_id: row.resource_id,
+      resource_href: row.resource_href,
+    };
+    const client = { query: async () => ({ rows: [{ ...row, ...locatorFields }], rowCount: 1 }) } as unknown as PoolClient;
+    const repository = new PostgresIdempotencyRepository({ connect: async () => client } as unknown as Pool);
+
+    const result = await repository.statusByKeyV2ForAuthorization(client, {
+      actorId: row.actor_user_id,
+      organizationId: row.organization_id,
+      operationId: row.operation_id,
+      idempotencyKey: 'legacy-task-id',
+    });
+
+    expect(result?.authorizationResource).toEqual({ type: 'TASK', id: taskId, href: `/api/v2/tasks/${taskId}` });
+    locatorFields = { resource_type: null, resource_id: null, resource_href: null };
+    const legacyWithoutLocator = await repository.statusByKeyV2ForAuthorization(client, {
+      actorId: row.actor_user_id,
+      organizationId: row.organization_id,
+      operationId: row.operation_id,
+      idempotencyKey: 'legacy-without-locator',
+    });
+    expect(legacyWithoutLocator?.authorizationResource).toBeNull();
+  });
+
   it('writes the trusted parent TASK locator into a new idempotency claim', async () => {
     const now = new Date('2026-12-14T00:00:00.000Z');
     const taskId = '00000000-0000-4000-8000-000000000003';

@@ -51,6 +51,18 @@ describe('Documents/Operations expansion migrations', () => {
     expect(sql).not.toMatch(/CREATE TABLE IF NOT EXISTS .*file_link/i);
   });
 
+  it('adds only the task.comment permission catalog row and a rollback guard for the 10,000 codepoint limit', async () => {
+    const up = await migration('019_tasks_comment_permission_and_length.sql');
+    const down = await migration('019_tasks_comment_permission_and_length.down.sql');
+    expect(up).toMatch(/INSERT INTO iam\.permission[\s\S]*'task\.comment'/i);
+    expect(up).toMatch(/char_length\(body\) BETWEEN 1 AND 10000/i);
+    expect(up).not.toMatch(/INSERT INTO iam\.role_permission/i);
+    expect(down).toMatch(/char_length\(body\) > 8192/i);
+    expect(down).toMatch(/cannot narrow task_comment_body_check/i);
+    expect(down).toMatch(/cannot remove task\.comment permission while roles have explicit grants/i);
+    expect(down).toMatch(/char_length\(body\) BETWEEN 1 AND 8192/i);
+  });
+
   it('keeps the SQL smoke guard separate from the executable isolated-PostgreSQL rehearsal suite', async () => {
     const up = await migration('017_documents_operations_expand.sql');
     const integrity = await migration('018_documents_operations_integrity.sql');

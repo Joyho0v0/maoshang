@@ -189,21 +189,50 @@ export class TasksV2Controller {
       setMutationHeaders(reply, request);
       return outcome.body;
     } catch (error) {
-      if (error instanceof IdempotencyConflictError) throw new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestId(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
+      if (error instanceof IdempotencyConflictError) {
+        await this.authorizeTaskCommandDisclosure(principal, operationId, key, request);
+        throw new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestId(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
+      }
       if (error instanceof CommandFailureError) {
-        if (error.replayed) reply.header('idempotent-replay', 'true');
-        try {
-          await this.tasks.authorizeCommandStatus(principal, operationId, { ...(authorizationResource === undefined ? {} : { authorizationResource }), problem: error.problem }, this.pool);
-        } catch (authorizationError) {
-          if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
-            throw new ProblemError(buildProblem({ status: authorizationError.status, code: authorizationError.status === 404 ? 'RESOURCE_NOT_FOUND' : 'PERMISSION_DENIED', title: authorizationError.status === 404 ? 'Resource not found' : 'Permission denied', requestId: requestId(request), retryable: false }));
+        if (TASK_SCOPED_COMMAND_OPERATION_IDS.has(operationId)) {
+          await this.authorizeTaskCommandDisclosure(principal, operationId, key, request);
+        } else {
+          try {
+            await this.tasks.authorizeCommandStatus(principal, operationId, { ...(authorizationResource === undefined ? {} : { authorizationResource }), problem: error.problem }, this.pool);
+          } catch (authorizationError) {
+            if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
+              throw new ProblemError(buildProblem({ status: authorizationError.status, code: authorizationError.status === 404 ? 'RESOURCE_NOT_FOUND' : 'PERMISSION_DENIED', title: authorizationError.status === 404 ? 'Resource not found' : 'Permission denied', requestId: requestId(request), retryable: false }));
+            }
+            throw authorizationError;
           }
-          throw authorizationError;
         }
+        if (error.replayed) reply.header('idempotent-replay', 'true');
         throw new ProblemError({ ...error.problem, requestId: requestId(request) });
       }
-      if (error instanceof RecoverableProblemError || error instanceof IdempotencyOwnershipLostError) throw recoveryProblem(request, reply, operationId);
+      if (error instanceof RecoverableProblemError || error instanceof IdempotencyOwnershipLostError) {
+        await this.authorizeTaskCommandDisclosure(principal, operationId, key, request);
+        throw recoveryProblem(request, reply, operationId);
+      }
       throw error;
+    }
+  }
+
+  private async authorizeTaskCommandDisclosure(principal: AuthorizationPrincipal, operationId: string, idempotencyKey: string, request: FastifyRequest): Promise<void> {
+    if (!TASK_SCOPED_COMMAND_OPERATION_IDS.has(operationId)) return;
+    const authorization = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2ForAuthorization(client, {
+      actorId: principal.userId,
+      organizationId: principal.organizationId,
+      operationId,
+      idempotencyKey,
+    }));
+    if (authorization === undefined) throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
+    try {
+      await this.tasks.authorizeCommandStatus(principal, operationId, { ...authorization.status, authorizationResource: authorization.authorizationResource }, this.pool);
+    } catch (authorizationError) {
+      if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
+        throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
+      }
+      throw authorizationError;
     }
   }
 }

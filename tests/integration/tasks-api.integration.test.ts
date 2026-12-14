@@ -306,6 +306,9 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     const commandStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': secondKey, 'x-command-operation': 'createTaskCommentV2' } });
     expect(commandStatus.statusCode).toBe(200);
     expect(commandStatus.json<JsonRecord>()).toMatchObject({ state: 'SUCCEEDED', resultHref: second.headers.location });
+    const legacyTaskStatus = await client.inject({ method: 'GET', url: '/api/v1/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': secondKey, 'x-command-operation': 'createTaskCommentV2' } });
+    expect(legacyTaskStatus.statusCode).toBe(404);
+    expect(legacyTaskStatus.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
     const firstPage = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments?page[size]=1`, headers: sessionHeaders(requireSession(admin)) });
     expect(firstPage.statusCode).toBe(200);
     expect((firstPage.json<JsonRecord>().data as JsonRecord[]).map((comment) => comment.body)).toEqual(['second plain text']);
@@ -409,6 +412,10 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(pendingDuplicate.statusCode).toBe(202);
     expect(pendingDuplicate.json<JsonRecord>()).toMatchObject({ state: 'IN_PROGRESS', resource: null });
     expect(pendingDuplicate.json<JsonRecord>()).not.toHaveProperty('authorizationResource');
+    const conflictingBody = { dependsOnTaskId: randomUUID() };
+    const authorizedConflict = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: conflictingBody });
+    expect(authorizedConflict.statusCode).toBe(409);
+    expect(authorizedConflict.json<JsonRecord>()).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
 
     try {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
@@ -420,6 +427,12 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       expect(hiddenDuplicate.statusCode).toBe(404);
       expect(JSON.stringify(hiddenDuplicate.json<JsonRecord>())).not.toContain(taskId);
       expect(JSON.stringify(hiddenDuplicate.json<JsonRecord>())).not.toContain('IN_PROGRESS');
+      const hiddenConflict = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: { dependsOnTaskId: randomUUID() } });
+      expect(hiddenConflict.statusCode).toBe(404);
+      expect(hiddenConflict.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
+      expect(JSON.stringify(hiddenConflict.json<JsonRecord>())).not.toContain(taskId);
+      expect(JSON.stringify(hiddenConflict.json<JsonRecord>())).not.toContain('IN_PROGRESS');
+      expect(hiddenConflict.headers['idempotent-replay']).toBeUndefined();
     } finally {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
     }

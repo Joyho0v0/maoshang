@@ -111,6 +111,9 @@ export class V2Controller {
     const key = header(request, 'idempotency-key');
     const operationId = header(request, 'x-command-operation');
     if (key === undefined || operationId === undefined) throw this.problem(400, 'VALIDATION_FAILED', 'Idempotency-Key and X-Command-Operation are required', request);
+    if (TASK_SCOPED_WRITE_OPERATION_IDS.has(operationId) && this.localBusinessContract !== 'JOYHO40_LOCAL') {
+      throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+    }
     let taskScopedWriteStatus: Awaited<ReturnType<PostgresIdempotencyRepository['statusByKeyV2ForAuthorization']>>;
     let status: CommandStatus | undefined;
     if (TASK_SCOPED_WRITE_OPERATION_IDS.has(operationId)) {
@@ -126,7 +129,10 @@ export class V2Controller {
       try {
         await this.tasks.authorizeCommandStatus(principal, operationId, taskScopedWriteStatus === undefined ? status : { ...status, authorizationResource: taskScopedWriteStatus.authorizationResource }, this.pool);
       } catch (error) {
-        if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw this.problem(404, 'RESOURCE_NOT_FOUND', 'Resource not found', request);
+        if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) {
+          if (TASK_SCOPED_WRITE_OPERATION_IDS.has(operationId)) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+          throw this.problem(404, 'RESOURCE_NOT_FOUND', 'Resource not found', request);
+        }
         throw error;
       }
     }

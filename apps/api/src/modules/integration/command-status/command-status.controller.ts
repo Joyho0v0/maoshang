@@ -4,6 +4,8 @@ import { buildProblem, normalizeRequestId, ProblemError } from '../../../common/
 import { CommandStatusService } from './command-status.service.js';
 import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
 
+const LOCAL_TASK_COMMAND_OPERATIONS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
+
 interface AuthenticatedRequest extends FastifyRequest {
   user?: AuthorizationPrincipal;
 }
@@ -21,6 +23,9 @@ export class CommandStatusController {
     }
     if (idempotencyKey === undefined || operationId === undefined) {
       throw new ProblemError(buildProblem({ status: 400, code: 'VALIDATION_FAILED', title: 'Validation failed', requestId: normalizeRequestId(request.headers['x-request-id']), retryable: false, meta: { violations: [{ field: 'headers', code: 'REQUIRED', message: 'Idempotency-Key and X-Command-Operation are required.' }] } }));
+    }
+    if (LOCAL_TASK_COMMAND_OPERATIONS.has(operationId)) {
+      throw new ProblemError(buildProblem({ status: 404, code: 'COMMAND_NOT_FOUND', title: 'Command not found', requestId: normalizeRequestId(request.headers['x-request-id']), retryable: false }));
     }
     const status = await this.service.getByKey({ actorId: user.userId, organizationId: user.organizationId, operationId, idempotencyKey });
     if (status === undefined) {
