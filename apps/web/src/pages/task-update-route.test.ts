@@ -1,0 +1,343 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import { createMemoryHistory, createRouter } from 'vue-router';
+
+import { SessionRuntime } from '../core/session-runtime';
+import { DomainApiError } from '../core/domain-api';
+import { createTaskReadApi, TASK_READ_API_KEY } from '../core/task-read-api';
+import { taskActivityFixture, taskDetailFixture } from '../core/task-read-fixtures';
+import { createTaskUpdateApi, TASK_UPDATE_API_KEY } from '../core/task-update-api';
+import type { ContractAdapter, HttpResponse, SessionIdentity, SessionUser } from '../core/types';
+import TaskDetailRoute from './TaskDetailRoute.vue';
+
+const taskId = taskDetailFixture.id;
+
+function identity(capabilities: string[]): SessionIdentity {
+  return {
+    userId: 'user-1', organizationId: 'org-1', capabilities,
+    scopeSummary: { groupIds: ['group-1'] }, authzVersion: 1, serverSessionEpoch: 1,
+  };
+}
+
+function editableTask(options: {
+  readonly id?: string;
+  readonly taskCapabilities?: string[];
+  readonly readonlyFields?: string[];
+  readonly title?: string;
+  readonly description?: string | null;
+  readonly dueAt?: string | null;
+  readonly version?: number;
+} = {}) {
+  return {
+    ...taskDetailFixture,
+    id: options.id ?? taskDetailFixture.id,
+    title: options.title ?? 'Original title',
+    description: options.description === undefined ? 'Original description' : options.description,
+    dueAt: options.dueAt === undefined ? '2026-12-20T00:00:00Z' : options.dueAt,
+    version: options.version ?? 1,
+    capabilities: options.taskCapabilities ?? ['task.update', 'task.readActivity'],
+    readonlyFields: options.readonlyFields ?? [],
+  };
+}
+
+async function mountTaskRoute(
+  request: ContractAdapter['request'],
+  sessionCapabilities = ['task.read', 'task.update', 'task.readActivity'],
+) {
+  const currentIdentity = identity(sessionCapabilities);
+  const user: SessionUser = { id: currentIdentity.userId, organizationId: currentIdentity.organizationId, displayName: 'User 1' };
+  const adapter: ContractAdapter = {
+    bootstrap: async () => ({ authenticated: true, user, identity: currentIdentity, csrfToken: 'csrf-token-123456789' }),
+    login: async () => ({ user, identity: currentIdentity, csrfToken: 'csrf-token-123456789' }),
+    logout: async () => undefined,
+    rotateCsrf: async () => ({ csrfToken: 'csrf-token-123456789' }),
+    rotateCsrfV2: async () => ({ csrfToken: 'csrf-token-123456789' }),
+    request,
+  };
+  const runtime = new SessionRuntime(adapter);
+  runtime.queryClient.setDefaultOptions({ queries: { retry: false } });
+  runtime.observeIdentity(currentIdentity, user);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/tasks/:taskId', component: TaskDetailRoute },
+      { path: '/elsewhere', component: { template: '<div>Elsewhere</div>' } },
+    ],
+  });
+  await router.push(`/tasks/${taskId}`);
+  await router.isReady();
+  const wrapper = mount({ template: '<RouterView />' }, {
+    global: {
+      plugins: [router, [VueQueryPlugin, { queryClient: runtime.queryClient }]],
+      provide: {
+        'session-runtime': runtime,
+        [TASK_READ_API_KEY]: createTaskReadApi(runtime),
+        [TASK_UPDATE_API_KEY]: createTaskUpdateApi(runtime),
+      },
+    },
+  });
+  await flushPromises();
+  return { wrapper, runtime, router };
+}
+
+function button(wrapper: ReturnType<typeof mount>, label: string) {
+  const found = wrapper.findAll('button').find((candidate) => candidate.text().trim() === label);
+  if (found === undefined) throw new Error(`Missing button: ${label}`);
+  return found;
+}
+
+describe('TaskDetailRoute updateTaskV2', () => {
+  it('submits only changed editable fields, permits nullable clears, and applies the authoritative response', async () => {
+    const patchRequests: Array<{ etag?: string; body?: unknown }> = [];
+    let detailReads = 0;
+    let activityReads = 0;
+    const updatedTask = { ...editableTask(), title: 'Updated title', description: null, dueAt: null, version: 2 };
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        const data = detailReads === 1 ? editableTask() : updatedTask;
+        return { status: 200, data, headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'updateTaskV2') {
+        const etag = request.headers?.['If-Match'];
+        patchRequests.push({
+          ...(etag === undefined ? {} : { etag }),
+          body: typeof request.body === 'string' ? JSON.parse(request.body) : request.body,
+        });
+        return { status: 200, data: updatedTask, headers: { ETag: '"v2"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    expect(wrapper.text()).toContain('Original title');
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('  Updated title  ');
+    await wrapper.get('[aria-label="任务说明"]').setValue('');
+    await wrapper.get('[aria-label="截止时间"]').setValue('');
+    expect(button(wrapper, '保存更改').element).toHaveProperty('disabled', false);
+    await button(wrapper, '保存更改').trigger('click');
+    expect(button(wrapper, '确认保存更改').exists()).toBe(true);
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toEqual([{ etag: '"v1"', body: { title: 'Updated title', description: null, dueAt: null } }]);
+    expect(detailReads).toBeGreaterThanOrEqual(2);
+    expect(activityReads).toBeGreaterThanOrEqual(2);
+    expect(wrapper.text()).toContain('Updated title');
+    expect(wrapper.text()).toContain('更新命令已确认，当前任务状态为 IN_PROGRESS。');
+  });
+
+  it('refreshes after 412 and waits for explicit confirmation with the new ETag and key', async () => {
+    let detailReads = 0;
+    const patchRequests: Array<{ etag?: string; key?: string; body?: unknown }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        const task = detailReads === 1
+          ? editableTask()
+          : editableTask({ title: 'Concurrent title', version: detailReads === 2 ? 2 : 3 });
+        return { status: 200, data: task, headers: { ETag: `"v${detailReads}"` } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        const etag = request.headers?.['If-Match'];
+        const key = request.headers?.['Idempotency-Key'];
+        patchRequests.push({
+          ...(etag === undefined ? {} : { etag }),
+          ...(key === undefined ? {} : { key }),
+          body: typeof request.body === 'string' ? JSON.parse(request.body) : request.body,
+        });
+        if (patchRequests.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+            code: 'PRECONDITION_FAILED', retryable: false,
+          } });
+        }
+        return { status: 200, data: editableTask({ title: 'Updated title', version: 3 }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('Updated title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toHaveLength(1);
+    expect(patchRequests[0]?.etag).toBe('"v1"');
+    expect(detailReads).toBeGreaterThanOrEqual(2);
+    expect(button(wrapper, '确认保存更改').exists()).toBe(true);
+
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toHaveLength(2);
+    expect(patchRequests[1]?.etag).toBe('"v2"');
+    expect(patchRequests[1]?.key).not.toBe(patchRequests[0]?.key);
+    expect(patchRequests[1]?.body).toEqual({ title: 'Updated title' });
+    expect(wrapper.text()).toContain('更新命令已确认');
+  });
+
+  it('keeps the successful receipt when the post-update detail read fails', async () => {
+    let detailReads = 0;
+    let patchRequests = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads > 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Dependency unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', retryable: true,
+          } });
+        }
+        return { status: 200, data: editableTask(), headers: { ETag: '"v1"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        patchRequests += 1;
+        return { status: 200, data: editableTask({ title: 'Updated title', version: 2 }), headers: { ETag: '"v2"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('Updated title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toBe(1);
+    expect(wrapper.text()).toContain('更新命令已确认，最新任务详情读取失败');
+    expect(button(wrapper, '重试读取最新详情').exists()).toBe(true);
+  });
+
+  it.each([
+    { label: 'session capability', session: ['task.read'], task: editableTask(), etag: '"v1"' },
+    { label: 'resource capability', session: ['task.read', 'task.update'], task: editableTask({ taskCapabilities: ['task.readActivity'] }), etag: '"v1"' },
+    { label: 'readonly fields', session: ['task.read', 'task.update'], task: editableTask({ readonlyFields: ['title', 'description', 'dueAt', 'priority', 'progress'] }), etag: '"v1"' },
+    { label: 'strong ETag', session: ['task.read', 'task.update'], task: editableTask(), etag: undefined },
+  ])('does not expose editing when $label is absent', async ({ session, task, etag }) => {
+    let patchRequests = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: task, headers: etag === undefined ? {} : { ETag: etag } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') patchRequests += 1;
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    }, session);
+
+    expect(wrapper.findAll('button').some((candidate) => candidate.text().trim() === '编辑任务')).toBe(false);
+    expect(patchRequests).toBe(0);
+  });
+
+  it('does not dispatch an empty patch', async () => {
+    let patchRequests = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: editableTask(), headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') patchRequests += 1;
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    expect(button(wrapper, '保存更改').element).toHaveProperty('disabled', true);
+    expect(patchRequests).toBe(0);
+  });
+
+  it('discards a delayed update response after navigating to another task', async () => {
+    const otherTaskId = '00000000-0000-4000-8000-000000000902';
+    let resolveUpdate: ((response: HttpResponse<unknown>) => void) | undefined;
+    const updateResponse = new Promise<HttpResponse<unknown>>((resolve) => { resolveUpdate = resolve; });
+    let patchRequests = 0;
+    const { wrapper, router } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        const isOtherTask = request.href.endsWith(otherTaskId);
+        return {
+          status: 200,
+          data: editableTask({ id: isOtherTask ? otherTaskId : taskId, title: isOtherTask ? 'Other task' : 'Original title' }),
+          headers: { ETag: isOtherTask ? '"v8"' : '"v1"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        patchRequests += 1;
+        return updateResponse;
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('Late old task update');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await vi.waitFor(() => expect(patchRequests).toBe(1));
+
+    await router.push(`/tasks/${otherTaskId}`);
+    await flushPromises();
+    expect(wrapper.text()).toContain('Other task');
+
+    if (resolveUpdate === undefined) throw new Error('Expected the pending update response resolver.');
+    resolveUpdate({
+      status: 200,
+      data: editableTask({ title: 'Late old task update', version: 2 }),
+      headers: { ETag: '"v2"' },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Other task');
+    expect(wrapper.text()).not.toContain('Late old task update');
+    expect(patchRequests).toBe(1);
+  });
+
+  it('discards a delayed update response after the session changes', async () => {
+    let currentTitle = 'Original title';
+    let resolveUpdate: ((response: HttpResponse<unknown>) => void) | undefined;
+    const updateResponse = new Promise<HttpResponse<unknown>>((resolve) => { resolveUpdate = resolve; });
+    let patchRequests = 0;
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        return { status: 200, data: editableTask({ title: currentTitle }), headers: { ETag: '"v1"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        patchRequests += 1;
+        return updateResponse;
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('Late old session update');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await vi.waitFor(() => expect(patchRequests).toBe(1));
+
+    const nextIdentity = identity(['task.read', 'task.update', 'task.readActivity']);
+    Object.assign(nextIdentity, {
+      userId: 'user-2', organizationId: 'org-2', authzVersion: 2, serverSessionEpoch: 2,
+      scopeSummary: { groupIds: ['group-2'] },
+    });
+    currentTitle = 'New session task';
+    runtime.observeIdentity(nextIdentity, {
+      id: nextIdentity.userId, organizationId: nextIdentity.organizationId, displayName: 'User 2',
+    });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('New session task'));
+
+    if (resolveUpdate === undefined) throw new Error('Expected the pending update response resolver.');
+    resolveUpdate({
+      status: 200,
+      data: editableTask({ title: 'Late old session update', version: 2 }),
+      headers: { ETag: '"v2"' },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('New session task');
+    expect(wrapper.text()).not.toContain('Late old session update');
+    expect(wrapper.text()).not.toContain('更新命令已确认');
+    expect(patchRequests).toBe(1);
+  });
+});

@@ -14,6 +14,8 @@ type TaskSummary = Pick<TaskV2, 'title' | 'status' | 'progress' | 'priority' | '
 type TaskDependency = components['schemas']['TaskDependencyV2']
 type ActivityItem = components['schemas']['ActivityItemV2']
 type AssigneeCandidate = { readonly id: string; readonly label: string }
+type TaskUpdateRequest = components['schemas']['TaskUpdateRequestV2']
+type TaskUpdateField = keyof TaskUpdateRequest
 const UNASSIGNED_ASSIGNEE = '__unassigned__'
 
 withDefaults(defineProps<{
@@ -27,16 +29,19 @@ withDefaults(defineProps<{
   showCancelAction?: boolean
   showReopenAction?: boolean
   showReassignAction?: boolean
+  showUpdateAction?: boolean
   startEnabled?: boolean
   completeEnabled?: boolean
   cancelEnabled?: boolean
   reopenEnabled?: boolean
   reassignEnabled?: boolean
+  updateEnabled?: boolean
   confirmStart?: boolean
   confirmComplete?: boolean
   confirmCancel?: boolean
   confirmReopen?: boolean
   confirmReassign?: boolean
+  confirmUpdate?: boolean
   canRecoverStart?: boolean
   canRecoverComplete?: boolean
   canRecoverCancel?: boolean
@@ -47,16 +52,22 @@ withDefaults(defineProps<{
   canRetryReopenDetail?: boolean
   canRecoverReassign?: boolean
   canRetryReassignDetail?: boolean
+  canRecoverUpdate?: boolean
+  canRetryUpdateDetail?: boolean
   refreshingStartDetail?: boolean
   refreshingCompleteDetail?: boolean
   refreshingCancelDetail?: boolean
   refreshingReopenDetail?: boolean
   refreshingReassignDetail?: boolean
+  refreshingUpdateDetail?: boolean
   starting?: boolean
   completing?: boolean
   cancelling?: boolean
   reopening?: boolean
   reassigning?: boolean
+  updating?: boolean
+  editingUpdate?: boolean
+  updateFields?: TaskUpdateField[]
   startNoteRequired?: boolean
   completeNoteRequired?: boolean
   startNote?: string
@@ -66,17 +77,24 @@ withDefaults(defineProps<{
   reassignAssignee?: string
   reassignCandidates?: AssigneeCandidate[]
   reassignReason?: string
+  updateTitle?: string
+  updateDescription?: string
+  updatePriority?: TaskUpdateRequest['priority'] | ''
+  updateDueAt?: string
+  updateProgress?: string
   startProblem?: ProblemDetails | undefined
   completeProblem?: ProblemDetails | undefined
   cancelProblem?: ProblemDetails | undefined
   reopenProblem?: ProblemDetails | undefined
   reassignProblem?: ProblemDetails | undefined
+  updateProblem?: ProblemDetails | undefined
   startNotice?: string
   completeNotice?: string
   cancelNotice?: string
   reopenNotice?: string
   reassignNotice?: string
   reassignCandidateNotice?: string
+  updateNotice?: string
 }>(), {
   activityState: 'ready',
   showStartAction: false,
@@ -84,16 +102,19 @@ withDefaults(defineProps<{
   showCancelAction: false,
   showReopenAction: false,
   showReassignAction: false,
+  showUpdateAction: false,
   startEnabled: false,
   completeEnabled: false,
   cancelEnabled: false,
   reopenEnabled: false,
   reassignEnabled: false,
+  updateEnabled: false,
   confirmStart: false,
   confirmComplete: false,
   confirmCancel: false,
   confirmReopen: false,
   confirmReassign: false,
+  confirmUpdate: false,
   canRecoverStart: false,
   canRecoverComplete: false,
   canRecoverCancel: false,
@@ -104,16 +125,22 @@ withDefaults(defineProps<{
   canRetryReopenDetail: false,
   canRecoverReassign: false,
   canRetryReassignDetail: false,
+  canRecoverUpdate: false,
+  canRetryUpdateDetail: false,
   refreshingStartDetail: false,
   refreshingCompleteDetail: false,
   refreshingCancelDetail: false,
   refreshingReopenDetail: false,
   refreshingReassignDetail: false,
+  refreshingUpdateDetail: false,
   starting: false,
   completing: false,
   cancelling: false,
   reopening: false,
   reassigning: false,
+  updating: false,
+  editingUpdate: false,
+  updateFields: () => [],
   startNoteRequired: false,
   completeNoteRequired: false,
   startNote: '',
@@ -123,17 +150,24 @@ withDefaults(defineProps<{
   reassignAssignee: '',
   reassignCandidates: () => [],
   reassignReason: '',
+  updateTitle: '',
+  updateDescription: '',
+  updatePriority: '',
+  updateDueAt: '',
+  updateProgress: '',
   startProblem: undefined,
   completeProblem: undefined,
   cancelProblem: undefined,
   reopenProblem: undefined,
   reassignProblem: undefined,
+  updateProblem: undefined,
   startNotice: '',
   completeNotice: '',
   cancelNotice: '',
   reopenNotice: '',
   reassignNotice: '',
   reassignCandidateNotice: '',
+  updateNotice: '',
 })
 
 const emit = defineEmits<{
@@ -142,6 +176,9 @@ const emit = defineEmits<{
   cancel: []
   reopen: []
   reassign: []
+  editUpdate: []
+  cancelUpdate: []
+  update: []
   recoverStart: []
   recoverComplete: []
   recoverCancel: []
@@ -152,12 +189,19 @@ const emit = defineEmits<{
   retryCancelDetail: []
   retryReopenDetail: []
   retryReassignDetail: []
+  recoverUpdate: []
+  retryUpdateDetail: []
   updateStartNote: [value: string]
   updateCompleteNote: [value: string]
   updateCancelReason: [value: string]
   updateReopenReason: [value: string]
   updateReassignAssignee: [value: string]
   updateReassignReason: [value: string]
+  updateTitleValue: [value: string]
+  updateDescriptionValue: [value: string]
+  updatePriorityValue: [value: string]
+  updateDueAtValue: [value: string]
+  updateProgressValue: [value: string]
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -200,6 +244,13 @@ function updateReassignReason(event: unknown): void {
   const target = event.target
   if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
   emit('updateReassignReason', target.value)
+}
+
+function updateTextValue(event: unknown, emitValue: (value: string) => void): void {
+  if (typeof event !== 'object' || event === null || !('target' in event)) return
+  const target = event.target
+  if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
+  emitValue(target.value)
 }
 
 const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
@@ -572,6 +623,131 @@ function activityMessage(state: DomainPageState | undefined) {
       <ProblemSummary
         v-if="reassignProblem"
         :problem="reassignProblem"
+      />
+    </section>
+    <section
+      v-if="showUpdateAction || editingUpdate || canRecoverUpdate || canRetryUpdateDetail || updating || updateNotice || updateProblem"
+      class="task-update-action"
+      aria-label="编辑任务"
+    >
+      <button
+        v-if="showUpdateAction && !editingUpdate"
+        type="button"
+        :disabled="updating"
+        @click="emit('editUpdate')"
+      >
+        编辑任务
+      </button>
+      <template v-if="editingUpdate">
+        <label v-if="updateFields?.includes('title')">
+          <span>任务标题</span>
+          <input
+            aria-label="任务标题"
+            :value="updateTitle"
+            :disabled="updating"
+            required
+            maxlength="256"
+            @input="updateTextValue($event, (value) => emit('updateTitleValue', value))"
+          >
+        </label>
+        <label v-if="updateFields?.includes('description')">
+          <span>任务说明</span>
+          <textarea
+            aria-label="任务说明"
+            :value="updateDescription"
+            :disabled="updating"
+            maxlength="4096"
+            rows="3"
+            @input="updateTextValue($event, (value) => emit('updateDescriptionValue', value))"
+          />
+          <small>留空可清除说明</small>
+        </label>
+        <label v-if="updateFields?.includes('priority')">
+          <span>优先级</span>
+          <select
+            aria-label="优先级"
+            :value="updatePriority"
+            :disabled="updating"
+            @change="updateTextValue($event, (value) => emit('updatePriorityValue', value))"
+          >
+            <option value="LOW">低</option>
+            <option value="MEDIUM">普通</option>
+            <option value="HIGH">高</option>
+            <option value="URGENT">紧急</option>
+          </select>
+        </label>
+        <label v-if="updateFields?.includes('dueAt')">
+          <span>截止时间</span>
+          <input
+            aria-label="截止时间"
+            type="datetime-local"
+            :value="updateDueAt"
+            :disabled="updating"
+            @input="updateTextValue($event, (value) => emit('updateDueAtValue', value))"
+          >
+          <small>留空可清除截止时间</small>
+        </label>
+        <label v-if="updateFields?.includes('progress')">
+          <span>进度（0–99）</span>
+          <input
+            aria-label="任务进度"
+            type="number"
+            min="0"
+            max="99"
+            step="1"
+            :value="updateProgress"
+            :disabled="updating"
+            @input="updateTextValue($event, (value) => emit('updateProgressValue', value))"
+          >
+        </label>
+        <button
+          type="button"
+          :disabled="updating || !updateEnabled"
+          @click="emit('update')"
+        >
+          {{ updating ? '正在保存…' : confirmUpdate ? '确认保存更改' : '保存更改' }}
+        </button>
+        <button
+          v-if="!updating"
+          type="button"
+          @click="emit('cancelUpdate')"
+        >
+          取消编辑
+        </button>
+      </template>
+      <button
+        v-else-if="canRecoverUpdate"
+        type="button"
+        :disabled="updating"
+        @click="emit('recoverUpdate')"
+      >
+        {{ updating ? '正在查询结果…' : '查询保存结果' }}
+      </button>
+      <button
+        v-else-if="canRetryUpdateDetail"
+        type="button"
+        :disabled="refreshingUpdateDetail"
+        @click="emit('retryUpdateDetail')"
+      >
+        {{ refreshingUpdateDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+      </button>
+      <p
+        v-if="updateNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ updateNotice }}
+      </p>
+      <p
+        v-else-if="updating || refreshingUpdateDetail"
+        role="status"
+        aria-live="polite"
+      >
+        {{ refreshingUpdateDetail ? '正在读取最新任务详情…' : canRecoverUpdate ? '正在查询保存结果…' : '正在提交更新命令…' }}
+      </p>
+      <ProblemSummary
+        v-if="updateProblem"
+        :problem="updateProblem"
       />
     </section>
     <PageState

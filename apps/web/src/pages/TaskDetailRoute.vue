@@ -11,6 +11,18 @@ interface ReassignSessionRouteStateEntry {
 }
 
 const reassignSessionRouteStates = new WeakMap<object, Map<string, ReassignSessionRouteStateEntry>>();
+
+interface UpdateSessionRouteState {
+  readonly commandDenied: boolean;
+  readonly detailIsolated: boolean;
+}
+
+interface UpdateSessionRouteStateEntry {
+  readonly sessionEpoch: number;
+  readonly state: UpdateSessionRouteState;
+}
+
+const updateSessionRouteStates = new WeakMap<object, Map<string, UpdateSessionRouteStateEntry>>();
 </script>
 
 <script setup lang="ts">
@@ -72,6 +84,14 @@ import {
   type TaskReassignPendingResult,
   type TaskReassignResult,
 } from '../core/task-reassign-api';
+import {
+  pendingTaskUpdateFromRuntime,
+  TASK_UPDATE_API_KEY,
+  type TaskUpdateApi,
+  type TaskUpdatePendingResult,
+  type TaskUpdateRequest,
+  type TaskUpdateResult,
+} from '../core/task-update-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
 import TaskDetailPage from './TaskDetailPage.vue';
@@ -86,6 +106,7 @@ const completeApi = inject<TaskCompleteApi | undefined>(TASK_COMPLETE_API_KEY);
 const cancelApi = inject<TaskCancelApi | undefined>(TASK_CANCEL_API_KEY);
 const reopenApi = inject<TaskReopenApi | undefined>(TASK_REOPEN_API_KEY);
 const reassignApi = inject<TaskReassignApi | undefined>(TASK_REASSIGN_API_KEY);
+const updateApi = inject<TaskUpdateApi | undefined>(TASK_UPDATE_API_KEY);
 const adminApi = inject<AdminApi | undefined>(ADMIN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 let active = true;
@@ -94,6 +115,7 @@ let completeGeneration = 0;
 let cancelGeneration = 0;
 let reopenGeneration = 0;
 let reassignGeneration = 0;
+let updateGeneration = 0;
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -159,6 +181,28 @@ const refreshingReassignDetail = shallowRef(false);
 const reassignDetailUnreadable = shallowRef(false);
 const reassignCommandDenied = shallowRef(false);
 const reassignResultUnknown = shallowRef(false);
+const updating = shallowRef(false);
+const pendingUpdate = shallowRef<TaskUpdatePendingResult | undefined>();
+const updateEditing = shallowRef(false);
+const updateTitle = shallowRef('');
+const updateDescription = shallowRef('');
+const updatePriority = shallowRef<TaskUpdateRequest['priority'] | ''>('');
+const updateDueAt = shallowRef('');
+const updateProgress = shallowRef('');
+const updateProblem = shallowRef<ProblemDetails>();
+const updateNotice = shallowRef('');
+const needsUpdateConfirmation = shallowRef(false);
+const updateConfirmationContext = shallowRef<{
+  readonly taskId: string;
+  readonly etag: string;
+  readonly patch: TaskUpdateRequest;
+  readonly context: TaskReadSessionContext;
+}>();
+const awaitingFreshUpdateDetail = shallowRef(false);
+const updateReceiptConfirmed = shallowRef(false);
+const refreshingUpdateDetail = shallowRef(false);
+const updateDetailUnreadable = shallowRef(false);
+const updateCommandDenied = shallowRef(false);
 const activityRefreshVersion = shallowRef(0);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
@@ -170,6 +214,7 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   resetCancelState();
   resetReopenState();
   resetReassignState();
+  resetUpdateState();
 });
 onUnmounted(() => {
   active = false;
@@ -178,7 +223,9 @@ onUnmounted(() => {
   cancelGeneration += 1;
   reopenGeneration += 1;
   reassignGeneration += 1;
+  updateGeneration += 1;
   unsubscribeReassignDetailSuccess();
+  unsubscribeUpdateDetailSuccess();
   unsubscribeSession();
 });
 
@@ -187,12 +234,14 @@ pendingComplete.value = findPendingComplete(taskId.value);
 pendingCancel.value = findPendingCancel(taskId.value);
 pendingReopen.value = findPendingReopen(taskId.value);
 resetReassignState();
+resetUpdateState();
 watch(taskId, () => {
   resetStartState();
   resetCompleteState();
   resetCancelState();
   resetReopenState();
   resetReassignState();
+  resetUpdateState();
 });
 const sessionContext = computed(() => taskReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value ?? {
@@ -223,6 +272,15 @@ const unsubscribeReassignDetailSuccess = sessionRuntime.queryClient.getQueryCach
     && !reassignReceiptNeedsAuthoritativeDetail.value) return;
   allowFreshReassignDetail();
 });
+const unsubscribeUpdateDetailSuccess = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual === true) return;
+  const currentQuery = sessionRuntime.queryClient.getQueryCache().find({ queryKey: taskDetailQueryKey.value, exact: true });
+  if (event.query !== currentQuery) return;
+  const latestDetail = currentSessionData(event.query.state.data as ScopedRead<TaskDetailData> | undefined);
+  if (latestDetail === undefined || !isCurrentSession(latestDetail)) return;
+  if (!updateDetailUnreadable.value && !awaitingFreshUpdateDetail.value) return;
+  allowFreshUpdateDetail(false);
+});
 
 const activityQuery = useQuery({
   queryKey: computed(() => [
@@ -235,7 +293,8 @@ const activityQuery = useQuery({
     && taskQuery.error.value === null
     && !cancelDetailUnreadable.value
     && !reopenDetailUnreadable.value
-    && !reassignDetailUnreadable.value),
+    && !reassignDetailUnreadable.value
+    && !updateDetailUnreadable.value),
 });
 
 const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.value));
@@ -306,13 +365,18 @@ watch(() => taskQuery.error.value, (error) => {
     const context = sessionContext.value;
     if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: true });
   }
+  if (updating.value || pendingUpdate.value !== undefined || awaitingFreshUpdateDetail.value || updateReceiptConfirmed.value) {
+    updateDetailUnreadable.value = true;
+    if (!updateCommandDenied.value) awaitingFreshUpdateDetail.value = true;
+  }
   if (!wasUnreadable) activityRefreshVersion.value += 1;
 }, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
   if (taskId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
-  if ((reopenDetailUnreadable.value || reassignDetailUnreadable.value) && taskQuery.error.value === null) return 'loading';
+  if ((reopenDetailUnreadable.value || reassignDetailUnreadable.value || updateDetailUnreadable.value)
+    && taskQuery.error.value === null) return 'loading';
   if (taskQuery.isPending.value) return 'loading';
   if (taskQuery.error.value !== null) return taskPageStateForError(taskQuery.error.value);
   return taskForCurrentSession.value === undefined ? 'empty' : 'ready';
@@ -320,6 +384,41 @@ const state = computed<DomainPageState>(() => {
 
 const task = computed(() => state.value === 'ready' ? taskForCurrentSession.value?.data.task ?? null : null);
 const taskEtag = computed(() => taskForCurrentSession.value?.data.etag);
+const hasUpdatePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.update') === true);
+const canReadTaskActivity = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.readActivity') === true
+  && task.value?.capabilities.includes('task.readActivity') === true);
+const taskUpdateFields = computed(() => {
+  const currentTask = task.value;
+  if (currentTask === null) return [] as (keyof TaskUpdateRequest)[];
+  const readonlyFields = new Set(currentTask.readonlyFields);
+  return (['title', 'description', 'priority', 'dueAt', 'progress'] as const)
+    .filter((field) => !readonlyFields.has(field));
+});
+const taskCanUpdate = computed(() => task.value !== null
+  && task.value.capabilities.includes('task.update'));
+const updateActionAvailable = computed(() => updateApi !== undefined
+  && hasUpdatePermission.value
+  && taskCanUpdate.value
+  && taskUpdateFields.value.length > 0
+  && isStrongTaskEtag(taskEtag.value)
+  && pendingUpdate.value === undefined
+  && !awaitingFreshUpdateDetail.value
+  && !updateDetailUnreadable.value
+  && !updateCommandDenied.value);
+const taskUpdatePatch = computed(() => buildTaskUpdatePatch());
+const canSaveTaskUpdate = computed(() => updateActionAvailable.value
+  && updateEditing.value
+  && taskUpdatePatch.value !== undefined
+  && !updating.value);
+const canRecoverUpdate = computed(() => updateApi !== undefined
+  && hasUpdatePermission.value
+  && pendingUpdate.value !== undefined
+  && !updating.value);
+const canRetryUpdateDetail = computed(() => awaitingFreshUpdateDetail.value
+  && !refreshingUpdateDetail.value
+  && !taskQuery.isFetching.value);
 const hasReassignPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
   && sessionSnapshot.value.identity?.capabilities.includes('task.reassign') === true);
 const taskCanReassign = computed(() => task.value !== null
@@ -425,11 +524,23 @@ watch(() => [taskId.value, taskEtag.value, taskQuery.error.value] as const, ([cu
     reassignConfirmationContext.value = undefined;
     reassignNotice.value = '任务详情或会话已更新，请检查最新信息后重新确认改派。';
   }
+  const updateConfirmation = updateConfirmationContext.value;
+  if (needsUpdateConfirmation.value && updateConfirmation !== undefined
+    && !(error === null
+      && updateConfirmation.taskId === currentTaskId
+      && updateConfirmation.etag === currentEtag
+      && sameReadContext(updateConfirmation.context, sessionContext.value)
+      && JSON.stringify(updateConfirmation.patch) === JSON.stringify(taskUpdatePatch.value))) {
+    needsUpdateConfirmation.value = false;
+    updateConfirmationContext.value = undefined;
+    updateNotice.value = '任务详情或会话已更新，请检查变更后重新确认保存。';
+  }
 }, { flush: 'sync' });
 const dependencies = computed(() => task.value?.dependencies ?? []);
 const activities = computed(() => !cancelDetailUnreadable.value && activityQuery.error.value === null
   && !reopenDetailUnreadable.value
   && !reassignDetailUnreadable.value
+  && !updateDetailUnreadable.value
   ? activityForCurrentSession.value?.data.data ?? []
   : []);
 
@@ -734,6 +845,79 @@ function resetReassignState(): void {
   }
 }
 
+function resetUpdateState(): void {
+  updateGeneration += 1;
+  updating.value = false;
+  pendingUpdate.value = findPendingUpdate(taskId.value);
+  updateEditing.value = false;
+  updateTitle.value = '';
+  updateDescription.value = '';
+  updatePriority.value = '';
+  updateDueAt.value = '';
+  updateProgress.value = '';
+  updateProblem.value = undefined;
+  updateNotice.value = '';
+  needsUpdateConfirmation.value = false;
+  updateConfirmationContext.value = undefined;
+  awaitingFreshUpdateDetail.value = false;
+  updateReceiptConfirmed.value = false;
+  refreshingUpdateDetail.value = false;
+  updateDetailUnreadable.value = false;
+  updateCommandDenied.value = false;
+
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (context !== undefined) {
+    const saved = updateSessionRouteState(taskId.value, context);
+    updateCommandDenied.value = saved.commandDenied;
+    updateDetailUnreadable.value = saved.detailIsolated;
+    awaitingFreshUpdateDetail.value = saved.detailIsolated;
+  }
+  if (pendingUpdate.value !== undefined) {
+    updateNotice.value = pendingUpdate.value.state === 'RESULT_UNKNOWN'
+      ? '保存结果尚未确认，请查询原命令状态。'
+      : '保存命令已受理，请查询原命令状态。';
+  }
+}
+
+function updateSessionRouteStateKey(currentTaskId: string): string {
+  return JSON.stringify(['tasks:update-route-state', currentTaskId]);
+}
+
+function updateSessionRouteState(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+): UpdateSessionRouteState {
+  const states = updateSessionRouteStateStore();
+  for (const [key, entry] of states) {
+    if (entry.sessionEpoch !== context.sessionEpoch) states.delete(key);
+  }
+  const entry = states.get(updateSessionRouteStateKey(currentTaskId));
+  return entry?.sessionEpoch === context.sessionEpoch
+    ? entry.state
+    : { commandDenied: false, detailIsolated: false };
+}
+
+function saveUpdateSessionRouteState(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+  patch: Partial<UpdateSessionRouteState>,
+): void {
+  if (!isCurrentSession(context)) return;
+  const states = updateSessionRouteStateStore();
+  const key = updateSessionRouteStateKey(currentTaskId);
+  const previous = updateSessionRouteState(currentTaskId, context);
+  states.set(key, { sessionEpoch: context.sessionEpoch, state: { ...previous, ...patch } });
+}
+
+function updateSessionRouteStateStore(): Map<string, UpdateSessionRouteStateEntry> {
+  let states = updateSessionRouteStates.get(sessionRuntime.queryClient);
+  if (states === undefined) {
+    states = new Map();
+    updateSessionRouteStates.set(sessionRuntime.queryClient, states);
+  }
+  return states;
+}
+
 function reassignSessionRouteStateKey(currentTaskId: string): string {
   return JSON.stringify(['tasks:reassign-route-state', currentTaskId]);
 }
@@ -833,6 +1017,18 @@ function findPendingReassign(currentTaskId: string): TaskReassignPendingResult |
   return command === undefined ? undefined : pendingTaskReassignFromRuntime(command, sessionRuntime, currentTaskId);
 }
 
+function findPendingUpdate(currentTaskId: string): TaskUpdatePendingResult | undefined {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (currentTaskId.length === 0 || context === undefined) return undefined;
+  const command = sessionRuntime.pendingCommands.list()
+    .filter((item) => item.operationId === 'updateTaskV2'
+      && item.sessionEpoch === context.sessionEpoch
+      && item.status === 'in-flight'
+      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}`)
+    .sort((left, right) => right.createdAt - left.createdAt)[0];
+  return command === undefined ? undefined : pendingTaskUpdateFromRuntime(command, sessionRuntime, currentTaskId);
+}
+
 function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === startGeneration
@@ -864,6 +1060,13 @@ function isCurrentReopen(expected: TaskReadSessionContext, expectedTaskId: strin
 function isCurrentReassign(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === reassignGeneration
+    && expectedTaskId === taskId.value
+    && isCurrentSession(expected);
+}
+
+function isCurrentUpdate(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
+  return active
+    && generation === updateGeneration
     && expectedTaskId === taskId.value
     && isCurrentSession(expected);
 }
@@ -978,6 +1181,165 @@ function updateReassignReason(value: string): void {
   reassignReason.value = value;
   needsReassignConfirmation.value = false;
   reassignConfirmationContext.value = undefined;
+}
+
+function editTask(): void {
+  const currentTask = task.value;
+  if (!updateActionAvailable.value || currentTask === null) return;
+  updateTitle.value = currentTask.title;
+  updateDescription.value = currentTask.description ?? '';
+  updatePriority.value = currentTask.priority;
+  updateDueAt.value = formatLocalDateTime(currentTask.dueAt);
+  updateProgress.value = String(currentTask.progress);
+  updateProblem.value = undefined;
+  updateNotice.value = '';
+  updateEditing.value = true;
+  needsUpdateConfirmation.value = false;
+  updateConfirmationContext.value = undefined;
+}
+
+function cancelTaskUpdate(): void {
+  if (updating.value) return;
+  updateEditing.value = false;
+  needsUpdateConfirmation.value = false;
+  updateConfirmationContext.value = undefined;
+  updateProblem.value = undefined;
+  updateNotice.value = '';
+}
+
+function setUpdateTitle(value: string): void {
+  updateTitle.value = value;
+  invalidateUpdateConfirmation();
+}
+
+function setUpdateDescription(value: string): void {
+  updateDescription.value = value;
+  invalidateUpdateConfirmation();
+}
+
+function setUpdatePriority(value: string): void {
+  updatePriority.value = value as TaskUpdateRequest['priority'] | '';
+  invalidateUpdateConfirmation();
+}
+
+function setUpdateDueAt(value: string): void {
+  updateDueAt.value = value;
+  invalidateUpdateConfirmation();
+}
+
+function setUpdateProgress(value: string): void {
+  updateProgress.value = value;
+  invalidateUpdateConfirmation();
+}
+
+function invalidateUpdateConfirmation(): void {
+  if (!needsUpdateConfirmation.value) return;
+  needsUpdateConfirmation.value = false;
+  updateConfirmationContext.value = undefined;
+  updateNotice.value = '变更字段已修改，请重新检查后确认保存。';
+}
+
+function buildTaskUpdatePatch(): TaskUpdateRequest | undefined {
+  const currentTask = task.value;
+  if (currentTask === null || updateFieldsFor(currentTask).length === 0) return undefined;
+  const editable = new Set(updateFieldsFor(currentTask));
+  const patch: Partial<TaskUpdateRequest> = {};
+
+  if (editable.has('title')) {
+    const title = updateTitle.value.trim();
+    if (title.length === 0 || title.length > 256) return undefined;
+    if (title !== currentTask.title) patch.title = title;
+  }
+  if (editable.has('description')) {
+    const description = updateDescription.value.trim();
+    if (description.length > 4096) return undefined;
+    const nextDescription = description.length === 0 ? null : description;
+    if (nextDescription !== currentTask.description) patch.description = nextDescription;
+  }
+  if (editable.has('priority')) {
+    const priority = updatePriority.value;
+    if (priority !== 'LOW' && priority !== 'MEDIUM' && priority !== 'HIGH' && priority !== 'URGENT') return undefined;
+    if (priority !== currentTask.priority) patch.priority = priority;
+  }
+  if (editable.has('dueAt')) {
+    const dueAt = updateDueAt.value.trim().length === 0 ? null : parseLocalDateTime(updateDueAt.value);
+    if (dueAt === undefined) return undefined;
+    if (!sameOptionalInstant(dueAt, currentTask.dueAt)) patch.dueAt = dueAt;
+  }
+  if (editable.has('progress')) {
+    if (!/^(0|[1-9]\d?)$/.test(updateProgress.value)) return undefined;
+    const progress = Number(updateProgress.value);
+    if (!Number.isInteger(progress) || progress < 0 || progress > 99) return undefined;
+    if (progress !== currentTask.progress) patch.progress = progress;
+  }
+  return Object.keys(patch).length === 0 ? undefined : patch as TaskUpdateRequest;
+}
+
+function updateFieldsFor(currentTask: TaskV2): (keyof TaskUpdateRequest)[] {
+  const readonlyFields = new Set(currentTask.readonlyFields);
+  return (['title', 'description', 'priority', 'dueAt', 'progress'] as const)
+    .filter((field) => !readonlyFields.has(field));
+}
+
+function formatLocalDateTime(value: string | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function parseLocalDateTime(value: string): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return undefined;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+}
+
+function sameOptionalInstant(left: string | null, right: string | null | undefined): boolean {
+  if (left === null || right === null || right === undefined) return left === (right ?? null);
+  return Date.parse(left) === Date.parse(right);
+}
+
+async function updateTask(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  const currentEtag = taskEtag.value;
+  const patch = taskUpdatePatch.value;
+  if (!canSaveTaskUpdate.value || updateApi === undefined || expected === undefined || !isStrongTaskEtag(currentEtag) || patch === undefined) return;
+
+  if (!needsUpdateConfirmation.value) {
+    updateConfirmationContext.value = { taskId: currentTaskId, etag: currentEtag, patch, context: expected };
+    needsUpdateConfirmation.value = true;
+    updateNotice.value = '请核对变更字段后确认保存。';
+    return;
+  }
+  const confirmation = updateConfirmationContext.value;
+  if (confirmation === undefined
+    || confirmation.taskId !== currentTaskId
+    || confirmation.etag !== currentEtag
+    || JSON.stringify(confirmation.patch) !== JSON.stringify(patch)
+    || !sameReadContext(confirmation.context, expected)) {
+    needsUpdateConfirmation.value = false;
+    updateConfirmationContext.value = undefined;
+    updateNotice.value = '任务、会话或变更字段已变化，请检查最新信息并重新确认保存。';
+    return;
+  }
+
+  const generation = updateGeneration;
+  updating.value = true;
+  updateProblem.value = undefined;
+  updateNotice.value = '';
+  needsUpdateConfirmation.value = false;
+  updateConfirmationContext.value = undefined;
+  try {
+    const result = await updateApi.updateTask(currentTaskId, confirmation.etag, confirmation.patch);
+    await applyTaskUpdateResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    await handleTaskUpdateFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentUpdate(expected, currentTaskId, generation)) updating.value = false;
+  }
 }
 
 async function reassignTask(): Promise<void> {
@@ -1178,6 +1540,27 @@ async function recoverReassign(): Promise<void> {
   }
 }
 
+async function recoverUpdate(): Promise<void> {
+  const pending = pendingUpdate.value;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (pending === undefined || expected === undefined || updating.value) return;
+  const generation = updateGeneration;
+  updating.value = true;
+  updateProblem.value = undefined;
+  updateNotice.value = '';
+  try {
+    const result = await pending.recover();
+    await applyTaskUpdateResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) pendingUpdate.value = undefined;
+    await handleTaskUpdateFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentUpdate(expected, currentTaskId, generation)) updating.value = false;
+  }
+}
+
 async function retryStartDetail(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
@@ -1353,6 +1736,45 @@ async function retryReassignDetail(): Promise<void> {
       : '最新任务详情读取失败；成功重试前不会再次提交改派命令。';
   } finally {
     if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
+  }
+}
+
+async function retryUpdateDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (!awaitingFreshUpdateDetail.value || expected === undefined || refreshingUpdateDetail.value || taskQuery.isFetching.value) return;
+  const generation = updateGeneration;
+  const requiresReconfirmation = !updateReceiptConfirmed.value;
+  refreshingUpdateDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleUpdateDetailReadFailure(refreshed.error, expected, currentTaskId);
+      updateProblem.value = toDomainApiError(refreshed.error).problem;
+      updateNotice.value = updateReceiptConfirmed.value
+        ? '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。'
+        : '最新任务详情读取失败；成功重试前不会提交更新命令。';
+      return;
+    }
+    allowFreshUpdateDetail(requiresReconfirmation);
+  } catch (error) {
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    handleUpdateDetailReadFailure(error, expected, currentTaskId);
+    updateProblem.value = toDomainApiError(error).problem;
+    updateNotice.value = updateReceiptConfirmed.value
+      ? '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。'
+      : '最新任务详情读取失败；成功重试前不会提交更新命令。';
+  } finally {
+    if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
+  }
+  if (updateReceiptConfirmed.value && canReadTaskActivity.value) {
+    try {
+      await activityQuery.refetch();
+    } catch {
+      // The confirmed update remains successful when its activity read fails.
+    }
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
   }
 }
 
@@ -1729,6 +2151,242 @@ async function applyReopenResult(
     await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
     if (!isCurrentReopen(expected, currentTaskId, generation)) return;
     activityRefreshVersion.value += 1;
+  }
+}
+
+async function applyTaskUpdateResult(
+  result: TaskUpdateResult,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  updateProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingUpdate.value = result;
+    updateEditing.value = false;
+    needsUpdateConfirmation.value = false;
+    updateConfirmationContext.value = undefined;
+    updateNotice.value = result.state === 'RESULT_UNKNOWN'
+      ? '保存结果尚未确认，请查询原命令状态；请勿再次提交。'
+      : '保存命令已受理，请查询原命令状态。';
+    return;
+  }
+
+  pendingUpdate.value = undefined;
+  updateEditing.value = false;
+  needsUpdateConfirmation.value = false;
+  updateConfirmationContext.value = undefined;
+  updateTitle.value = '';
+  updateDescription.value = '';
+  updatePriority.value = '';
+  updateDueAt.value = '';
+  updateProgress.value = '';
+  updateReceiptConfirmed.value = true;
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previousActivityKey = [
+    ...taskReadQueryKey('tasks:activity', currentTaskId, expected),
+    activityRefreshVersion.value,
+  ];
+  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
+    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
+  updateNotice.value = result.kind === 'resource'
+    ? `更新命令已确认，任务当前状态为 ${result.data.status}。正在刷新详情。`
+    : '更新命令已确认，正在刷新任务详情。';
+  awaitingFreshUpdateDetail.value = canReadTaskDetail;
+  updateDetailUnreadable.value = !canReadTaskDetail || result.kind === 'succeeded-receipt';
+
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
+  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId: 'updateTaskV2',
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentTaskId,
+  });
+  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+
+  if (result.kind === 'resource' && !updateDetailUnreadable.value) {
+    const cached = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
+    const detailToKeep: ScopedRead<TaskDetailData> = cached !== undefined
+      && cached.data.task.version > result.data.version
+      ? cached
+      : {
+        taskId: currentTaskId,
+        data: { task: result.data, ...(result.etag === undefined ? {} : { etag: result.etag }) },
+        ...expected,
+      };
+    sessionRuntime.queryClient.setQueryData(detailKey, detailToKeep);
+  }
+
+  if (!canReadTaskDetail) {
+    updateNotice.value = '更新命令已确认。当前身份没有任务详情读取权限。';
+    return;
+  }
+
+  refreshingUpdateDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleUpdateDetailReadFailure(refreshed.error, expected, currentTaskId);
+      updateProblem.value = toDomainApiError(refreshed.error).problem;
+      updateNotice.value = '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。';
+      return;
+    }
+    allowFreshUpdateDetail(false);
+  } catch (error) {
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    handleUpdateDetailReadFailure(error, expected, currentTaskId);
+    updateProblem.value = toDomainApiError(error).problem;
+    updateNotice.value = '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。';
+    return;
+  } finally {
+    if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
+  }
+
+  if (canReadTaskActivity.value) {
+    try {
+      await activityQuery.refetch();
+    } catch {
+      // The confirmed update remains successful when its activity read fails.
+    }
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  }
+}
+
+function handleUpdateDetailReadFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+): void {
+  const status = toDomainApiError(error).problem.status;
+  if (status === 403 || status === 404) {
+    const wasUnreadable = updateDetailUnreadable.value;
+    updateDetailUnreadable.value = true;
+    awaitingFreshUpdateDetail.value = true;
+    saveUpdateSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+    if (!wasUnreadable) activityRefreshVersion.value += 1;
+  }
+}
+
+function allowFreshUpdateDetail(requireReconfirmation: boolean): void {
+  const latestDetail = currentSessionData(taskQuery.data.value);
+  if (latestDetail === undefined || taskQuery.error.value !== null) return;
+  updateDetailUnreadable.value = false;
+  awaitingFreshUpdateDetail.value = false;
+  updateProblem.value = undefined;
+  saveUpdateSessionRouteState(latestDetail.taskId, latestDetail, { detailIsolated: false });
+
+  if (updateReceiptConfirmed.value) {
+    updateNotice.value = `更新命令已确认，当前任务状态为 ${latestDetail.data.task.status}。`;
+    return;
+  }
+  if (updateCommandDenied.value) {
+    updateNotice.value = '更新操作被拒绝；已停用本会话中的更新入口。';
+    return;
+  }
+  const patch = taskUpdatePatch.value;
+  const etag = latestDetail.data.etag;
+  const context = sessionContext.value;
+  if (requireReconfirmation && updateEditing.value && patch !== undefined
+    && isStrongTaskEtag(etag) && context !== undefined && updateActionAvailable.value) {
+    updateConfirmationContext.value = { taskId: latestDetail.taskId, etag, patch, context };
+    needsUpdateConfirmation.value = true;
+    updateNotice.value = '任务详情已刷新，请检查最新值和变更字段，再确认保存。';
+    return;
+  }
+  needsUpdateConfirmation.value = false;
+  updateConfirmationContext.value = undefined;
+  updateNotice.value = updateEditing.value
+    ? '任务详情已刷新，请检查变更字段后重新保存。'
+    : `任务详情已刷新，当前状态为 ${latestDetail.data.task.status}。`;
+}
+
+async function handleTaskUpdateFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  const problem = error instanceof PendingCommandFailedError
+    ? error.problem
+    : toDomainApiError(error).problem;
+  if (problem.status === 409 || problem.status === 412) {
+    pendingUpdate.value = undefined;
+    needsUpdateConfirmation.value = false;
+    updateConfirmationContext.value = undefined;
+    updateProblem.value = undefined;
+    awaitingFreshUpdateDetail.value = true;
+    updateNotice.value = '任务信息已变化，已停止本次更新。正在刷新详情；检查最新值后再确认保存。';
+    await refreshUpdateDetailForConfirmation(expected, currentTaskId, generation);
+    return;
+  }
+
+  updateProblem.value = problem;
+  if (problem.status === 403 || problem.status === 404) {
+    needsUpdateConfirmation.value = false;
+    updateConfirmationContext.value = undefined;
+    if (problem.status === 403) {
+      updateCommandDenied.value = true;
+      saveUpdateSessionRouteState(currentTaskId, expected, { commandDenied: true });
+    } else {
+      updateDetailUnreadable.value = true;
+      awaitingFreshUpdateDetail.value = true;
+      saveUpdateSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+      activityRefreshVersion.value += 1;
+    }
+    updateNotice.value = problem.status === 403
+      ? '更新操作被拒绝，已停用本会话中的更新入口。正在重新读取当前权限下的任务详情。'
+      : '任务当前不可见，已隐藏旧详情；正在按当前权限重新读取。';
+    await sessionRuntime.queryClient.cancelQueries({
+      queryKey: taskReadQueryKey('tasks:detail', currentTaskId, expected), exact: true,
+    }, { revert: false });
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (problem.status === 404) {
+      await sessionRuntime.queryClient.cancelQueries({
+        queryKey: [...taskReadQueryKey('tasks:activity', currentTaskId, expected), activityRefreshVersion.value - 1], exact: true,
+      }, { revert: false });
+      if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    }
+    await refreshUpdateDetailForConfirmation(expected, currentTaskId, generation);
+    return;
+  }
+  updateNotice.value = '';
+}
+
+async function refreshUpdateDetailForConfirmation(
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  refreshingUpdateDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleUpdateDetailReadFailure(refreshed.error, expected, currentTaskId);
+      updateProblem.value = toDomainApiError(refreshed.error).problem;
+      updateNotice.value = updateReceiptConfirmed.value
+        ? '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。'
+        : '最新任务详情读取失败；读取成功前不会提交更新命令。';
+      return;
+    }
+    allowFreshUpdateDetail(true);
+  } catch (refreshError) {
+    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    handleUpdateDetailReadFailure(refreshError, expected, currentTaskId);
+    updateProblem.value = toDomainApiError(refreshError).problem;
+    updateNotice.value = updateReceiptConfirmed.value
+      ? '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。'
+      : '最新任务详情读取失败；读取成功前不会提交更新命令。';
+  } finally {
+    if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
   }
 }
 
@@ -2354,16 +3012,21 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :show-cancel-action="cancelActionAvailable && !cancelling"
     :show-reopen-action="reopenActionAvailable && !reopening"
     :show-reassign-action="reassignActionAvailable && !reassigning"
+    :show-update-action="updateActionAvailable && !updating"
     :start-enabled="canStartNormally || canConfirmStart"
     :complete-enabled="canCompleteNormally || canConfirmComplete"
     :cancel-enabled="canCancel"
     :reopen-enabled="canReopen"
     :reassign-enabled="canReassign"
+    :update-enabled="canSaveTaskUpdate"
     :confirm-start="showConfirmStart"
     :confirm-complete="showConfirmComplete"
     :confirm-cancel="showConfirmCancel"
     :confirm-reopen="showConfirmReopen"
     :confirm-reassign="showConfirmReassign"
+    :confirm-update="needsUpdateConfirmation"
+    :editing-update="updateEditing"
+    :update-fields="taskUpdateFields"
     :start-note-required="startNoteRequired"
     :complete-note-required="completeNoteRequired"
     :start-note="startNote"
@@ -2373,27 +3036,37 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :reassign-assignee="reassignAssignee"
     :reassign-candidates="assigneeCandidateOptions"
     :reassign-reason="reassignReason"
+    :update-title="updateTitle"
+    :update-description="updateDescription"
+    :update-priority="updatePriority"
+    :update-due-at="updateDueAt"
+    :update-progress="updateProgress"
     :reassign-candidate-notice="reassignCandidateNotice"
     :can-recover-start="canRecoverStart"
     :can-recover-complete="canRecoverComplete"
     :can-recover-cancel="canRecoverCancel"
     :can-recover-reopen="canRecoverReopen"
     :can-recover-reassign="canRecoverReassign"
+    :can-recover-update="canRecoverUpdate"
+    :can-retry-update-detail="canRetryUpdateDetail"
     :starting="starting"
     :completing="completing"
     :cancelling="cancelling"
     :reopening="reopening"
     :reassigning="reassigning"
+    :updating="updating"
     :start-problem="startProblem"
     :complete-problem="completeProblem"
     :cancel-problem="cancelProblem"
     :reopen-problem="reopenProblem"
     :reassign-problem="reassignProblem"
+    :update-problem="updateProblem"
     :start-notice="startNotice"
     :complete-notice="completeNotice"
     :cancel-notice="cancelNotice"
     :reopen-notice="reopenNotice"
     :reassign-notice="reassignNotice"
+    :update-notice="updateNotice"
     :can-retry-start-detail="canRetryStartDetail"
     :can-retry-complete-detail="canRetryCompleteDetail"
     :can-retry-cancel-detail="canRetryCancelDetail"
@@ -2404,17 +3077,28 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :refreshing-cancel-detail="refreshingCancelDetail"
     :refreshing-reopen-detail="refreshingReopenDetail"
     :refreshing-reassign-detail="refreshingReassignDetail"
+    :refreshing-update-detail="refreshingUpdateDetail"
     @start="startTask"
     @complete="completeTask"
     @cancel="cancelTask"
     @reopen="reopenTask"
     @reassign="reassignTask"
+    @edit-update="editTask"
+    @cancel-update="cancelTaskUpdate"
+    @update="updateTask"
+    @recover-update="recoverUpdate"
+    @retry-update-detail="retryUpdateDetail"
     @update-start-note="startNote = $event"
     @update-complete-note="completeNote = $event"
     @update-cancel-reason="updateCancelReason"
     @update-reopen-reason="updateReopenReason"
     @update-reassign-assignee="updateReassignAssignee"
     @update-reassign-reason="updateReassignReason"
+    @update-title-value="setUpdateTitle"
+    @update-description-value="setUpdateDescription"
+    @update-priority-value="setUpdatePriority"
+    @update-due-at-value="setUpdateDueAt"
+    @update-progress-value="setUpdateProgress"
     @recover-start="recoverStart"
     @recover-complete="recoverComplete"
     @recover-cancel="recoverCancel"
