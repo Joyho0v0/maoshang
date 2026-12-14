@@ -1,3 +1,18 @@
+<script lang="ts">
+interface ReassignSessionRouteState {
+  readonly commandDenied: boolean;
+  readonly resultUnknown: boolean;
+  readonly detailIsolated: boolean;
+}
+
+interface ReassignSessionRouteStateEntry {
+  readonly sessionEpoch: number;
+  readonly state: ReassignSessionRouteState;
+}
+
+const reassignSessionRouteStates = new WeakMap<object, Map<string, ReassignSessionRouteStateEntry>>();
+</script>
+
 <script setup lang="ts">
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
@@ -277,6 +292,10 @@ watch(() => taskQuery.isFetching.value, (isFetching) => {
     if (completedSuccessfully && taskQuery.error.value === null && currentSessionData(taskQuery.data.value) !== undefined) {
       const wasUnreadable = reassignDetailUnreadable.value;
       reassignDetailUnreadable.value = false;
+      if (wasUnreadable) {
+        const context = sessionContext.value;
+        if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: false });
+      }
       if (awaitingFreshReassignDetail.value) {
         allowFreshReassignDetail();
       } else if (wasUnreadable) {
@@ -299,10 +318,36 @@ watch(() => taskQuery.error.value, (error) => {
   const wasUnreadable = reopenDetailUnreadable.value;
   reopenDetailUnreadable.value = true;
   if (reassigning.value || pendingReassign.value !== undefined
-    || awaitingFreshReassignDetail.value || reassignReceiptNeedsAuthoritativeDetail.value) {
+    || awaitingFreshReassignDetail.value || reassignReceiptNeedsAuthoritativeDetail.value
+    || reassignResultUnknown.value) {
     reassignDetailUnreadable.value = true;
+    const context = sessionContext.value;
+    if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: true });
   }
   if (!wasUnreadable) activityRefreshVersion.value += 1;
+}, { flush: 'sync' });
+
+watch(() => taskQuery.data.value, (data) => {
+  if (!reassignDetailUnreadable.value || taskQuery.error.value !== null || currentSessionData(data) === undefined) return;
+  const updateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
+  if (updateCount <= freshReassignDetailDataUpdateCount) return;
+  freshReassignDetailDataUpdateCount = updateCount;
+  const wasWaiting = awaitingFreshReassignDetail.value || reassignDetailUnreadable.value;
+  reassignDetailUnreadable.value = false;
+  const context = sessionContext.value;
+  if (context === undefined) return;
+  saveReassignSessionRouteState(taskId.value, context, { detailIsolated: false });
+  if (awaitingFreshReassignDetail.value) {
+    allowFreshReassignDetail();
+    return;
+  }
+  reassignProblem.value = undefined;
+  reassignNotice.value = reassignResultUnknown.value
+    ? '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。'
+    : reassignCommandDenied.value
+      ? '改派操作被拒绝；改派操作不可用，已停用本会话中的改派入口。'
+      : '任务详情已重新读取，当前权限范围内的数据已恢复。';
+  if (wasWaiting) activityRefreshVersion.value += 1;
 }, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
@@ -357,13 +402,16 @@ watch(() => assigneeCandidatesQuery.isError.value, (isError) => {
     needsReassignConfirmation.value = false;
     reassignConfirmationContext.value = undefined;
   }
-  reassignNotice.value = '负责人名单读取失败，已清除旧负责人选择；只能取消分配或稍后重试。';
+  reassignNotice.value = reassignResultUnknown.value
+    ? '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。'
+    : '负责人名单读取失败，已清除旧负责人选择；只能取消分配或稍后重试。';
 }, { flush: 'sync' });
 const assigneeCandidateOptions = computed(() => assigneeCandidates.value.map((candidate) => ({
   id: candidate.id,
   label: candidate.displayName,
 })));
 const reassignCandidateNotice = computed(() => {
+  if (reassignResultUnknown.value) return '';
   if (!taskCanReassign.value) return '';
   if (assigneeListContext.value === undefined) return '当前身份无权读取负责人名单，只能取消分配。';
   if (assigneeCandidatesQuery.isError.value) return '负责人名单读取失败，只能取消分配或稍后重试。';
@@ -574,11 +622,6 @@ interface TaskDetailData {
   readonly etag?: string | undefined;
 }
 
-interface ReassignSessionRouteState {
-  readonly commandDenied: boolean;
-  readonly resultUnknown: boolean;
-}
-
 async function readForQueryKey<T>(
   family: 'tasks:detail' | 'tasks:activity',
   queryKey: readonly unknown[],
@@ -721,9 +764,14 @@ function resetReassignState(): void {
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   pendingReassign.value = findPendingReassign(taskId.value);
   if (context === undefined) return;
+  freshReassignDetailDataUpdateCount = sessionRuntime.queryClient.getQueryState(
+    taskReadQueryKey('tasks:detail', taskId.value, context),
+  )?.dataUpdateCount ?? 0;
   const saved = reassignSessionRouteState(taskId.value, context);
   reassignCommandDenied.value = saved.commandDenied;
   reassignResultUnknown.value = saved.resultUnknown || pendingReassign.value?.state === 'RESULT_UNKNOWN';
+  reassignDetailUnreadable.value = saved.detailIsolated;
+  awaitingFreshReassignDetail.value = saved.detailIsolated;
   if (reassignResultUnknown.value) {
     saveReassignSessionRouteState(taskId.value, context, { resultUnknown: true });
     reassignNotice.value = '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
@@ -732,23 +780,22 @@ function resetReassignState(): void {
   }
 }
 
-function reassignSessionRouteStateKey(currentTaskId: string, context: TaskReadSessionContext): string {
-  return JSON.stringify([
-    'tasks:reassign-route-state',
-    currentTaskId,
-    context.scopeFingerprint,
-    context.authzVersion,
-  ]);
+function reassignSessionRouteStateKey(currentTaskId: string): string {
+  return JSON.stringify(['tasks:reassign-route-state', currentTaskId]);
 }
 
 function reassignSessionRouteState(
   currentTaskId: string,
   context: TaskReadSessionContext,
 ): ReassignSessionRouteState {
-  return sessionRuntime.queryCache.get<ReassignSessionRouteState>(
-    reassignSessionRouteStateKey(currentTaskId, context),
-    context.sessionEpoch,
-  ) ?? { commandDenied: false, resultUnknown: false };
+  const states = reassignSessionRouteStateStore();
+  for (const [key, entry] of states) {
+    if (entry.sessionEpoch !== context.sessionEpoch) states.delete(key);
+  }
+  const entry = states.get(reassignSessionRouteStateKey(currentTaskId));
+  return entry?.sessionEpoch === context.sessionEpoch
+    ? entry.state
+    : { commandDenied: false, resultUnknown: false, detailIsolated: false };
 }
 
 function saveReassignSessionRouteState(
@@ -756,9 +803,20 @@ function saveReassignSessionRouteState(
   context: TaskReadSessionContext,
   patch: Partial<ReassignSessionRouteState>,
 ): void {
-  const key = reassignSessionRouteStateKey(currentTaskId, context);
+  if (!isCurrentSession(context)) return;
+  const states = reassignSessionRouteStateStore();
+  const key = reassignSessionRouteStateKey(currentTaskId);
   const previous = reassignSessionRouteState(currentTaskId, context);
-  sessionRuntime.queryCache.set(key, { ...previous, ...patch }, context.sessionEpoch);
+  states.set(key, { sessionEpoch: context.sessionEpoch, state: { ...previous, ...patch } });
+}
+
+function reassignSessionRouteStateStore(): Map<string, ReassignSessionRouteStateEntry> {
+  let states = reassignSessionRouteStates.get(sessionRuntime.queryClient);
+  if (states === undefined) {
+    states = new Map();
+    reassignSessionRouteStates.set(sessionRuntime.queryClient, states);
+  }
+  return states;
 }
 
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
@@ -1928,6 +1986,7 @@ async function refreshReassignAfterAccessFailure(
   needsReassignConfirmation.value = false;
   reassignConfirmationContext.value = undefined;
   reassignAssignee.value = '';
+  saveReassignSessionRouteState(currentTaskId, expected, { detailIsolated: true });
   reassignProblem.value = problem;
   reassignNotice.value = source === 'recovery'
     ? problem.status === 404
@@ -1980,6 +2039,8 @@ function allowFreshReassignDetail(): void {
   reassignDetailUnreadable.value = false;
   awaitingFreshReassignDetail.value = false;
   reassignReceiptNeedsAuthoritativeDetail.value = false;
+  const currentContext = sessionContext.value;
+  if (currentContext !== undefined) saveReassignSessionRouteState(latestDetail.taskId, currentContext, { detailIsolated: false });
   reassignProblem.value = undefined;
   if (wasWaiting) activityRefreshVersion.value += 1;
   if (reassignResultUnknown.value) {
@@ -2248,6 +2309,8 @@ function handleReassignDetailReadFailure(error: unknown): void {
   const status = toDomainApiError(error).problem.status;
   const alreadyUnreadable = reassignDetailUnreadable.value;
   reassignDetailUnreadable.value = true;
+  const context = sessionContext.value;
+  if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: true });
   if (!alreadyUnreadable && (status === 403 || status === 404)) activityRefreshVersion.value += 1;
 }
 
