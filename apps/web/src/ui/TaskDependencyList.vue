@@ -4,8 +4,17 @@ import type { components } from '../../../../packages/contracts/openapi/v2/revie
 type TaskDependency = components['schemas']['TaskDependencyV2']
 type VisibleDependency = Extract<TaskDependency, { visibility: 'VISIBLE' }>
 
-defineProps<{
+withDefaults(defineProps<{
   dependencies: TaskDependency[]
+  canRemove?: boolean
+  removingTaskId?: string
+}>(), {
+  canRemove: false,
+  removingTaskId: '',
+})
+
+const emit = defineEmits<{
+  remove: [taskId: string, title: string]
 }>()
 
 const statusLabels: Record<VisibleDependency['status'], string> = {
@@ -32,6 +41,14 @@ const statusLabels: Record<VisibleDependency['status'], string> = {
         </template>
         <span v-else>不可见的前置任务</span>
         <span>{{ dependency.blocking ? '阻塞中' : '不阻塞' }}</span>
+        <button
+          v-if="dependency.visibility === 'VISIBLE' && canRemove"
+          type="button"
+          :disabled="(removingTaskId?.length ?? 0) > 0"
+          @click="emit('remove', dependency.taskId, dependency.title)"
+        >
+          {{ removingTaskId === dependency.taskId ? '正在移除…' : '移除前置任务' }}
+        </button>
       </li>
     </ul>
   </section>

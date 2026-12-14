@@ -209,13 +209,16 @@ describe('Task detail session scope', () => {
       .map((query) => query.queryKey);
     const mountedDetail = taskQueryKeys.find((queryKey) => queryKey[2] === 'detail' && queryKey[3] === taskDetailFixture.id);
     const mountedActivity = taskQueryKeys.find((queryKey) => queryKey[2] === 'activity' && (queryKey[3] as { resourceId?: string }).resourceId === taskDetailFixture.id);
+    const mountedTaskList = taskQueryKeys.find((queryKey) => queryKey[2] === 'list');
 
     expect(mountedDetail).toBeDefined();
     expect(mountedActivity).toBeDefined();
-    expect(effects.matchedQueryKeys).toEqual(expect.arrayContaining([mountedDetail, mountedActivity]));
-    expect(effects.matchedQueryKeys).toHaveLength(2);
+    expect(mountedTaskList).toBeDefined();
+    expect(effects.matchedQueryKeys).toEqual(expect.arrayContaining([mountedDetail, mountedActivity, mountedTaskList]));
+    expect(effects.matchedQueryKeys).toHaveLength(3);
     expect(runtime.queryClient.getQueryCache().find({ queryKey: mountedDetail!, exact: true })?.state.isInvalidated).toBe(true);
     expect(runtime.queryClient.getQueryCache().find({ queryKey: mountedActivity!, exact: true })?.state.isInvalidated).toBe(true);
+    expect(runtime.queryClient.getQueryCache().find({ queryKey: mountedTaskList!, exact: true })?.state.isInvalidated).toBe(true);
     expect(runtime.queryClient.getQueryCache().find({ queryKey: otherTaskDetail, exact: true })?.state.isInvalidated).toBe(false);
     expect(runtime.queryClient.getQueryCache().find({ queryKey: otherTaskActivity, exact: true })?.state.isInvalidated).toBe(false);
     expect(runtime.queryClient.getQueryCache().find({ queryKey: otherScopeDetail, exact: true })?.state.isInvalidated).toBe(false);

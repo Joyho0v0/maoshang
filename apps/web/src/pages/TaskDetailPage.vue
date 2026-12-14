@@ -14,6 +14,7 @@ type TaskSummary = Pick<TaskV2, 'title' | 'status' | 'progress' | 'priority' | '
 type TaskDependency = components['schemas']['TaskDependencyV2']
 type ActivityItem = components['schemas']['ActivityItemV2']
 type AssigneeCandidate = { readonly id: string; readonly label: string }
+type DependencyCandidate = { readonly id: string; readonly label: string }
 type TaskUpdateRequest = components['schemas']['TaskUpdateRequestV2']
 type TaskUpdateField = keyof TaskUpdateRequest
 const UNASSIGNED_ASSIGNEE = '__unassigned__'
@@ -30,18 +31,24 @@ withDefaults(defineProps<{
   showReopenAction?: boolean
   showReassignAction?: boolean
   showUpdateAction?: boolean
+  showDependencyAddAction?: boolean
+  showDependencyRemoveAction?: boolean
   startEnabled?: boolean
   completeEnabled?: boolean
   cancelEnabled?: boolean
   reopenEnabled?: boolean
   reassignEnabled?: boolean
   updateEnabled?: boolean
+  dependencyAddEnabled?: boolean
+  dependencyRemoveEnabled?: boolean
   confirmStart?: boolean
   confirmComplete?: boolean
   confirmCancel?: boolean
   confirmReopen?: boolean
   confirmReassign?: boolean
   confirmUpdate?: boolean
+  confirmDependencyAdd?: boolean
+  confirmDependencyRemove?: boolean
   canRecoverStart?: boolean
   canRecoverComplete?: boolean
   canRecoverCancel?: boolean
@@ -54,19 +61,27 @@ withDefaults(defineProps<{
   canRetryReassignDetail?: boolean
   canRecoverUpdate?: boolean
   canRetryUpdateDetail?: boolean
+  canRecoverDependency?: boolean
+  canRetryDependencyDetail?: boolean
   refreshingStartDetail?: boolean
   refreshingCompleteDetail?: boolean
   refreshingCancelDetail?: boolean
   refreshingReopenDetail?: boolean
   refreshingReassignDetail?: boolean
   refreshingUpdateDetail?: boolean
+  refreshingDependencyDetail?: boolean
   starting?: boolean
   completing?: boolean
   cancelling?: boolean
   reopening?: boolean
   reassigning?: boolean
   updating?: boolean
+  changingDependency?: boolean
   editingUpdate?: boolean
+  dependencyCandidates?: DependencyCandidate[]
+  dependencyAddTarget?: string
+  dependencyRemoveTarget?: { readonly id: string; readonly label: string } | undefined
+  dependencyRemoveReason?: string
   updateFields?: TaskUpdateField[]
   startNoteRequired?: boolean
   completeNoteRequired?: boolean
@@ -88,6 +103,7 @@ withDefaults(defineProps<{
   reopenProblem?: ProblemDetails | undefined
   reassignProblem?: ProblemDetails | undefined
   updateProblem?: ProblemDetails | undefined
+  dependencyProblem?: ProblemDetails | undefined
   startNotice?: string
   completeNotice?: string
   cancelNotice?: string
@@ -95,6 +111,8 @@ withDefaults(defineProps<{
   reassignNotice?: string
   reassignCandidateNotice?: string
   updateNotice?: string
+  dependencyNotice?: string
+  dependencyCandidatesNotice?: string
 }>(), {
   activityState: 'ready',
   showStartAction: false,
@@ -103,18 +121,24 @@ withDefaults(defineProps<{
   showReopenAction: false,
   showReassignAction: false,
   showUpdateAction: false,
+  showDependencyAddAction: false,
+  showDependencyRemoveAction: false,
   startEnabled: false,
   completeEnabled: false,
   cancelEnabled: false,
   reopenEnabled: false,
   reassignEnabled: false,
   updateEnabled: false,
+  dependencyAddEnabled: false,
+  dependencyRemoveEnabled: false,
   confirmStart: false,
   confirmComplete: false,
   confirmCancel: false,
   confirmReopen: false,
   confirmReassign: false,
   confirmUpdate: false,
+  confirmDependencyAdd: false,
+  confirmDependencyRemove: false,
   canRecoverStart: false,
   canRecoverComplete: false,
   canRecoverCancel: false,
@@ -127,19 +151,27 @@ withDefaults(defineProps<{
   canRetryReassignDetail: false,
   canRecoverUpdate: false,
   canRetryUpdateDetail: false,
+  canRecoverDependency: false,
+  canRetryDependencyDetail: false,
   refreshingStartDetail: false,
   refreshingCompleteDetail: false,
   refreshingCancelDetail: false,
   refreshingReopenDetail: false,
   refreshingReassignDetail: false,
   refreshingUpdateDetail: false,
+  refreshingDependencyDetail: false,
   starting: false,
   completing: false,
   cancelling: false,
   reopening: false,
   reassigning: false,
   updating: false,
+  changingDependency: false,
   editingUpdate: false,
+  dependencyCandidates: () => [],
+  dependencyAddTarget: '',
+  dependencyRemoveTarget: undefined,
+  dependencyRemoveReason: '',
   updateFields: () => [],
   startNoteRequired: false,
   completeNoteRequired: false,
@@ -161,6 +193,7 @@ withDefaults(defineProps<{
   reopenProblem: undefined,
   reassignProblem: undefined,
   updateProblem: undefined,
+  dependencyProblem: undefined,
   startNotice: '',
   completeNotice: '',
   cancelNotice: '',
@@ -168,6 +201,8 @@ withDefaults(defineProps<{
   reassignNotice: '',
   reassignCandidateNotice: '',
   updateNotice: '',
+  dependencyNotice: '',
+  dependencyCandidatesNotice: '',
 })
 
 const emit = defineEmits<{
@@ -179,6 +214,12 @@ const emit = defineEmits<{
   editUpdate: []
   cancelUpdate: []
   update: []
+  addDependency: []
+  beginRemoveDependency: [taskId: string, title: string]
+  removeDependency: []
+  cancelDependencyChange: []
+  recoverDependency: []
+  retryDependencyDetail: []
   recoverStart: []
   recoverComplete: []
   recoverCancel: []
@@ -202,6 +243,8 @@ const emit = defineEmits<{
   updatePriorityValue: [value: string]
   updateDueAtValue: [value: string]
   updateProgressValue: [value: string]
+  updateDependencyAddTarget: [value: string]
+  updateDependencyRemoveReason: [value: string]
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -758,6 +801,39 @@ function activityMessage(state: DomainPageState | undefined) {
         :problem="updateProblem"
       />
     </section>
+    <section
+      v-if="state !== 'ready' && (canRecoverDependency || canRetryDependencyDetail || dependencyNotice || dependencyProblem)"
+      class="task-dependency-action"
+      aria-label="任务依赖操作"
+    >
+      <button
+        v-if="canRecoverDependency"
+        type="button"
+        :disabled="changingDependency"
+        @click="emit('recoverDependency')"
+      >
+        {{ changingDependency ? '正在查询结果…' : '查询依赖变更结果' }}
+      </button>
+      <button
+        v-if="canRetryDependencyDetail"
+        type="button"
+        :disabled="refreshingDependencyDetail"
+        @click="emit('retryDependencyDetail')"
+      >
+        {{ refreshingDependencyDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+      </button>
+      <p
+        v-if="dependencyNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ dependencyNotice }}
+      </p>
+      <ProblemSummary
+        v-if="dependencyProblem"
+        :problem="dependencyProblem"
+      />
+    </section>
     <PageState
       v-if="state !== 'ready' || !task"
       :state="pageStateKind(state)"
@@ -827,7 +903,109 @@ function activityMessage(state: DomainPageState | undefined) {
         </div>
       </section>
 
-      <TaskDependencyList :dependencies="dependencies" />
+      <section
+        class="task-dependencies"
+        aria-label="任务依赖操作"
+      >
+        <TaskDependencyList
+          :dependencies="dependencies"
+          :can-remove="showDependencyRemoveAction === true && changingDependency !== true"
+          :removing-task-id="dependencyRemoveTarget?.id ?? ''"
+          @remove="(taskId, title) => emit('beginRemoveDependency', taskId, title)"
+        />
+        <div v-if="showDependencyAddAction">
+          <label>
+            <span>候选前置任务</span>
+            <select
+              aria-label="候选前置任务"
+              :value="dependencyAddTarget"
+              :disabled="changingDependency === true || (dependencyCandidates?.length ?? 0) === 0"
+              @change="updateTextValue($event, (value) => emit('updateDependencyAddTarget', value))"
+            >
+              <option
+                value=""
+                disabled
+              >请选择前置任务</option>
+              <option
+                v-for="candidate in dependencyCandidates"
+                :key="candidate.id"
+                :value="candidate.id"
+              >
+                {{ candidate.label }}
+              </option>
+            </select>
+          </label>
+          <p
+            v-if="dependencyCandidatesNotice"
+            role="status"
+            aria-live="polite"
+          >
+            {{ dependencyCandidatesNotice }}
+          </p>
+          <button
+            type="button"
+            :disabled="changingDependency || !dependencyAddEnabled"
+            @click="emit('addDependency')"
+          >
+            {{ changingDependency ? '正在处理依赖…' : confirmDependencyAdd ? '确认添加前置任务' : '添加前置任务' }}
+          </button>
+        </div>
+        <div v-if="dependencyRemoveTarget">
+          <p>确认从 {{ dependencyRemoveTarget.label }} 移除前置依赖？</p>
+          <label>
+            <span>移除原因</span>
+            <textarea
+              aria-label="移除原因"
+              :value="dependencyRemoveReason"
+              :disabled="changingDependency"
+              maxlength="2048"
+              rows="2"
+              @input="updateTextValue($event, (value) => emit('updateDependencyRemoveReason', value))"
+            />
+          </label>
+          <button
+            type="button"
+            :disabled="changingDependency || !dependencyRemoveEnabled"
+            @click="emit('removeDependency')"
+          >
+            {{ changingDependency ? '正在移除依赖…' : confirmDependencyRemove ? '确认移除前置任务' : '移除前置任务' }}
+          </button>
+          <button
+            v-if="!changingDependency"
+            type="button"
+            @click="emit('cancelDependencyChange')"
+          >
+            取消
+          </button>
+        </div>
+        <button
+          v-if="canRecoverDependency"
+          type="button"
+          :disabled="changingDependency"
+          @click="emit('recoverDependency')"
+        >
+          {{ changingDependency ? '正在查询结果…' : '查询依赖变更结果' }}
+        </button>
+        <button
+          v-if="canRetryDependencyDetail"
+          type="button"
+          :disabled="refreshingDependencyDetail"
+          @click="emit('retryDependencyDetail')"
+        >
+          {{ refreshingDependencyDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+        </button>
+        <p
+          v-if="dependencyNotice"
+          role="status"
+          aria-live="polite"
+        >
+          {{ dependencyNotice }}
+        </p>
+        <ProblemSummary
+          v-if="dependencyProblem"
+          :problem="dependencyProblem"
+        />
+      </section>
 
       <section aria-labelledby="task-activity-heading">
         <h2 id="task-activity-heading">

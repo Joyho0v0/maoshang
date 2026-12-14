@@ -23,6 +23,19 @@ interface UpdateSessionRouteStateEntry {
 }
 
 const updateSessionRouteStates = new WeakMap<object, Map<string, UpdateSessionRouteStateEntry>>();
+
+interface DependencySessionRouteState {
+  readonly commandDenied: boolean;
+  readonly resultUnknown: boolean;
+  readonly detailIsolated: boolean;
+}
+
+interface DependencySessionRouteStateEntry {
+  readonly sessionEpoch: number;
+  readonly state: DependencySessionRouteState;
+}
+
+const dependencySessionRouteStates = new WeakMap<object, Map<string, DependencySessionRouteStateEntry>>();
 </script>
 
 <script setup lang="ts">
@@ -92,6 +105,13 @@ import {
   type TaskUpdateRequest,
   type TaskUpdateResult,
 } from '../core/task-update-api';
+import {
+  pendingTaskDependencyFromRuntime,
+  TASK_DEPENDENCY_API_KEY,
+  type TaskDependencyApi,
+  type TaskDependencyPendingResult,
+  type TaskDependencyResult,
+} from '../core/task-dependency-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
 import TaskDetailPage from './TaskDetailPage.vue';
@@ -107,6 +127,7 @@ const cancelApi = inject<TaskCancelApi | undefined>(TASK_CANCEL_API_KEY);
 const reopenApi = inject<TaskReopenApi | undefined>(TASK_REOPEN_API_KEY);
 const reassignApi = inject<TaskReassignApi | undefined>(TASK_REASSIGN_API_KEY);
 const updateApi = inject<TaskUpdateApi | undefined>(TASK_UPDATE_API_KEY);
+const dependencyApi = inject<TaskDependencyApi | undefined>(TASK_DEPENDENCY_API_KEY);
 const adminApi = inject<AdminApi | undefined>(ADMIN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 let active = true;
@@ -116,6 +137,7 @@ let cancelGeneration = 0;
 let reopenGeneration = 0;
 let reassignGeneration = 0;
 let updateGeneration = 0;
+let dependencyGeneration = 0;
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -193,6 +215,30 @@ const editedUpdateFields = shallowRef<ReadonlySet<keyof TaskUpdateRequest>>(new 
 const updateDraftBaseline = shallowRef<TaskUpdateDraft>();
 const updateProblem = shallowRef<ProblemDetails>();
 const updateNotice = shallowRef('');
+const changingDependency = shallowRef(false);
+const pendingDependency = shallowRef<TaskDependencyPendingResult | undefined>();
+const dependencyAddTarget = shallowRef('');
+const dependencyRemoveTarget = shallowRef<{ readonly id: string; readonly label: string }>();
+const dependencyRemoveReason = shallowRef('');
+const dependencyProblem = shallowRef<ProblemDetails>();
+const dependencyNotice = shallowRef('');
+const needsDependencyAddConfirmation = shallowRef(false);
+const needsDependencyRemoveConfirmation = shallowRef(false);
+const dependencyConfirmationContext = shallowRef<{
+  readonly operationId: 'addTaskDependencyV2' | 'removeTaskDependencyV2';
+  readonly taskId: string;
+  readonly dependsOnTaskId: string;
+  readonly etag: string;
+  readonly reason: string;
+  readonly context: TaskReadSessionContext;
+}>();
+const awaitingFreshDependencyDetail = shallowRef(false);
+const dependencyRefreshNeedsConfirmation = shallowRef(false);
+const dependencyReceiptConfirmed = shallowRef(false);
+const refreshingDependencyDetail = shallowRef(false);
+const dependencyDetailUnreadable = shallowRef(false);
+const dependencyCommandDenied = shallowRef(false);
+const dependencyResultUnknown = shallowRef(false);
 const needsUpdateConfirmation = shallowRef(false);
 const updateConfirmationContext = shallowRef<{
   readonly taskId: string;
@@ -225,6 +271,7 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   resetReopenState();
   resetReassignState();
   resetUpdateState();
+  resetDependencyState();
 });
 onUnmounted(() => {
   active = false;
@@ -236,6 +283,7 @@ onUnmounted(() => {
   updateGeneration += 1;
   unsubscribeReassignDetailSuccess();
   unsubscribeUpdateDetailSuccess();
+  unsubscribeDependencyDetailSuccess();
   unsubscribeSession();
 });
 
@@ -245,6 +293,7 @@ pendingCancel.value = findPendingCancel(taskId.value);
 pendingReopen.value = findPendingReopen(taskId.value);
 resetReassignState();
 resetUpdateState();
+resetDependencyState();
 watch(taskId, () => {
   resetStartState();
   resetCompleteState();
@@ -252,6 +301,7 @@ watch(taskId, () => {
   resetReopenState();
   resetReassignState();
   resetUpdateState();
+  resetDependencyState();
 });
 const sessionContext = computed(() => taskReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value ?? {
@@ -298,7 +348,8 @@ const activityQueryEnabled = computed(() => taskId.value.length > 0
   && !cancelDetailUnreadable.value
   && !reopenDetailUnreadable.value
   && !reassignDetailUnreadable.value
-  && !updateDetailUnreadable.value);
+  && !updateDetailUnreadable.value
+  && !dependencyDetailUnreadable.value);
 
 const activityQuery = useQuery({
   queryKey: computed(() => [
@@ -311,6 +362,24 @@ const activityQuery = useQuery({
 
 const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.value));
 const activityForCurrentSession = computed(() => currentSessionData(activityQuery.data.value));
+const taskListReadPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true);
+const dependencyBasePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.dependency') === true);
+const dependencyAddPermission = computed(() => dependencyBasePermission.value
+  && sessionSnapshot.value.identity?.capabilities.includes('task.addDependency') === true);
+const dependencyRemovePermission = computed(() => dependencyBasePermission.value
+  && sessionSnapshot.value.identity?.capabilities.includes('task.removeDependency') === true);
+
+const unsubscribeDependencyDetailSuccess = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual === true) return;
+  const currentQuery = sessionRuntime.queryClient.getQueryCache().find({ queryKey: taskDetailQueryKey.value, exact: true });
+  if (event.query !== currentQuery) return;
+  const latestDetail = currentSessionData(event.query.state.data as ScopedRead<TaskDetailData> | undefined);
+  if (latestDetail === undefined || !isCurrentSession(latestDetail)) return;
+  if (!dependencyDetailUnreadable.value && !awaitingFreshDependencyDetail.value) return;
+  allowFreshDependencyDetail(dependencyRefreshNeedsConfirmation.value);
+});
 
 watch(() => taskForCurrentSession.value?.data.task, (latestTask) => {
   if (updateEditing.value && !updateDetailUnreadable.value && latestTask !== undefined) {
@@ -387,13 +456,22 @@ watch(() => taskQuery.error.value, (error) => {
     updateDetailUnreadable.value = true;
     if (!updateCommandDenied.value) awaitingFreshUpdateDetail.value = true;
   }
+  if (changingDependency.value || pendingDependency.value !== undefined
+    || awaitingFreshDependencyDetail.value || dependencyReceiptConfirmed.value || dependencyResultUnknown.value) {
+    const wasDependencyUnreadable = dependencyDetailUnreadable.value;
+    dependencyDetailUnreadable.value = true;
+    awaitingFreshDependencyDetail.value = true;
+    const context = sessionContext.value;
+    if (context !== undefined) saveDependencySessionRouteState(taskId.value, context, { detailIsolated: true });
+    if (!wasDependencyUnreadable) activityRefreshVersion.value += 1;
+  }
   if (!wasUnreadable) activityRefreshVersion.value += 1;
 }, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
   if (taskId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
-  if ((reopenDetailUnreadable.value || reassignDetailUnreadable.value || updateDetailUnreadable.value)
+  if ((reopenDetailUnreadable.value || reassignDetailUnreadable.value || updateDetailUnreadable.value || dependencyDetailUnreadable.value)
     && taskQuery.error.value === null) return 'loading';
   if (taskQuery.isPending.value) return 'loading';
   if (taskQuery.error.value !== null) return taskPageStateForError(taskQuery.error.value);
@@ -402,6 +480,89 @@ const state = computed<DomainPageState>(() => {
 
 const task = computed(() => state.value === 'ready' ? taskForCurrentSession.value?.data.task ?? null : null);
 const taskEtag = computed(() => taskForCurrentSession.value?.data.etag);
+const hasTaskCapability = (capabilities: readonly string[], capability: string) => capabilities.includes(capability);
+const dependencyTaskCanAdd = computed(() => task.value !== null
+  && hasTaskCapability(task.value.capabilities, 'task.dependency')
+  && hasTaskCapability(task.value.capabilities, 'task.addDependency'));
+const dependencyTaskCanRemove = computed(() => task.value !== null
+  && hasTaskCapability(task.value.capabilities, 'task.dependency')
+  && hasTaskCapability(task.value.capabilities, 'task.removeDependency'));
+const dependencyListQuery = { 'page[size]': 100 } as const;
+const dependencyListContext = computed(() => queryContext.value);
+const dependencyCandidatesQuery = useQuery({
+  queryKey: computed(() => taskReadQueryKey('tasks:list', undefined, dependencyListContext.value, { query: dependencyListQuery })),
+  enabled: computed(() => dependencyApi !== undefined
+    && taskListReadPermission.value
+    && dependencyAddPermission.value
+    && dependencyTaskCanAdd.value
+    && isStrongTaskEtag(taskEtag.value)
+    && !dependencyDetailUnreadable.value
+    && !dependencyCommandDenied.value
+    && !dependencyResultUnknown.value),
+  queryFn: async () => {
+    const requestedContext = dependencyListContext.value;
+    if (!taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    const data = await api.listTasks(dependencyListQuery);
+    if (!taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    return { data, ...requestedContext };
+  },
+});
+const dependencyCandidates = computed(() => {
+  const result = dependencyCandidatesQuery.data.value;
+  const current = dependencyListContext.value;
+  const currentTask = task.value;
+  if (!taskListReadPermission.value || !dependencyAddPermission.value || result === undefined || currentTask === null
+    || result.sessionEpoch !== current.sessionEpoch
+    || result.scopeFingerprint !== current.scopeFingerprint
+    || result.authzVersion !== current.authzVersion) return [];
+  const existingIds = new Set(currentTask.dependencies
+    .filter((dependency): dependency is Extract<typeof dependency, { visibility: 'VISIBLE' }> => dependency.visibility === 'VISIBLE')
+    .map((dependency) => dependency.taskId));
+  return result.data.data
+    .filter((candidate) => candidate.id !== currentTask.id && !existingIds.has(candidate.id))
+    .map((candidate) => ({ id: candidate.id, label: candidate.title }));
+});
+const dependencyBaseActionAvailable = computed(() => dependencyApi !== undefined
+  && dependencyBasePermission.value
+  && isStrongTaskEtag(taskEtag.value)
+  && pendingDependency.value === undefined
+  && !changingDependency.value
+  && !awaitingFreshDependencyDetail.value
+  && !dependencyDetailUnreadable.value
+  && !dependencyCommandDenied.value
+  && !dependencyResultUnknown.value);
+const showDependencyAddAction = computed(() => dependencyBaseActionAvailable.value
+  && taskListReadPermission.value
+  && dependencyAddPermission.value
+  && dependencyTaskCanAdd.value);
+const showDependencyRemoveAction = computed(() => dependencyBaseActionAvailable.value
+  && dependencyRemovePermission.value
+  && dependencyTaskCanRemove.value);
+const dependencyAddEnabled = computed(() => showDependencyAddAction.value
+  && dependencyCandidates.value.some((candidate) => candidate.id === dependencyAddTarget.value)
+  && !dependencies.value.some((dependency) => dependency.visibility === 'VISIBLE'
+    && dependency.taskId === dependencyAddTarget.value));
+const dependencyRemoveEnabled = computed(() => showDependencyRemoveAction.value
+  && dependencyRemoveTarget.value !== undefined
+  && dependencies.value.some((dependency) => dependency.visibility === 'VISIBLE'
+    && dependency.taskId === dependencyRemoveTarget.value?.id)
+  && dependencyRemoveReason.value.trim().length > 0
+  && dependencyRemoveReason.value.trim().length <= 2048);
+const showConfirmDependencyAdd = computed(() => showDependencyAddAction.value && needsDependencyAddConfirmation.value);
+const showConfirmDependencyRemove = computed(() => showDependencyRemoveAction.value && needsDependencyRemoveConfirmation.value);
+const canRecoverDependency = computed(() => dependencyApi !== undefined
+  && pendingDependency.value !== undefined
+  && dependencyBasePermission.value
+  && !changingDependency.value);
+const canRetryDependencyDetail = computed(() => awaitingFreshDependencyDetail.value
+  && !refreshingDependencyDetail.value
+  && !taskQuery.isFetching.value);
+const dependencyCandidateNotice = computed(() => {
+  if (!showDependencyAddAction.value) return '';
+  if (dependencyCandidatesQuery.isError.value) return '候选任务读取失败，请稍后重试。';
+  if (dependencyCandidatesQuery.isSuccess.value && dependencyCandidates.value.length === 0) return '没有可添加的现权任务。';
+  return '';
+});
 const hasUpdatePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
   && sessionSnapshot.value.identity?.capabilities.includes('task.update') === true);
 const taskUpdateFields = computed(() => {
@@ -552,12 +713,31 @@ watch(() => [taskId.value, taskEtag.value, taskQuery.error.value] as const, ([cu
     updateConfirmationContext.value = undefined;
     updateNotice.value = '任务详情或会话已更新，请检查变更后重新确认保存。';
   }
+  const dependencyConfirmation = dependencyConfirmationContext.value;
+  if ((needsDependencyAddConfirmation.value || needsDependencyRemoveConfirmation.value)
+    && dependencyConfirmation !== undefined
+    && !(error === null
+      && dependencyConfirmation.taskId === currentTaskId
+      && dependencyConfirmation.etag === currentEtag
+      && dependencyConfirmation.dependsOnTaskId === (dependencyConfirmation.operationId === 'addTaskDependencyV2'
+        ? dependencyAddTarget.value
+        : dependencyRemoveTarget.value?.id)
+      && dependencyConfirmation.reason === (dependencyConfirmation.operationId === 'removeTaskDependencyV2'
+        ? dependencyRemoveReason.value.trim()
+        : '')
+      && sameReadContext(dependencyConfirmation.context, sessionContext.value))) {
+    needsDependencyAddConfirmation.value = false;
+    needsDependencyRemoveConfirmation.value = false;
+    dependencyConfirmationContext.value = undefined;
+    dependencyNotice.value = '任务详情或会话已更新，请检查最新依赖后重新确认。';
+  }
 }, { flush: 'sync' });
 const dependencies = computed(() => task.value?.dependencies ?? []);
 const activities = computed(() => !cancelDetailUnreadable.value && activityQuery.error.value === null
   && !reopenDetailUnreadable.value
   && !reassignDetailUnreadable.value
   && !updateDetailUnreadable.value
+  && !dependencyDetailUnreadable.value
   ? activityForCurrentSession.value?.data.data ?? []
   : []);
 
@@ -898,6 +1078,84 @@ function resetUpdateState(): void {
   }
 }
 
+function resetDependencyState(): void {
+  dependencyGeneration += 1;
+  changingDependency.value = false;
+  pendingDependency.value = findPendingDependency(taskId.value);
+  dependencyAddTarget.value = pendingDependency.value?.operationId === 'addTaskDependencyV2'
+    ? pendingDependency.value.dependsOnTaskId
+    : '';
+  dependencyRemoveTarget.value = undefined;
+  dependencyRemoveReason.value = '';
+  dependencyProblem.value = undefined;
+  dependencyNotice.value = '';
+  needsDependencyAddConfirmation.value = false;
+  needsDependencyRemoveConfirmation.value = false;
+  dependencyConfirmationContext.value = undefined;
+  awaitingFreshDependencyDetail.value = false;
+  dependencyRefreshNeedsConfirmation.value = false;
+  dependencyReceiptConfirmed.value = false;
+  refreshingDependencyDetail.value = false;
+  dependencyDetailUnreadable.value = false;
+  dependencyCommandDenied.value = false;
+  dependencyResultUnknown.value = false;
+
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (context === undefined) return;
+  const saved = dependencySessionRouteState(taskId.value, context);
+  dependencyCommandDenied.value = saved.commandDenied;
+  dependencyResultUnknown.value = saved.resultUnknown || pendingDependency.value?.state === 'RESULT_UNKNOWN';
+  dependencyDetailUnreadable.value = saved.detailIsolated;
+  awaitingFreshDependencyDetail.value = saved.detailIsolated;
+  if (dependencyResultUnknown.value) {
+    saveDependencySessionRouteState(taskId.value, context, { resultUnknown: true });
+    dependencyNotice.value = '无法确认依赖变更结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
+  } else if (pendingDependency.value !== undefined) {
+    dependencyNotice.value = '依赖变更命令已受理，请查询原命令状态。';
+  } else if (dependencyCommandDenied.value) {
+    dependencyNotice.value = '依赖变更操作被拒绝，已停用本会话中的依赖写入口。';
+  }
+}
+
+function dependencySessionRouteStateKey(currentTaskId: string): string {
+  return JSON.stringify(['tasks:dependency-route-state', currentTaskId]);
+}
+
+function dependencySessionRouteState(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+): DependencySessionRouteState {
+  const states = dependencySessionRouteStateStore();
+  for (const [key, entry] of states) {
+    if (entry.sessionEpoch !== context.sessionEpoch) states.delete(key);
+  }
+  const entry = states.get(dependencySessionRouteStateKey(currentTaskId));
+  return entry?.sessionEpoch === context.sessionEpoch
+    ? entry.state
+    : { commandDenied: false, resultUnknown: false, detailIsolated: false };
+}
+
+function saveDependencySessionRouteState(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+  patch: Partial<DependencySessionRouteState>,
+): void {
+  if (!isCurrentSession(context)) return;
+  const states = dependencySessionRouteStateStore();
+  const key = dependencySessionRouteStateKey(currentTaskId);
+  const previous = dependencySessionRouteState(currentTaskId, context);
+  states.set(key, { sessionEpoch: context.sessionEpoch, state: { ...previous, ...patch } });
+}
+
+function dependencySessionRouteStateStore(): Map<string, DependencySessionRouteStateEntry> {
+  let states = dependencySessionRouteStates.get(sessionRuntime.queryClient);
+  if (states === undefined) {
+    states = new Map();
+    dependencySessionRouteStates.set(sessionRuntime.queryClient, states);
+  }
+  return states;
+}
+
 function updateSessionRouteStateKey(currentTaskId: string): string {
   return JSON.stringify(['tasks:update-route-state', currentTaskId]);
 }
@@ -1048,6 +1306,36 @@ function findPendingUpdate(currentTaskId: string): TaskUpdatePendingResult | und
   return command === undefined ? undefined : pendingTaskUpdateFromRuntime(command, sessionRuntime, currentTaskId);
 }
 
+function findPendingDependency(currentTaskId: string): TaskDependencyPendingResult | undefined {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (currentTaskId.length === 0 || context === undefined) return undefined;
+  const baseHref = `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/dependencies`;
+  const command = sessionRuntime.pendingCommands.list()
+    .filter((item) => item.status === 'in-flight'
+      && item.sessionEpoch === context.sessionEpoch
+      && (item.operationId === 'addTaskDependencyV2' && item.href === baseHref
+        || item.operationId === 'removeTaskDependencyV2' && item.href?.startsWith(`${baseHref}/`) === true))
+    .sort((left, right) => right.createdAt - left.createdAt)[0];
+  if (command === undefined || command.operationId === undefined || command.href === undefined) return undefined;
+  let dependsOnTaskId: string | undefined;
+  if (command.operationId === 'addTaskDependencyV2') {
+    try {
+      const body: unknown = command.canonicalBody === undefined ? undefined : JSON.parse(command.canonicalBody);
+      if (isRecord(body) && typeof body.dependsOnTaskId === 'string') dependsOnTaskId = body.dependsOnTaskId;
+    } catch {
+      return undefined;
+    }
+  } else {
+    try {
+      dependsOnTaskId = decodeURIComponent(command.href.slice(`${baseHref}/`.length));
+    } catch {
+      return undefined;
+    }
+  }
+  if (dependsOnTaskId === undefined) return undefined;
+  return pendingTaskDependencyFromRuntime(command, sessionRuntime, currentTaskId, dependsOnTaskId);
+}
+
 function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === startGeneration
@@ -1086,6 +1374,13 @@ function isCurrentReassign(expected: TaskReadSessionContext, expectedTaskId: str
 function isCurrentUpdate(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === updateGeneration
+    && expectedTaskId === taskId.value
+    && isCurrentSession(expected);
+}
+
+function isCurrentDependency(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
+  return active
+    && generation === dependencyGeneration
     && expectedTaskId === taskId.value
     && isCurrentSession(expected);
 }
@@ -1656,6 +1951,181 @@ async function recoverUpdate(): Promise<void> {
     await handleTaskUpdateFailure(error, expected, currentTaskId, generation);
   } finally {
     if (isCurrentUpdate(expected, currentTaskId, generation)) updating.value = false;
+  }
+}
+
+function updateDependencyAddTarget(value: string): void {
+  dependencyAddTarget.value = value;
+  needsDependencyAddConfirmation.value = false;
+  dependencyConfirmationContext.value = undefined;
+}
+
+function beginRemoveDependency(targetTaskId: string, title: string): void {
+  const visible = dependencies.value.some((dependency) => dependency.visibility === 'VISIBLE'
+    && dependency.taskId === targetTaskId);
+  if (!showDependencyRemoveAction.value || !visible) return;
+  dependencyRemoveTarget.value = { id: targetTaskId, label: title };
+  dependencyRemoveReason.value = '';
+  needsDependencyRemoveConfirmation.value = false;
+  dependencyConfirmationContext.value = undefined;
+  dependencyProblem.value = undefined;
+  dependencyNotice.value = '';
+}
+
+function updateDependencyRemoveReason(value: string): void {
+  dependencyRemoveReason.value = value;
+  needsDependencyRemoveConfirmation.value = false;
+  dependencyConfirmationContext.value = undefined;
+}
+
+function cancelDependencyChange(): void {
+  if (changingDependency.value) return;
+  dependencyRemoveTarget.value = undefined;
+  dependencyRemoveReason.value = '';
+  needsDependencyAddConfirmation.value = false;
+  needsDependencyRemoveConfirmation.value = false;
+  dependencyConfirmationContext.value = undefined;
+  dependencyProblem.value = undefined;
+  dependencyNotice.value = '';
+}
+
+async function addTaskDependency(): Promise<void> {
+  await changeTaskDependency('addTaskDependencyV2');
+}
+
+async function removeTaskDependency(): Promise<void> {
+  await changeTaskDependency('removeTaskDependencyV2');
+}
+
+async function changeTaskDependency(operationId: 'addTaskDependencyV2' | 'removeTaskDependencyV2'): Promise<void> {
+  const apiClient = dependencyApi;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  const etag = taskEtag.value;
+  const targetTaskId = operationId === 'addTaskDependencyV2'
+    ? dependencyAddTarget.value
+    : dependencyRemoveTarget.value?.id;
+  const reason = operationId === 'removeTaskDependencyV2' ? dependencyRemoveReason.value.trim() : '';
+  const operationEnabled = operationId === 'addTaskDependencyV2'
+    ? dependencyAddEnabled.value
+    : dependencyRemoveEnabled.value;
+  if (apiClient === undefined || expected === undefined || targetTaskId === undefined
+    || !operationEnabled || !isStrongTaskEtag(etag)) return;
+
+  const requiresConfirmation = operationId === 'addTaskDependencyV2'
+    ? needsDependencyAddConfirmation.value
+    : needsDependencyRemoveConfirmation.value;
+  const confirmation = dependencyConfirmationContext.value;
+  if (!requiresConfirmation) {
+    dependencyConfirmationContext.value = {
+      operationId,
+      taskId: currentTaskId,
+      dependsOnTaskId: targetTaskId,
+      etag,
+      reason,
+      context: expected,
+    };
+    needsDependencyAddConfirmation.value = operationId === 'addTaskDependencyV2';
+    needsDependencyRemoveConfirmation.value = operationId === 'removeTaskDependencyV2';
+    dependencyNotice.value = operationId === 'addTaskDependencyV2'
+      ? '请确认添加所选前置任务。'
+      : '请确认移除该前置任务及填写的原因。';
+    dependencyProblem.value = undefined;
+    return;
+  }
+  if (confirmation === undefined
+    || confirmation.operationId !== operationId
+    || confirmation.taskId !== currentTaskId
+    || confirmation.dependsOnTaskId !== targetTaskId
+    || confirmation.etag !== etag
+    || confirmation.reason !== reason
+    || !sameReadContext(confirmation.context, expected)) {
+    needsDependencyAddConfirmation.value = false;
+    needsDependencyRemoveConfirmation.value = false;
+    dependencyConfirmationContext.value = undefined;
+    dependencyNotice.value = '任务详情、目标或会话已变化，请检查后重新确认。';
+    return;
+  }
+
+  const generation = dependencyGeneration;
+  changingDependency.value = true;
+  dependencyProblem.value = undefined;
+  dependencyNotice.value = '';
+  needsDependencyAddConfirmation.value = false;
+  needsDependencyRemoveConfirmation.value = false;
+  dependencyConfirmationContext.value = undefined;
+  try {
+    const result = operationId === 'addTaskDependencyV2'
+      ? await apiClient.addTaskDependency(currentTaskId, etag, targetTaskId)
+      : await apiClient.removeTaskDependency(currentTaskId, targetTaskId, etag, { reason });
+    await applyDependencyResult(result, operationId, targetTaskId, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    await handleDependencyFailure(error, operationId, expected, currentTaskId, generation, 'submit');
+  } finally {
+    if (isCurrentDependency(expected, currentTaskId, generation)) changingDependency.value = false;
+  }
+}
+
+async function recoverDependency(): Promise<void> {
+  const pending = pendingDependency.value;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (pending === undefined || expected === undefined || changingDependency.value) return;
+  const generation = dependencyGeneration;
+  changingDependency.value = true;
+  dependencyProblem.value = undefined;
+  dependencyNotice.value = dependencyResultUnknown.value
+    ? '无法确认依赖变更结果，正在用原命令键查询。'
+    : '正在查询原依赖变更命令。';
+  try {
+    const result = await pending.recover();
+    await applyDependencyResult(result, pending.operationId, pending.dependsOnTaskId, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) {
+      pendingDependency.value = undefined;
+      dependencyResultUnknown.value = false;
+      saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    }
+    await handleDependencyFailure(error, pending.operationId, expected, currentTaskId, generation, 'recovery');
+  } finally {
+    if (isCurrentDependency(expected, currentTaskId, generation)) changingDependency.value = false;
+  }
+}
+
+async function retryDependencyDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (expected === undefined || !awaitingFreshDependencyDetail.value
+    || refreshingDependencyDetail.value || taskQuery.isFetching.value) return;
+  const generation = dependencyGeneration;
+  refreshingDependencyDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleDependencyDetailReadFailure(refreshed.error, expected, currentTaskId);
+      dependencyProblem.value = toDomainApiError(refreshed.error).problem;
+      dependencyNotice.value = dependencyResultUnknown.value
+        ? '无法确认依赖变更结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+        : dependencyReceiptConfirmed.value
+          ? '依赖变更已确认，详情读取失败；成功重试前保留成功回执。'
+          : '最新任务详情读取失败；成功重试前不会提交依赖变更。';
+      return;
+    }
+    allowFreshDependencyDetail(dependencyRefreshNeedsConfirmation.value);
+  } catch (error) {
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    handleDependencyDetailReadFailure(error, expected, currentTaskId);
+    dependencyProblem.value = toDomainApiError(error).problem;
+    dependencyNotice.value = dependencyResultUnknown.value
+      ? '无法确认依赖变更结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+      : dependencyReceiptConfirmed.value
+        ? '依赖变更已确认，详情读取失败；成功重试前保留成功回执。'
+        : '最新任务详情读取失败；成功重试前不会提交依赖变更。';
+  } finally {
+    if (isCurrentDependency(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
   }
 }
 
@@ -2359,6 +2829,321 @@ async function applyTaskUpdateResult(
     }
     if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
   }
+}
+
+async function applyDependencyResult(
+  result: TaskDependencyResult,
+  operationId: 'addTaskDependencyV2' | 'removeTaskDependencyV2',
+  dependsOnTaskId: string,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  dependencyProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingDependency.value = result;
+    dependencyResultUnknown.value ||= result.state === 'RESULT_UNKNOWN';
+    if (dependencyResultUnknown.value) {
+      saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: true });
+    }
+    dependencyNotice.value = dependencyResultUnknown.value
+      ? '无法确认依赖变更结果。原命令键和本会话恢复关联已保留；请勿重新提交。'
+      : '依赖变更命令已受理，请查询原命令状态。';
+    return;
+  }
+
+  const wasDetailUnreadable = dependencyDetailUnreadable.value;
+  pendingDependency.value = undefined;
+  dependencyReceiptConfirmed.value = true;
+  dependencyResultUnknown.value = false;
+  saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: false });
+  needsDependencyAddConfirmation.value = false;
+  needsDependencyRemoveConfirmation.value = false;
+  dependencyConfirmationContext.value = undefined;
+  if (operationId === 'addTaskDependencyV2') dependencyAddTarget.value = '';
+  if (operationId === 'removeTaskDependencyV2') {
+    dependencyRemoveTarget.value = undefined;
+    dependencyRemoveReason.value = '';
+  }
+
+  const canReadTaskDetail = taskListReadPermission.value;
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previousActivityKey = [
+    ...taskReadQueryKey('tasks:activity', currentTaskId, expected),
+    activityRefreshVersion.value,
+  ];
+  dependencyReceiptConfirmed.value = true;
+  dependencyDetailUnreadable.value = wasDetailUnreadable || (result.kind === 'succeeded-receipt' && canReadTaskDetail);
+  awaitingFreshDependencyDetail.value = canReadTaskDetail;
+  dependencyRefreshNeedsConfirmation.value = false;
+  dependencyNotice.value = result.kind === 'resource'
+    ? `依赖变更已确认，任务当前状态为 ${result.data.status}。正在刷新详情。`
+    : canReadTaskDetail ? '依赖变更已确认，正在刷新任务详情。' : '依赖变更已确认。';
+
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
+  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId,
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentTaskId,
+    dependentTaskIds: { kind: 'known', ids: [dependsOnTaskId] },
+  });
+  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+
+  if (result.kind === 'resource' && !dependencyDetailUnreadable.value) {
+    const cached = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
+    const detailToKeep: ScopedRead<TaskDetailData> = cached !== undefined
+      && cached.data.task.version > result.data.version
+      ? cached
+      : {
+        taskId: currentTaskId,
+        data: { task: result.data, ...(result.etag === undefined ? {} : { etag: result.etag }) },
+        ...expected,
+      };
+    sessionRuntime.queryClient.setQueryData(detailKey, detailToKeep);
+  }
+
+  if (!canReadTaskDetail) {
+    dependencyNotice.value = '依赖变更已确认。当前身份没有任务详情读取权限。';
+    return;
+  }
+
+  refreshingDependencyDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleDependencyDetailReadFailure(refreshed.error, expected, currentTaskId);
+      dependencyProblem.value = toDomainApiError(refreshed.error).problem;
+      dependencyNotice.value = '依赖变更已确认，最新任务详情读取失败；成功重试前保留回执。';
+      return;
+    }
+    allowFreshDependencyDetail(false);
+  } catch (error) {
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    handleDependencyDetailReadFailure(error, expected, currentTaskId);
+    dependencyProblem.value = toDomainApiError(error).problem;
+    dependencyNotice.value = '依赖变更已确认，最新任务详情读取失败；成功重试前保留回执。';
+  } finally {
+    if (isCurrentDependency(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
+  }
+  // A successful query-cache event releases the detail barrier and changes the
+  // activity key, which starts exactly one authorized activity read.
+}
+
+async function handleDependencyFailure(
+  error: unknown,
+  operationId: 'addTaskDependencyV2' | 'removeTaskDependencyV2',
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+  source: 'submit' | 'recovery',
+): Promise<void> {
+  const problem = error instanceof PendingCommandFailedError
+    ? error.problem
+    : toDomainApiError(error).problem;
+  dependencyProblem.value = problem;
+  if (problem.status === 409 || problem.status === 412) {
+    pendingDependency.value = undefined;
+    dependencyResultUnknown.value = false;
+    saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    needsDependencyAddConfirmation.value = false;
+    needsDependencyRemoveConfirmation.value = false;
+    dependencyConfirmationContext.value = undefined;
+    awaitingFreshDependencyDetail.value = true;
+    dependencyRefreshNeedsConfirmation.value = true;
+    dependencyNotice.value = '任务信息已变化，已停止本次依赖变更。正在刷新详情；检查最新依赖后再次确认。';
+    await refreshDependencyDetailForCurrentSession(expected, currentTaskId, generation, true);
+    return;
+  }
+
+  if (problem.status === 403 && source === 'submit') {
+    pendingDependency.value = undefined;
+    dependencyCommandDenied.value = true;
+    saveDependencySessionRouteState(currentTaskId, expected, { commandDenied: true });
+    needsDependencyAddConfirmation.value = false;
+    needsDependencyRemoveConfirmation.value = false;
+    dependencyConfirmationContext.value = undefined;
+    dependencyNotice.value = '依赖变更操作被拒绝，已停用本会话中的依赖写入口。';
+    return;
+  }
+
+  if (problem.status === 404) {
+    if (source === 'recovery') {
+      dependencyResultUnknown.value = true;
+      saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: true });
+    } else {
+      pendingDependency.value = undefined;
+    }
+    needsDependencyAddConfirmation.value = false;
+    needsDependencyRemoveConfirmation.value = false;
+    dependencyConfirmationContext.value = undefined;
+    const wasUnreadable = dependencyDetailUnreadable.value;
+    dependencyDetailUnreadable.value = true;
+    awaitingFreshDependencyDetail.value = true;
+    saveDependencySessionRouteState(currentTaskId, expected, { detailIsolated: true });
+    if (!wasUnreadable) activityRefreshVersion.value += 1;
+    dependencyNotice.value = source === 'recovery'
+      ? '无法确认依赖变更结果。原命令键和本会话恢复关联已保留；请勿重新提交，当前详情、依赖和活动已隔离。'
+      : '任务当前不可见，已隔离旧详情、依赖和活动；正在按当前权限重读。';
+    await cancelDependencyReads(expected, currentTaskId, generation);
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    await refreshDependencyDetailForCurrentSession(expected, currentTaskId, generation);
+    return;
+  }
+
+  dependencyNotice.value = problem.title || '依赖变更未完成，请检查后重试。';
+  if (problem.status === 403 && source === 'recovery') {
+    dependencyNotice.value = '未获授权查询依赖变更结果；原命令键和恢复关联已保留，请稍后重试查询。';
+  }
+  if (operationId === 'removeTaskDependencyV2' && !dependencyRemoveEnabled.value) {
+    needsDependencyRemoveConfirmation.value = false;
+    dependencyConfirmationContext.value = undefined;
+  }
+}
+
+async function cancelDependencyReads(expected: TaskReadSessionContext, currentTaskId: string, generation: number): Promise<void> {
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const activityKey = [
+    ...taskReadQueryKey('tasks:activity', currentTaskId, expected),
+    activityRefreshVersion.value - 1,
+  ];
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: activityKey, exact: true }, { revert: false });
+}
+
+async function refreshDependencyDetailForCurrentSession(
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+  requireReconfirmation = false,
+): Promise<void> {
+  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  refreshingDependencyDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleDependencyDetailReadFailure(refreshed.error, expected, currentTaskId);
+      dependencyProblem.value = toDomainApiError(refreshed.error).problem;
+      dependencyNotice.value = dependencyResultUnknown.value
+        ? '无法确认依赖变更结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+        : '当前任务详情读取失败，成功重试前继续隐藏旧详情。';
+      return;
+    }
+    allowFreshDependencyDetail(requireReconfirmation);
+  } catch (error) {
+    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    handleDependencyDetailReadFailure(error, expected, currentTaskId);
+    dependencyProblem.value = toDomainApiError(error).problem;
+    dependencyNotice.value = dependencyResultUnknown.value
+      ? '无法确认依赖变更结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+      : '当前任务详情读取失败，成功重试前继续隐藏旧详情。';
+  } finally {
+    if (isCurrentDependency(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
+  }
+}
+
+function handleDependencyDetailReadFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+): void {
+  const status = toDomainApiError(error).problem.status;
+  if (status !== 403 && status !== 404) return;
+  const wasUnreadable = dependencyDetailUnreadable.value;
+  dependencyDetailUnreadable.value = true;
+  awaitingFreshDependencyDetail.value = true;
+  saveDependencySessionRouteState(currentTaskId, expected, { detailIsolated: true });
+  if (!wasUnreadable) activityRefreshVersion.value += 1;
+}
+
+function allowFreshDependencyDetail(requireReconfirmation: boolean): void {
+  const latestDetail = currentSessionData(taskQuery.data.value);
+  if (latestDetail === undefined || taskQuery.error.value !== null) return;
+  const wasWaiting = awaitingFreshDependencyDetail.value || dependencyDetailUnreadable.value;
+  if (!wasWaiting) return;
+  const hadReceipt = dependencyReceiptConfirmed.value;
+  dependencyDetailUnreadable.value = false;
+  awaitingFreshDependencyDetail.value = false;
+  dependencyRefreshNeedsConfirmation.value = false;
+  dependencyProblem.value = undefined;
+  const context = sessionContext.value;
+  if (context !== undefined) saveDependencySessionRouteState(latestDetail.taskId, context, { detailIsolated: false });
+  if (wasWaiting) activityRefreshVersion.value += 1;
+
+  if (dependencyResultUnknown.value) {
+    dependencyNotice.value = '无法确认依赖变更结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
+    return;
+  }
+  if (dependencyCommandDenied.value) {
+    dependencyNotice.value = '依赖变更操作被拒绝，已停用本会话中的依赖写入口。';
+    return;
+  }
+  if (hadReceipt) {
+    dependencyReceiptConfirmed.value = false;
+    dependencyNotice.value = `依赖变更已确认，当前任务状态为 ${latestDetail.data.task.status}。`;
+    return;
+  }
+  if (!requireReconfirmation) {
+    dependencyNotice.value = '任务详情已按当前权限刷新。';
+    return;
+  }
+
+  const operationId = dependencyConfirmationContext.value?.operationId
+    ?? (dependencyRemoveTarget.value === undefined ? 'addTaskDependencyV2' : 'removeTaskDependencyV2');
+  const targetTaskId = operationId === 'addTaskDependencyV2'
+    ? dependencyAddTarget.value
+    : dependencyRemoveTarget.value?.id;
+  const validOperation = canConfirmDependencyAfterFreshRead(operationId, targetTaskId, latestDetail.data.etag);
+  if (targetTaskId === undefined || !validOperation || !isStrongTaskEtag(latestDetail.data.etag) || context === undefined) {
+    needsDependencyAddConfirmation.value = false;
+    needsDependencyRemoveConfirmation.value = false;
+    dependencyConfirmationContext.value = undefined;
+    dependencyNotice.value = '任务依赖已更新，原操作条件不再有效；请检查详情后重新选择。';
+    return;
+  }
+  const reason = operationId === 'removeTaskDependencyV2' ? dependencyRemoveReason.value.trim() : '';
+  dependencyConfirmationContext.value = {
+    operationId,
+    taskId: latestDetail.taskId,
+    dependsOnTaskId: targetTaskId,
+    etag: latestDetail.data.etag,
+    reason,
+    context,
+  };
+  needsDependencyAddConfirmation.value = operationId === 'addTaskDependencyV2';
+  needsDependencyRemoveConfirmation.value = operationId === 'removeTaskDependencyV2';
+  dependencyNotice.value = '任务详情已刷新，请检查最新依赖和原因后再次确认。';
+}
+
+function canConfirmDependencyAfterFreshRead(
+  operationId: 'addTaskDependencyV2' | 'removeTaskDependencyV2',
+  targetTaskId: string | undefined,
+  etag: string | undefined,
+): boolean {
+  if (targetTaskId === undefined || !isStrongTaskEtag(etag)
+    || dependencyApi === undefined || !dependencyBasePermission.value
+    || dependencyCommandDenied.value || dependencyResultUnknown.value) return false;
+  if (operationId === 'addTaskDependencyV2') {
+    return taskListReadPermission.value
+      && dependencyAddPermission.value
+      && dependencyTaskCanAdd.value
+      && dependencyCandidates.value.some((candidate) => candidate.id === targetTaskId)
+      && !dependencies.value.some((dependency) => dependency.visibility === 'VISIBLE' && dependency.taskId === targetTaskId);
+  }
+  return dependencyRemovePermission.value
+    && dependencyTaskCanRemove.value
+    && dependencies.value.some((dependency) => dependency.visibility === 'VISIBLE' && dependency.taskId === targetTaskId)
+    && dependencyRemoveReason.value.trim().length > 0
+    && dependencyRemoveReason.value.trim().length <= 2048;
 }
 
 function handleUpdateDetailReadFailure(
@@ -3116,19 +3901,29 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :show-reopen-action="reopenActionAvailable && !reopening"
     :show-reassign-action="reassignActionAvailable && !reassigning"
     :show-update-action="updateActionAvailable && !updating"
+    :show-dependency-add-action="showDependencyAddAction"
+    :show-dependency-remove-action="showDependencyRemoveAction"
     :start-enabled="canStartNormally || canConfirmStart"
     :complete-enabled="canCompleteNormally || canConfirmComplete"
     :cancel-enabled="canCancel"
     :reopen-enabled="canReopen"
     :reassign-enabled="canReassign"
     :update-enabled="canSaveTaskUpdate"
+    :dependency-add-enabled="dependencyAddEnabled"
+    :dependency-remove-enabled="dependencyRemoveEnabled"
     :confirm-start="showConfirmStart"
     :confirm-complete="showConfirmComplete"
     :confirm-cancel="showConfirmCancel"
     :confirm-reopen="showConfirmReopen"
     :confirm-reassign="showConfirmReassign"
     :confirm-update="needsUpdateConfirmation"
+    :confirm-dependency-add="showConfirmDependencyAdd"
+    :confirm-dependency-remove="showConfirmDependencyRemove"
     :editing-update="updateEditing"
+    :dependency-candidates="dependencyCandidates"
+    :dependency-add-target="dependencyAddTarget"
+    :dependency-remove-target="dependencyRemoveTarget"
+    :dependency-remove-reason="dependencyRemoveReason"
     :update-fields="taskUpdateFields"
     :start-note-required="startNoteRequired"
     :complete-note-required="completeNoteRequired"
@@ -3145,25 +3940,32 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :update-due-at="updateDueAt"
     :update-progress="updateProgress"
     :reassign-candidate-notice="reassignCandidateNotice"
+    :dependency-candidates-notice="dependencyCandidateNotice"
+    :dependency-notice="dependencyNotice"
     :can-recover-start="canRecoverStart"
     :can-recover-complete="canRecoverComplete"
     :can-recover-cancel="canRecoverCancel"
     :can-recover-reopen="canRecoverReopen"
     :can-recover-reassign="canRecoverReassign"
     :can-recover-update="canRecoverUpdate"
+    :can-recover-dependency="canRecoverDependency"
     :can-retry-update-detail="canRetryUpdateDetail"
+    :can-retry-dependency-detail="canRetryDependencyDetail"
     :starting="starting"
     :completing="completing"
     :cancelling="cancelling"
     :reopening="reopening"
     :reassigning="reassigning"
     :updating="updating"
+    :changing-dependency="changingDependency"
+    :refreshing-dependency-detail="refreshingDependencyDetail"
     :start-problem="startProblem"
     :complete-problem="completeProblem"
     :cancel-problem="cancelProblem"
     :reopen-problem="reopenProblem"
     :reassign-problem="reassignProblem"
     :update-problem="updateProblem"
+    :dependency-problem="dependencyProblem"
     :start-notice="startNotice"
     :complete-notice="completeNotice"
     :cancel-notice="cancelNotice"
@@ -3191,6 +3993,12 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     @update="updateTask"
     @recover-update="recoverUpdate"
     @retry-update-detail="retryUpdateDetail"
+    @add-dependency="addTaskDependency"
+    @begin-remove-dependency="beginRemoveDependency"
+    @remove-dependency="removeTaskDependency"
+    @cancel-dependency-change="cancelDependencyChange"
+    @recover-dependency="recoverDependency"
+    @retry-dependency-detail="retryDependencyDetail"
     @update-start-note="startNote = $event"
     @update-complete-note="completeNote = $event"
     @update-cancel-reason="updateCancelReason"
@@ -3202,6 +4010,8 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     @update-priority-value="setUpdatePriority"
     @update-due-at-value="setUpdateDueAt"
     @update-progress-value="setUpdateProgress"
+    @update-dependency-add-target="updateDependencyAddTarget"
+    @update-dependency-remove-reason="updateDependencyRemoveReason"
     @recover-start="recoverStart"
     @recover-complete="recoverComplete"
     @recover-cancel="recoverCancel"
