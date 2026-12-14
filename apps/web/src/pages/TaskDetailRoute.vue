@@ -292,19 +292,21 @@ const unsubscribeUpdateDetailSuccess = sessionRuntime.queryClient.getQueryCache(
   allowFreshUpdateDetail(false);
 });
 
+const activityQueryEnabled = computed(() => taskId.value.length > 0
+  && currentSessionData(taskQuery.data.value) !== undefined
+  && taskQuery.error.value === null
+  && !cancelDetailUnreadable.value
+  && !reopenDetailUnreadable.value
+  && !reassignDetailUnreadable.value
+  && !updateDetailUnreadable.value);
+
 const activityQuery = useQuery({
   queryKey: computed(() => [
     ...taskReadQueryKey('tasks:activity', taskId.value, queryContext.value),
     activityRefreshVersion.value,
   ]),
   queryFn: ({ queryKey }) => readForQueryKey('tasks:activity', queryKey, api.listTaskActivity),
-  enabled: computed(() => taskId.value.length > 0
-    && currentSessionData(taskQuery.data.value) !== undefined
-    && taskQuery.error.value === null
-    && !cancelDetailUnreadable.value
-    && !reopenDetailUnreadable.value
-    && !reassignDetailUnreadable.value
-    && !updateDetailUnreadable.value),
+  enabled: activityQueryEnabled,
 });
 
 const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.value));
@@ -402,9 +404,6 @@ const task = computed(() => state.value === 'ready' ? taskForCurrentSession.valu
 const taskEtag = computed(() => taskForCurrentSession.value?.data.etag);
 const hasUpdatePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
   && sessionSnapshot.value.identity?.capabilities.includes('task.update') === true);
-const canReadTaskActivity = computed(() => sessionSnapshot.value.status === 'authenticated'
-  && sessionSnapshot.value.identity?.capabilities.includes('task.readActivity') === true
-  && task.value?.capabilities.includes('task.readActivity') === true);
 const taskUpdateFields = computed(() => {
   const currentTask = task.value ?? (updateEditing.value && !updateDetailUnreadable.value
     ? taskForCurrentSession.value?.data.task ?? null
@@ -1844,6 +1843,7 @@ async function retryUpdateDetail(): Promise<void> {
   if (!awaitingFreshUpdateDetail.value || expected === undefined || refreshingUpdateDetail.value || taskQuery.isFetching.value) return;
   const generation = updateGeneration;
   const requiresReconfirmation = !updateReceiptConfirmed.value;
+  const activityWasEnabled = activityQueryEnabled.value;
   refreshingUpdateDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
@@ -1867,7 +1867,7 @@ async function retryUpdateDetail(): Promise<void> {
   } finally {
     if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
   }
-  if (updateReceiptConfirmed.value && canReadTaskActivity.value) {
+  if (updateReceiptConfirmed.value && activityWasEnabled && activityQueryEnabled.value) {
     try {
       await activityQuery.refetch();
     } catch {
@@ -2351,7 +2351,7 @@ async function applyTaskUpdateResult(
     if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
   }
 
-  if (canReadTaskActivity.value) {
+  if (activityQueryEnabled.value) {
     try {
       await activityQuery.refetch();
     } catch {

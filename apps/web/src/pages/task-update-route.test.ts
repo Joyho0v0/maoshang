@@ -131,6 +131,51 @@ describe('TaskDetailRoute updateTaskV2', () => {
     expect(wrapper.text()).toContain('更新命令已确认，当前任务状态为 IN_PROGRESS。');
   });
 
+  it('refreshes activity after a successful update when the session lacks task.readActivity', async () => {
+    let detailReads = 0;
+    let activityReads = 0;
+    const updatedTask = editableTask({ title: 'Updated title', taskCapabilities: ['task.update'], version: 2 });
+    const updatedActivity = {
+      ...taskActivityFixture,
+      data: [{ ...taskActivityFixture.data[0]!, action: 'TASK_UPDATED' }],
+    };
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: detailReads === 1 ? editableTask({ taskCapabilities: ['task.update'] }) : updatedTask,
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return {
+          status: 200,
+          data: activityReads === 1
+            ? { data: [], page: { nextCursor: null, hasNext: false } }
+            : updatedActivity,
+          headers: {},
+        };
+      }
+      if (request.operationId === 'updateTaskV2') {
+        return { status: 200, data: updatedTask, headers: { ETag: '"v2"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    }, ['task.read', 'task.update']);
+
+    expect(activityReads).toBe(1);
+    expect(wrapper.text()).not.toContain('TASK_UPDATED');
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('Updated title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(activityReads).toBe(2);
+    expect(wrapper.text()).toContain('TASK_UPDATED');
+  });
+
   it('refreshes after 412 and waits for explicit confirmation with the new ETag and key', async () => {
     let detailReads = 0;
     const patchRequests: Array<{ etag?: string; key?: string; body?: unknown }> = [];
@@ -512,24 +557,43 @@ describe('TaskDetailRoute updateTaskV2', () => {
   it('keeps the successful receipt when the post-update detail read fails', async () => {
     let detailReads = 0;
     let patchRequests = 0;
+    let activityReads = 0;
+    const updatedActivity = {
+      ...taskActivityFixture,
+      data: [{ ...taskActivityFixture.data[0]!, action: 'TASK_UPDATED' }],
+    };
     const { wrapper } = await mountTaskRoute(async (request) => {
       if (request.operationId === 'getTaskV2') {
         detailReads += 1;
-        if (detailReads > 1) {
+        if (detailReads === 2) {
           throw new DomainApiError({ problem: {
             type: 'urn:autoflow:problem:dependency-unavailable', title: 'Dependency unavailable', status: 503,
             code: 'DEPENDENCY_UNAVAILABLE', retryable: true,
           } });
         }
-        return { status: 200, data: editableTask(), headers: { ETag: '"v1"' } };
+        const version = detailReads === 1 ? 1 : 2;
+        return {
+          status: 200,
+          data: editableTask({ title: version === 1 ? 'Original title' : 'Updated title', taskCapabilities: ['task.update'], version }),
+          headers: { ETag: `"v${version}"` },
+        };
       }
-      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return {
+          status: 200,
+          data: activityReads === 1
+            ? { data: [], page: { nextCursor: null, hasNext: false } }
+            : updatedActivity,
+          headers: {},
+        };
+      }
       if (request.operationId === 'updateTaskV2') {
         patchRequests += 1;
-        return { status: 200, data: editableTask({ title: 'Updated title', version: 2 }), headers: { ETag: '"v2"' } };
+        return { status: 200, data: editableTask({ title: 'Updated title', taskCapabilities: ['task.update'], version: 2 }), headers: { ETag: '"v2"' } };
       }
       throw new Error(`Unexpected operation ${request.operationId}`);
-    });
+    }, ['task.read', 'task.update']);
 
     await button(wrapper, '编辑任务').trigger('click');
     await wrapper.get('[aria-label="任务标题"]').setValue('Updated title');
@@ -540,6 +604,15 @@ describe('TaskDetailRoute updateTaskV2', () => {
     expect(patchRequests).toBe(1);
     expect(wrapper.text()).toContain('更新命令已确认，最新任务详情读取失败');
     expect(button(wrapper, '重试读取最新详情').exists()).toBe(true);
+
+    await button(wrapper, '重试读取最新详情').trigger('click');
+    await flushPromises();
+
+    expect(detailReads).toBe(3);
+    expect(activityReads).toBe(2);
+    expect(patchRequests).toBe(1);
+    expect(wrapper.text()).toContain('TASK_UPDATED');
+    expect(wrapper.text()).toContain('更新命令已确认，当前任务状态为 IN_PROGRESS。');
   });
 
   it.each([
