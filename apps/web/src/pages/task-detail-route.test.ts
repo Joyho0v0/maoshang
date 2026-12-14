@@ -8,8 +8,9 @@ import { taskDetailFixture, taskActivityFixture } from '../core/task-read-fixtur
 import type { SessionRuntime } from '../core/session-runtime';
 import TaskDetailRoute from './TaskDetailRoute.vue';
 
-function createSessionRuntime(): SessionRuntime {
+function createSessionRuntime(queryClient: QueryClient): SessionRuntime {
   const runtime = {
+    queryClient,
     snapshot: {
       status: 'authenticated' as const,
       epoch: 1,
@@ -39,8 +40,8 @@ describe('TaskDetailRoute', () => {
         })),
       listTaskActivity: vi.fn().mockResolvedValue(taskActivityFixture),
     };
-    const runtime = createSessionRuntime();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const runtime = createSessionRuntime(queryClient);
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/tasks/:taskId', component: TaskDetailRoute }],
@@ -77,8 +78,8 @@ describe('TaskDetailRoute', () => {
         problem: { type: 'about:blank', title: 'Forbidden', status: 403, code: 'FORBIDDEN' },
       })),
     };
-    const runtime = createSessionRuntime();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const runtime = createSessionRuntime(queryClient);
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/tasks/:taskId', component: TaskDetailRoute }],
@@ -114,8 +115,8 @@ describe('TaskDetailRoute', () => {
       })),
       listTaskActivity: vi.fn().mockResolvedValue(taskActivityFixture),
     };
-    const runtime = createSessionRuntime();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const runtime = createSessionRuntime(queryClient);
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/tasks/:taskId', component: TaskDetailRoute }],
