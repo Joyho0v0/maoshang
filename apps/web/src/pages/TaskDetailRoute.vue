@@ -41,6 +41,8 @@ const startProblem = shallowRef<ProblemDetails>();
 const startNotice = shallowRef('');
 const needsFreshConfirmation = shallowRef(false);
 const awaitingFreshDetail = shallowRef(false);
+const refreshingStartDetail = shallowRef(false);
+let freshDetailFetchStarted = false;
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
   sessionSnapshot.value = snapshot;
@@ -84,6 +86,20 @@ const activityQuery = useQuery({
 
 const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.value));
 const activityForCurrentSession = computed(() => currentSessionData(activityQuery.data.value));
+
+watch(() => taskQuery.isFetching.value, (isFetching) => {
+  if (!awaitingFreshDetail.value) {
+    freshDetailFetchStarted = false;
+    return;
+  }
+  if (isFetching) {
+    freshDetailFetchStarted = true;
+    return;
+  }
+  if (!freshDetailFetchStarted) return;
+  freshDetailFetchStarted = false;
+  allowFreshConfirmation();
+}, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
   if (taskId.value.length === 0) return 'empty';
@@ -130,6 +146,9 @@ const canRecoverStart = computed(() => startApi !== undefined
   && hasStartPermission.value
   && pendingStart.value !== undefined
   && !starting.value);
+const canRetryStartDetail = computed(() => awaitingFreshDetail.value
+  && !refreshingStartDetail.value
+  && !taskQuery.isFetching.value);
 
 const activityState = computed<DomainPageState>(() => {
   if (state.value !== 'ready') return state.value;
@@ -218,6 +237,8 @@ function resetStartState(): void {
   startNotice.value = '';
   needsFreshConfirmation.value = false;
   awaitingFreshDetail.value = false;
+  freshDetailFetchStarted = false;
+  refreshingStartDetail.value = false;
 }
 
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
@@ -250,6 +271,7 @@ async function startTask(): Promise<void> {
   startNotice.value = '';
   needsFreshConfirmation.value = false;
   awaitingFreshDetail.value = false;
+  freshDetailFetchStarted = false;
   try {
     const note = startNote.value.trim();
     const result = await startApi.startTask(currentTaskId, currentEtag, note.length > 0 ? note : undefined);
@@ -283,6 +305,30 @@ async function recoverStart(): Promise<void> {
   }
 }
 
+async function retryStartDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (!awaitingFreshDetail.value || expected === undefined || refreshingStartDetail.value || taskQuery.isFetching.value) return;
+  const generation = startGeneration;
+  refreshingStartDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      startProblem.value = toDomainApiError(refreshed.error).problem;
+      startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
+      return;
+    }
+    allowFreshConfirmation();
+  } catch (error) {
+    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    startProblem.value = toDomainApiError(error).problem;
+    startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
+  } finally {
+    if (isCurrentStart(expected, currentTaskId, generation)) refreshingStartDetail.value = false;
+  }
+}
+
 async function applyStartResult(
   result: TaskStartResult,
   expected: TaskReadSessionContext,
@@ -303,9 +349,15 @@ async function applyStartResult(
   startNote.value = '';
   needsFreshConfirmation.value = false;
   awaitingFreshDetail.value = false;
+  freshDetailFetchStarted = false;
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentStart(expected, currentTaskId, generation)) return;
+  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
+    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
   startNotice.value = result.kind === 'resource'
-    ? '任务状态已更新为 IN_PROGRESS。'
-    : '开始命令已确认，正在刷新任务信息。';
+    ? `开始命令已确认，任务当前状态为 ${result.data.status}。`
+    : canReadTaskDetail ? '开始命令已确认，正在刷新任务信息。' : '开始命令已确认。';
   await applyStage9MutationEffects(sessionRuntime.queryClient, {
     operationId: 'startTaskV2',
     sessionEpoch: expected.sessionEpoch,
@@ -317,24 +369,44 @@ async function applyStartResult(
   if (!isCurrentStart(expected, currentTaskId, generation)) return;
 
   if (result.kind === 'resource') {
-    const refreshedTask: ScopedRead<TaskDetailData> = {
-      taskId: currentTaskId,
-      data: {
-        task: result.data,
-        ...(result.etag === undefined ? {} : { etag: result.etag }),
-      },
-      ...expected,
-    };
-    sessionRuntime.queryClient.setQueryData(
-      taskReadQueryKey('tasks:detail', currentTaskId, expected),
-      refreshedTask,
-    );
-  } else if (sessionSnapshot.value.status === 'authenticated'
-    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true) {
-    await taskQuery.refetch();
-    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    const cachedTask = sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey);
+    const currentCachedTask = currentSessionData(cachedTask);
+    const taskToKeep = currentCachedTask !== undefined
+      && currentCachedTask.data.task.version > result.data.version
+      ? currentCachedTask.data.task
+      : result.data;
+    if (taskToKeep === result.data) {
+      const refreshedTask: ScopedRead<TaskDetailData> = {
+        taskId: currentTaskId,
+        data: {
+          task: result.data,
+          ...(result.etag === undefined ? {} : { etag: result.etag }),
+        },
+        ...expected,
+      };
+      sessionRuntime.queryClient.setQueryData(detailKey, refreshedTask);
+    }
+    startNotice.value = `开始命令已确认，任务当前状态为 ${taskToKeep.status}。`;
+  } else if (canReadTaskDetail) {
+    try {
+      const refreshed = await taskQuery.refetch();
+      if (!isCurrentStart(expected, currentTaskId, generation)) return;
+      const hydratedTask = currentSessionData(taskQuery.data.value);
+      if (refreshed.isError || hydratedTask === undefined) {
+        startNotice.value = '开始命令已确认，任务详情暂时无法读取。';
+      } else {
+        startNotice.value = `开始命令已确认，任务当前状态为 ${hydratedTask.data.task.status}。`;
+      }
+    } catch {
+      if (!isCurrentStart(expected, currentTaskId, generation)) return;
+      startNotice.value = '开始命令已确认，任务详情暂时无法读取。';
+    }
   }
-  await activityQuery.refetch();
+  try {
+    await activityQuery.refetch();
+  } catch {
+    // Activity refresh failure does not change the server-confirmed command result.
+  }
 }
 
 async function handleStartFailure(
@@ -352,20 +424,43 @@ async function handleStartFailure(
     return;
   }
 
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentStart(expected, currentTaskId, generation)) return;
   pendingStart.value = undefined;
   startProblem.value = undefined;
   needsFreshConfirmation.value = true;
   awaitingFreshDetail.value = true;
+  freshDetailFetchStarted = false;
   startNotice.value = '任务信息已变化，已停止本次开始操作。正在刷新详情；检查最新状态后可再次确认。';
-  const refreshed = await taskQuery.refetch();
+  refreshingStartDetail.value = true;
+  let refreshed: Awaited<ReturnType<typeof taskQuery.refetch>> | undefined;
+  try {
+    refreshed = await taskQuery.refetch();
+  } catch (refreshError) {
+    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    startProblem.value = toDomainApiError(refreshError).problem;
+    startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
+    return;
+  } finally {
+    if (isCurrentStart(expected, currentTaskId, generation)) refreshingStartDetail.value = false;
+  }
   if (!isCurrentStart(expected, currentTaskId, generation)) return;
-  if (refreshed.isError) {
+  if (refreshed?.isError) {
     awaitingFreshDetail.value = true;
     startProblem.value = toDomainApiError(refreshed.error).problem;
     startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
     return;
   }
+  allowFreshConfirmation();
+}
+
+function allowFreshConfirmation(): void {
+  if (currentSessionData(taskQuery.data.value) === undefined || taskQuery.error.value !== null) return;
   awaitingFreshDetail.value = false;
+  freshDetailFetchStarted = false;
+  startProblem.value = undefined;
+  startNotice.value = '任务详情已刷新，请检查最新状态后再确认开始。';
 }
 
 function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
@@ -404,8 +499,11 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :starting="starting"
     :start-problem="startProblem"
     :start-notice="startNotice"
+    :can-retry-start-detail="canRetryStartDetail"
+    :refreshing-start-detail="refreshingStartDetail"
     @start="startTask"
     @update-start-note="startNote = $event"
     @recover-start="recoverStart"
+    @retry-start-detail="retryStartDetail"
   />
 </template>

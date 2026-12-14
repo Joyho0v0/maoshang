@@ -23,6 +23,8 @@ withDefaults(defineProps<{
   startEnabled?: boolean
   confirmStart?: boolean
   canRecoverStart?: boolean
+  canRetryStartDetail?: boolean
+  refreshingStartDetail?: boolean
   starting?: boolean
   startNoteRequired?: boolean
   startNote?: string
@@ -34,6 +36,8 @@ withDefaults(defineProps<{
   startEnabled: false,
   confirmStart: false,
   canRecoverStart: false,
+  canRetryStartDetail: false,
+  refreshingStartDetail: false,
   starting: false,
   startNoteRequired: false,
   startNote: '',
@@ -44,6 +48,7 @@ withDefaults(defineProps<{
 const emit = defineEmits<{
   start: []
   recoverStart: []
+  retryStartDetail: []
   updateStartNote: [value: string]
 }>()
 
@@ -85,6 +90,68 @@ function activityMessage(state: DomainPageState | undefined) {
 
 <template>
   <div class="page domain-page detail-page task-detail-page">
+    <section
+      v-if="showStartAction || canRecoverStart || canRetryStartDetail || starting || startNotice || startProblem"
+      class="task-start-action"
+      aria-label="开始任务操作"
+    >
+      <button
+        v-if="showStartAction"
+        type="button"
+        :disabled="starting || !startEnabled"
+        @click="emit('start')"
+      >
+        {{ starting ? '正在开始…' : confirmStart ? '确认开始任务' : '开始任务' }}
+      </button>
+      <button
+        v-else-if="canRecoverStart"
+        type="button"
+        :disabled="starting"
+        @click="emit('recoverStart')"
+      >
+        {{ starting ? '正在查询结果…' : '查询开始结果' }}
+      </button>
+      <button
+        v-else-if="canRetryStartDetail"
+        type="button"
+        :disabled="refreshingStartDetail"
+        @click="emit('retryStartDetail')"
+      >
+        {{ refreshingStartDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+      </button>
+      <label
+        v-if="showStartAction && startNoteRequired"
+        class="task-start-action__note"
+      >
+        <span>开始说明</span>
+        <textarea
+          aria-label="开始说明"
+          :value="startNote"
+          :disabled="starting"
+          required
+          rows="2"
+          @input="updateStartNote"
+        />
+      </label>
+      <p
+        v-if="startNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ startNotice }}
+      </p>
+      <p
+        v-else-if="starting || refreshingStartDetail"
+        role="status"
+        aria-live="polite"
+      >
+        {{ refreshingStartDetail ? '正在读取最新任务详情…' : canRecoverStart ? '正在查询开始结果…' : '正在提交开始命令…' }}
+      </p>
+      <ProblemSummary
+        v-if="startProblem"
+        :problem="startProblem"
+      />
+    </section>
     <PageState
       v-if="state !== 'ready' || !task"
       :state="pageStateKind(state)"
@@ -148,63 +215,6 @@ function activityMessage(state: DomainPageState | undefined) {
             />
           </div>
         </div>
-      </section>
-
-      <section
-        v-if="showStartAction || canRecoverStart || starting || startNotice || startProblem"
-        class="task-start-action"
-        aria-label="开始任务"
-      >
-        <button
-          v-if="showStartAction"
-          type="button"
-          aria-label="start-task"
-          :disabled="starting || !startEnabled"
-          @click="emit('start')"
-        >
-          {{ starting ? '正在开始…' : confirmStart ? '确认开始任务' : '开始任务' }}
-        </button>
-        <button
-          v-else-if="canRecoverStart"
-          type="button"
-          aria-label="recover-task-start"
-          :disabled="starting"
-          @click="emit('recoverStart')"
-        >
-          {{ starting ? '正在查询结果…' : '查询开始结果' }}
-        </button>
-        <label
-          v-if="showStartAction && startNoteRequired"
-          class="task-start-action__note"
-        >
-          <span>开始说明</span>
-          <textarea
-            aria-label="开始说明"
-            :value="startNote"
-            :disabled="starting"
-            required
-            rows="2"
-            @input="updateStartNote"
-          />
-        </label>
-        <p
-          v-if="startNotice"
-          role="status"
-          aria-live="polite"
-        >
-          {{ startNotice }}
-        </p>
-        <p
-          v-else-if="starting"
-          role="status"
-          aria-live="polite"
-        >
-          {{ canRecoverStart ? '正在查询开始结果…' : '正在提交开始命令…' }}
-        </p>
-        <ProblemSummary
-          v-if="startProblem"
-          :problem="startProblem"
-        />
       </section>
 
       <TaskDependencyList :dependencies="dependencies" />

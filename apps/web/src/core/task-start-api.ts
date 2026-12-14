@@ -92,7 +92,7 @@ export function createTaskStartApi(
           shouldHydrateResult: () => canReadTask(runtime.snapshot),
         });
         if (response.status === 202) return pendingFromCommand(command.id, taskId);
-        return resultFromResponse(response, taskId);
+        return resultFromResponse(response, taskId, true);
       },
     };
   }
@@ -112,10 +112,15 @@ function canReadTask(snapshot: SessionRuntime['snapshot']): boolean {
 function resultFromResponse(
   response: HttpResponse<unknown> | CommandExecutionResponse<unknown>,
   taskId: string,
+  allowCurrentTaskStatus = false,
 ): TaskStartResult {
   if (isSucceededReceipt(response.data)) return response.data;
-  if (!isStartedTask(response.data) || response.data.id !== taskId) {
-    throw new Error('The task start response did not contain the expected IN_PROGRESS task.');
+  if (!isTaskResource(response.data)
+    || response.data.id !== taskId
+    || (!allowCurrentTaskStatus && response.data.status !== 'IN_PROGRESS')) {
+    throw new Error(allowCurrentTaskStatus
+      ? 'The task start recovery did not contain the expected task.'
+      : 'The task start response did not contain the expected IN_PROGRESS task.');
   }
   const etag = headerValue(response.headers, 'ETag');
   const requestId = headerValue(response.headers, 'X-Request-ID');
@@ -127,10 +132,11 @@ function resultFromResponse(
   };
 }
 
-function isStartedTask(value: unknown): value is TaskV2 {
-  return typeof value === 'object' && value !== null
-    && typeof (value as { id?: unknown }).id === 'string'
-    && (value as { status?: unknown }).status === 'IN_PROGRESS';
+function isTaskResource(value: unknown): value is TaskV2 {
+  if (typeof value !== 'object' || value === null) return false;
+  const status = (value as { status?: unknown }).status;
+  return typeof (value as { id?: unknown }).id === 'string'
+    && (status === 'TODO' || status === 'IN_PROGRESS' || status === 'COMPLETED' || status === 'CANCELLED');
 }
 
 function isSucceededReceipt(value: unknown): value is SucceededReceipt {
@@ -167,7 +173,7 @@ export function pendingTaskStartFromRuntime(
         if (next === undefined) throw new Error('The pending task start disappeared during recovery.');
         return pendingTaskStartFromRuntime(next, runtime, taskId);
       }
-      return resultFromResponse(response, taskId);
+      return resultFromResponse(response, taskId, true);
     },
   };
 }

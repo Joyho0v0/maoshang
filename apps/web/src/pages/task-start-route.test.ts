@@ -1,10 +1,10 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import { DomainApiError } from '../core/domain-api';
 import { SessionRuntime } from '../core/session-runtime';
-import { createTaskReadApi, TASK_READ_API_KEY } from '../core/task-read-api';
+import { createTaskReadApi, taskReadQueryKey, taskReadSessionContext, TASK_READ_API_KEY } from '../core/task-read-api';
 import { taskActivityFixture, taskDetailFixture } from '../core/task-read-fixtures';
 import { createTaskStartApi, TASK_START_API_KEY } from '../core/task-start-api';
 import type { ContractAdapter, HttpResponse, SessionIdentity, SessionUser } from '../core/types';
@@ -31,7 +31,7 @@ function todoTask(options: {
   readonly version?: number;
   readonly resourceCapability?: boolean;
   readonly transition?: boolean;
-  readonly status?: 'TODO' | 'IN_PROGRESS';
+  readonly status?: 'TODO' | 'IN_PROGRESS' | 'COMPLETED';
   readonly noteRequired?: boolean;
   readonly reasonRequired?: boolean;
   readonly evidenceRequired?: boolean;
@@ -61,6 +61,12 @@ function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
   return { promise, resolve };
+}
+
+function buttonWithText(wrapper: VueWrapper, text: string) {
+  const button = wrapper.findAll('button').find((candidate) => candidate.text().trim() === text);
+  if (button === undefined) throw new Error(`Missing button: ${text}`);
+  return button;
 }
 
 async function mountTaskRoute(
@@ -123,9 +129,10 @@ describe('TaskDetailRoute start action', () => {
     });
 
     await vi.waitFor(() => expect(wrapper.text()).toContain(taskDetailFixture.title));
-    const startButton = wrapper.get('button[aria-label="start-task"]');
+    const startButton = buttonWithText(wrapper, '开始任务');
     await startButton.trigger('click');
     await vi.waitFor(() => expect(wrapper.text()).toContain('IN_PROGRESS'));
+    expect(startButton.attributes('aria-label')).toBeUndefined();
 
     const starts = requests.filter((request) => request.operationId === 'startTaskV2');
     expect(starts).toHaveLength(1);
@@ -140,7 +147,7 @@ describe('TaskDetailRoute start action', () => {
       if (request.operationId === 'getTaskV2') {
         return {
           status: 200,
-          data: todoTask({ status: requests.some((item) => item.operationId === 'getCommandStatusV2') ? 'IN_PROGRESS' : 'TODO' }),
+          data: todoTask({ status: requests.some((item) => item.operationId === 'getCommandStatusV2') ? 'COMPLETED' : 'TODO' }),
           headers: { ETag: '"v1"' },
         };
       }
@@ -162,11 +169,15 @@ describe('TaskDetailRoute start action', () => {
       throw new Error(`Unexpected operation: ${request.operationId}`);
     });
 
-    await vi.waitFor(() => expect(wrapper.find('button[aria-label="start-task"]').exists()).toBe(true));
-    await wrapper.get('button[aria-label="start-task"]').trigger('click');
-    await vi.waitFor(() => expect(wrapper.find('button[aria-label="recover-task-start"]').exists()).toBe(true));
-    await wrapper.get('button[aria-label="recover-task-start"]').trigger('click');
-    await vi.waitFor(() => expect(wrapper.text()).toContain('IN_PROGRESS'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await buttonWithText(wrapper, '开始任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询开始结果'));
+    const recoveryButton = buttonWithText(wrapper, '查询开始结果');
+    expect(recoveryButton.attributes('aria-label')).toBeUndefined();
+    await recoveryButton.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('COMPLETED'));
+    expect(wrapper.text()).toContain('开始命令已确认，任务当前状态为 COMPLETED。');
+    expect(wrapper.text()).not.toContain('查询开始结果');
 
     const start = requests.find((request) => request.operationId === 'startTaskV2');
     const status = requests.find((request) => request.operationId === 'getCommandStatusV2');
@@ -194,7 +205,7 @@ describe('TaskDetailRoute start action', () => {
     });
 
     await vi.waitFor(() => expect(wrapper.find('textarea[aria-label="开始说明"]').exists()).toBe(true));
-    const button = wrapper.get('button[aria-label="start-task"]');
+    const button = buttonWithText(wrapper, '开始任务');
     expect(button.attributes('disabled')).toBeDefined();
     expect(startRequest).toBeUndefined();
     await wrapper.get('textarea[aria-label="开始说明"]').setValue('已核对前置条件');
@@ -233,7 +244,7 @@ describe('TaskDetailRoute start action', () => {
     }, { capabilities });
 
     await vi.waitFor(() => expect(wrapper.text()).toContain(taskDetailFixture.title));
-    expect(wrapper.find('button[aria-label="start-task"]').exists()).toBe(false);
+    expect(wrapper.findAll('button').some((button) => button.text().includes('开始任务'))).toBe(false);
     expect(starts).toHaveLength(0);
   });
 
@@ -267,16 +278,205 @@ describe('TaskDetailRoute start action', () => {
       throw new Error(`Unexpected operation: ${request.operationId}`);
     });
 
-    await vi.waitFor(() => expect(wrapper.find('button[aria-label="start-task"]').exists()).toBe(true));
-    await wrapper.get('button[aria-label="start-task"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await buttonWithText(wrapper, '开始任务').trigger('click');
     await vi.waitFor(() => expect(wrapper.text()).toContain('确认开始任务'));
     expect(starts).toHaveLength(1);
     expect(detailReads).toBe(2);
 
-    await wrapper.get('button[aria-label="start-task"]').trigger('click');
+    await buttonWithText(wrapper, '确认开始任务').trigger('click');
     await vi.waitFor(() => expect(wrapper.text()).toContain('IN_PROGRESS'));
     expect(starts.map((request) => request.etag)).toEqual(['"v1"', '"v2"']);
     expect(starts[0]?.idempotencyKey).not.toBe(starts[1]?.idempotencyKey);
+  });
+
+  it('keeps the successful command receipt visible when recovery hydration and the detail refresh fail', async () => {
+    let detailReads = 0;
+    const requests: Array<{ operationId?: string; idempotencyKey?: string }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads > 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Task service unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', requestId: `detail-${detailReads}`, retryable: true,
+          } });
+        }
+        return { status: 200, data: todoTask(), headers: { ETag: '"v1"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'startTaskV2') return { status: 202, data: {}, headers: {} };
+      if (request.operationId === 'getCommandStatusV2') {
+        return {
+          status: 200,
+          data: {
+            commandId: 'command-hydration-failed', operationId: 'startTaskV2', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z',
+            expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 200,
+            resource: { resourceType: 'TASK', resourceId: taskId, href: `/api/v2/tasks/${taskId}` },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await buttonWithText(wrapper, '开始任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询开始结果'));
+    await buttonWithText(wrapper, '查询开始结果').trigger('click');
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始命令已确认'));
+    expect(wrapper.text()).toContain('任务详情暂时无法读取');
+    expect(wrapper.text()).not.toContain('查询开始结果');
+    expect(requests.filter((request) => request.operationId === 'startTaskV2')).toHaveLength(1);
+  });
+
+  it('lets a successful same-page refetch restore explicit confirmation after a failed conflict refresh', async () => {
+    let detailReads = 0;
+    const starts: Array<{ etag?: string; idempotencyKey?: string }> = [];
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 2) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Task service unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', requestId: 'conflict-refresh', retryable: true,
+          } });
+        }
+        return {
+          status: 200,
+          data: todoTask({ version: detailReads > 2 ? 2 : 1 }),
+          headers: { ETag: detailReads > 2 ? '"v2"' : '"v1"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'startTaskV2') {
+        starts.push(request);
+        if (starts.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:version-conflict', title: 'Task state conflict', status: 412,
+            code: 'PRECONDITION_FAILED', requestId: 'start-conflict', retryable: false,
+          } });
+        }
+        return { status: 200, data: todoTask({ version: 3, status: 'IN_PROGRESS' }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await buttonWithText(wrapper, '开始任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新任务详情读取失败'));
+    expect(buttonWithText(wrapper, '重试读取最新详情').exists()).toBe(true);
+    expect(starts).toHaveLength(1);
+
+    const context = taskReadSessionContext(runtime.snapshot);
+    if (context === undefined) throw new Error('Expected an authenticated task read context.');
+    await runtime.queryClient.refetchQueries({
+      queryKey: taskReadQueryKey('tasks:detail', taskId, context),
+      exact: true,
+    });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('确认开始任务'));
+    expect(wrapper.text()).not.toContain('最新任务详情读取失败');
+    expect(starts).toHaveLength(1);
+
+    await buttonWithText(wrapper, '确认开始任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('IN_PROGRESS'));
+    expect(starts.map((request) => request.etag)).toEqual(['"v1"', '"v2"']);
+    expect(starts[0]?.idempotencyKey).not.toBe(starts[1]?.idempotencyKey);
+  });
+
+  it('provides a retry button after a failed conflict refresh without dispatching another start', async () => {
+    let detailReads = 0;
+    const starts: Array<{ etag?: string }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 2) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Task service unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', requestId: 'first-refresh', retryable: true,
+          } });
+        }
+        return {
+          status: 200,
+          data: todoTask({ version: detailReads > 2 ? 2 : 1 }),
+          headers: { ETag: detailReads > 2 ? '"v2"' : '"v1"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'startTaskV2') {
+        starts.push(request);
+        if (starts.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:version-conflict', title: 'Task state conflict', status: 409,
+            code: 'STATE_CONFLICT', requestId: 'retry-conflict', retryable: false,
+          } });
+        }
+        return { status: 200, data: todoTask({ version: 3, status: 'IN_PROGRESS' }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await buttonWithText(wrapper, '开始任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新任务详情读取失败'));
+    await buttonWithText(wrapper, '重试读取最新详情').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('确认开始任务'));
+    expect(starts).toHaveLength(1);
+    await buttonWithText(wrapper, '确认开始任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('IN_PROGRESS'));
+    expect(starts.map((request) => request.etag)).toEqual(['"v1"', '"v2"']);
+  });
+
+  it('ignores a pre-start detail response that arrives after the authoritative start response', async () => {
+    const lateDetail = deferred<HttpResponse<unknown>>();
+    let detailReads = 0;
+    let signalLateReadStarted!: () => void;
+    const lateReadStarted = new Promise<void>((resolve) => { signalLateReadStarted = resolve; });
+    let activityReads = 0;
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 2) {
+          signalLateReadStarted();
+          return lateDetail.promise;
+        }
+        return { status: 200, data: todoTask({ version: 1 }), headers: { ETag: '"v1"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'startTaskV2') {
+        return { status: 200, data: todoTask({ version: 2, status: 'IN_PROGRESS' }), headers: { ETag: '"v2"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(0));
+    const context = taskReadSessionContext(runtime.snapshot);
+    if (context === undefined) throw new Error('Expected an authenticated task read context.');
+    const lateRead = runtime.queryClient.invalidateQueries({
+      queryKey: taskReadQueryKey('tasks:detail', taskId, context),
+      exact: true,
+    });
+    await lateReadStarted;
+    await flushPromises();
+    const activityReadsBeforeStart = activityReads;
+    await buttonWithText(wrapper, '开始任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('IN_PROGRESS'));
+    expect(activityReads).toBeGreaterThan(activityReadsBeforeStart);
+
+    lateDetail.resolve({ status: 200, data: todoTask({ version: 1 }), headers: { ETag: '"v1"' } });
+    await lateRead;
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('IN_PROGRESS');
+    expect(wrapper.findAll('button').some((button) => button.text().includes('开始任务'))).toBe(false);
   });
 
   it('discards a late start response after the session epoch changes', async () => {
@@ -293,8 +493,8 @@ describe('TaskDetailRoute start action', () => {
       throw new Error(`Unexpected operation: ${request.operationId}`);
     });
 
-    await vi.waitFor(() => expect(wrapper.find('button[aria-label="start-task"]').exists()).toBe(true));
-    await wrapper.get('button[aria-label="start-task"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('开始任务'));
+    await buttonWithText(wrapper, '开始任务').trigger('click');
     await started;
     runtime.observeIdentity(identity('org-b', ['task.read', 'task.start'], 2));
     startResponse.resolve({
