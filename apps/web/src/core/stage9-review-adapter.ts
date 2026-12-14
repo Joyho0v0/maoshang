@@ -4,6 +4,7 @@ import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/rev
 import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs';
 import signedRuntimeDocument from '../../../../packages/contracts/openapi/v2/review/2.2.4-review-validation-r1/runtime-document.json';
 
+import { ApiProblemError } from './web-contract-runtime';
 import {
   getStage9CommandStatusOperation,
   getStage9Operation,
@@ -11,7 +12,7 @@ import {
   STAGE9_MUTATION_IDS,
   type Stage9OperationId,
 } from './stage9-contract';
-import type { ApiRequest, HttpResponse } from './types';
+import type { ApiRequest, HttpResponse, ProblemDetails } from './types';
 
 const STAGE9_API_PREFIX = '/api/v2';
 const signedValidator = createV2RuntimeValidator(signedRuntimeDocument as Record<string, unknown>);
@@ -76,17 +77,70 @@ export async function requestStage9(
     headers,
     ...(body === undefined ? {} : { body }),
   };
+  let commandStatusProblemResponse: Response | undefined;
   const clientOptions = {
     baseUrl: baseUrl === undefined ? STAGE9_API_PREFIX : baseUrl.replace(/\/api\/v1\/?$/, STAGE9_API_PREFIX),
     validator: runtimeValidator,
     fetch: async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
       const requestInit: RequestInit = { ...init };
       if (signal !== undefined) requestInit.signal = signal;
-      return fetchImpl(inputUrl, requestInit);
+      const response = await fetchImpl(inputUrl, requestInit);
+      if (request.operationId === 'getCommandStatusV2' && response.status >= 400) {
+        commandStatusProblemResponse = response.clone();
+      }
+      return response;
     },
   };
   const client = new GeneratedV2Client(clientOptions);
-  return client.call(operationId, input as never) as Promise<HttpResponse<unknown>>;
+  try {
+    return await client.call(operationId, input as never) as HttpResponse<unknown>;
+  } catch (error) {
+    const problemError = await recoverMisvalidatedCommandStatusProblem(error, commandStatusProblemResponse, runtimeValidator);
+    if (problemError !== undefined) throw problemError;
+    throw error;
+  }
+}
+
+async function recoverMisvalidatedCommandStatusProblem(
+  error: unknown,
+  response: Response | undefined,
+  runtimeValidator: RuntimeValidator,
+): Promise<ApiProblemError | undefined> {
+  if (!(error instanceof Error)
+    || error.message !== 'CommandStatus operationId must match X-Command-Operation'
+    || response === undefined
+    || response.status < 400
+    || response.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/problem+json') {
+    return undefined;
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return undefined;
+  }
+  if (!isProblemDetailsRecord(payload)
+    || payload.status !== response.status
+    || !runtimeValidator.validate(`Problem${response.status}`, payload)) {
+    return undefined;
+  }
+
+  const requestId = response.headers.get('X-Request-ID');
+  if (requestId === null || payload.requestId !== requestId) return undefined;
+
+  const responseHeaders: Record<string, string> = { 'X-Request-ID': requestId };
+  for (const name of ['Cache-Control', 'Retry-After']) {
+    const value = response.headers.get(name);
+    if (value !== null) responseHeaders[name] = value;
+  }
+  return new ApiProblemError(response.status, payload, responseHeaders);
+}
+
+function isProblemDetailsRecord(value: unknown): value is ProblemDetails {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    && typeof (value as { status?: unknown }).status === 'number'
+    && typeof (value as { title?: unknown }).title === 'string';
 }
 
 function collectQuery(

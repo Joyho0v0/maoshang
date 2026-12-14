@@ -7,6 +7,7 @@ import { createGeneratedContractAdapter } from './contract-adapter';
 import { STAGE9_MUTATION_IDS, createStage9Request, getStage9Operation } from './stage9-contract';
 import { createStage9ReviewAdapter } from './stage9-review-adapter';
 import { SessionRuntime } from './session-runtime';
+import { ApiProblemError } from './web-contract-runtime';
 import type { ApiRequest } from './types';
 
 type JsonSchema = Record<string, unknown>;
@@ -1245,6 +1246,73 @@ describe('Stage 9 review adapter', () => {
       expect(fetchImpl).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('delivers a contract-valid hidden 404 from command-status recovery to the runtime as a Problem', async () => {
+    vi.stubEnv('VITE_STAGE9_MODE', 'api');
+    const idempotencyKey = 'reassign-hidden-404-original-key';
+    const requestId = '22222222-2222-4222-8222-222222222222';
+    let captured: ReturnType<typeof recordedRequest> | undefined;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      captured = recordedRequest(input, init);
+      return new Response(JSON.stringify({
+        type: 'urn:autoflow:problem:resource-not-found',
+        title: 'Resource not found',
+        status: 404,
+        code: 'RESOURCE_NOT_FOUND',
+        requestId,
+        retryable: false,
+      }), {
+        status: 404,
+        headers: {
+          'X-Request-ID': requestId,
+          'Cache-Control': 'no-store',
+          'Content-Type': 'application/problem+json',
+        },
+      });
+    });
+    const runtime = new SessionRuntime(createGeneratedContractAdapter({ fetch: fetchImpl }), {
+      now: () => 1_800_000_000_000,
+      requestTimeoutMs: 500,
+    });
+    runtime.observeIdentity({
+      userId: 'reassign-owner', organizationId: 'reassign-org', capabilities: ['task.reassign'],
+      scopeSummary: {}, authzVersion: 1, serverSessionEpoch: 1,
+    });
+    runtime.pendingCommands.add({
+      id: FIXED_UUID,
+      idempotencyKey,
+      sessionEpoch: runtime.snapshot.epoch,
+      status: 'in-flight',
+      state: 'result-unknown',
+      operationId: 'reassignTaskV2',
+      apiVersion: 'v2',
+      method: 'POST',
+      href: '/api/v2/tasks/33333333-3333-4333-8333-333333333333/reassign',
+      createdAt: 1_800_000_000_000,
+      recoveryDeadline: 1_800_000_060_000,
+    });
+
+    const recovery = runtime.recoverPendingCommand(FIXED_UUID);
+    await expect(recovery).rejects.toBeInstanceOf(ApiProblemError);
+    await expect(recovery).rejects.toMatchObject({
+      name: 'ApiProblemError',
+      status: 404,
+      problem: { status: 404, code: 'RESOURCE_NOT_FOUND', requestId },
+      headers: { 'X-Request-ID': requestId, 'Cache-Control': 'no-store' },
+    });
+    expect(captured).toMatchObject({
+      method: 'GET',
+      pathname: '/api/v2/commands/status',
+      idempotencyKey,
+      operationId: 'reassignTaskV2',
+    });
+    expect(runtime.pendingCommands.get(FIXED_UUID)).toMatchObject({
+      idempotencyKey,
+      status: 'in-flight',
+      state: 'result-unknown',
+    });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
 
   it.each(STAGE9_MUTATION_IDS)('rejects a cross-operation status for %s', async (requestedOperationId) => {
     const requestedIndex = STAGE9_MUTATION_IDS.indexOf(requestedOperationId);
