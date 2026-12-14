@@ -61,7 +61,11 @@ describe('Documents/Operations expansion migrations', () => {
     expect(down).toMatch(/cannot narrow task_comment_body_check/i);
     expect(down).toMatch(/cannot remove task\.comment permission while roles have explicit grants/i);
     expect(down).toMatch(/char_length\(body\) BETWEEN 1 AND 8192/i);
-    expect(down).toMatch(/DELETE FROM iam\.permission\s+WHERE id = '00000000-0000-4000-8000-000000002113'\s+AND code = 'task\.comment'/i);
+    expect(up).toMatch(/CREATE TABLE IF NOT EXISTS iam\.permission_seed_019_task_comment/i);
+    expect(up).toMatch(/ON CONFLICT \(code\) DO NOTHING\s+RETURNING id/i);
+    expect(up).toMatch(/INSERT INTO iam\.permission_seed_019_task_comment \(permission_id\)[\s\S]*?FROM inserted_permission/i);
+    expect(down).toMatch(/DELETE FROM iam\.permission\s+AS permission\s+USING iam\.permission_seed_019_task_comment/i);
+    expect(down).toMatch(/DROP TABLE IF EXISTS iam\.permission_seed_019_task_comment/i);
   });
 
   it('keeps the SQL smoke guard separate from the executable isolated-PostgreSQL rehearsal suite', async () => {

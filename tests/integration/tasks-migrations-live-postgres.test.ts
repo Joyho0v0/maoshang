@@ -49,12 +49,13 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
 
     await db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
     expect((await db.query(`SELECT id FROM iam.permission WHERE code='task.comment'`)).rows).toEqual([]);
+    expect((await db.query<{ exists: boolean }>(`SELECT to_regclass('iam.permission_seed_019_task_comment') IS NOT NULL AS exists`)).rows[0]?.exists).toBe(false);
     const rolledBackConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
     expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
     await db.query(await readMigration('019_tasks_comment_permission_and_length.sql'));
   });
 
-  it.skipIf(databaseUrl === undefined)('upgrades an existing 018 database with short comments and refuses unsafe narrowing', async () => {
+  it.skipIf(databaseUrl === undefined)('preserves a legacy task.comment permission with a different UUID during upgrade and rollback', async () => {
     if (databaseUrl === undefined) throw new Error('DATABASE_URL required');
     const databaseName = `joyho159_mig_${process.pid}_${randomUUID().replaceAll('-', '').slice(0, 8)}`;
     const maintenanceUrl = new URL(databaseUrl);
@@ -114,6 +115,47 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
       const preservedLegacyPermission = await db.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
       expect(preservedLegacyPermission.rows).toEqual([legacyPermission]);
       const rolledBackConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
+      expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
+    } finally {
+      await upgrade?.end();
+      await maintenance.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+      await maintenance.end();
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('preserves a legacy task.comment permission that collides with the 019 seed UUID', async () => {
+    if (databaseUrl === undefined) throw new Error('DATABASE_URL required');
+    const databaseName = `joyho159_seed_${process.pid}_${randomUUID().replaceAll('-', '').slice(0, 8)}`;
+    const maintenanceUrl = new URL(databaseUrl);
+    maintenanceUrl.pathname = '/postgres';
+    const maintenance = new pg.Client({ connectionString: maintenanceUrl.toString() });
+    let upgrade: pg.Client | undefined;
+    await maintenance.connect();
+    try {
+      await maintenance.query(`CREATE DATABASE ${databaseName}`);
+      const upgradeUrl = new URL(databaseUrl);
+      upgradeUrl.pathname = `/${databaseName}`;
+      upgrade = new pg.Client({ connectionString: upgradeUrl.toString() });
+      await upgrade.connect();
+      await applyMigrations(upgrade, migrationFiles.slice(0, 18));
+
+      const legacyPermission = {
+        id: '00000000-0000-4000-8000-000000002113',
+        code: 'task.comment',
+        description: '018 legacy permission with the later migration seed UUID',
+        is_system: false,
+      };
+      await upgrade.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,$2,$3,$4)`, [legacyPermission.id, legacyPermission.code, legacyPermission.description, legacyPermission.is_system]);
+      await upgrade.query(await readMigration('019_tasks_comment_permission_and_length.sql'));
+
+      const afterUpgrade = await upgrade.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
+      expect(afterUpgrade.rows).toEqual([legacyPermission]);
+
+      await upgrade.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
+
+      const afterRollback = await upgrade.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
+      expect(afterRollback.rows).toEqual([legacyPermission]);
+      const rolledBackConstraint = await upgrade.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
       expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
     } finally {
       await upgrade?.end();
