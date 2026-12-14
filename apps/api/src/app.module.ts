@@ -40,6 +40,13 @@ import { PostgresInventoryStore } from './modules/inventory/infrastructure/postg
 import { ReceivablesController } from './modules/receivables/transport/receivables.controller.js';
 import { ReceivablesService } from './modules/receivables/application/receivables.service.js';
 import { PostgresReceivablesStore } from './modules/receivables/infrastructure/postgres-receivables.store.js';
+import { TasksService } from './modules/operations/tasks/application/tasks.service.js';
+import { PostgresTaskReferencePolicy, PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
+import { DEFAULT_TASK_EDIT_POLICY } from './modules/operations/tasks/domain/task.js';
+import { TasksV2Controller } from './modules/operations/tasks/transport/tasks-v2.controller.js';
+import { DomainProblemError } from './common/http/domain-error.js';
+import type { TaskTimePolicy } from './modules/operations/tasks/application/tasks.ports.js';
+import type { BusinessContractProfile } from './modules/v2/local-business-contract.js';
 
 @Injectable()
 export class DatabasePoolProvider implements OnModuleDestroy {
@@ -158,20 +165,52 @@ export class DatabasePoolProvider implements OnModuleDestroy {
       useFactory: (store: PostgresReceivablesStore) => new ReceivablesService(store),
       inject: [PostgresReceivablesStore],
     },
+    { provide: 'TASK_TIME_POLICY', useFactory: (): TaskTimePolicy => configuredTaskTimePolicy() },
+    { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy, DEFAULT_TASK_EDIT_POLICY, new PostgresTaskReferencePolicy(database.pool)), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
+    { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
 })
 export class AppModule {
-  static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider): DynamicModule {
+  static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider, localBusinessContract?: BusinessContractProfile): DynamicModule {
     return {
       module: AppModule,
+      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller] : [],
       providers: [
         { provide: 'RUNTIME_CONFIG', useValue: config },
         { provide: 'CONTRACT_VALIDATOR', useValue: validator },
         { provide: 'V2_CONTRACT_VALIDATOR', useValue: v2Validator },
+        { provide: 'LOCAL_BUSINESS_CONTRACT', useValue: localBusinessContract ?? 'FORMAL_V2' },
         ...(authenticationProvider === undefined ? [] : [{ provide: 'AUTHENTICATION_PROVIDER', useValue: authenticationProvider }]),
       ],
       exports: ['RUNTIME_CONFIG', 'CONTRACT_VALIDATOR'],
     };
   }
+}
+
+function configuredTaskTimePolicy(): TaskTimePolicy {
+  return {
+    timeZoneForOrganization: async (organizationId: string): Promise<string> => {
+      const raw = process.env.TASK_ORGANIZATION_TIMEZONES_JSON;
+      if (raw === undefined || raw.trim().length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400);
+      let mapping: unknown;
+      try {
+        mapping = JSON.parse(raw);
+      } catch {
+        throw new DomainProblemError('VALIDATION_FAILED', 400);
+      }
+      if (mapping === null || typeof mapping !== 'object' || Array.isArray(mapping)) throw new DomainProblemError('VALIDATION_FAILED', 400);
+      const timeZone = (mapping as Record<string, unknown>)[organizationId];
+      if (typeof timeZone !== 'string' || timeZone.length === 0) throw new DomainProblemError('VALIDATION_FAILED', 400);
+      return timeZone;
+    },
+    nowForOrganization: async () => {
+      const fixedNow = process.env.TASK_FIXED_NOW;
+      if (fixedNow !== undefined && fixedNow.length > 0) {
+        if (Number.isNaN(Date.parse(fixedNow))) throw new DomainProblemError('VALIDATION_FAILED', 400);
+        return fixedNow;
+      }
+      return new Date().toISOString();
+    },
+  };
 }

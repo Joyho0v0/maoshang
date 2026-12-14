@@ -1,0 +1,331 @@
+{
+  "baselineRevision": "aec1f34e46a037acc6c98c146d85a23cf6184e25",
+  "scope": "EVERY_PRE_EXISTING_TRACKED_OPENAPI_FILE",
+  "files": {
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-29-joint-contract-v1/breaking-decisions.before.json": {
+      "gitBlobOid": "2402f87562ff5b468b68267c35a3754a2f1a2386",
+      "sha256": "80fce55403521eee5a4bc91be9fad6cc4a66f4651bf663ca1ec5d88675cd063b",
+      "byteLength": 2006591
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-29-joint-contract-v1/breaking-inventory.before.json": {
+      "gitBlobOid": "711ecdfbafa1806c7abf6fec40474ca855177439",
+      "sha256": "b89df569dad1b68675618c22696ff2177a7710cf0bd3913d9fd5cd06a5332735",
+      "byteLength": 17154207
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-29-joint-contract-v1/contract-disposition-package.json": {
+      "gitBlobOid": "02d844e6fcc1629d137fad329826b35a57951ab6",
+      "sha256": "0c82a27e2356fed17dd8c1881b6067b1d9abf8c4334417c6c5419ee00c71a948",
+      "byteLength": 2588140
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-29-joint-contract-v1/openapi.baseline.before.yaml": {
+      "gitBlobOid": "ddc72558f7aeb17f1e6d6d08ff8549c93156de6f",
+      "sha256": "9fb299cb04ade8674e2819fb00768b6689a44bebc297175bb52b1eba39b29c25",
+      "byteLength": 53711
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-29-joint-contract-v1/promotion-record.json": {
+      "gitBlobOid": "f7683b6bbe9a2bb00bc94271af38fb5150fa00fc",
+      "sha256": "41dac20d7a5cbd9a023d883a41f97b5aa3eb7b964da8b386b7bf68ddbf76cfaf",
+      "byteLength": 4195
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-30-session-identity/breaking-decisions.before.json": {
+      "gitBlobOid": "c42c1fdf122524d20a9d3ef50fa05601095a3f1f",
+      "sha256": "9f277c49dc67c0dc9743ca8b11a82ab7b4717b08c67950e796a19eadda88c53b",
+      "byteLength": 14431
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-30-session-identity/breaking-inventory.before.json": {
+      "gitBlobOid": "981285007d1cb56b498fae9c58f5402833250006",
+      "sha256": "137ae60e8b14caa077f3f7a100c438ac9f2c6f97b7147994fae41da50b5796ab",
+      "byteLength": 49949
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-30-session-identity/contract-disposition-package.json": {
+      "gitBlobOid": "386cd55af994f93ffaa9eefc57cd0367b518c1f7",
+      "sha256": "ba76a018cefba00088976e607f9be454b681262547855e8c94105d7f5e6f2c58",
+      "byteLength": 14718
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-30-session-identity/openapi.baseline.before.yaml": {
+      "gitBlobOid": "173499372b647065ce9fe6d4fd5da3a3fd6574a3",
+      "sha256": "149e4bbde325ec8ceb4dad3f550af1fa75c2a98dcf8ea882de4f41215b057984",
+      "byteLength": 137931
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-30-session-identity/promotion-record.json": {
+      "gitBlobOid": "a92cc0ee3981688cf290a93698ed90ff5b560ca0",
+      "sha256": "39f9b3e4d5bdbe73b7dd893def3d0b4429be79c9901eacad3a621f9ea571e8a4",
+      "byteLength": 3908
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-31-files-complete-404/breaking-decisions.before.json": {
+      "gitBlobOid": "1d9dfce9a5959caeec20fe1a04e54a5b99280bf6",
+      "sha256": "242f0ddc0347e4aaa8e850978320713fc2b6852ad8e2cb5193660c84ae6d04eb",
+      "byteLength": 445
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-31-files-complete-404/breaking-inventory.before.json": {
+      "gitBlobOid": "848ca85a036e55e6fd226f9b69c2740ab23c4f6a",
+      "sha256": "d901cec868eb19ad4dd62a83f0c5fa71599420567d17f63ea042f78f67fa7c81",
+      "byteLength": 2376
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-31-files-complete-404/contract-disposition-package.json": {
+      "gitBlobOid": "800bbdaca0297d9f1c714b1b7bba5dcfe84fb11c",
+      "sha256": "af4e4ab62b0e16cd9409f6221ef7099a8aeff0c7e79ee3f5498a8bb03cadc824",
+      "byteLength": 1289
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-31-files-complete-404/openapi.baseline.before.yaml": {
+      "gitBlobOid": "2fed7b605f9474b81b112cc3321805f7b6823027",
+      "sha256": "aa81c1b5d6de39a808e682fcd2c60cd387ae0719e5bd2ae0ea3ef1e1624bd29f",
+      "byteLength": 138030
+    },
+    "packages/contracts/openapi/audit/baseline-promotions/2026-10-31-files-complete-404/promotion-record.json": {
+      "gitBlobOid": "14c659a1592e62a8a6b10530397d7e07dbfeea90",
+      "sha256": "55b4a59b92a9aff40a64efe9371ad18ff680eebd48d4b7c6f48fa13fe92fa054",
+      "byteLength": 4276
+    },
+    "packages/contracts/openapi/breaking-decisions.json": {
+      "gitBlobOid": "2a32d34b23b5bd2da3fe1542586f9cdccbc1aae1",
+      "sha256": "81ada738dedb12b7e3e208a82ef5c9d3ede6709ab47be24961e569c3b7884c94",
+      "byteLength": 445
+    },
+    "packages/contracts/openapi/breaking-gate.ts": {
+      "gitBlobOid": "8c51d00eb04f1ee3d188cd45791c9e75b35881fc",
+      "sha256": "c0a911f1ab3284aaad1f74de4af51ffa7de66f5c780e106b0e1fa13636a4c699",
+      "byteLength": 60479
+    },
+    "packages/contracts/openapi/breaking-inventory.json": {
+      "gitBlobOid": "dc6dea080eac53112cf2dca56669db43e24768f4",
+      "sha256": "51750ae8494de27308ac4161bd48339043629dcf336d3df7ed4ff5fb11e237a7",
+      "byteLength": 2376
+    },
+    "packages/contracts/openapi/breaking-inventory.ts": {
+      "gitBlobOid": "dc31d0f112fc0041e1ecd7d4d7cf3ed34a19deb0",
+      "sha256": "bf20cda8721d728fcdc4391935180c073ab124f656824ca2f4ab5248e6d78bef",
+      "byteLength": 17033
+    },
+    "packages/contracts/openapi/client.ts": {
+      "gitBlobOid": "ddd291c995d7502a168619a03d6140c49489a3ac",
+      "sha256": "d62f8ccce7aed94e2df38afb02231fbd61841ed59219b6fa2ea475a91cb11e95",
+      "byteLength": 9948
+    },
+    "packages/contracts/openapi/content-identity.ts": {
+      "gitBlobOid": "f93b89d46feb89784b04d52bfd1beb11e63c3ef7",
+      "sha256": "e8884c903f744151641651aba218acdaa3ced430de5e5a9a33b624cb920bff97",
+      "byteLength": 7371
+    },
+    "packages/contracts/openapi/contract-manifest.ts": {
+      "gitBlobOid": "1774c1f49622e777346b25f12af98cf2832f9789",
+      "sha256": "c44a86e952e7262123329602d2e9b18903cf7c142fe4f73ef2d978f8d23184ea",
+      "byteLength": 44131
+    },
+    "packages/contracts/openapi/generate-client.ts": {
+      "gitBlobOid": "ef996c6b685208aec0f30775ac2c1d17083f006f",
+      "sha256": "0d9b4709ebf395044b81f1861fa8774a01348dd9671805e615bf09095040e889",
+      "byteLength": 15252
+    },
+    "packages/contracts/openapi/generated-client.ts": {
+      "gitBlobOid": "c60baaacc3210576bed3b4dc9f64295e8d567e24",
+      "sha256": "b4a017cef65a11018f70321f624e3456708d55fdea638b9683a57fb610b5712c",
+      "byteLength": 364578
+    },
+    "packages/contracts/openapi/generated.ts": {
+      "gitBlobOid": "a1e9d2a731f87d3ed87213d10a29a54e19564e70",
+      "sha256": "0cf5340ae26aecfd24d0f7a1ce433ccd2450c9c65f1183dd5b19ea9d910d4821",
+      "byteLength": 173485
+    },
+    "packages/contracts/openapi/lint.ts": {
+      "gitBlobOid": "3be761ed30699d58f2033d830329be038e738e2d",
+      "sha256": "23e755fc06894887ab199ffd253927f5a115300fdb355fb8467f8060539a5425",
+      "byteLength": 3594
+    },
+    "packages/contracts/openapi/openapi.baseline.yaml": {
+      "gitBlobOid": "bf4333d6345edc7256747f4d804cb551043bd063",
+      "sha256": "a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c",
+      "byteLength": 138757
+    },
+    "packages/contracts/openapi/openapi.yaml": {
+      "gitBlobOid": "bf4333d6345edc7256747f4d804cb551043bd063",
+      "sha256": "a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c",
+      "byteLength": 138757
+    },
+    "packages/contracts/openapi/runtime-validator.ts": {
+      "gitBlobOid": "6ab2ce8d8f730c93b23f2aeb9dd941e1bcedd039",
+      "sha256": "c37130101eeb0281c478ee0af9cf64891a35c8a8fc9a7c8597d078133468f595",
+      "byteLength": 6791
+    },
+    "packages/contracts/openapi/v2/README.md": {
+      "gitBlobOid": "3ccea009e200d4327ecc36835856241ed0032ebf",
+      "sha256": "a7489e488129e30842b623dd6d3e0025e3d7285fa9f67d537953df35d21fa815",
+      "byteLength": 12650
+    },
+    "packages/contracts/openapi/v2/approved-diff.json": {
+      "gitBlobOid": "fdd685461a40b4ea72b5362013ced60a20b5d39c",
+      "sha256": "3c7057d7833a3fbed91bee0bd2b8721ee148d5aa7a6d9e2593fbed9635cf6316",
+      "byteLength": 2653
+    },
+    "packages/contracts/openapi/v2/client.mjs": {
+      "gitBlobOid": "5f32c378433835af998750ecc0bf16545f10086a",
+      "sha256": "63670ec2653bc2e1e37d9eed81e83c1e82744f1f8ac661aaede4793826d6cb06",
+      "byteLength": 307417
+    },
+    "packages/contracts/openapi/v2/client.ts": {
+      "gitBlobOid": "a748371b88f6740ab141c67a4836ed27f402c484",
+      "sha256": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0",
+      "byteLength": 349625
+    },
+    "packages/contracts/openapi/v2/consumer-inventory.json": {
+      "gitBlobOid": "ef2ce58310e79722776c06dbe30d5361c043ef08",
+      "sha256": "a3b53769e1a3bb643d50422306db7c98392c86d0cade8046921c167c5a158357",
+      "byteLength": 1808
+    },
+    "packages/contracts/openapi/v2/document.json": {
+      "gitBlobOid": "b7bf07e455da83ff75194e65cd09bdbb5e9463fb",
+      "sha256": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
+      "byteLength": 12444787
+    },
+    "packages/contracts/openapi/v2/fixtures.json": {
+      "gitBlobOid": "9fd5d4488afeecb878b824c0b5c4dcf0d6ac4377",
+      "sha256": "e4f734069e4a7bcc9734aa5ae540e806716ccf010f03f1cf64a43dc0b3aaebfa",
+      "byteLength": 48748
+    },
+    "packages/contracts/openapi/v2/generate.mjs": {
+      "gitBlobOid": "c2e585e87ac53cb385d50d802b4a893bdb42b055",
+      "sha256": "c459af8e426fc298136628889d433fed4506d1563b29ab80133d2e22d8e7759e",
+      "byteLength": 70366
+    },
+    "packages/contracts/openapi/v2/header-matrix.json": {
+      "gitBlobOid": "3ff57b9495f05ea136cd527b64b7c0fe76036922",
+      "sha256": "1a034e852c5ef9a14a6e9b318670ee8280c6b9f50e0227d8bfa4339bc8511828",
+      "byteLength": 1727
+    },
+    "packages/contracts/openapi/v2/manifest.json": {
+      "gitBlobOid": "0d2710fbb3b50cc8c838858a151a2a716af57b28",
+      "sha256": "8644d3131b37316c9d4b3448ddca2ccffba416c229e81674ce8f5e66237125b0",
+      "byteLength": 4705
+    },
+    "packages/contracts/openapi/v2/migration-plan.md": {
+      "gitBlobOid": "c40f17efb16c2c8dc5625d48ac4d22ab944da3b8",
+      "sha256": "64ae379950190741b5982d3806dc989d2a33e8932c8ef7cde645b56f0552ca07",
+      "byteLength": 5850
+    },
+    "packages/contracts/openapi/v2/openapi.baseline.yaml": {
+      "gitBlobOid": "5f87d0817a5e5500d286ceead8c06f427f0ffc34",
+      "sha256": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6",
+      "byteLength": 76784
+    },
+    "packages/contracts/openapi/v2/openapi.yaml": {
+      "gitBlobOid": "93170dd5487d3fb39cafff1b31aaee04991c68f4",
+      "sha256": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
+      "byteLength": 160358
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/README.md": {
+      "gitBlobOid": "24e0857db2a8f443430b57645e1aabdd8db2b183",
+      "sha256": "c96d87f308d231816aaba9cd7d3e6b88e08ef61d63a8cead8ea3bd26ee07aa74",
+      "byteLength": 9125
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/approved-diff.json": {
+      "gitBlobOid": "adcbe24d338a4e109b937be3b6798dc78f78bc84",
+      "sha256": "0012fa259cf69c3d9af8db773b9984157a8c6ec2be8960a1db44858186175d6b",
+      "byteLength": 11015
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/build-joyho-40-review.mjs": {
+      "gitBlobOid": "e67b1201aaa3c87df0d10c4fd8eca3413fa33b92",
+      "sha256": "d1c1d96487128be4169c431460e68fad321181f2ff3c6d7bc7677e513842886f",
+      "byteLength": 32212
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/client.mjs": {
+      "gitBlobOid": "2a1d3e871fc920ea5634d43349b4d05c07c3f1ef",
+      "sha256": "99879b525e6db881c28a64fbb2c0cd4341cf5ada500485818a905bc95d7a97a2",
+      "byteLength": 848661
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/client.ts": {
+      "gitBlobOid": "b5c79fd96ec8364330d394ae7c9e4706c30bfff6",
+      "sha256": "dec3e50baf11e69f6d444f91d4ff22985dfc249fbebd26a2b1a3031395d4487e",
+      "byteLength": 955304
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/consumer-inventory.json": {
+      "gitBlobOid": "150714e809a0b6c3e52e53ef55310f3cb7a9ba3c",
+      "sha256": "0d97518df882f2d7023e4472701468c26897a77166bc9b3ad40815b1b6c2fb67",
+      "byteLength": 37768
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/document.json": {
+      "gitBlobOid": "1d3354edd38afb832ca5dbd453519244ce586653",
+      "sha256": "6d0b8e66f4dceb026f9d28f418694362111dab68a1d3ab7611018f8f93b872e7",
+      "byteLength": 16431445
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/fixtures.2.1.1.json": {
+      "gitBlobOid": "9fd5d4488afeecb878b824c0b5c4dcf0d6ac4377",
+      "sha256": "e4f734069e4a7bcc9734aa5ae540e806716ccf010f03f1cf64a43dc0b3aaebfa",
+      "byteLength": 48748
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/fixtures.json": {
+      "gitBlobOid": "f99a2bedb57b427d49d8b57f959dbc78f0f01f06",
+      "sha256": "1896bbca0bfcf954590dd5a91c147d0668df67f31e36e0ba932790fa5f484665",
+      "byteLength": 77416
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/generate.mjs": {
+      "gitBlobOid": "91a1e2090d454b4da0b56a46d1de2e47b112ad7c",
+      "sha256": "e73fdd2f3558ba57ee1438653f8ac0d7c007a58c4851968ee4436d9ba7aabe98",
+      "byteLength": 70557
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/header-matrix.json": {
+      "gitBlobOid": "26adb973f45896c87377fa9679932b82ea1da782",
+      "sha256": "1c522c7fc91a0367a89c05da83363ea7b8452fe375283da9648ac7b1a84dc641",
+      "byteLength": 33838
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-components.yaml": {
+      "gitBlobOid": "d88b5bc99ef4d5bead912cc9078ac2e04ebd8cc1",
+      "sha256": "47a9d0ac3eca8e03b1b353127042623652f372e8d6a98d8d79b9fb2d2e91b0e0",
+      "byteLength": 54852
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-operations.json": {
+      "gitBlobOid": "96fc29c2a474900a03a46ef3b100820f86f0c633",
+      "sha256": "d365a3d867f344b6bcd13217e69efdf8f614328d6ebba9fe8536841eb9c322d9",
+      "byteLength": 30522
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/manifest.json": {
+      "gitBlobOid": "9596aade1e3dbc25a430c646473d8bd42451bbd9",
+      "sha256": "453a756fbf33089479e5b49ff07f9c192bcc4341630b04adae03e6651c941ab0",
+      "byteLength": 6566
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/openapi.2.1.1.yaml": {
+      "gitBlobOid": "93170dd5487d3fb39cafff1b31aaee04991c68f4",
+      "sha256": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
+      "byteLength": 160358
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/openapi.yaml": {
+      "gitBlobOid": "20b8ac7d9505d89e0d62901f310eb50676f56ae9",
+      "sha256": "1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3",
+      "byteLength": 617127
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs": {
+      "gitBlobOid": "ae1394729af40b5418a1e0aef555d93bc026d6a2",
+      "sha256": "d44c5c8b145b9bfc3b351c4c7a2399b2f6cf1b05d2e0d1b1351626c6db565292",
+      "byteLength": 12611
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.ts": {
+      "gitBlobOid": "519d730e5b2e59ebbfaa0f404781fe6bf9bcb5bc",
+      "sha256": "5de58d122c4a8bfdc9bb76f11c2be3407bd6f4c8c32a638cc80976c98c429443",
+      "byteLength": 14649
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/types.ts": {
+      "gitBlobOid": "3f6a75d8b44661c6d6e8d247a2754f3c1ffcd680",
+      "sha256": "60482a618b71ad486763fcab6b06e0e80d409bb1c641c0b0132395449e35ef1f",
+      "byteLength": 15282996
+    },
+    "packages/contracts/openapi/v2/review/2.2.0-review/validate-joyho-40-review.mjs": {
+      "gitBlobOid": "abdf066a5dc8c685a537614413b63a592be2401b",
+      "sha256": "30c68396b5a670a70953e86e24bf110319b7b866a6aab482446ef4a584910e62",
+      "byteLength": 24912
+    },
+    "packages/contracts/openapi/v2/runtime-validator.mjs": {
+      "gitBlobOid": "8f9bce64e465099f59c2005025ba57f2ce002688",
+      "sha256": "9f5698ecb890bbf95dcb14ed85d8a5c1c1cbaf2d3606437db3d6813216c76e98",
+      "byteLength": 12610
+    },
+    "packages/contracts/openapi/v2/runtime-validator.ts": {
+      "gitBlobOid": "5690402e852b7b6acc4bf3a7c63ce90b0c928d68",
+      "sha256": "64c77ef13161e6d1ccf9bd901299acb7a990965726a78d1ad4f43c4200e8a9de",
+      "byteLength": 14648
+    },
+    "packages/contracts/openapi/v2/types.ts": {
+      "gitBlobOid": "eb7c9d536869d7c33358086b540cc4e2b1aaa2b4",
+      "sha256": "33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a",
+      "byteLength": 2779862
+    }
+  }
+}
