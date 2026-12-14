@@ -20,18 +20,21 @@ function identity(capabilities: string[]): SessionIdentity {
   };
 }
 
-function taskWithDependencyCapabilities(dependencies = taskDetailFixture.dependencies) {
+function taskWithDependencyCapabilities(
+  dependencies = taskDetailFixture.dependencies,
+  capabilities = ['task.addDependency', 'task.removeDependency'],
+) {
   return {
     ...taskDetailFixture,
     dependencies,
-    capabilities: ['task.dependency', 'task.addDependency', 'task.removeDependency'],
+    capabilities,
     readonlyFields: [],
   };
 }
 
 async function mountTaskRoute(
   request: ContractAdapter['request'],
-  sessionCapabilities = ['task.read', 'task.dependency', 'task.addDependency', 'task.removeDependency'],
+  sessionCapabilities = ['task.read', 'task.dependency'],
 ) {
   const currentIdentity = identity(sessionCapabilities);
   const user: SessionUser = { id: currentIdentity.userId, organizationId: currentIdentity.organizationId, displayName: 'User 1' };
@@ -171,6 +174,47 @@ describe('TaskDetailRoute task dependency commands', () => {
     expect(writes).toHaveLength(0);
   });
 
+  it('uses the task resource capabilities independently for add and remove', async () => {
+    const addOnly = taskWithDependencyCapabilities(taskDetailFixture.dependencies, ['task.addDependency']);
+    const { wrapper: addWrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: addOnly, headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTasksV2') return {
+        status: 200,
+        data: { data: [{ ...taskDetailFixture, id: candidateId, title: '候选任务' }], page: { nextCursor: null, hasNext: false } },
+        headers: {},
+      };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+    await vi.waitFor(() => expect(addWrapper.find('[aria-label="候选前置任务"]').exists()).toBe(true));
+    expect(addWrapper.findAll('button').some((item) => item.text().includes('移除前置任务'))).toBe(false);
+
+    const removeOnly = taskWithDependencyCapabilities(taskDetailFixture.dependencies, ['task.removeDependency']);
+    const { wrapper: removeWrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: removeOnly, headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTasksV2') throw new Error('Remove-only resource must not load add candidates.');
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+    await vi.waitFor(() => expect(removeWrapper.findAll('button').some((item) => item.text() === '移除前置任务')).toBe(true));
+    expect(removeWrapper.find('[aria-label="候选前置任务"]').exists()).toBe(false);
+  });
+
+  it('keeps both dependency writes unavailable without a strong detail ETag', async () => {
+    const writes: ApiRequest[] = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: taskWithDependencyCapabilities(), headers: { ETag: 'W/"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'addTaskDependencyV2' || request.operationId === 'removeTaskDependencyV2') writes.push(request);
+      if (request.operationId === 'listTasksV2') throw new Error('A weak detail ETag must keep dependency writes disabled.');
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    expect(wrapper.find('[aria-label="候选前置任务"]').exists()).toBe(false);
+    expect(wrapper.findAll('button').some((item) => item.text().includes('移除前置任务'))).toBe(false);
+    expect(writes).toHaveLength(0);
+  });
+
   it('refreshes a conflict and requires a new explicit confirmation with the current ETag', async () => {
     const writes: ApiRequest[] = [];
     let detailReads = 0;
@@ -219,6 +263,173 @@ describe('TaskDetailRoute task dependency commands', () => {
     expect(writes.map((request) => request.headers?.['If-Match'])).toEqual(['"v1"', '"v2"']);
     expect(writes[1]?.idempotencyKey).not.toBe(writes[0]?.idempotencyKey);
     expect(wrapper.text()).toContain('依赖变更已确认');
+  });
+
+  it('keeps an add conflict bound to add while a separate remove draft remains open', async () => {
+    const writes: ApiRequest[] = [];
+    let detailReads = 0;
+    const existingDependencyId = '00000000-0000-4000-8000-000000000904';
+    const initial = taskWithDependencyCapabilities([{
+      visibility: 'VISIBLE', taskId: existingDependencyId, title: '现有前置任务', status: 'TODO', blocking: true,
+    }]);
+    const candidate = { ...taskDetailFixture, id: candidateId, title: '新前置任务', dependencies: [] };
+    const updated = taskWithDependencyCapabilities([
+      ...initial.dependencies,
+      { visibility: 'VISIBLE', taskId: candidateId, title: '新前置任务', status: 'TODO', blocking: true },
+    ]);
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return { status: 200, data: initial, headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' } };
+      }
+      if (request.operationId === 'listTasksV2') return {
+        status: 200,
+        data: { data: [initial, candidate], page: { nextCursor: null, hasNext: false } },
+        headers: {},
+      };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'addTaskDependencyV2') {
+        writes.push(request);
+        if (writes.length === 1) throw new DomainApiError({ problem: {
+          type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+          code: 'PRECONDITION_FAILED', requestId: 'add-dependency-412', retryable: false,
+        } });
+        return { status: 200, data: updated, headers: { ETag: '"v3"' } };
+      }
+      if (request.operationId === 'removeTaskDependencyV2') {
+        writes.push(request);
+        return { status: 200, data: updated, headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="候选前置任务"] option[value="00000000-0000-4000-8000-000000000908"]').exists()).toBe(true));
+    await button(wrapper, '移除前置任务').trigger('click');
+    await wrapper.get('[aria-label="移除原因"]').setValue('不再依赖');
+    await wrapper.get('[aria-label="候选前置任务"]').setValue(candidateId);
+    await button(wrapper, '添加前置任务').trigger('click');
+    await button(wrapper, '确认添加前置任务').trigger('click');
+    await flushPromises();
+
+    expect(detailReads).toBe(2);
+    expect(writes.filter((request) => request.operationId === 'addTaskDependencyV2')).toHaveLength(1);
+    expect(writes.filter((request) => request.operationId === 'removeTaskDependencyV2')).toHaveLength(0);
+    expect(button(wrapper, '确认添加前置任务').exists()).toBe(true);
+    expect(wrapper.findAll('button').some((item) => item.text() === '确认移除前置任务')).toBe(false);
+
+    await button(wrapper, '确认添加前置任务').trigger('click');
+    await flushPromises();
+
+    const addWrites = writes.filter((request) => request.operationId === 'addTaskDependencyV2');
+    expect(addWrites.map((request) => request.headers?.['If-Match'])).toEqual(['"v1"', '"v2"']);
+    expect(writes.filter((request) => request.operationId === 'removeTaskDependencyV2')).toHaveLength(0);
+  });
+
+  it('re-confirms the same remove edge and reason after a precondition refresh', async () => {
+    const writes: ApiRequest[] = [];
+    let detailReads = 0;
+    const initial = taskWithDependencyCapabilities();
+    const updated = taskWithDependencyCapabilities([{ visibility: 'REDACTED', blocking: false }]);
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return { status: 200, data: initial, headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' } };
+      }
+      if (request.operationId === 'listTasksV2') return { status: 200, data: { data: [], page: { nextCursor: null, hasNext: false } }, headers: {} };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'removeTaskDependencyV2') {
+        writes.push(request);
+        if (writes.length === 1) throw new DomainApiError({ problem: {
+          type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+          code: 'PRECONDITION_FAILED', requestId: 'remove-dependency-412', retryable: false,
+        } });
+        return { status: 200, data: updated, headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '移除前置任务').trigger('click');
+    await wrapper.get('[aria-label="移除原因"]').setValue('  已完成前置工作  ');
+    await button(wrapper, '移除前置任务').trigger('click');
+    await button(wrapper, '确认移除前置任务').trigger('click');
+    await flushPromises();
+
+    expect(detailReads).toBe(2);
+    expect(writes).toHaveLength(1);
+    expect(button(wrapper, '确认移除前置任务').exists()).toBe(true);
+    await button(wrapper, '确认移除前置任务').trigger('click');
+    await flushPromises();
+
+    expect(writes).toHaveLength(2);
+    expect(writes.map((request) => request.headers?.['If-Match'])).toEqual(['"v1"', '"v2"']);
+    expect(writes.map((request) => new URL(request.href, 'http://localhost').pathname)).toEqual([
+      `/api/v2/tasks/${taskId}/dependencies/00000000-0000-4000-8000-000000000904`,
+      `/api/v2/tasks/${taskId}/dependencies/00000000-0000-4000-8000-000000000904`,
+    ]);
+    expect(writes.map((request) => typeof request.body === 'string' ? JSON.parse(request.body) as unknown : request.body))
+      .toEqual([{ reason: '已完成前置工作' }, { reason: '已完成前置工作' }]);
+  });
+
+  it('loads more current task candidates before showing the empty state', async () => {
+    const listRequests: ApiRequest[] = [];
+    const linkedDependencies = Array.from({ length: 99 }, (_, index) => ({
+      visibility: 'VISIBLE' as const,
+      taskId: `00000000-0000-4000-8000-${(1000 + index).toString(16).padStart(12, '0')}`,
+      title: `已关联任务 ${index + 1}`,
+      status: 'TODO' as const,
+      blocking: true,
+    }));
+    const current = taskWithDependencyCapabilities(linkedDependencies);
+    const candidate = { ...taskDetailFixture, id: candidateId, title: '续页可选任务', dependencies: [] };
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: current, headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTasksV2') {
+        listRequests.push(request);
+        const cursor = new URL(request.href, 'http://localhost').searchParams.get('page[after]');
+        return cursor === null
+          ? { status: 200, data: { data: [current, ...linkedDependencies.map((dependency) => ({
+            ...taskDetailFixture, id: dependency.taskId, title: dependency.title, dependencies: [],
+          }))], page: { nextCursor: 'dependency-cursor-2', hasNext: true } }, headers: {} }
+          : { status: 200, data: { data: [candidate], page: { nextCursor: null, hasNext: false } }, headers: {} };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(listRequests).toHaveLength(1));
+    expect(wrapper.find('[aria-label="候选前置任务"] option[value="00000000-0000-4000-8000-000000000908"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('没有可添加的现权任务');
+    expect(button(wrapper, '加载更多候选任务').exists()).toBe(true);
+    await button(wrapper, '加载更多候选任务').trigger('click');
+    await vi.waitFor(() => expect(listRequests).toHaveLength(2));
+
+    expect(new URL(listRequests[0]!.href, 'http://localhost').searchParams.get('page[after]')).toBeNull();
+    expect(new URL(listRequests[1]!.href, 'http://localhost').searchParams.get('page[after]')).toBe('dependency-cursor-2');
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="候选前置任务"] option[value="00000000-0000-4000-8000-000000000908"]').exists()).toBe(true));
+    expect(wrapper.find('[aria-label="候选前置任务"] option[value="00000000-0000-4000-8000-000000000908"]').text()).toBe('续页可选任务');
+    expect(wrapper.find(`[aria-label="候选前置任务"] option[value="${taskId}"]`).exists()).toBe(false);
+    expect(wrapper.find('[aria-label="候选前置任务"] option[value="00000000-0000-4000-8000-0000000003e8"]').exists()).toBe(false);
+  });
+
+  it('shows the no-candidates state only after the final current-list page', async () => {
+    const current = taskWithDependencyCapabilities([]);
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: current, headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTasksV2') {
+        const cursor = new URL(request.href, 'http://localhost').searchParams.get('page[after]');
+        return cursor === null
+          ? { status: 200, data: { data: [current], page: { nextCursor: 'dependency-cursor-final', hasNext: true } }, headers: {} }
+          : { status: 200, data: { data: [], page: { nextCursor: null, hasNext: false } }, headers: {} };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(button(wrapper, '加载更多候选任务').exists()).toBe(true));
+    expect(wrapper.text()).not.toContain('没有可添加的现权任务');
+    await button(wrapper, '加载更多候选任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('没有可添加的现权任务'));
+    expect(wrapper.find('[aria-label="候选前置任务"] option[value=""]').exists()).toBe(true);
   });
 
   it('keeps a hidden 404 recovery isolated until a current detail read succeeds, without another POST', async () => {

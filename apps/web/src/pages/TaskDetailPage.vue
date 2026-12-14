@@ -79,6 +79,8 @@ withDefaults(defineProps<{
   changingDependency?: boolean
   editingUpdate?: boolean
   dependencyCandidates?: DependencyCandidate[]
+  dependencyCandidatesHasNext?: boolean
+  loadingDependencyCandidates?: boolean
   dependencyAddTarget?: string
   dependencyRemoveTarget?: { readonly id: string; readonly label: string } | undefined
   dependencyRemoveReason?: string
@@ -169,6 +171,8 @@ withDefaults(defineProps<{
   changingDependency: false,
   editingUpdate: false,
   dependencyCandidates: () => [],
+  dependencyCandidatesHasNext: false,
+  loadingDependencyCandidates: false,
   dependencyAddTarget: '',
   dependencyRemoveTarget: undefined,
   dependencyRemoveReason: '',
@@ -215,6 +219,7 @@ const emit = defineEmits<{
   cancelUpdate: []
   update: []
   addDependency: []
+  loadMoreDependencyCandidates: []
   beginRemoveDependency: [taskId: string, title: string]
   removeDependency: []
   cancelDependencyChange: []
@@ -942,6 +947,14 @@ function activityMessage(state: DomainPageState | undefined) {
           >
             {{ dependencyCandidatesNotice }}
           </p>
+          <button
+            v-if="dependencyCandidatesHasNext"
+            type="button"
+            :disabled="loadingDependencyCandidates || changingDependency"
+            @click="emit('loadMoreDependencyCandidates')"
+          >
+            {{ loadingDependencyCandidates ? '正在加载候选任务…' : '加载更多候选任务' }}
+          </button>
           <button
             type="button"
             :disabled="changingDependency || !dependencyAddEnabled"

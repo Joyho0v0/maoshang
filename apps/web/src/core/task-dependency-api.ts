@@ -44,7 +44,7 @@ export const TASK_DEPENDENCY_API_KEY = Symbol('task-dependency-api');
 
 export class TaskDependencyForbiddenError extends Error {
   constructor() {
-    super('Task dependency changes require task.dependency and the operation capability.');
+    super('Task dependency changes require the task.dependency session capability.');
     this.name = 'TaskDependencyForbiddenError';
   }
 }
@@ -68,7 +68,7 @@ export function createTaskDependencyApi(
 ): TaskDependencyApi {
   return {
     async addTaskDependency(taskId, etag, dependsOnTaskId): Promise<TaskDependencyResult> {
-      assertTaskDependencyAllowed(runtime.snapshot, 'task.addDependency');
+      assertTaskDependencyAllowed(runtime.snapshot);
       assertStrongEtag(etag);
       assertDependencyIds(taskId, dependsOnTaskId);
       const idempotencyKey = createIdempotencyKey();
@@ -87,7 +87,7 @@ export function createTaskDependencyApi(
     },
 
     async removeTaskDependency(taskId, dependsOnTaskId, etag, input): Promise<TaskDependencyResult> {
-      assertTaskDependencyAllowed(runtime.snapshot, 'task.removeDependency');
+      assertTaskDependencyAllowed(runtime.snapshot);
       assertStrongEtag(etag);
       assertDependencyIds(taskId, dependsOnTaskId);
       const reason = normalizeReason(input);
@@ -183,12 +183,10 @@ export function pendingTaskDependencyFromRuntime(
 
 function assertTaskDependencyAllowed(
   snapshot: SessionRuntime['snapshot'],
-  operationCapability: 'task.addDependency' | 'task.removeDependency',
 ): void {
   const capabilities = snapshot.identity?.capabilities;
   if (snapshot.status !== 'authenticated'
-    || capabilities?.includes('task.dependency') !== true
-    || capabilities.includes(operationCapability) !== true) {
+    || capabilities?.includes('task.dependency') !== true) {
     throw new TaskDependencyForbiddenError();
   }
 }

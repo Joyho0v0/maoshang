@@ -22,7 +22,7 @@ describe('TaskDependencyApi', () => {
     let request: ApiRequest | undefined;
     const task = { ...taskDetailFixture, dependencies: [] };
     const runtime = {
-      snapshot: snapshot(['task.dependency', 'task.addDependency']),
+      snapshot: snapshot(['task.dependency']),
       executeCommand: vi.fn(async (value: ApiRequest) => {
         request = value;
         return { status: 200, data: task, headers: { ETag: '"v2"', 'X-Request-ID': 'request-1' } };
@@ -44,7 +44,7 @@ describe('TaskDependencyApi', () => {
     let request: ApiRequest | undefined;
     const task = { ...taskDetailFixture, dependencies: [] };
     const runtime = {
-      snapshot: snapshot(['task.dependency', 'task.removeDependency']),
+      snapshot: snapshot(['task.dependency']),
       executeCommand: vi.fn(async (value: ApiRequest) => {
         request = value;
         return { status: 200, data: task, headers: { ETag: '"v3"' } };
@@ -65,10 +65,10 @@ describe('TaskDependencyApi', () => {
     });
   });
 
-  it('rejects missing operation capabilities, weak ETags, invalid targets, and invalid reasons before dispatch', async () => {
+  it('requires the session feature permission and strong ETags before dispatch', async () => {
     const executeCommand = vi.fn();
     const testRuntime = {
-      snapshot: snapshot(['task.dependency']), executeCommand,
+      snapshot: snapshot(['task.read']), executeCommand,
       pendingCommands: { findByIdempotencyKey: vi.fn() },
     };
     const api = createTaskDependencyApi(testRuntime as unknown as SessionRuntime);
@@ -77,8 +77,10 @@ describe('TaskDependencyApi', () => {
       .rejects.toMatchObject({ name: 'TaskDependencyForbiddenError' });
     await expect(api.removeTaskDependency(taskId, dependsOnTaskId, '"v1"', { reason: 'remove' }))
       .rejects.toMatchObject({ name: 'TaskDependencyForbiddenError' });
-    testRuntime.snapshot = snapshot(['task.dependency', 'task.addDependency', 'task.removeDependency']);
+    testRuntime.snapshot = snapshot(['task.dependency']);
     await expect(api.addTaskDependency(taskId, 'W/"v1"', dependsOnTaskId))
+      .rejects.toMatchObject({ name: 'TaskDependencyEtagRequiredError' });
+    await expect(api.addTaskDependency(taskId, '', dependsOnTaskId))
       .rejects.toMatchObject({ name: 'TaskDependencyEtagRequiredError' });
     await expect(api.addTaskDependency(taskId, '"v1"', taskId))
       .rejects.toMatchObject({ name: 'TaskDependencyRequestInvalidError' });
