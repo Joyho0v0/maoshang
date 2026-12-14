@@ -20,36 +20,62 @@ withDefaults(defineProps<{
   activities: ActivityItem[]
   activityState?: DomainPageState
   showStartAction?: boolean
+  showCompleteAction?: boolean
   startEnabled?: boolean
+  completeEnabled?: boolean
   confirmStart?: boolean
+  confirmComplete?: boolean
   canRecoverStart?: boolean
+  canRecoverComplete?: boolean
   canRetryStartDetail?: boolean
+  canRetryCompleteDetail?: boolean
   refreshingStartDetail?: boolean
+  refreshingCompleteDetail?: boolean
   starting?: boolean
+  completing?: boolean
   startNoteRequired?: boolean
+  completeNoteRequired?: boolean
   startNote?: string
+  completeNote?: string
   startProblem?: ProblemDetails | undefined
+  completeProblem?: ProblemDetails | undefined
   startNotice?: string
+  completeNotice?: string
 }>(), {
   activityState: 'ready',
   showStartAction: false,
+  showCompleteAction: false,
   startEnabled: false,
+  completeEnabled: false,
   confirmStart: false,
+  confirmComplete: false,
   canRecoverStart: false,
+  canRecoverComplete: false,
   canRetryStartDetail: false,
+  canRetryCompleteDetail: false,
   refreshingStartDetail: false,
+  refreshingCompleteDetail: false,
   starting: false,
+  completing: false,
   startNoteRequired: false,
+  completeNoteRequired: false,
   startNote: '',
+  completeNote: '',
   startProblem: undefined,
+  completeProblem: undefined,
   startNotice: '',
+  completeNotice: '',
 })
 
 const emit = defineEmits<{
   start: []
+  complete: []
   recoverStart: []
+  recoverComplete: []
   retryStartDetail: []
+  retryCompleteDetail: []
   updateStartNote: [value: string]
+  updateCompleteNote: [value: string]
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -57,6 +83,13 @@ function updateStartNote(event: unknown): void {
   const target = event.target
   if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
   emit('updateStartNote', target.value)
+}
+
+function updateCompleteNote(event: unknown): void {
+  if (typeof event !== 'object' || event === null || !('target' in event)) return
+  const target = event.target
+  if (typeof target !== 'object' || target === null || !('value' in target) || typeof target.value !== 'string') return
+  emit('updateCompleteNote', target.value)
 }
 
 const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; message: string }> = {
@@ -150,6 +183,69 @@ function activityMessage(state: DomainPageState | undefined) {
       <ProblemSummary
         v-if="startProblem"
         :problem="startProblem"
+      />
+    </section>
+    <section
+      v-if="showCompleteAction || canRecoverComplete || canRetryCompleteDetail || completing || completeNotice || completeProblem"
+      class="task-complete-action"
+      aria-label="完成任务操作"
+    >
+      <button
+        v-if="showCompleteAction"
+        type="button"
+        :disabled="completing || !completeEnabled"
+        @click="emit('complete')"
+      >
+        {{ completing ? '正在完成…' : confirmComplete ? '确认完成任务' : '完成任务' }}
+      </button>
+      <button
+        v-else-if="canRecoverComplete"
+        type="button"
+        :disabled="completing"
+        @click="emit('recoverComplete')"
+      >
+        {{ completing ? '正在查询结果…' : '查询完成结果' }}
+      </button>
+      <button
+        v-else-if="canRetryCompleteDetail"
+        type="button"
+        :disabled="refreshingCompleteDetail"
+        @click="emit('retryCompleteDetail')"
+      >
+        {{ refreshingCompleteDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
+      </button>
+      <label
+        v-if="showCompleteAction && completeNoteRequired"
+        class="task-complete-action__note"
+      >
+        <span>完成说明</span>
+        <textarea
+          aria-label="完成说明"
+          :value="completeNote"
+          :disabled="completing"
+          required
+          maxlength="2048"
+          rows="2"
+          @input="updateCompleteNote"
+        />
+      </label>
+      <p
+        v-if="completeNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ completeNotice }}
+      </p>
+      <p
+        v-else-if="completing || refreshingCompleteDetail"
+        role="status"
+        aria-live="polite"
+      >
+        {{ refreshingCompleteDetail ? '正在读取最新任务详情…' : canRecoverComplete ? '正在查询完成结果…' : '正在提交完成命令…' }}
+      </p>
+      <ProblemSummary
+        v-if="completeProblem"
+        :problem="completeProblem"
       />
     </section>
     <PageState

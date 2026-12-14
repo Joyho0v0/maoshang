@@ -21,6 +21,14 @@ import {
   type TaskStartPendingResult,
   type TaskStartResult,
 } from '../core/task-start-api';
+import {
+  isStrongTaskEtag,
+  pendingTaskCompleteFromRuntime,
+  TASK_COMPLETE_API_KEY,
+  type TaskCompleteApi,
+  type TaskCompletePendingResult,
+  type TaskCompleteResult,
+} from '../core/task-complete-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
 import TaskDetailPage from './TaskDetailPage.vue';
@@ -30,9 +38,11 @@ const taskId = computed(() => typeof route.params.taskId === 'string' ? route.pa
 const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>('session-runtime'));
 const api = requireTaskReadApi(inject<TaskReadApi | undefined>(TASK_READ_API_KEY));
 const startApi = inject<TaskStartApi | undefined>(TASK_START_API_KEY);
+const completeApi = inject<TaskCompleteApi | undefined>(TASK_COMPLETE_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 let active = true;
 let startGeneration = 0;
+let completeGeneration = 0;
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -43,21 +53,36 @@ const needsFreshConfirmation = shallowRef(false);
 const awaitingFreshDetail = shallowRef(false);
 const refreshingStartDetail = shallowRef(false);
 let freshDetailFetchStarted = false;
+const completing = shallowRef(false);
+const pendingComplete = shallowRef<TaskCompletePendingResult | undefined>();
+const completeNote = shallowRef('');
+const completeProblem = shallowRef<ProblemDetails>();
+const completeNotice = shallowRef('');
+const needsFreshCompleteConfirmation = shallowRef(false);
+const awaitingFreshCompleteDetail = shallowRef(false);
+const refreshingCompleteDetail = shallowRef(false);
+let freshCompleteDetailFetchStarted = false;
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
   sessionSnapshot.value = snapshot;
   if (sameReadContext(observedSessionContext, nextContext)) return;
   observedSessionContext = nextContext;
   resetStartState();
+  resetCompleteState();
 });
 onUnmounted(() => {
   active = false;
   startGeneration += 1;
+  completeGeneration += 1;
   unsubscribeSession();
 });
 
 pendingStart.value = findPendingStart(taskId.value);
-watch(taskId, () => resetStartState());
+pendingComplete.value = findPendingComplete(taskId.value);
+watch(taskId, () => {
+  resetStartState();
+  resetCompleteState();
+});
 const sessionContext = computed(() => taskReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value ?? {
   sessionEpoch: sessionSnapshot.value.epoch,
@@ -88,17 +113,26 @@ const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.v
 const activityForCurrentSession = computed(() => currentSessionData(activityQuery.data.value));
 
 watch(() => taskQuery.isFetching.value, (isFetching) => {
-  if (!awaitingFreshDetail.value) {
+  if (awaitingFreshDetail.value) {
+    if (isFetching) {
+      freshDetailFetchStarted = true;
+    } else if (freshDetailFetchStarted) {
+      freshDetailFetchStarted = false;
+      allowFreshConfirmation();
+    }
+  } else {
     freshDetailFetchStarted = false;
-    return;
   }
-  if (isFetching) {
-    freshDetailFetchStarted = true;
-    return;
+  if (awaitingFreshCompleteDetail.value) {
+    if (isFetching) {
+      freshCompleteDetailFetchStarted = true;
+    } else if (freshCompleteDetailFetchStarted) {
+      freshCompleteDetailFetchStarted = false;
+      allowFreshCompleteConfirmation();
+    }
+  } else {
+    freshCompleteDetailFetchStarted = false;
   }
-  if (!freshDetailFetchStarted) return;
-  freshDetailFetchStarted = false;
-  allowFreshConfirmation();
 }, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
@@ -150,6 +184,41 @@ const canRetryStartDetail = computed(() => awaitingFreshDetail.value
   && !refreshingStartDetail.value
   && !taskQuery.isFetching.value);
 
+const completeTransition = computed(() => task.value?.allowedTransitions.find((transition) => transition.action === 'COMPLETE'
+  && transition.operationId === 'completeTaskV2'
+  && transition.targetStatus === 'COMPLETED'));
+const taskCanComplete = computed(() => {
+  const currentTask = task.value;
+  return currentTask !== null
+    && currentTask.completionMode === 'MANUAL_ACTION'
+    && currentTask.capabilities.includes('task.complete')
+    && completeTransition.value !== undefined
+    && !completeTransition.value.requirements.reason
+    && !completeTransition.value.requirements.evidence;
+});
+const completeNoteRequired = computed(() => completeTransition.value?.requirements.note === true);
+const hasCompletePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.complete') === true);
+const completeActionAvailable = computed(() => completeApi !== undefined
+  && hasCompletePermission.value
+  && taskCanComplete.value
+  && isStrongTaskEtag(taskEtag.value)
+  && pendingComplete.value === undefined
+  && !awaitingFreshCompleteDetail.value);
+const canComplete = computed(() => completeActionAvailable.value
+  && !completing.value
+  && (!completeNoteRequired.value || completeNote.value.trim().length > 0));
+const canConfirmComplete = computed(() => canComplete.value && needsFreshCompleteConfirmation.value);
+const canCompleteNormally = computed(() => canComplete.value && !needsFreshCompleteConfirmation.value);
+const showConfirmComplete = computed(() => completeActionAvailable.value && needsFreshCompleteConfirmation.value);
+const canRecoverComplete = computed(() => completeApi !== undefined
+  && hasCompletePermission.value
+  && pendingComplete.value !== undefined
+  && !completing.value);
+const canRetryCompleteDetail = computed(() => awaitingFreshCompleteDetail.value
+  && !refreshingCompleteDetail.value
+  && !taskQuery.isFetching.value);
+
 const activityState = computed<DomainPageState>(() => {
   if (state.value !== 'ready') return state.value;
   if (activityQuery.isPending.value) return 'loading';
@@ -164,7 +233,7 @@ interface ScopedRead<T> extends TaskReadSessionContext {
 
 interface TaskDetailData {
   readonly task: TaskV2;
-  readonly etag?: string;
+  readonly etag?: string | undefined;
 }
 
 async function readForQueryKey<T>(
@@ -241,6 +310,19 @@ function resetStartState(): void {
   refreshingStartDetail.value = false;
 }
 
+function resetCompleteState(): void {
+  completeGeneration += 1;
+  completing.value = false;
+  pendingComplete.value = findPendingComplete(taskId.value);
+  completeNote.value = '';
+  completeProblem.value = undefined;
+  completeNotice.value = '';
+  needsFreshCompleteConfirmation.value = false;
+  awaitingFreshCompleteDetail.value = false;
+  freshCompleteDetailFetchStarted = false;
+  refreshingCompleteDetail.value = false;
+}
+
 function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (currentTaskId.length === 0 || context === undefined) return undefined;
@@ -253,9 +335,28 @@ function findPendingStart(currentTaskId: string): TaskStartPendingResult | undef
   return command === undefined ? undefined : pendingTaskStartFromRuntime(command, sessionRuntime, currentTaskId);
 }
 
+function findPendingComplete(currentTaskId: string): TaskCompletePendingResult | undefined {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (currentTaskId.length === 0 || context === undefined) return undefined;
+  const command = sessionRuntime.pendingCommands.list()
+    .filter((item) => item.operationId === 'completeTaskV2'
+      && item.sessionEpoch === context.sessionEpoch
+      && item.status === 'in-flight'
+      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/complete`)
+    .sort((left, right) => right.createdAt - left.createdAt)[0];
+  return command === undefined ? undefined : pendingTaskCompleteFromRuntime(command, sessionRuntime, currentTaskId);
+}
+
 function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === startGeneration
+    && expectedTaskId === taskId.value
+    && isCurrentSession(expected);
+}
+
+function isCurrentComplete(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
+  return active
+    && generation === completeGeneration
     && expectedTaskId === taskId.value
     && isCurrentSession(expected);
 }
@@ -284,6 +385,30 @@ async function startTask(): Promise<void> {
   }
 }
 
+async function completeTask(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  const currentEtag = taskEtag.value;
+  if (!canComplete.value || completeApi === undefined || expected === undefined || !isStrongTaskEtag(currentEtag)) return;
+  const generation = completeGeneration;
+  completing.value = true;
+  completeProblem.value = undefined;
+  completeNotice.value = '';
+  needsFreshCompleteConfirmation.value = false;
+  awaitingFreshCompleteDetail.value = false;
+  freshCompleteDetailFetchStarted = false;
+  try {
+    const note = completeNote.value.trim();
+    const result = await completeApi.completeTask(currentTaskId, currentEtag, note.length > 0 ? { note } : {});
+    await applyCompleteResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    await handleCompleteFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentComplete(expected, currentTaskId, generation)) completing.value = false;
+  }
+}
+
 async function recoverStart(): Promise<void> {
   const pending = pendingStart.value;
   const expected = sessionContext.value;
@@ -302,6 +427,27 @@ async function recoverStart(): Promise<void> {
     await handleStartFailure(error, expected, currentTaskId, generation);
   } finally {
     if (isCurrentStart(expected, currentTaskId, generation)) starting.value = false;
+  }
+}
+
+async function recoverComplete(): Promise<void> {
+  const pending = pendingComplete.value;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (pending === undefined || expected === undefined || completing.value) return;
+  const generation = completeGeneration;
+  completing.value = true;
+  completeProblem.value = undefined;
+  completeNotice.value = '';
+  try {
+    const result = await pending.recover();
+    await applyCompleteResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) pendingComplete.value = undefined;
+    await handleCompleteFailure(error, expected, currentTaskId, generation);
+  } finally {
+    if (isCurrentComplete(expected, currentTaskId, generation)) completing.value = false;
   }
 }
 
@@ -326,6 +472,33 @@ async function retryStartDetail(): Promise<void> {
     startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
   } finally {
     if (isCurrentStart(expected, currentTaskId, generation)) refreshingStartDetail.value = false;
+  }
+}
+
+async function retryCompleteDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (!awaitingFreshCompleteDetail.value || expected === undefined || refreshingCompleteDetail.value || taskQuery.isFetching.value) return;
+  const generation = completeGeneration;
+  const previous = currentSessionData(taskQuery.data.value);
+  refreshingCompleteDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+      completeProblem.value = toDomainApiError(refreshed.error).problem;
+      completeNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
+      return;
+    }
+    allowFreshCompleteConfirmation();
+  } catch (error) {
+    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+    completeProblem.value = toDomainApiError(error).problem;
+    completeNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
+  } finally {
+    if (isCurrentComplete(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
   }
 }
 
@@ -407,6 +580,164 @@ async function applyStartResult(
     await activityQuery.refetch();
   } catch {
     // Activity refresh failure does not change the server-confirmed command result.
+  }
+}
+
+async function applyCompleteResult(
+  result: TaskCompleteResult,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  completeProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingComplete.value = result;
+    completeNotice.value = result.state === 'RESULT_UNKNOWN'
+      ? '完成结果尚未确认，请查询原命令状态。'
+      : '完成命令已受理，正在等待服务端结果。';
+    return;
+  }
+
+  pendingComplete.value = undefined;
+  completeNote.value = '';
+  needsFreshCompleteConfirmation.value = false;
+  awaitingFreshCompleteDetail.value = false;
+  freshCompleteDetailFetchStarted = false;
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previouslyDisplayed = currentSessionData(taskQuery.data.value);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
+    && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
+  completeNotice.value = result.kind === 'resource'
+    ? `完成命令已确认，任务当前状态为 ${result.data.status}。`
+    : canReadTaskDetail ? '完成命令已确认，正在刷新任务信息。' : '完成命令已确认。';
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId: 'completeTaskV2',
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentTaskId,
+    dependentTaskIds: { kind: 'unknown' },
+  });
+  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+
+  if (result.kind === 'resource') {
+    const cachedTask = sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey);
+    const currentCachedTask = currentSessionData(cachedTask);
+    const keepCachedTask = currentCachedTask !== undefined
+      && currentCachedTask.data.task.version > result.data.version;
+    const taskToKeep = keepCachedTask ? currentCachedTask.data.task : result.data;
+    const refreshedTask: ScopedRead<TaskDetailData> = keepCachedTask
+      ? currentCachedTask
+      : {
+        taskId: currentTaskId,
+        data: {
+          task: result.data,
+          ...(result.etag === undefined ? {} : { etag: result.etag }),
+        },
+        ...expected,
+      };
+    sessionRuntime.queryClient.setQueryData(detailKey, refreshedTask);
+    completeNotice.value = `完成命令已确认，任务当前状态为 ${taskToKeep.status}。`;
+  } else if (canReadTaskDetail) {
+    try {
+      const refreshed = await taskQuery.refetch();
+      if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+      const hydratedTask = currentSessionData(taskQuery.data.value);
+      if (refreshed.isError || hydratedTask === undefined) {
+        restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+        completeNotice.value = '完成命令已确认，任务详情暂时无法读取。';
+      } else {
+        completeNotice.value = `完成命令已确认，任务当前状态为 ${hydratedTask.data.task.status}。`;
+      }
+    } catch {
+      if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+      restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+      completeNotice.value = '完成命令已确认，任务详情暂时无法读取。';
+    }
+  }
+  if (canReadTaskDetail) {
+    try {
+      await activityQuery.refetch();
+    } catch {
+      // Activity refresh failure does not change the server-confirmed command result.
+    }
+  }
+}
+
+async function handleCompleteFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  const problem = error instanceof PendingCommandFailedError
+    ? error.problem
+    : toDomainApiError(error).problem;
+  if (problem.status !== 409 && problem.status !== 412) {
+    completeProblem.value = problem;
+    completeNotice.value = '';
+    return;
+  }
+
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const previouslyDisplayed = currentSessionData(taskQuery.data.value);
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+  pendingComplete.value = undefined;
+  completeProblem.value = undefined;
+  needsFreshCompleteConfirmation.value = true;
+  awaitingFreshCompleteDetail.value = true;
+  freshCompleteDetailFetchStarted = false;
+  completeNotice.value = '任务信息已变化，已停止本次完成操作。正在刷新详情；检查最新状态后可再次确认。';
+  refreshingCompleteDetail.value = true;
+  let refreshed: Awaited<ReturnType<typeof taskQuery.refetch>> | undefined;
+  try {
+    refreshed = await taskQuery.refetch();
+  } catch (refreshError) {
+    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+    completeProblem.value = toDomainApiError(refreshError).problem;
+    completeNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
+    return;
+  } finally {
+    if (isCurrentComplete(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
+  }
+  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  if (refreshed?.isError) {
+    restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
+    awaitingFreshCompleteDetail.value = true;
+    completeProblem.value = toDomainApiError(refreshed.error).problem;
+    completeNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
+    return;
+  }
+  allowFreshCompleteConfirmation();
+}
+
+function allowFreshCompleteConfirmation(): void {
+  if (currentSessionData(taskQuery.data.value) === undefined || taskQuery.error.value !== null) return;
+  awaitingFreshCompleteDetail.value = false;
+  freshCompleteDetailFetchStarted = false;
+  completeProblem.value = undefined;
+  completeNotice.value = '任务详情已刷新，请检查最新状态后再确认完成。';
+}
+
+function restoreTaskDetail(
+  detailKey: readonly unknown[],
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  detail: ScopedRead<TaskDetailData> | undefined,
+): void {
+  if (detail !== undefined
+    && detail.taskId === currentTaskId
+    && detail.sessionEpoch === expected.sessionEpoch
+    && detail.scopeFingerprint === expected.scopeFingerprint
+    && detail.authzVersion === expected.authzVersion) {
+    sessionRuntime.queryClient.setQueryData(detailKey, detail);
   }
 }
 
@@ -492,19 +823,34 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :activities="activities"
     :activity-state="activityState"
     :show-start-action="startActionAvailable && !starting"
+    :show-complete-action="completeActionAvailable && !completing"
     :start-enabled="canStartNormally || canConfirmStart"
+    :complete-enabled="canCompleteNormally || canConfirmComplete"
     :confirm-start="showConfirmStart"
+    :confirm-complete="showConfirmComplete"
     :start-note-required="startNoteRequired"
+    :complete-note-required="completeNoteRequired"
     :start-note="startNote"
+    :complete-note="completeNote"
     :can-recover-start="canRecoverStart"
+    :can-recover-complete="canRecoverComplete"
     :starting="starting"
+    :completing="completing"
     :start-problem="startProblem"
+    :complete-problem="completeProblem"
     :start-notice="startNotice"
+    :complete-notice="completeNotice"
     :can-retry-start-detail="canRetryStartDetail"
+    :can-retry-complete-detail="canRetryCompleteDetail"
     :refreshing-start-detail="refreshingStartDetail"
+    :refreshing-complete-detail="refreshingCompleteDetail"
     @start="startTask"
+    @complete="completeTask"
     @update-start-note="startNote = $event"
+    @update-complete-note="completeNote = $event"
     @recover-start="recoverStart"
+    @recover-complete="recoverComplete"
     @retry-start-detail="retryStartDetail"
+    @retry-complete-detail="retryCompleteDetail"
   />
 </template>

@@ -6,6 +6,7 @@ import { DomainApiError } from '../core/domain-api';
 import { SessionRuntime } from '../core/session-runtime';
 import { createTaskReadApi, taskReadQueryKey, taskReadSessionContext, TASK_READ_API_KEY } from '../core/task-read-api';
 import { taskActivityFixture, taskDetailFixture } from '../core/task-read-fixtures';
+import { createTaskCompleteApi, TASK_COMPLETE_API_KEY } from '../core/task-complete-api';
 import { createTaskStartApi, TASK_START_API_KEY } from '../core/task-start-api';
 import type { ContractAdapter, HttpResponse, SessionIdentity, SessionUser } from '../core/types';
 import TaskDetailRoute from './TaskDetailRoute.vue';
@@ -57,6 +58,38 @@ function todoTask(options: {
   };
 }
 
+function completableTask(options: {
+  readonly version?: number;
+  readonly resourceCapability?: boolean;
+  readonly transition?: boolean;
+  readonly status?: 'TODO' | 'IN_PROGRESS' | 'COMPLETED';
+  readonly completionMode?: 'MANUAL_ACTION' | 'SOURCE_EVENT';
+  readonly noteRequired?: boolean;
+  readonly reasonRequired?: boolean;
+  readonly evidenceRequired?: boolean;
+} = {}) {
+  const transitionAllowed = options.transition ?? options.status !== 'COMPLETED';
+  const allowedTransitions = !transitionAllowed ? [] : [{
+    action: 'COMPLETE' as const,
+    operationId: 'completeTaskV2' as const,
+    targetStatus: 'COMPLETED' as const,
+    requirements: {
+      reason: options.reasonRequired ?? false,
+      note: options.noteRequired ?? false,
+      evidence: options.evidenceRequired ?? false,
+    },
+  }];
+  return {
+    ...taskDetailFixture,
+    status: options.status ?? 'IN_PROGRESS',
+    completionMode: options.completionMode ?? 'MANUAL_ACTION',
+    progress: options.status === 'COMPLETED' ? 100 : 25,
+    version: options.version ?? 2,
+    capabilities: options.resourceCapability === false ? [] : ['task.complete'],
+    allowedTransitions,
+  };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
@@ -98,6 +131,7 @@ async function mountTaskRoute(
       provide: {
         'session-runtime': runtime,
         [TASK_READ_API_KEY]: createTaskReadApi(runtime),
+        [TASK_COMPLETE_API_KEY]: createTaskCompleteApi(runtime),
         [TASK_START_API_KEY]: createTaskStartApi(runtime),
       },
     },
@@ -105,7 +139,7 @@ async function mountTaskRoute(
   return { wrapper, router, runtime };
 }
 
-describe('TaskDetailRoute start action', () => {
+describe('TaskDetailRoute task actions', () => {
   it('starts an authorized TODO task once with its ETag and shows the server status', async () => {
     const requests: Array<{ operationId?: string; etag?: string; idempotencyKey?: string; body?: unknown }> = [];
     let activityReads = 0;
@@ -590,5 +624,312 @@ describe('TaskDetailRoute start action', () => {
 
     expect(wrapper.text()).not.toContain('stale session task');
     expect(wrapper.text()).not.toContain('任务状态已更新为 IN_PROGRESS');
+  });
+
+  it('completes an authorized task once with its ETag and renders the server COMPLETED result', async () => {
+    const requests: Array<{ operationId?: string; etag?: string; idempotencyKey?: string; body?: unknown }> = [];
+    let activityReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        return { status: 200, data: completableTask(), headers: { ETag: '"v2"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'completeTaskV2') {
+        return {
+          status: 200,
+          data: completableTask({ version: 3, status: 'COMPLETED' }),
+          headers: { ETag: '"v3"', 'X-Request-ID': 'complete-request' },
+        };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(0));
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('COMPLETED');
+      expect(wrapper.text()).toContain('完成命令已确认，任务当前状态为 COMPLETED。');
+    });
+
+    const completions = requests.filter((request) => request.operationId === 'completeTaskV2');
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toMatchObject({ etag: '"v2"', idempotencyKey: expect.any(String) });
+    expect(JSON.parse(completions[0]?.body as string)).toEqual({});
+    expect(activityReads).toBe(2);
+    expect(wrapper.findAll('button').some((button) => button.text().includes('完成任务'))).toBe(false);
+  });
+
+  it.each([
+    { label: 'missing functional permission', capabilities: ['task.read'], task: {}, etag: true },
+    { label: 'missing resource capability', capabilities: ['task.read', 'task.complete'], task: { resourceCapability: false }, etag: true },
+    { label: 'missing allowed transition', capabilities: ['task.read', 'task.complete'], task: { transition: false }, etag: true },
+    { label: 'source event completion mode', capabilities: ['task.read', 'task.complete'], task: { completionMode: 'SOURCE_EVENT' as const }, etag: true },
+    { label: 'unsupported reason requirement', capabilities: ['task.read', 'task.complete'], task: { reasonRequired: true }, etag: true },
+    { label: 'unsupported evidence requirement', capabilities: ['task.read', 'task.complete'], task: { evidenceRequired: true }, etag: true },
+    { label: 'missing strong ETag', capabilities: ['task.read', 'task.complete'], task: {}, etag: false },
+  ])('does not show or dispatch completion when $label', async ({ capabilities, task, etag }) => {
+    const completions: unknown[] = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        return {
+          status: 200,
+          data: completableTask(task),
+          headers: etag ? { ETag: '"v2"' } : {},
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') completions.push(request);
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain(taskDetailFixture.title));
+    expect(wrapper.findAll('button').some((button) => button.text().includes('完成任务'))).toBe(false);
+    expect(completions).toHaveLength(0);
+  });
+
+  it('collects the transition note from the contract and trims it before the single POST', async () => {
+    const completionRequests: Array<{ etag?: string; idempotencyKey?: string; body?: unknown }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: completableTask({ noteRequired: true }), headers: { ETag: '"v2"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') {
+        completionRequests.push(request);
+        return { status: 200, data: completableTask({ version: 3, status: 'COMPLETED' }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    const button = buttonWithText(wrapper, '完成任务');
+    expect(button.attributes('disabled')).toBeDefined();
+    await wrapper.find('textarea[aria-label="完成说明"]').setValue('  已完成验收  ');
+    expect(button.attributes('disabled')).toBeUndefined();
+    await button.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成命令已确认'));
+
+    expect(completionRequests).toHaveLength(1);
+    expect(completionRequests[0]).toMatchObject({ etag: '"v2"', idempotencyKey: expect.any(String) });
+    expect(JSON.parse(completionRequests[0]?.body as string)).toEqual({ note: '已完成验收' });
+  });
+
+  it.each([409, 412])('requires fresh detail and an explicit new-key confirmation after completion %i', async (conflictStatus) => {
+    const completions: Array<{ etag?: string; idempotencyKey?: string; body?: unknown }> = [];
+    let detailReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: completableTask({ version: detailReads === 1 ? 2 : 3, noteRequired: true }),
+          headers: { ETag: detailReads === 1 ? '"v2"' : '"v3"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') {
+        completions.push(request);
+        if (completions.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:version-conflict', title: 'Task state conflict', status: conflictStatus,
+            code: conflictStatus === 412 ? 'PRECONDITION_FAILED' : 'STATE_CONFLICT',
+            requestId: `complete-${conflictStatus}`, retryable: false,
+          } });
+        }
+        return { status: 200, data: completableTask({ version: 4, status: 'COMPLETED' }), headers: { ETag: '"v4"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await wrapper.find('textarea[aria-label="完成说明"]').setValue('核验完成');
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('确认完成任务'));
+    expect(completions).toHaveLength(1);
+    expect(detailReads).toBe(2);
+
+    await buttonWithText(wrapper, '确认完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('COMPLETED'));
+    expect(completions.map((request) => request.etag)).toEqual(['"v2"', '"v3"']);
+    expect(completions.map((request) => JSON.parse(request.body as string))).toEqual([
+      { note: '核验完成' }, { note: '核验完成' },
+    ]);
+    expect(completions[0]?.idempotencyKey).not.toBe(completions[1]?.idempotencyKey);
+  });
+
+  it('keeps the completion receipt and waits for a retry when conflict detail refresh fails', async () => {
+    const completions: Array<{ etag?: string; idempotencyKey?: string }> = [];
+    let detailReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 2) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:dependency-unavailable', title: 'Task service unavailable', status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE', requestId: 'complete-detail-503', retryable: true,
+          } });
+        }
+        return {
+          status: 200,
+          data: completableTask({ version: detailReads === 1 ? 2 : 3 }),
+          headers: { ETag: detailReads === 1 ? '"v2"' : '"v3"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') {
+        completions.push(request);
+        if (completions.length === 1) {
+          throw new DomainApiError({ problem: {
+            type: 'urn:autoflow:problem:version-conflict', title: 'Task state conflict', status: 412,
+            code: 'PRECONDITION_FAILED', requestId: 'complete-412', retryable: false,
+          } });
+        }
+        return { status: 200, data: completableTask({ version: 4, status: 'COMPLETED' }), headers: { ETag: '"v4"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新任务详情读取失败'));
+    expect(wrapper.text()).toContain(taskDetailFixture.title);
+    expect(wrapper.findAll('button').some((button) => button.text().includes('确认完成任务'))).toBe(false);
+    expect(completions).toHaveLength(1);
+
+    await buttonWithText(wrapper, '重试读取最新详情').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('确认完成任务'));
+    expect(completions).toHaveLength(1);
+    await buttonWithText(wrapper, '确认完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('COMPLETED'));
+    expect(completions.map((request) => request.etag)).toEqual(['"v2"', '"v3"']);
+    expect(completions[0]?.idempotencyKey).not.toBe(completions[1]?.idempotencyKey);
+  });
+
+  it('recovers an accepted completion by the original command key without another POST', async () => {
+    const requests: Array<{ operationId?: string; idempotencyKey?: string }> = [];
+    let detailReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return detailReads === 1
+          ? { status: 200, data: completableTask(), headers: { ETag: '"v2"' } }
+          : { status: 200, data: completableTask({ status: 'COMPLETED', version: 4 }), headers: { ETag: '"v4"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') return { status: 202, data: {}, headers: {} };
+      if (request.operationId === 'getCommandStatusV2') {
+        return {
+          status: 200,
+          data: {
+            commandId: 'complete-command', operationId: 'completeTaskV2', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z',
+            expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 200,
+            resource: { resourceType: 'TASK', resourceId: taskId, href: `/api/v2/tasks/${taskId}` },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询完成结果'));
+    const posted = requests.find((request) => request.operationId === 'completeTaskV2');
+    expect(posted?.idempotencyKey).toEqual(expect.any(String));
+
+    await buttonWithText(wrapper, '查询完成结果').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('COMPLETED'));
+    expect(requests.filter((request) => request.operationId === 'completeTaskV2')).toHaveLength(1);
+    expect(requests.find((request) => request.operationId === 'getCommandStatusV2')?.idempotencyKey).toBe(posted?.idempotencyKey);
+  });
+
+  it('discards a late completion response after the session epoch changes', async () => {
+    const completionResponse = deferred<HttpResponse<unknown>>();
+    let completeRequestStarted!: () => void;
+    const started = new Promise<void>((resolve) => { completeRequestStarted = resolve; });
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: completableTask(), headers: { ETag: '"v2"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') {
+        completeRequestStarted();
+        return completionResponse.promise;
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await started;
+    runtime.observeIdentity(identity('org-b', ['task.read', 'task.complete'], 2));
+    completionResponse.resolve({
+      status: 200,
+      data: { ...completableTask({ version: 3, status: 'COMPLETED' }), title: 'stale session completion' },
+      headers: { ETag: '"v3"' },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain('stale session completion');
+    expect(wrapper.text()).not.toContain('完成命令已确认');
+  });
+
+  it('keeps a newer completed detail and ETag when an older completion response arrives later', async () => {
+    const completionResponse = deferred<HttpResponse<unknown>>();
+    let detailReads = 0;
+    let activityReads = 0;
+    let completeRequestStarted!: () => void;
+    const started = new Promise<void>((resolve) => { completeRequestStarted = resolve; });
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: completableTask(), headers: { ETag: '"v2"' } };
+        if (detailReads === 2) {
+          return {
+            status: 200,
+            data: { ...completableTask({ version: 4, status: 'COMPLETED' }), title: 'Current task v4' },
+            headers: { ETag: '"v4"' },
+          };
+        }
+        throw new Error(`Unexpected detail read: ${detailReads}`);
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'completeTaskV2') {
+        completeRequestStarted();
+        return completionResponse.promise;
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await started;
+    const context = taskReadSessionContext(runtime.snapshot);
+    if (context === undefined) throw new Error('Expected an authenticated task read context.');
+    const detailKey = taskReadQueryKey('tasks:detail', taskId, context);
+    await runtime.queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Current task v4'));
+    const activityReadsBeforeResponse = activityReads;
+
+    completionResponse.resolve({
+      status: 200,
+      data: { ...completableTask({ version: 3, status: 'COMPLETED' }), title: 'Older completion response v3' },
+      headers: { ETag: '"v3"' },
+    });
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThan(activityReadsBeforeResponse));
+
+    expect(wrapper.text()).toContain('Current task v4');
+    expect(wrapper.text()).not.toContain('Older completion response v3');
+    expect(wrapper.findAll('button').some((button) => button.text().includes('完成任务'))).toBe(false);
+    expect(runtime.queryClient.getQueryData(detailKey)).toMatchObject({
+      data: { task: { version: 4, title: 'Current task v4' }, etag: '"v4"' },
+    });
   });
 });
