@@ -3145,9 +3145,10 @@ function reconcileDependencyRemoveDraft(currentTask: TaskV2): void {
 
   const currentDependency = currentTask.dependencies.find((dependency) =>
     dependency.visibility === 'VISIBLE' && dependency.taskId === draft.id);
+  const visibleDependency = currentDependency?.visibility === 'VISIBLE' ? currentDependency : undefined;
   const canKeepDraft = dependencyRemovePermission.value
     && hasTaskCapability(currentTask.capabilities, 'task.removeDependency')
-    && currentDependency !== undefined;
+    && visibleDependency !== undefined;
 
   if (!canKeepDraft) {
     dependencyRemoveTarget.value = undefined;
@@ -3160,7 +3161,7 @@ function reconcileDependencyRemoveDraft(currentTask: TaskV2): void {
   }
 
   // Always render a retained draft from the latest authorized dependency projection.
-  dependencyRemoveTarget.value = { id: currentDependency.taskId, label: currentDependency.title };
+  dependencyRemoveTarget.value = { id: visibleDependency.taskId, label: visibleDependency.title };
 }
 
 function canConfirmDependencyAfterFreshRead(

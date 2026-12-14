@@ -329,11 +329,19 @@ describe('TaskDetailRoute task dependency commands', () => {
     const writes: ApiRequest[] = [];
     let detailReads = 0;
     const initial = taskWithDependencyCapabilities();
+    const latestVisibleDependency = taskWithDependencyCapabilities([{
+      visibility: 'VISIBLE', taskId: '00000000-0000-4000-8000-000000000904',
+      title: '最新可见前置任务', status: 'TODO', blocking: true,
+    }]);
     const updated = taskWithDependencyCapabilities([{ visibility: 'REDACTED', blocking: false }]);
     const { wrapper } = await mountTaskRoute(async (request) => {
       if (request.operationId === 'getTaskV2') {
         detailReads += 1;
-        return { status: 200, data: initial, headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' } };
+        return {
+          status: 200,
+          data: detailReads === 1 ? initial : latestVisibleDependency,
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
       }
       if (request.operationId === 'listTasksV2') return { status: 200, data: { data: [], page: { nextCursor: null, hasNext: false } }, headers: {} };
       if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
@@ -357,6 +365,8 @@ describe('TaskDetailRoute task dependency commands', () => {
     expect(detailReads).toBe(2);
     expect(writes).toHaveLength(1);
     expect(button(wrapper, '确认移除前置任务').exists()).toBe(true);
+    expect(wrapper.text()).toContain('确认从 最新可见前置任务 移除前置依赖？');
+    expect(wrapper.text()).not.toContain('确认从 可见的前置任务 移除前置依赖？');
     await button(wrapper, '确认移除前置任务').trigger('click');
     await flushPromises();
 
