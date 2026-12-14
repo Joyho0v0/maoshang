@@ -46,6 +46,12 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     expect(commentPermission.rows).toEqual([{ code: 'task.comment', role_grants: 0 }]);
     const commentConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
     expect(commentConstraint.rows[0]?.definition).toContain('10000');
+
+    await db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
+    expect((await db.query(`SELECT id FROM iam.permission WHERE code='task.comment'`)).rows).toEqual([]);
+    const rolledBackConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
+    expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
+    await db.query(await readMigration('019_tasks_comment_permission_and_length.sql'));
   });
 
   it.skipIf(databaseUrl === undefined)('upgrades an existing 018 database with short comments and refuses unsafe narrowing', async () => {
@@ -65,17 +71,28 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
       const db = upgrade;
       await applyMigrations(db, migrationFiles.slice(0, 18));
       await seedBaseRows(db);
+      const legacyPermission = { id: '00000000-0000-4000-8000-000000001814', code: 'task.comment', description: '018 legacy task comment permission', is_system: false };
+      await db.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,$2,$3,$4)`, [legacyPermission.id, legacyPermission.code, legacyPermission.description, legacyPermission.is_system]);
       const [taskId] = await insertTasks(db, 1);
       const shortCommentId = randomUUID();
       await db.query(`INSERT INTO operations.task_comment (id,organization_id,task_id,author_user_id,body) VALUES ($1,$2,$3,$4,'existing short comment')`, [shortCommentId, organizationId, taskId, actorId]);
 
       await db.query(await readMigration('019_tasks_comment_permission_and_length.sql'));
 
-      const permission = await db.query<{ id: string }>(`SELECT id FROM iam.permission WHERE code='task.comment'`);
-      expect(permission.rows).toHaveLength(1);
+      const permission = await db.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
+      expect(permission.rows).toEqual([legacyPermission]);
       const grants = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM iam.role_permission rp JOIN iam.permission p ON p.id=rp.permission_id WHERE p.code='task.comment'`);
       expect(grants.rows[0]?.count).toBe(0);
       expect((await db.query(`SELECT id FROM operations.task_comment WHERE id=$1`, [shortCommentId])).rows).toHaveLength(1);
+
+      await db.query(`INSERT INTO iam.role_permission (role_id,permission_id) VALUES ('00000000-0000-4000-8000-000000001001',$1)`, [legacyPermission.id]);
+      await expect(db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'))).rejects.toMatchObject({ code: 'P0001' });
+      await db.query('ROLLBACK').catch(() => undefined);
+      const preservedGrant = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM iam.role_permission WHERE role_id='00000000-0000-4000-8000-000000001001' AND permission_id=$1`, [legacyPermission.id]);
+      expect(preservedGrant.rows[0]?.count).toBe(1);
+      const retainedConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
+      expect(retainedConstraint.rows[0]?.definition).toContain('10000');
+      await db.query(`DELETE FROM iam.role_permission WHERE role_id='00000000-0000-4000-8000-000000001001' AND permission_id=$1`, [legacyPermission.id]);
 
       await db.query('BEGIN');
       await db.query('SAVEPOINT comment_length_attempts');
@@ -92,6 +109,12 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
       expect(unchangedConstraint.rows[0]?.definition).toContain('10000');
       expect((await db.query(`SELECT id FROM operations.task_comment WHERE id=$1`, [shortCommentId])).rows).toHaveLength(1);
       await db.query('ROLLBACK');
+
+      await db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
+      const preservedLegacyPermission = await db.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
+      expect(preservedLegacyPermission.rows).toEqual([legacyPermission]);
+      const rolledBackConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
+      expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
     } finally {
       await upgrade?.end();
       await maintenance.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);

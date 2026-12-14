@@ -786,6 +786,179 @@ describe('LB3-02 replay receipt and status safety', () => {
     expect(output.state.headers).toEqual({});
   });
 
+  it.each([
+    ['addTaskDependencyV2', 'task.dependency', 'add'],
+    ['removeTaskDependencyV2', 'task.dependency', 'remove'],
+    ['createTaskCommentV2', 'task.comment', 'comment'],
+  ] as const)(
+    'hides a first terminal authorization failure for %s with the same command-not-found response as a replay',
+    async (operationId, permission, action) => {
+      const deniedProblem = buildProblem({ status: 404, code: 'RESOURCE_NOT_FOUND', title: 'Resource not found', requestId: actorId, retryable: false });
+      const status = {
+        commandId,
+        operationId,
+        state: 'FAILED',
+        startedAt: '2026-12-14T00:00:00.000Z',
+        completedAt: '2026-12-14T00:00:01.000Z',
+        expiresAt: '2026-12-15T00:00:00.000Z',
+        retryAfterMs: 0,
+        httpStatus: 404,
+        resource: null,
+        resultHref: null,
+        problem: deniedProblem,
+      };
+      const repository = {
+        execute: async () => { throw new ProblemError(deniedProblem); },
+        withTransaction: async (work: (client: never) => Promise<unknown>) => work({} as never),
+        statusByKeyV2ForAuthorization: async () => ({ status, authorizationResource: { type: 'TASK', id: taskId, href } }),
+      };
+      const tasks = { authorizeCommandStatus: async () => { throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); } };
+      const controller = new TasksV2Controller({} as never, repository as never, tasks as never);
+      const url = action === 'comment' ? `/api/v2/tasks/${taskId}/comments` : action === 'remove' ? `/api/v2/tasks/${taskId}/dependencies/${groupId}` : `/api/v2/tasks/${taskId}/dependencies`;
+      const body = action === 'comment' ? { body: 'comment text', fileIds: [] } : action === 'remove' ? { reason: 'remove dependency' } : { dependsOnTaskId: groupId };
+      const request = {
+        method: action === 'remove' ? 'DELETE' : 'POST', url,
+        routeOptions: { url: action === 'comment' ? '/api/v2/tasks/:taskId/comments' : action === 'remove' ? '/api/v2/tasks/:taskId/dependencies/:dependsOnTaskId' : '/api/v2/tasks/:taskId/dependencies' },
+        params: { taskId, ...(action === 'remove' ? { dependsOnTaskId: groupId } : {}) }, query: {}, body,
+        user: { ...principal, permissions: new Set([permission]) },
+        headers: { 'idempotency-key': `denied-${operationId}`, 'if-match': '"v1"', 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001' },
+      };
+      const output = replyState();
+      const invoke = action === 'comment'
+        ? controller.createComment(request as never, taskId, body as never, output.reply as never)
+        : action === 'remove'
+          ? controller.removeDependency(request as never, taskId, groupId, body as never, output.reply as never)
+          : controller.addDependency(request as never, taskId, body as never, output.reply as never);
+
+      await expect(invoke).rejects.toMatchObject({ status: 404, code: 'COMMAND_NOT_FOUND' });
+      expect(output.state.headers).toEqual({});
+    },
+  );
+
+  it.each([
+    ['addTaskDependencyV2', 'task.dependency', 'add'],
+    ['removeTaskDependencyV2', 'task.dependency', 'remove'],
+    ['createTaskCommentV2', 'task.comment', 'comment'],
+  ] as const)(
+    'hides a scope-lost success replay for %s before returning replay headers',
+    async (operationId, permission, action) => {
+      const repository = {
+        execute: async () => { throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); },
+        withTransaction: async (work: (client: never) => Promise<unknown>) => work({} as never),
+        statusByKeyV2ForAuthorization: async () => ({
+          status: { commandId, operationId, state: 'SUCCEEDED', startedAt: '', completedAt: '', expiresAt: '', retryAfterMs: 0, httpStatus: 200, resource: null, resultHref: null, problem: null },
+          authorizationResource: { type: 'TASK', id: taskId, href },
+        }),
+      };
+      const tasks = { authorizeCommandStatus: async () => { throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); } };
+      const controller = new TasksV2Controller({} as never, repository as never, tasks as never);
+      const url = action === 'comment' ? `/api/v2/tasks/${taskId}/comments` : action === 'remove' ? `/api/v2/tasks/${taskId}/dependencies/${groupId}` : `/api/v2/tasks/${taskId}/dependencies`;
+      const body = action === 'comment' ? { body: 'comment text', fileIds: [] } : action === 'remove' ? { reason: 'remove dependency' } : { dependsOnTaskId: groupId };
+      const request = {
+        method: action === 'remove' ? 'DELETE' : 'POST', url,
+        routeOptions: { url: action === 'comment' ? '/api/v2/tasks/:taskId/comments' : action === 'remove' ? '/api/v2/tasks/:taskId/dependencies/:dependsOnTaskId' : '/api/v2/tasks/:taskId/dependencies' },
+        params: { taskId, ...(action === 'remove' ? { dependsOnTaskId: groupId } : {}) }, query: {}, body,
+        user: { ...principal, permissions: new Set([permission]) },
+        headers: { 'idempotency-key': `replay-${operationId}`, 'if-match': '"v1"', 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001' },
+      };
+      const output = replyState();
+      const invoke = action === 'comment'
+        ? controller.createComment(request as never, taskId, body as never, output.reply as never)
+        : action === 'remove'
+          ? controller.removeDependency(request as never, taskId, groupId, body as never, output.reply as never)
+          : controller.addDependency(request as never, taskId, body as never, output.reply as never);
+
+      await expect(invoke).rejects.toMatchObject({ status: 404, code: 'COMMAND_NOT_FOUND' });
+      expect(output.state.headers).toEqual({});
+    },
+  );
+
+  it.each([
+    ['addTaskDependencyV2', 'task.dependency', 'add'],
+    ['removeTaskDependencyV2', 'task.dependency', 'remove'],
+    ['createTaskCommentV2', 'task.comment', 'comment'],
+  ] as const)(
+    'hides an unauthorized %s pending command and writes recovery headers only after authorized disclosure',
+    async (operationId, permission, action) => {
+      const repository = {
+        execute: async () => ({
+          commandId, operationId, state: 'RECOVERY_REQUIRED', startedAt: '2026-12-14T00:00:00.000Z', completedAt: null,
+          expiresAt: '2026-12-15T00:00:00.000Z', retryAfterMs: 1000, httpStatus: null, resource: null, resultHref: null, problem: null,
+        }),
+        withTransaction: async (work: (client: never) => Promise<unknown>) => work({} as never),
+        statusByKeyV2ForAuthorization: async () => ({
+          status: { commandId, operationId, state: 'RECOVERY_REQUIRED', startedAt: '', completedAt: null, expiresAt: '', retryAfterMs: 1000, httpStatus: null, resource: null, resultHref: null, problem: null },
+          authorizationResource: { type: 'TASK', id: taskId, href },
+        }),
+      };
+      let authorizations = 0;
+      const tasks = { authorizeCommandStatus: async () => { authorizations += 1; throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); } };
+      const controller = new TasksV2Controller({} as never, repository as never, tasks as never);
+      const url = action === 'comment' ? `/api/v2/tasks/${taskId}/comments` : action === 'remove' ? `/api/v2/tasks/${taskId}/dependencies/${groupId}` : `/api/v2/tasks/${taskId}/dependencies`;
+      const body = action === 'comment' ? { body: 'comment text', fileIds: [] } : action === 'remove' ? { reason: 'remove dependency' } : { dependsOnTaskId: groupId };
+      const request = {
+        method: action === 'remove' ? 'DELETE' : 'POST', url,
+        routeOptions: { url: action === 'comment' ? '/api/v2/tasks/:taskId/comments' : action === 'remove' ? '/api/v2/tasks/:taskId/dependencies/:dependsOnTaskId' : '/api/v2/tasks/:taskId/dependencies' },
+        params: { taskId, ...(action === 'remove' ? { dependsOnTaskId: groupId } : {}) }, query: {}, body,
+        user: { ...principal, permissions: new Set([permission]) },
+        headers: { 'idempotency-key': `pending-${operationId}`, 'if-match': '"v1"', 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001' },
+      };
+      const output = replyState();
+      const invoke = action === 'comment'
+        ? controller.createComment(request as never, taskId, body as never, output.reply as never)
+        : action === 'remove'
+          ? controller.removeDependency(request as never, taskId, groupId, body as never, output.reply as never)
+          : controller.addDependency(request as never, taskId, body as never, output.reply as never);
+
+      await expect(invoke).rejects.toMatchObject({ status: 404, code: 'COMMAND_NOT_FOUND' });
+      expect(authorizations).toBe(1);
+      expect(output.state.headers).toEqual({});
+    },
+  );
+
+  it.each([
+    ['addTaskDependencyV2', 'task.dependency', 'add'],
+    ['removeTaskDependencyV2', 'task.dependency', 'remove'],
+    ['createTaskCommentV2', 'task.comment', 'comment'],
+  ] as const)(
+    'preserves the authorized RECOVERY_REQUIRED 503 for %s without a second authorization pass',
+    async (operationId, permission, action) => {
+      const repository = {
+        execute: async () => ({
+          commandId, operationId, state: 'RECOVERY_REQUIRED', startedAt: '2026-12-14T00:00:00.000Z', completedAt: null,
+          expiresAt: '2026-12-15T00:00:00.000Z', retryAfterMs: 1000, httpStatus: null, resource: null, resultHref: null, problem: null,
+        }),
+        withTransaction: async (work: (client: never) => Promise<unknown>) => work({} as never),
+        statusByKeyV2ForAuthorization: async () => ({
+          status: { commandId, operationId, state: 'RECOVERY_REQUIRED', startedAt: '', completedAt: null, expiresAt: '', retryAfterMs: 1000, httpStatus: null, resource: null, resultHref: null, problem: null },
+          authorizationResource: { type: 'TASK', id: taskId, href },
+        }),
+      };
+      let authorizations = 0;
+      const tasks = { authorizeCommandStatus: async () => { authorizations += 1; if (authorizations > 1) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404); } };
+      const controller = new TasksV2Controller({} as never, repository as never, tasks as never);
+      const url = action === 'comment' ? `/api/v2/tasks/${taskId}/comments` : action === 'remove' ? `/api/v2/tasks/${taskId}/dependencies/${groupId}` : `/api/v2/tasks/${taskId}/dependencies`;
+      const body = action === 'comment' ? { body: 'comment text', fileIds: [] } : action === 'remove' ? { reason: 'remove dependency' } : { dependsOnTaskId: groupId };
+      const request = {
+        method: action === 'remove' ? 'DELETE' : 'POST', url,
+        routeOptions: { url: action === 'comment' ? '/api/v2/tasks/:taskId/comments' : action === 'remove' ? '/api/v2/tasks/:taskId/dependencies/:dependsOnTaskId' : '/api/v2/tasks/:taskId/dependencies' },
+        params: { taskId, ...(action === 'remove' ? { dependsOnTaskId: groupId } : {}) }, query: {}, body,
+        user: { ...principal, permissions: new Set([permission]) },
+        headers: { 'idempotency-key': `authorized-recovery-${operationId}`, 'if-match': '"v1"', 'x-request-id': actorId, 'x-csrf-token': 'csrf-token-value-0001' },
+      };
+      const output = replyState();
+      const invoke = action === 'comment'
+        ? controller.createComment(request as never, taskId, body as never, output.reply as never)
+        : action === 'remove'
+          ? controller.removeDependency(request as never, taskId, groupId, body as never, output.reply as never)
+          : controller.addDependency(request as never, taskId, body as never, output.reply as never);
+
+      await expect(invoke).rejects.toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE' });
+      expect(authorizations).toBe(1);
+      expect(output.state.headers).toMatchObject({ 'content-location': '/api/v2/commands/status', 'retry-after': '1', 'x-request-id': actorId, 'cache-control': 'no-store' });
+    },
+  );
+
   it('fails closed with 500 for a malformed stored task receipt', async () => {
     const row = succeededRow(taskBody());
     (row as { response_body: unknown }).response_body = null;

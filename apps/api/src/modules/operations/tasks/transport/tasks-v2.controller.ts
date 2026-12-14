@@ -143,8 +143,9 @@ export class TasksV2Controller {
     const authorizationResource = TASK_SCOPED_COMMAND_OPERATION_IDS.has(operationId) && taskId !== undefined
       ? { type: 'TASK', id: taskId, href: `/api/v2/tasks/${taskId}` }
       : undefined;
+    let outcome: Awaited<ReturnType<PostgresIdempotencyRepository['execute']>>;
     try {
-      const outcome = await this.idempotency.execute({ actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key, requestHash: canonicalRequestHash({ method: request.method, path: request.url.split('?')[0] ?? request.url, query: canonicalQuery(request), body: request.body, ...(ifMatch === undefined ? {} : { ifMatch }) }), ...(authorizationResource === undefined ? {} : { authorizationResource }) }, async (client, claim) => {
+      outcome = await this.idempotency.execute({ actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key, requestHash: canonicalRequestHash({ method: request.method, path: request.url.split('?')[0] ?? request.url, query: canonicalQuery(request), body: request.body, ...(ifMatch === undefined ? {} : { ifMatch }) }), ...(authorizationResource === undefined ? {} : { authorizationResource }) }, async (client, claim) => {
         try {
           const result = await work(client, claim);
           const responseHeaders = result.headers === undefined
@@ -169,25 +170,6 @@ export class TasksV2Controller {
         if (!isTaskCommentReceipt(stored.body) || !isConsistentTaskCommentReceipt(stored.body, stored.resource, stored.resultHref, stored.responseHeaders, status === 201)) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored task comment receipt is inconsistent', requestId: requestId(request), retryable: false }));
         return { ...stored, body: await this.tasks.replayComment(principal, stored.body.taskId, stored.body, this.pool) };
       });
-      if (isCommandStatus(outcome)) {
-        try {
-          await this.tasks.authorizeCommandStatus(principal, operationId, outcome, this.pool);
-        } catch (authorizationError) {
-          if (authorizationError instanceof DomainProblemError && authorizationError.status === 404) {
-            throw new ProblemError(buildProblem({ status: 404, code: 'RESOURCE_NOT_FOUND', title: 'Resource not found', requestId: requestId(request), retryable: false }));
-          }
-          throw authorizationError;
-        }
-        if (outcome.state === 'RECOVERY_REQUIRED') throw recoveryProblem(request, reply, operationId);
-        reply.code(202).header('content-location', '/api/v2/commands/status').header('retry-after', String(Math.max(1, Math.ceil(outcome.retryAfterMs / 1000))));
-        setMutationHeaders(reply, request);
-        return publicCommandStatus(outcome);
-      }
-      for (const [name, value] of Object.entries(outcome.responseHeaders ?? {})) reply.header(name, value);
-      if (outcome.replayed === true) reply.header('idempotent-replay', 'true');
-      reply.code(outcome.status);
-      setMutationHeaders(reply, request);
-      return outcome.body;
     } catch (error) {
       if (error instanceof IdempotencyConflictError) {
         await this.authorizeTaskCommandDisclosure(principal, operationId, key, request);
@@ -213,8 +195,31 @@ export class TasksV2Controller {
         await this.authorizeTaskCommandDisclosure(principal, operationId, key, request);
         throw recoveryProblem(request, reply, operationId);
       }
+      if (TASK_SCOPED_COMMAND_OPERATION_IDS.has(operationId) && isTaskCommandAuthorizationDenial(error)) {
+        await this.authorizeTaskCommandDisclosure(principal, operationId, key, request);
+      }
       throw error;
     }
+    if (isCommandStatus(outcome)) {
+      try {
+        await this.tasks.authorizeCommandStatus(principal, operationId, outcome, this.pool);
+      } catch (authorizationError) {
+        if (authorizationError instanceof DomainProblemError && (authorizationError.status === 403 || authorizationError.status === 404)) {
+          if (TASK_SCOPED_COMMAND_OPERATION_IDS.has(operationId)) throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
+          if (authorizationError.status === 404) throw problem(request, 404, 'RESOURCE_NOT_FOUND', 'Resource not found');
+        }
+        throw authorizationError;
+      }
+      if (outcome.state === 'RECOVERY_REQUIRED') throw recoveryProblem(request, reply, operationId);
+      reply.code(202).header('content-location', '/api/v2/commands/status').header('retry-after', String(Math.max(1, Math.ceil(outcome.retryAfterMs / 1000))));
+      setMutationHeaders(reply, request);
+      return publicCommandStatus(outcome);
+    }
+    for (const [name, value] of Object.entries(outcome.responseHeaders ?? {})) reply.header(name, value);
+    if (outcome.replayed === true) reply.header('idempotent-replay', 'true');
+    reply.code(outcome.status);
+    setMutationHeaders(reply, request);
+    return outcome.body;
   }
 
   private async authorizeTaskCommandDisclosure(principal: AuthorizationPrincipal, operationId: string, idempotencyKey: string, request: FastifyRequest): Promise<void> {
@@ -275,6 +280,10 @@ function setReadHeaders(reply: FastifyReply, request: FastifyRequest): void { re
 function setMutationHeaders(reply: FastifyReply, request: FastifyRequest): void { reply.header('x-request-id', requestId(request)).header('cache-control', 'no-store'); }
 function problem(request: FastifyRequest, status: number, code: string, title: string): ProblemError { return new ProblemError(buildProblem({ status, code, title, requestId: requestId(request), retryable: status >= 500 })); }
 function isCommandStatus(value: unknown): value is CommandStatus { return typeof value === 'object' && value !== null && 'state' in value && 'commandId' in value; }
+function isTaskCommandAuthorizationDenial(error: unknown): boolean {
+  return (error instanceof DomainProblemError && (error.status === 403 || error.status === 404))
+    || (error instanceof ProblemError && (error.problem.status === 403 || error.problem.status === 404));
+}
 function publicCommandStatus(value: CommandStatus): JsonObject { return { commandId: value.commandId, operationId: value.operationId, state: value.state, startedAt: value.startedAt, completedAt: value.completedAt, expiresAt: value.expiresAt, retryAfterMs: value.retryAfterMs, httpStatus: value.httpStatus, resource: null, resultHref: value.resultHref, problem: value.problem }; }
 function recoveryProblem(request: TaskRequest, reply: FastifyReply, operationId: string): RecoverableProblemError { setMutationHeaders(reply, request); reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1'); return new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Mutation recovery required', requestId: requestId(request), retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } })); }
 function isRetryableTransactionError(value: unknown): boolean { return typeof value === 'object' && value !== null && 'code' in value && (((value as { code?: unknown }).code === '40P01') || ((value as { code?: unknown }).code === '40001')); }

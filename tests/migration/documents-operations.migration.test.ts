@@ -61,6 +61,7 @@ describe('Documents/Operations expansion migrations', () => {
     expect(down).toMatch(/cannot narrow task_comment_body_check/i);
     expect(down).toMatch(/cannot remove task\.comment permission while roles have explicit grants/i);
     expect(down).toMatch(/char_length\(body\) BETWEEN 1 AND 8192/i);
+    expect(down).toMatch(/DELETE FROM iam\.permission\s+WHERE id = '00000000-0000-4000-8000-000000002113'\s+AND code = 'task\.comment'/i);
   });
 
   it('keeps the SQL smoke guard separate from the executable isolated-PostgreSQL rehearsal suite', async () => {

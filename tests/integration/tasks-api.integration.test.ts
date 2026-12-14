@@ -378,16 +378,45 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     const status = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(writer), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
     expect(status.statusCode).toBe(200);
     expect(status.json<JsonRecord>()).toMatchObject({ state: 'SUCCEEDED', resultHref: created.headers.location });
+    const missingStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(writer), 'idempotency-key': `missing-comment-${randomUUID()}`, 'x-command-operation': 'createTaskCommentV2' } });
+    expect(missingStatus.statusCode).toBe(404);
+    expect(missingStatus.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
+    const beforeHiddenFacts = await taskFacts(database, taskId);
+    const beforeHiddenVersion = await taskVersion(database, taskId);
+    const beforeHiddenComments = (await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count;
 
     try {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, commentWriterId]);
       const hiddenStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(writer), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
       expect(hiddenStatus.statusCode).toBe(404);
+      expect(hiddenStatus.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
+      for (const field of ['commandId', 'operationId', 'state', 'httpStatus', 'resource', 'resultHref', 'authorizationResource']) expect(hiddenStatus.json<JsonRecord>()).not.toHaveProperty(field);
       expect(JSON.stringify(hiddenStatus.json<JsonRecord>())).not.toContain(taskId);
       expect(JSON.stringify(hiddenStatus.json<JsonRecord>())).not.toContain(stringField(created.json<JsonRecord>(), 'id'));
       const hiddenReplay = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, key, '"v1"'), payload });
       expect(hiddenReplay.statusCode).toBe(404);
+      expect(hiddenReplay.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
       expect(JSON.stringify(hiddenReplay.json<JsonRecord>())).not.toContain(taskId);
+      expect(hiddenReplay.headers['idempotent-replay']).toBeUndefined();
+      expect(hiddenReplay.headers['content-location']).toBeUndefined();
+      expect(hiddenReplay.headers['retry-after']).toBeUndefined();
+
+      const freshHiddenKey = `fresh-hidden-comment-${randomUUID()}`;
+      const freshHiddenPayload = { body: 'hidden first attempt', fileIds: [] };
+      const freshHidden = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, freshHiddenKey, '"v1"'), payload: freshHiddenPayload });
+      expect(freshHidden.statusCode).toBe(404);
+      expect(freshHidden.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
+      expect(freshHidden.headers['idempotent-replay']).toBeUndefined();
+      expect(freshHidden.headers['content-location']).toBeUndefined();
+      expect(freshHidden.headers['retry-after']).toBeUndefined();
+      const hiddenFailureReplay = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, freshHiddenKey, '"v1"'), payload: freshHiddenPayload });
+      expect(hiddenFailureReplay.statusCode).toBe(404);
+      expect(hiddenFailureReplay.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
+      expect(hiddenFailureReplay.headers['idempotent-replay']).toBeUndefined();
+      expect(JSON.stringify(hiddenFailureReplay.json<JsonRecord>())).not.toContain('IN_PROGRESS');
+      expect(await taskFacts(database, taskId)).toEqual(beforeHiddenFacts);
+      expect(await taskVersion(database, taskId)).toBe(beforeHiddenVersion);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(beforeHiddenComments);
     } finally {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, commentWriterId]);
     }
@@ -408,6 +437,9 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(authorizedStatus.statusCode).toBe(200);
     expect(authorizedStatus.json<JsonRecord>()).toMatchObject({ state: 'IN_PROGRESS', resource: null });
     expect(authorizedStatus.json<JsonRecord>()).not.toHaveProperty('authorizationResource');
+    const missingStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': `missing-pending-${randomUUID()}`, 'x-command-operation': 'addTaskDependencyV2' } });
+    expect(missingStatus.statusCode).toBe(404);
+    expect(missingStatus.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
     const pendingDuplicate = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: body });
     expect(pendingDuplicate.statusCode).toBe(202);
     expect(pendingDuplicate.json<JsonRecord>()).toMatchObject({ state: 'IN_PROGRESS', resource: null });
@@ -416,6 +448,9 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     const authorizedConflict = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: conflictingBody });
     expect(authorizedConflict.statusCode).toBe(409);
     expect(authorizedConflict.json<JsonRecord>()).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+    const beforeHiddenFacts = await taskFacts(database, taskId);
+    const beforeHiddenVersion = await taskVersion(database, taskId);
+    const beforeHiddenEdges = (await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_dependency WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count;
 
     try {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
@@ -425,14 +460,33 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       expect(JSON.stringify(hiddenStatus.json<JsonRecord>())).not.toContain('IN_PROGRESS');
       const hiddenDuplicate = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: body });
       expect(hiddenDuplicate.statusCode).toBe(404);
+      expect(hiddenDuplicate.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
       expect(JSON.stringify(hiddenDuplicate.json<JsonRecord>())).not.toContain(taskId);
       expect(JSON.stringify(hiddenDuplicate.json<JsonRecord>())).not.toContain('IN_PROGRESS');
+      for (const field of ['commandId', 'operationId', 'state', 'httpStatus', 'resource', 'resultHref', 'authorizationResource']) expect(hiddenDuplicate.json<JsonRecord>()).not.toHaveProperty(field);
+      expect(hiddenDuplicate.headers['content-location']).toBeUndefined();
+      expect(hiddenDuplicate.headers['retry-after']).toBeUndefined();
       const hiddenConflict = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, key, '"v1"'), payload: { dependsOnTaskId: randomUUID() } });
       expect(hiddenConflict.statusCode).toBe(404);
       expect(hiddenConflict.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
       expect(JSON.stringify(hiddenConflict.json<JsonRecord>())).not.toContain(taskId);
       expect(JSON.stringify(hiddenConflict.json<JsonRecord>())).not.toContain('IN_PROGRESS');
       expect(hiddenConflict.headers['idempotent-replay']).toBeUndefined();
+
+      const freshHiddenKey = `fresh-hidden-dependency-${randomUUID()}`;
+      const freshHidden = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, freshHiddenKey, '"v1"'), payload: body });
+      expect(freshHidden.statusCode).toBe(404);
+      expect(freshHidden.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
+      expect(freshHidden.headers['idempotent-replay']).toBeUndefined();
+      expect(freshHidden.headers['content-location']).toBeUndefined();
+      expect(freshHidden.headers['retry-after']).toBeUndefined();
+      const hiddenFailureReplay = await client.inject({ method: 'POST', url: path, headers: mutationHeaders(admin, freshHiddenKey, '"v1"'), payload: body });
+      expect(hiddenFailureReplay.statusCode).toBe(404);
+      expect(hiddenFailureReplay.json<JsonRecord>()).toMatchObject({ code: 'COMMAND_NOT_FOUND' });
+      expect(hiddenFailureReplay.headers['idempotent-replay']).toBeUndefined();
+      expect(await taskFacts(database, taskId)).toEqual(beforeHiddenFacts);
+      expect(await taskVersion(database, taskId)).toBe(beforeHiddenVersion);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_dependency WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(beforeHiddenEdges);
     } finally {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
     }

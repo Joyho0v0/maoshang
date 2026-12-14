@@ -22,6 +22,8 @@ ALTER TABLE operations.task_comment
   DROP CONSTRAINT IF EXISTS task_comment_body_check;
 ALTER TABLE operations.task_comment
   ADD CONSTRAINT task_comment_body_check CHECK (char_length(body) BETWEEN 1 AND 8192);
-DELETE FROM iam.permission WHERE code = 'task.comment';
+DELETE FROM iam.permission
+ WHERE id = '00000000-0000-4000-8000-000000002113'
+   AND code = 'task.comment';
 
 COMMIT;
