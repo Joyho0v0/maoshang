@@ -243,13 +243,19 @@ describe('TaskDetailRoute updateTaskV2', () => {
     expect(patchRequests[1]).toEqual({ etag: '"v2"', body: { title: 'My title' } });
   });
 
-  it('drops a reverted description before rebuilding a conflict retry', async () => {
+  it('treats reverted CRLF description text as unchanged before rebuilding a conflict retry', async () => {
     let detailReads = 0;
     const patchRequests: Array<{ etag?: string; body?: unknown }> = [];
     const { wrapper } = await mountTaskRoute(async (request) => {
       if (request.operationId === 'getTaskV2') {
         detailReads += 1;
-        if (detailReads === 1) return { status: 200, data: editableTask(), headers: { ETag: '"v1"' } };
+        if (detailReads === 1) {
+          return {
+            status: 200,
+            data: editableTask({ description: 'First line\r\nSecond line' }),
+            headers: { ETag: '"v1"' },
+          };
+        }
         if (detailReads === 2) {
           return {
             status: 200,
@@ -287,7 +293,7 @@ describe('TaskDetailRoute updateTaskV2', () => {
 
     await button(wrapper, '编辑任务').trigger('click');
     await wrapper.get('[aria-label="任务说明"]').setValue('Temporary description');
-    await wrapper.get('[aria-label="任务说明"]').setValue('Original description');
+    await wrapper.get('[aria-label="任务说明"]').setValue('First line\nSecond line');
     await wrapper.get('[aria-label="任务标题"]').setValue('My title');
     await button(wrapper, '保存更改').trigger('click');
     await button(wrapper, '确认保存更改').trigger('click');
@@ -301,6 +307,69 @@ describe('TaskDetailRoute updateTaskV2', () => {
     await flushPromises();
 
     expect(patchRequests[1]).toEqual({ etag: '"v2"', body: { title: 'My title' } });
+  });
+
+  it('submits an explicit clear for a stored whitespace-only description', async () => {
+    const patchRequests: Array<{ etag?: string; body?: unknown }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        return { status: 200, data: editableTask({ description: '   ' }), headers: { ETag: '"v1"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        const etag = request.headers?.['If-Match'];
+        patchRequests.push({
+          ...(etag ? { etag } : {}),
+          body: typeof request.body === 'string' ? JSON.parse(request.body) : request.body,
+        });
+        return {
+          status: 200,
+          data: editableTask({ title: 'New title', description: null, dueAt: null, version: 2 }),
+          headers: { ETag: '"v2"' },
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务说明"]').setValue('');
+    await wrapper.get('[aria-label="任务标题"]').setValue('New title');
+    await wrapper.get('[aria-label="截止时间"]').setValue('');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toEqual([{
+      etag: '"v1"',
+      body: { title: 'New title', description: null, dueAt: null },
+    }]);
+  });
+
+  it('omits description when the stored value is null and only the title changes', async () => {
+    const patchRequests: unknown[] = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        return { status: 200, data: editableTask({ description: null }), headers: { ETag: '"v1"' } };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'updateTaskV2') {
+        patchRequests.push(typeof request.body === 'string' ? JSON.parse(request.body) : request.body);
+        return {
+          status: 200,
+          data: editableTask({ title: 'New title', description: null, version: 2 }),
+          headers: { ETag: '"v2"' },
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await button(wrapper, '编辑任务').trigger('click');
+    await wrapper.get('[aria-label="任务标题"]').setValue('New title');
+    await button(wrapper, '保存更改').trigger('click');
+    await button(wrapper, '确认保存更改').trigger('click');
+    await flushPromises();
+
+    expect(patchRequests).toEqual([{ title: 'New title' }]);
   });
 
   it('drops dueAt when changed away and back to its original displayed value', async () => {

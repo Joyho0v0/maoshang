@@ -1380,6 +1380,10 @@ function taskUpdateDraftFromTask(currentTask: TaskV2): TaskUpdateDraft {
   };
 }
 
+function normalizeTaskDescriptionDraft(value: string): string {
+  return value.replace(/\r\n?/g, '\n');
+}
+
 function isUpdateDraftFieldChanged(
   field: keyof TaskUpdateRequest,
   value: string,
@@ -1387,7 +1391,7 @@ function isUpdateDraftFieldChanged(
 ): boolean {
   switch (field) {
     case 'title': return value.trim() !== baseline.title.trim();
-    case 'description': return value.trim() !== baseline.description.trim();
+    case 'description': return normalizeTaskDescriptionDraft(value) !== normalizeTaskDescriptionDraft(baseline.description);
     case 'priority': return value !== baseline.priority;
     case 'dueAt': return value !== baseline.dueAt;
     case 'progress': return value !== baseline.progress;
