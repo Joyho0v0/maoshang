@@ -159,8 +159,6 @@ const refreshingReassignDetail = shallowRef(false);
 const reassignDetailUnreadable = shallowRef(false);
 const reassignCommandDenied = shallowRef(false);
 const reassignResultUnknown = shallowRef(false);
-let freshReassignDetailFetchStarted = false;
-let freshReassignDetailDataUpdateCount = 0;
 const activityRefreshVersion = shallowRef(0);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
@@ -180,6 +178,7 @@ onUnmounted(() => {
   cancelGeneration += 1;
   reopenGeneration += 1;
   reassignGeneration += 1;
+  unsubscribeReassignDetailSuccess();
   unsubscribeSession();
 });
 
@@ -212,6 +211,17 @@ const taskQuery = useQuery({
     return { task: response.data, etag: headerValue(response.headers, 'ETag') };
   }),
   enabled: computed(() => taskId.value.length > 0 && sessionContext.value !== undefined),
+});
+
+const unsubscribeReassignDetailSuccess = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual === true) return;
+  const currentQuery = sessionRuntime.queryClient.getQueryCache().find({ queryKey: taskDetailQueryKey.value, exact: true });
+  if (event.query !== currentQuery) return;
+  const latestDetail = currentSessionData(event.query.state.data as ScopedRead<TaskDetailData> | undefined);
+  if (latestDetail === undefined || !isCurrentSession(latestDetail)) return;
+  if (!reassignDetailUnreadable.value && !awaitingFreshReassignDetail.value
+    && !reassignReceiptNeedsAuthoritativeDetail.value) return;
+  allowFreshReassignDetail();
 });
 
 const activityQuery = useQuery({
@@ -281,34 +291,6 @@ watch(() => taskQuery.isFetching.value, (isFetching) => {
       }
     }
   }
-  if (isFetching) {
-    freshReassignDetailFetchStarted = true;
-    freshReassignDetailDataUpdateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
-  } else if (freshReassignDetailFetchStarted) {
-    freshReassignDetailFetchStarted = false;
-    const fetchedDataUpdateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
-    const completedSuccessfully = fetchedDataUpdateCount > freshReassignDetailDataUpdateCount;
-    freshReassignDetailDataUpdateCount = fetchedDataUpdateCount;
-    if (completedSuccessfully && taskQuery.error.value === null && currentSessionData(taskQuery.data.value) !== undefined) {
-      const wasUnreadable = reassignDetailUnreadable.value;
-      reassignDetailUnreadable.value = false;
-      if (wasUnreadable) {
-        const context = sessionContext.value;
-        if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: false });
-      }
-      if (awaitingFreshReassignDetail.value) {
-        allowFreshReassignDetail();
-      } else if (wasUnreadable) {
-        reassignProblem.value = undefined;
-        reassignNotice.value = reassignResultUnknown.value
-          ? '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。'
-          : reassignCommandDenied.value
-            ? '改派操作被拒绝；改派操作不可用，已停用本会话中的改派入口。'
-            : '任务详情已重新读取，当前权限范围内的数据已恢复。';
-        activityRefreshVersion.value += 1;
-      }
-    }
-  }
 }, { flush: 'sync' });
 
 watch(() => taskQuery.error.value, (error) => {
@@ -325,29 +307,6 @@ watch(() => taskQuery.error.value, (error) => {
     if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: true });
   }
   if (!wasUnreadable) activityRefreshVersion.value += 1;
-}, { flush: 'sync' });
-
-watch(() => taskQuery.data.value, (data) => {
-  if (!reassignDetailUnreadable.value || taskQuery.error.value !== null || currentSessionData(data) === undefined) return;
-  const updateCount = sessionRuntime.queryClient.getQueryState(taskDetailQueryKey.value)?.dataUpdateCount ?? 0;
-  if (updateCount <= freshReassignDetailDataUpdateCount) return;
-  freshReassignDetailDataUpdateCount = updateCount;
-  const wasWaiting = awaitingFreshReassignDetail.value || reassignDetailUnreadable.value;
-  reassignDetailUnreadable.value = false;
-  const context = sessionContext.value;
-  if (context === undefined) return;
-  saveReassignSessionRouteState(taskId.value, context, { detailIsolated: false });
-  if (awaitingFreshReassignDetail.value) {
-    allowFreshReassignDetail();
-    return;
-  }
-  reassignProblem.value = undefined;
-  reassignNotice.value = reassignResultUnknown.value
-    ? '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。'
-    : reassignCommandDenied.value
-      ? '改派操作被拒绝；改派操作不可用，已停用本会话中的改派入口。'
-      : '任务详情已重新读取，当前权限范围内的数据已恢复。';
-  if (wasWaiting) activityRefreshVersion.value += 1;
 }, { flush: 'sync' });
 
 const state = computed<DomainPageState>(() => {
@@ -759,14 +718,9 @@ function resetReassignState(): void {
   reassignDetailUnreadable.value = false;
   reassignCommandDenied.value = false;
   reassignResultUnknown.value = false;
-  freshReassignDetailFetchStarted = false;
-  freshReassignDetailDataUpdateCount = 0;
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   pendingReassign.value = findPendingReassign(taskId.value);
   if (context === undefined) return;
-  freshReassignDetailDataUpdateCount = sessionRuntime.queryClient.getQueryState(
-    taskReadQueryKey('tasks:detail', taskId.value, context),
-  )?.dataUpdateCount ?? 0;
   const saved = reassignSessionRouteState(taskId.value, context);
   reassignCommandDenied.value = saved.commandDenied;
   reassignResultUnknown.value = saved.resultUnknown || pendingReassign.value?.state === 'RESULT_UNKNOWN';

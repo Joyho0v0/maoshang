@@ -2989,15 +2989,28 @@ describe('TaskDetailRoute task actions', () => {
   it('keeps an OWN-hidden reassignment isolated through a same-session remount until the authorized detail read succeeds', async () => {
     const detailRetry = deferred<HttpResponse<unknown>>();
     const assigneeId = '00000000-0000-4000-8000-000000000958';
+    const priorDetail = {
+      ...reassignableTask(),
+      title: '改派前隔离详情',
+      dependencies: [{
+        visibility: 'VISIBLE' as const,
+        taskId: '00000000-0000-4000-8000-000000000960',
+        title: '旧依赖',
+        status: 'TODO' as const,
+        blocking: true,
+      }],
+    };
+    const requests: Array<{ operationId?: string; idempotencyKey?: string; headers?: Record<string, string> }> = [];
     let detailReads = 0;
     let activityReads = 0;
     let reassignPosts = 0;
     let statusReads = 0;
-    const { wrapper, router } = await mountTaskRoute(async (request) => {
+    const { wrapper, router, runtime } = await mountTaskRoute(async (request) => {
+      requests.push(request);
       if (request.operationId === 'getTaskV2') {
         detailReads += 1;
         if (detailReads === 1) {
-          return { status: 200, data: { ...reassignableTask(), title: '改派前隔离详情', dependencies: [{ taskId: 'dep-old', title: '旧依赖' }] }, headers: { ETag: '"v1"' } };
+          return { status: 200, data: priorDetail, headers: { ETag: '"v1"' } };
         }
         if (detailReads === 2 || detailReads === 3) return detailRetry.promise;
         return { status: 200, data: { ...reassignableTask({ version: 4 }), title: '当前权限新详情', dependencies: [] }, headers: { ETag: '"v4"' } };
@@ -3024,6 +3037,11 @@ describe('TaskDetailRoute task actions', () => {
     }, { capabilities: ['task.read', 'task.reassign', 'user.list'] });
 
     await vi.waitFor(() => expect(wrapper.text()).toContain('改派目标'));
+    const readContext = taskReadSessionContext(runtime.snapshot);
+    expect(readContext).toBeDefined();
+    const detailKey = taskReadQueryKey('tasks:detail', taskId, readContext!);
+    const cachedDetailBeforeRecovery = runtime.queryClient.getQueryData(detailKey);
+    expect(cachedDetailBeforeRecovery).toBeDefined();
     await wrapper.find('select[aria-label="改派负责人"]').setValue(assigneeId);
     await wrapper.find('textarea[aria-label="改派原因"]').setValue('transfer ownership');
     await buttonWithText(wrapper, '改派任务').trigger('click');
@@ -3041,20 +3059,27 @@ describe('TaskDetailRoute task actions', () => {
     expect(wrapper.text()).not.toContain('旧依赖');
     expect(wrapper.text()).not.toContain('现权活动');
     expect(wrapper.find('select[aria-label="改派负责人"]').exists()).toBe(false);
+    expect(wrapper.findAll('button').some((button) => button.text().trim() === '改派任务')).toBe(false);
     expect(activityReads).toBe(1);
 
     detailRetry.resolve({
       status: 200,
-      data: { ...reassignableTask({ version: 4 }), title: '当前权限新详情', dependencies: [] },
-      headers: { ETag: '"v4"' },
+      data: priorDetail,
+      headers: { ETag: '"v1"' },
     });
-    await vi.waitFor(() => expect(wrapper.text()).toContain('当前权限新详情'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('改派前隔离详情'));
     await vi.waitFor(() => expect(activityReads).toBeGreaterThan(1));
     await vi.waitFor(() => expect(wrapper.text()).toContain(`现权活动 ${activityReads}`));
     expect(wrapper.text()).toContain('无法确认改派结果');
-    expect(wrapper.text()).not.toContain('旧依赖');
+    expect(wrapper.text()).toContain('旧依赖');
     expect(reassignPosts).toBe(1);
     expect(statusReads).toBe(1);
+    expect(requests.filter((request) => request.operationId === 'reassignTaskV2')).toHaveLength(1);
+    const post = requests.find((request) => request.operationId === 'reassignTaskV2');
+    const statusRequest = requests.find((request) => request.operationId === 'getCommandStatusV2');
+    expect(statusRequest?.idempotencyKey).toBe(post?.idempotencyKey);
+    expect(statusRequest?.headers?.['X-Command-Operation']).toBe('reassignTaskV2');
+    expect(runtime.queryClient.getQueryData(detailKey)).toBe(cachedDetailBeforeRecovery);
   });
 
   it('keeps the unknown reassignment result and original-key recovery available when the assignee list is denied', async () => {
