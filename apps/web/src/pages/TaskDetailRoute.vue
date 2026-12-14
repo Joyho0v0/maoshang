@@ -3080,6 +3080,7 @@ function allowFreshDependencyDetail(requireReconfirmation: boolean): void {
   const wasWaiting = awaitingFreshDependencyDetail.value || dependencyDetailUnreadable.value;
   if (!wasWaiting) return;
   const hadReceipt = dependencyReceiptConfirmed.value;
+  reconcileDependencyRemoveDraft(latestDetail.data.task);
   dependencyDetailUnreadable.value = false;
   awaitingFreshDependencyDetail.value = false;
   dependencyRefreshNeedsConfirmation.value = false;
@@ -3136,6 +3137,30 @@ function allowFreshDependencyDetail(requireReconfirmation: boolean): void {
   needsDependencyAddConfirmation.value = intent.operationId === 'addTaskDependencyV2';
   needsDependencyRemoveConfirmation.value = intent.operationId === 'removeTaskDependencyV2';
   dependencyNotice.value = '任务详情已刷新，请检查最新依赖和原因后再次确认。';
+}
+
+function reconcileDependencyRemoveDraft(currentTask: TaskV2): void {
+  const draft = dependencyRemoveTarget.value;
+  if (draft === undefined) return;
+
+  const currentDependency = currentTask.dependencies.find((dependency) =>
+    dependency.visibility === 'VISIBLE' && dependency.taskId === draft.id);
+  const canKeepDraft = dependencyRemovePermission.value
+    && hasTaskCapability(currentTask.capabilities, 'task.removeDependency')
+    && currentDependency !== undefined;
+
+  if (!canKeepDraft) {
+    dependencyRemoveTarget.value = undefined;
+    dependencyRemoveReason.value = '';
+    needsDependencyRemoveConfirmation.value = false;
+    if (dependencyConfirmationContext.value?.operationId === 'removeTaskDependencyV2') {
+      dependencyConfirmationContext.value = undefined;
+    }
+    return;
+  }
+
+  // Always render a retained draft from the latest authorized dependency projection.
+  dependencyRemoveTarget.value = { id: currentDependency.taskId, label: currentDependency.title };
 }
 
 function canConfirmDependencyAfterFreshRead(

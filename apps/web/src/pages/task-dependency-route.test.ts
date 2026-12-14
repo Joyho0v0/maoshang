@@ -370,6 +370,57 @@ describe('TaskDetailRoute task dependency commands', () => {
       .toEqual([{ reason: '已完成前置工作' }, { reason: '已完成前置工作' }]);
   });
 
+  it('clears a remove draft when a precondition refresh redacts the dependency and revokes removal', async () => {
+    const writes: ApiRequest[] = [];
+    let detailReads = 0;
+    const visibleDependencyTask = taskWithDependencyCapabilities([
+      {
+        visibility: 'VISIBLE', taskId: '00000000-0000-4000-8000-000000000904',
+        title: '此前可见的前置任务', status: 'TODO', blocking: true,
+      },
+    ]);
+    const redactedDependencyTask = taskWithDependencyCapabilities([
+      { visibility: 'REDACTED', blocking: true },
+    ], []);
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: detailReads === 1 ? visibleDependencyTask : redactedDependencyTask,
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTasksV2') {
+        return { status: 200, data: { data: [], page: { nextCursor: null, hasNext: false } }, headers: {} };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'removeTaskDependencyV2') {
+        writes.push(request);
+        throw new DomainApiError({ problem: {
+          type: 'urn:autoflow:problem:precondition-failed', title: 'Precondition failed', status: 412,
+          code: 'PRECONDITION_FAILED', requestId: 'remove-dependency-redacted-412', retryable: false,
+        } });
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    expect(wrapper.text()).toContain('此前可见的前置任务');
+    await button(wrapper, '移除前置任务').trigger('click');
+    await wrapper.get('[aria-label="移除原因"]').setValue('不再需要该前置任务');
+    await button(wrapper, '移除前置任务').trigger('click');
+    await button(wrapper, '确认移除前置任务').trigger('click');
+    await flushPromises();
+
+    expect(detailReads).toBe(2);
+    expect(writes).toHaveLength(1);
+    expect(wrapper.text()).toContain('不可见的前置任务');
+    expect(wrapper.text()).toContain('阻塞中');
+    expect(wrapper.text()).not.toContain('此前可见的前置任务');
+    expect(wrapper.text()).not.toContain('确认从');
+    expect(wrapper.find('[aria-label="移除原因"]').exists()).toBe(false);
+  });
+
   it('loads more current task candidates before showing the empty state', async () => {
     const listRequests: ApiRequest[] = [];
     const linkedDependencies = Array.from({ length: 99 }, (_, index) => ({
