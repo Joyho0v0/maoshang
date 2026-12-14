@@ -215,15 +215,15 @@ function activityMessage(state: DomainPageState | undefined) {
         {{ refreshingCompleteDetail ? '正在读取最新详情…' : '重试读取最新详情' }}
       </button>
       <label
-        v-if="showCompleteAction && completeNoteRequired"
+        v-if="showCompleteAction"
         class="task-complete-action__note"
       >
-        <span>完成说明</span>
+        <span>{{ completeNoteRequired ? '完成说明' : '完成说明（可选）' }}</span>
         <textarea
           aria-label="完成说明"
           :value="completeNote"
           :disabled="completing"
-          required
+          :required="completeNoteRequired"
           maxlength="2048"
           rows="2"
           @input="updateCompleteNote"

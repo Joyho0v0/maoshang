@@ -650,6 +650,7 @@ describe('TaskDetailRoute task actions', () => {
 
     await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
     await vi.waitFor(() => expect(activityReads).toBeGreaterThan(0));
+    expect(wrapper.find('textarea[aria-label="完成说明"]').exists()).toBe(true);
     await buttonWithText(wrapper, '完成任务').trigger('click');
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('COMPLETED');
@@ -707,6 +708,7 @@ describe('TaskDetailRoute task actions', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
     const button = buttonWithText(wrapper, '完成任务');
     expect(button.attributes('disabled')).toBeDefined();
+    expect(completionRequests).toHaveLength(0);
     await wrapper.find('textarea[aria-label="完成说明"]').setValue('  已完成验收  ');
     expect(button.attributes('disabled')).toBeUndefined();
     await button.trigger('click');
@@ -715,6 +717,30 @@ describe('TaskDetailRoute task actions', () => {
     expect(completionRequests).toHaveLength(1);
     expect(completionRequests[0]).toMatchObject({ etag: '"v2"', idempotencyKey: expect.any(String) });
     expect(JSON.parse(completionRequests[0]?.body as string)).toEqual({ note: '已完成验收' });
+  });
+
+  it('accepts an optional completion note and normalizes it before the POST', async () => {
+    const completions: Array<{ body?: unknown }> = [];
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: completableTask(), headers: { ETag: '"v2"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') {
+        completions.push(request);
+        return { status: 200, data: completableTask({ version: 3, status: 'COMPLETED' }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    const note = wrapper.find('textarea[aria-label="完成说明"]');
+    expect(note.exists()).toBe(true);
+    expect(note.attributes('required')).toBeUndefined();
+    await note.setValue('  可选说明  ');
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成命令已确认'));
+
+    expect(completions).toHaveLength(1);
+    expect(JSON.parse(completions[0]?.body as string)).toEqual({ note: '可选说明' });
   });
 
   it.each([409, 412])('requires fresh detail and an explicit new-key confirmation after completion %i', async (conflictStatus) => {
@@ -847,6 +873,105 @@ describe('TaskDetailRoute task actions', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('COMPLETED'));
     expect(requests.filter((request) => request.operationId === 'completeTaskV2')).toHaveLength(1);
     expect(requests.find((request) => request.operationId === 'getCommandStatusV2')?.idempotencyKey).toBe(posted?.idempotencyKey);
+  });
+
+  it.each([403, 404, 503])('keeps a recovered completion terminal when its detail reread returns %i', async (status) => {
+    const requests: Array<{ operationId?: string; idempotencyKey?: string }> = [];
+    let detailReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 1) return { status: 200, data: completableTask(), headers: { ETag: '"v2"' } };
+        if (status === 503 && detailReads === 4) {
+          return { status: 200, data: completableTask({ status: 'COMPLETED', version: 4 }), headers: { ETag: '"v4"' } };
+        }
+        const code = status === 403 ? 'FORBIDDEN' : status === 404 ? 'NOT_FOUND' : 'DEPENDENCY_UNAVAILABLE';
+        throw new DomainApiError({ problem: {
+          type: `urn:autoflow:problem:${code.toLowerCase().replaceAll('_', '-')}`,
+          title: `Task detail ${status}`,
+          status,
+          code,
+          requestId: `complete-detail-${status}`,
+          retryable: status === 503,
+        } });
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'completeTaskV2') return { status: 202, data: {}, headers: {} };
+      if (request.operationId === 'getCommandStatusV2') {
+        return {
+          status: 200,
+          data: {
+            commandId: 'complete-command', operationId: 'completeTaskV2', state: 'SUCCEEDED',
+            startedAt: '2030-01-01T00:00:00.000Z', completedAt: '2030-01-01T00:00:01.000Z',
+            expiresAt: '2030-01-01T00:05:00.000Z', retryAfterMs: 0, httpStatus: 200,
+            resource: { resourceType: 'TASK', resourceId: taskId, href: `/api/v2/tasks/${taskId}` },
+            resultHref: null, problem: null,
+          },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询完成结果'));
+    const originalCommandKey = requests.find((request) => request.operationId === 'completeTaskV2')?.idempotencyKey;
+    await buttonWithText(wrapper, '查询完成结果').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成命令已确认'));
+
+    expect(requests.filter((request) => request.operationId === 'completeTaskV2')).toHaveLength(1);
+    expect(requests.find((request) => request.operationId === 'getCommandStatusV2')?.idempotencyKey).toBe(originalCommandKey);
+    expect(wrapper.findAll('button').some((button) => button.text().includes('完成任务'))).toBe(false);
+    if (status === 403) expect(wrapper.text()).toContain('当前身份无权访问');
+    if (status === 404) expect(wrapper.text()).toContain('任务不可见');
+    if (status === 503) {
+      expect(wrapper.text()).toContain('任务服务暂时不可用');
+      await buttonWithText(wrapper, '重试读取最新详情').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('COMPLETED'));
+      expect(wrapper.text()).toContain('完成命令已确认，任务当前状态为 COMPLETED。');
+      expect(wrapper.findAll('button').some((button) => button.text().includes('完成任务'))).toBe(false);
+    }
+    expect(detailReads).toBeGreaterThanOrEqual(3);
+  });
+
+  it('starts a fresh activity read after completion and discards the pre-completion response', async () => {
+    const firstActivityRead = deferred<HttpResponse<unknown>>();
+    let activityReads = 0;
+    const beforeCompletion = {
+      ...taskActivityFixture,
+      data: taskActivityFixture.data.map((activity) => ({ ...activity, note: '完成前活动' })),
+    };
+    const afterCompletion = {
+      ...taskActivityFixture,
+      data: taskActivityFixture.data.map((activity) => ({ ...activity, note: '完成后活动' })),
+    };
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      if (request.operationId === 'getTaskV2') return { status: 200, data: completableTask(), headers: { ETag: '"v2"' } };
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return activityReads === 1
+          ? firstActivityRead.promise
+          : { status: 200, data: afterCompletion, headers: {} };
+      }
+      if (request.operationId === 'completeTaskV2') {
+        return { status: 200, data: completableTask({ version: 3, status: 'COMPLETED' }), headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation: ${request.operationId}`);
+    }, { capabilities: ['task.read', 'task.complete'] });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成任务'));
+    await vi.waitFor(() => expect(activityReads).toBe(1));
+    await buttonWithText(wrapper, '完成任务').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成命令已确认'));
+    await vi.waitFor(() => expect(activityReads).toBeGreaterThanOrEqual(2));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('完成后活动'));
+
+    firstActivityRead.resolve({ status: 200, data: beforeCompletion, headers: {} });
+    await flushPromises();
+    expect(wrapper.text()).toContain('完成后活动');
+    expect(wrapper.text()).not.toContain('完成前活动');
   });
 
   it('discards a late completion response after the session epoch changes', async () => {

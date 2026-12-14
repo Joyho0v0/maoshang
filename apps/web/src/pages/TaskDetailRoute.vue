@@ -60,8 +60,10 @@ const completeProblem = shallowRef<ProblemDetails>();
 const completeNotice = shallowRef('');
 const needsFreshCompleteConfirmation = shallowRef(false);
 const awaitingFreshCompleteDetail = shallowRef(false);
+const completedReceiptNeedsAuthoritativeDetail = shallowRef(false);
 const refreshingCompleteDetail = shallowRef(false);
 let freshCompleteDetailFetchStarted = false;
+const activityRefreshVersion = shallowRef(0);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
   sessionSnapshot.value = snapshot;
@@ -102,7 +104,10 @@ const taskQuery = useQuery({
 });
 
 const activityQuery = useQuery({
-  queryKey: computed(() => taskReadQueryKey('tasks:activity', taskId.value, queryContext.value)),
+  queryKey: computed(() => [
+    ...taskReadQueryKey('tasks:activity', taskId.value, queryContext.value),
+    activityRefreshVersion.value,
+  ]),
   queryFn: ({ queryKey }) => readForQueryKey('tasks:activity', queryKey, api.listTaskActivity),
   enabled: computed(() => taskId.value.length > 0
     && currentSessionData(taskQuery.data.value) !== undefined
@@ -319,6 +324,7 @@ function resetCompleteState(): void {
   completeNotice.value = '';
   needsFreshCompleteConfirmation.value = false;
   awaitingFreshCompleteDetail.value = false;
+  completedReceiptNeedsAuthoritativeDetail.value = false;
   freshCompleteDetailFetchStarted = false;
   refreshingCompleteDetail.value = false;
 }
@@ -481,22 +487,31 @@ async function retryCompleteDetail(): Promise<void> {
   if (!awaitingFreshCompleteDetail.value || expected === undefined || refreshingCompleteDetail.value || taskQuery.isFetching.value) return;
   const generation = completeGeneration;
   const previous = currentSessionData(taskQuery.data.value);
+  const completedReceiptWasAwaiting = completedReceiptNeedsAuthoritativeDetail.value;
   refreshingCompleteDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
     if (!isCurrentComplete(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
-      restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+      if (!completedReceiptNeedsAuthoritativeDetail.value) {
+        restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+      }
       completeProblem.value = toDomainApiError(refreshed.error).problem;
-      completeNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
+      completeNotice.value = completedReceiptNeedsAuthoritativeDetail.value
+        ? '完成命令已确认，最新任务详情读取失败；刷新成功前不会再次提交完成命令。'
+        : '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
       return;
     }
-    allowFreshCompleteConfirmation();
+    allowFreshCompleteConfirmation(completedReceiptWasAwaiting);
   } catch (error) {
     if (!isCurrentComplete(expected, currentTaskId, generation)) return;
-    restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+    if (!completedReceiptNeedsAuthoritativeDetail.value) {
+      restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
+    }
     completeProblem.value = toDomainApiError(error).problem;
-    completeNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
+    completeNotice.value = completedReceiptNeedsAuthoritativeDetail.value
+      ? '完成命令已确认，最新任务详情读取失败；刷新成功前不会再次提交完成命令。'
+      : '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
   } finally {
     if (isCurrentComplete(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
   }
@@ -603,13 +618,17 @@ async function applyCompleteResult(
   completeNote.value = '';
   needsFreshCompleteConfirmation.value = false;
   awaitingFreshCompleteDetail.value = false;
+  completedReceiptNeedsAuthoritativeDetail.value = false;
   freshCompleteDetailFetchStarted = false;
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
-  const previouslyDisplayed = currentSessionData(taskQuery.data.value);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
   if (!isCurrentComplete(expected, currentTaskId, generation)) return;
   const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
     && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
+  if (result.kind === 'succeeded-receipt' && canReadTaskDetail) {
+    completedReceiptNeedsAuthoritativeDetail.value = true;
+    awaitingFreshCompleteDetail.value = true;
+  }
   completeNotice.value = result.kind === 'resource'
     ? `完成命令已确认，任务当前状态为 ${result.data.status}。`
     : canReadTaskDetail ? '完成命令已确认，正在刷新任务信息。' : '完成命令已确认。';
@@ -648,23 +667,27 @@ async function applyCompleteResult(
       if (!isCurrentComplete(expected, currentTaskId, generation)) return;
       const hydratedTask = currentSessionData(taskQuery.data.value);
       if (refreshed.isError || hydratedTask === undefined) {
-        restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
-        completeNotice.value = '完成命令已确认，任务详情暂时无法读取。';
+        completedReceiptNeedsAuthoritativeDetail.value = true;
+        awaitingFreshCompleteDetail.value = true;
+        completeNotice.value = '完成命令已确认，任务详情暂时无法读取；刷新成功前不会再次提交完成命令。';
       } else {
         completeNotice.value = `完成命令已确认，任务当前状态为 ${hydratedTask.data.task.status}。`;
       }
     } catch {
       if (!isCurrentComplete(expected, currentTaskId, generation)) return;
-      restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
-      completeNotice.value = '完成命令已确认，任务详情暂时无法读取。';
+      completedReceiptNeedsAuthoritativeDetail.value = true;
+      awaitingFreshCompleteDetail.value = true;
+      completeNotice.value = '完成命令已确认，任务详情暂时无法读取；刷新成功前不会再次提交完成命令。';
     }
   }
   if (canReadTaskDetail) {
-    try {
-      await activityQuery.refetch();
-    } catch {
-      // Activity refresh failure does not change the server-confirmed command result.
-    }
+    const previousActivityKey = [
+      ...taskReadQueryKey('tasks:activity', currentTaskId, expected),
+      activityRefreshVersion.value,
+    ];
+    await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
+    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    activityRefreshVersion.value += 1;
   }
 }
 
@@ -718,11 +741,17 @@ async function handleCompleteFailure(
   allowFreshCompleteConfirmation();
 }
 
-function allowFreshCompleteConfirmation(): void {
-  if (currentSessionData(taskQuery.data.value) === undefined || taskQuery.error.value !== null) return;
+function allowFreshCompleteConfirmation(preserveCompletedReceipt = false): void {
+  const latestDetail = currentSessionData(taskQuery.data.value);
+  if (latestDetail === undefined || taskQuery.error.value !== null) return;
   awaitingFreshCompleteDetail.value = false;
   freshCompleteDetailFetchStarted = false;
   completeProblem.value = undefined;
+  if (completedReceiptNeedsAuthoritativeDetail.value || preserveCompletedReceipt) {
+    completedReceiptNeedsAuthoritativeDetail.value = false;
+    completeNotice.value = `完成命令已确认，任务当前状态为 ${latestDetail.data.task.status}。`;
+    return;
+  }
   completeNotice.value = '任务详情已刷新，请检查最新状态后再确认完成。';
 }
 
