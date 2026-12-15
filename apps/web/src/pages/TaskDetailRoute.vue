@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { requireSessionRuntime, requireTaskReadApi } from './route-providers';
 import { isRecord } from '../core/is-record';
+import { createIdempotencyKey } from '../core/security';
 import { headerValue } from '../core/http-values';
 import { taskRouteState, commentLateResultSignalKey } from './task-route-state';
 import { taskUpdatePatchFor, taskUpdateDraftFromTask, updateFieldsFor, isUpdateDraftFieldChanged, type TaskUpdateDraft } from './task-update-draft';
@@ -212,7 +213,6 @@ const pendingCommentDetach = shallowRef<TaskCommentDetachPendingResult | undefin
 const commentDraft = shallowRef('');
 const commentDraftVersion = shallowRef(0);
 const pendingCommentDraftVersion = shallowRef<number | undefined>();
-const commentResultDraftVersions = new WeakMap<object, number>();
 const commentAttachmentFileIdsDraft = shallowRef('');
 const commentProblem = shallowRef<ProblemDetails>();
 const commentNotice = shallowRef('');
@@ -589,7 +589,6 @@ const showCommentComposer = computed(() => commentsReadable.value
   && taskCommentTaskCapability.value
   && !commentCommandDenied.value
   && !commentResultUnknown.value
-  && pendingComment.value === undefined
   && !commentDetailUnreadable.value);
 const canPublishTaskComment = computed(() => showCommentComposer.value
   && commentApi !== undefined
@@ -597,6 +596,7 @@ const canPublishTaskComment = computed(() => showCommentComposer.value
   && commentDraft.value.trim().length > 0
   && [...commentDraft.value].length <= 10_000
   && commentAttachmentFileIdsValid.value
+  && pendingComment.value === undefined
   && !awaitingFreshCommentDetail.value
   && !publishingComment.value);
 const canRecoverTaskComment = computed(() => pendingComment.value !== undefined
@@ -649,7 +649,7 @@ watch(() => [taskCommentPermission.value, taskCommentTaskCapability.value], ([se
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
   if (!taskAllowed && taskForCurrentSession.value !== undefined) {
-    commentDraftVersion.value += 1;
+    bumpCommentDraftRevision();
     commentDraft.value = '';
   }
 }, { flush: 'sync' });
@@ -1461,7 +1461,12 @@ function resetCommentState(): void {
   publishingComment.value = false;
   pendingComment.value = pending.comment(taskId.value);
   pendingCommentDetach.value = pending.commentDetach(taskId.value);
-  commentDraftVersion.value += 1;
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  const saved = context === undefined ? undefined : routeState.comment.read(taskId.value, context);
+  commentDraftVersion.value = saved?.draftRevision ?? 0;
+  pendingCommentDraftVersion.value = pendingComment.value === undefined
+    ? undefined
+    : saved?.commandDraftRevisions[pendingComment.value.idempotencyKey];
   commentDraft.value = '';
   commentAttachmentFileIdsDraft.value = '';
   commentProblem.value = undefined;
@@ -1492,16 +1497,15 @@ function resetCommentState(): void {
   commentAttachmentNotice.value = '';
   downloadingCommentAttachmentFileId.value = '';
 
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (context === undefined) return;
-  const saved = routeState.comment.read(taskId.value, context);
-  commentCommandDenied.value = saved.commandDenied;
-  commentResultUnknown.value = saved.resultUnknown || pendingComment.value?.state === 'RESULT_UNKNOWN';
-  commentDetailUnreadable.value = saved.detailIsolated;
-  awaitingFreshCommentDetail.value = saved.detailIsolated;
-  commentReceiptConfirmed.value = saved.receiptConfirmed;
-  commentDetachReceiptConfirmed.value = saved.detachReceiptConfirmed === true;
-  commentListUnreadable.value = saved.commentsIsolated;
+  const commentState = routeState.comment.read(taskId.value, context);
+  commentCommandDenied.value = commentState.commandDenied;
+  commentResultUnknown.value = commentState.resultUnknown || pendingComment.value?.state === 'RESULT_UNKNOWN';
+  commentDetailUnreadable.value = commentState.detailIsolated;
+  awaitingFreshCommentDetail.value = commentState.detailIsolated;
+  commentReceiptConfirmed.value = commentState.receiptConfirmed;
+  commentDetachReceiptConfirmed.value = commentState.detachReceiptConfirmed === true;
+  commentListUnreadable.value = commentState.commentsIsolated;
   if (commentResultUnknown.value) {
     commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
   } else if (pendingComment.value !== undefined) {
@@ -1518,11 +1522,15 @@ function retainLateCommentResult(
   result: TaskCommentResult,
   currentTaskId: string,
   context: TaskReadSessionContext,
+  commandKey: string,
   draftVersion: number,
 ): void {
   if (result.kind === 'pending' || !isCurrentSession(context)) return;
-  commentResultDraftVersions.set(result, draftVersion);
-  routeState.comment.save(currentTaskId, context, { lateResult: result });
+  routeState.comment.save(currentTaskId, context, {
+    lateResult: result,
+    lateResultCommandKey: commandKey,
+    lateResultDraftRevision: draftVersion,
+  });
   sessionRuntime.queryClient.setQueryData(
     commentLateResultSignalKey(currentTaskId, context.sessionEpoch, context.scopeFingerprint, context.authzVersion),
     { emittedAt: Date.now() },
@@ -1548,14 +1556,20 @@ function consumeLateCommentResult(): void {
   if (!lifetime.active || context === undefined || !isCurrentSession(context)) return;
   const saved = routeState.comment.read(currentTaskId, context);
   const result = saved.lateResult as TaskCommentResult | undefined;
+  const resultCommandKey = saved.lateResultCommandKey;
+  const resultDraftRevision = saved.lateResultDraftRevision;
   const detachResult = saved.lateDetachResult as TaskCommentDetachResult | undefined;
   if (result === undefined && detachResult === undefined) return;
-  routeState.comment.save(currentTaskId, context, { lateResult: undefined, lateDetachResult: undefined });
+  routeState.comment.save(currentTaskId, context, {
+    lateResult: undefined, lateResultCommandKey: undefined, lateResultDraftRevision: undefined, lateDetachResult: undefined,
+  });
   sessionRuntime.queryClient.removeQueries({
     queryKey: commentLateResultSignalKey(currentTaskId, context.sessionEpoch, context.scopeFingerprint, context.authzVersion),
     exact: true,
   });
-  if (result !== undefined) void applyTaskCommentResult(result, context, currentTaskId, lifetime.comment.generation, commentResultDraftVersions.get(result));
+  if (result !== undefined && resultCommandKey !== undefined) {
+    void applyTaskCommentResult(result, context, currentTaskId, lifetime.comment.generation, resultCommandKey, resultDraftRevision);
+  }
   if (detachResult !== undefined) void applyTaskCommentDetachResult(detachResult, context, currentTaskId, lifetime.comment.generation);
 }
 
@@ -2249,7 +2263,7 @@ async function retryDependencyDetail(): Promise<void> {
 }
 
 function updateCommentDraft(value: string): void {
-  commentDraftVersion.value += 1;
+  bumpCommentDraftRevision();
   commentDraft.value = value;
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
@@ -2259,8 +2273,21 @@ function updateCommentDraft(value: string): void {
   }
 }
 
+function bumpCommentDraftRevision(): number {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (context === undefined) {
+    commentDraftVersion.value += 1;
+    return commentDraftVersion.value;
+  }
+  const saved = routeState.comment.read(taskId.value, context);
+  const revision = Math.max(commentDraftVersion.value, saved.draftRevision) + 1;
+  commentDraftVersion.value = revision;
+  routeState.comment.save(taskId.value, context, { draftRevision: revision });
+  return revision;
+}
+
 function updateCommentAttachmentFileIds(value: string): void {
-  commentDraftVersion.value += 1;
+  bumpCommentDraftRevision();
   commentAttachmentFileIdsDraft.value = value;
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
@@ -2790,6 +2817,7 @@ async function publishTaskComment(): Promise<void> {
   const body = commentDraft.value;
   const fileIds = [...commentAttachmentFileIds.value];
   const submittedDraftVersion = commentDraftVersion.value;
+  const commandKey = createIdempotencyKey();
   if (!canPublishTaskComment.value || apiClient === undefined || expected === undefined || !isStrongTaskEtag(etag)) return;
 
   if (!commentNeedsConfirmation.value) {
@@ -2821,23 +2849,32 @@ async function publishTaskComment(): Promise<void> {
   commentReceiptConfirmed.value = false;
   commentDetachReceiptConfirmed.value = false;
   routeState.comment.save(currentTaskId, expected, { receiptConfirmed: false, detachReceiptConfirmed: false });
+  const savedCommentState = routeState.comment.read(currentTaskId, expected);
+  routeState.comment.save(currentTaskId, expected, {
+    activeCommandKey: commandKey,
+    commandDraftRevisions: { ...savedCommentState.commandDraftRevisions, [commandKey]: submittedDraftVersion },
+  });
   commentProblem.value = undefined;
   commentNotice.value = '';
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
   try {
-    const result = await apiClient.createTaskComment(currentTaskId, etag, body, fileIds);
+    const result = await apiClient.createTaskComment(currentTaskId, etag, body, fileIds, commandKey);
     if (!lifetime.comment.accepts(expected, currentTaskId, generation)) {
-      retainLateCommentResult(result, currentTaskId, expected, submittedDraftVersion);
+      retainLateCommentResult(result, currentTaskId, expected, commandKey, submittedDraftVersion);
       return;
     }
-    await applyTaskCommentResult(result, expected, currentTaskId, generation, submittedDraftVersion);
+    await applyTaskCommentResult(result, expected, currentTaskId, generation, commandKey, submittedDraftVersion);
   } catch (error) {
     if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) {
-      pendingComment.value = undefined;
-      commentResultUnknown.value = false;
-      routeState.comment.save(currentTaskId, expected, { resultUnknown: false });
+      const state = routeState.comment.read(currentTaskId, expected);
+      if (state.activeCommandKey === commandKey) {
+        pendingComment.value = undefined;
+        pendingCommentDraftVersion.value = undefined;
+        commentResultUnknown.value = false;
+        routeState.comment.save(currentTaskId, expected, { resultUnknown: false, activeCommandKey: undefined });
+      }
     }
     await handleTaskCommentFailure(error, expected, currentTaskId, generation, 'submit');
   } finally {
@@ -2850,6 +2887,9 @@ async function recoverTaskComment(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || publishingComment.value || !taskCommentPermission.value) return;
+  const commandKey = pending.idempotencyKey;
+  const savedState = routeState.comment.read(currentTaskId, expected);
+  const submittedDraftVersion = savedState.commandDraftRevisions[commandKey] ?? pendingCommentDraftVersion.value;
   const generation = lifetime.comment.generation;
   publishingComment.value = true;
   commentProblem.value = undefined;
@@ -2857,16 +2897,20 @@ async function recoverTaskComment(): Promise<void> {
   try {
     const result = await pending.recover();
     if (!lifetime.comment.accepts(expected, currentTaskId, generation)) {
-      retainLateCommentResult(result, currentTaskId, expected, pendingCommentDraftVersion.value ?? commentDraftVersion.value);
+      retainLateCommentResult(result, currentTaskId, expected, commandKey, submittedDraftVersion ?? commentDraftVersion.value);
       return;
     }
-    await applyTaskCommentResult(result, expected, currentTaskId, generation, pendingCommentDraftVersion.value);
+    await applyTaskCommentResult(result, expected, currentTaskId, generation, commandKey, submittedDraftVersion);
   } catch (error) {
     if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) {
-      pendingComment.value = undefined;
-      commentResultUnknown.value = false;
-      routeState.comment.save(currentTaskId, expected, { resultUnknown: false });
+      const state = routeState.comment.read(currentTaskId, expected);
+      if (state.activeCommandKey === commandKey) {
+        pendingComment.value = undefined;
+        pendingCommentDraftVersion.value = undefined;
+        commentResultUnknown.value = false;
+        routeState.comment.save(currentTaskId, expected, { resultUnknown: false, activeCommandKey: undefined });
+      }
     }
     await handleTaskCommentFailure(error, expected, currentTaskId, generation, 'recovery');
   } finally {
@@ -2888,13 +2932,17 @@ async function applyTaskCommentResult(
   expected: TaskReadSessionContext,
   currentTaskId: string,
   generation: number,
+  commandKey: string,
   submittedDraftVersion?: number,
 ): Promise<void> {
   if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   commentProblem.value = undefined;
   if (result.kind === 'pending') {
+    const state = routeState.comment.read(currentTaskId, expected);
+    if (state.activeCommandKey !== undefined && state.activeCommandKey !== commandKey) return;
     pendingComment.value = result;
     pendingCommentDraftVersion.value = submittedDraftVersion;
+    routeState.comment.save(currentTaskId, expected, { activeCommandKey: commandKey });
     commentResultUnknown.value = result.state === 'RESULT_UNKNOWN';
     if (commentResultUnknown.value) {
       routeState.comment.save(currentTaskId, expected, { resultUnknown: true });
@@ -2905,27 +2953,34 @@ async function applyTaskCommentResult(
     return;
   }
 
-  pendingComment.value = undefined;
-  pendingCommentDraftVersion.value = undefined;
-  commentResultUnknown.value = false;
-  commentReceiptConfirmed.value = true;
-  commentDetachReceiptConfirmed.value = false;
-  if (submittedDraftVersion === undefined || commentDraftVersion.value === submittedDraftVersion) {
+  const state = routeState.comment.read(currentTaskId, expected);
+  const ownsCurrentCommand = state.activeCommandKey === commandKey;
+  const ownsCurrentDraft = submittedDraftVersion !== undefined && state.draftRevision === submittedDraftVersion;
+  if (ownsCurrentCommand) {
+    pendingComment.value = undefined;
+    pendingCommentDraftVersion.value = undefined;
+    commentResultUnknown.value = false;
+    commentReceiptConfirmed.value = true;
+    commentDetachReceiptConfirmed.value = false;
+    routeState.comment.save(currentTaskId, expected, { activeCommandKey: undefined });
+  }
+  if (ownsCurrentCommand && ownsCurrentDraft && commentDraftVersion.value === submittedDraftVersion) {
     commentDraft.value = '';
     commentNeedsConfirmation.value = false;
     commentConfirmationContext.value = undefined;
     commentAttachmentFileIdsDraft.value = '';
   }
-  commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
-  commentDetailUnreadable.value = true;
-  awaitingFreshCommentDetail.value = true;
-  commentReceiptConfirmed.value = true;
-  routeState.comment.save(currentTaskId, expected, {
-    detailIsolated: true,
-    resultUnknown: false,
-    receiptConfirmed: true,
-    detachReceiptConfirmed: false,
-  });
+  if (ownsCurrentCommand) {
+    commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
+    commentDetailUnreadable.value = true;
+    awaitingFreshCommentDetail.value = true;
+    routeState.comment.save(currentTaskId, expected, {
+      detailIsolated: true,
+      resultUnknown: false,
+      receiptConfirmed: true,
+      detachReceiptConfirmed: false,
+    });
+  }
 
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const activityKey = [...taskReadQueryKey('tasks:activity', currentTaskId, expected), activityRefreshVersion.value];

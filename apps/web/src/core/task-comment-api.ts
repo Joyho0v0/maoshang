@@ -51,7 +51,7 @@ export type TaskCommentDetachResult = TaskCommentResourceResult | TaskCommentDet
 
 export interface TaskCommentApi {
   listTaskComments(taskId: string, options?: TaskCommentListOptions): Promise<TaskCommentPageV2>;
-  createTaskComment(taskId: string, etag: string, body: string, fileIds?: readonly string[]): Promise<TaskCommentResult>;
+  createTaskComment(taskId: string, etag: string, body: string, fileIds?: readonly string[], idempotencyKey?: string): Promise<TaskCommentResult>;
   detachTaskCommentAttachment(
     taskId: string,
     commentId: string,
@@ -119,13 +119,13 @@ export function createTaskCommentApi(
       return response.data;
     },
 
-    async createTaskComment(taskId, etag, body, fileIds = []): Promise<TaskCommentResult> {
+    async createTaskComment(taskId, etag, body, fileIds = [], suppliedIdempotencyKey): Promise<TaskCommentResult> {
       assertTaskCommentAllowed(runtime.snapshot);
       assertTaskId(taskId);
       assertStrongEtag(etag);
       const normalizedBody = validateCommentBody(body);
       const normalizedFileIds = validateFileIds(fileIds);
-      const idempotencyKey = createIdempotencyKey();
+      const idempotencyKey = suppliedIdempotencyKey ?? createIdempotencyKey();
       try {
         const response = await runtime.executeCommand(createStage9Request('createTaskCommentV2', {
           pathParams: { taskId },

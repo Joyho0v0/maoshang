@@ -1,21 +1,52 @@
-const deniedReadScopes = new WeakMap<object, Set<string>>();
-const revocationVersions = new WeakMap<object, Map<string, number>>();
+interface ScopeState {
+  revoked: boolean;
+  revocationVersion: number;
+  requestGeneration: number;
+}
 
-export function createReadAccessLatch(owner: object) {
-  const scopes = deniedReadScopes.get(owner) ?? new Set<string>();
-  deniedReadScopes.set(owner, scopes);
-  const versions = revocationVersions.get(owner) ?? new Map<string, number>();
-  revocationVersions.set(owner, versions);
+export interface ReadAccessAttempt {
+  readonly generation: number;
+  readonly revocationVersion: number;
+}
+
+const resourceStates = new WeakMap<object, Map<string, Map<string, ScopeState>>>();
+
+export function createReadAccessLatch(owner: object, resource: string) {
+  const resources = resourceStates.get(owner) ?? new Map<string, Map<string, ScopeState>>();
+  resourceStates.set(owner, resources);
+  const scopes = resources.get(resource) ?? new Map<string, ScopeState>();
+  resources.set(resource, scopes);
+
+  function state(scope: string): ScopeState {
+    let value = scopes.get(scope);
+    if (value === undefined) {
+      value = { revoked: false, revocationVersion: 0, requestGeneration: 0 };
+      scopes.set(scope, value);
+    }
+    return value;
+  }
 
   return {
-    isRevoked(scope: string): boolean { return scopes.has(scope); },
-    version(scope: string): number { return versions.get(scope) ?? 0; },
-    revoke(scope: string): void {
-      scopes.add(scope);
-      versions.set(scope, (versions.get(scope) ?? 0) + 1);
+    isRevoked(scope: string): boolean { return state(scope).revoked; },
+    begin(scope: string): ReadAccessAttempt {
+      const value = state(scope);
+      value.requestGeneration += 1;
+      return { generation: value.requestGeneration, revocationVersion: value.revocationVersion };
     },
-    restore(scope: string, version: number): void {
-      if (this.version(scope) === version) scopes.delete(scope);
+    isCurrent(scope: string, attempt: ReadAccessAttempt): boolean {
+      return state(scope).requestGeneration === attempt.generation;
+    },
+    revoke(scope: string, attempt: ReadAccessAttempt): void {
+      const value = state(scope);
+      if (value.requestGeneration !== attempt.generation) return;
+      value.revoked = true;
+      value.revocationVersion += 1;
+    },
+    restore(scope: string, attempt: ReadAccessAttempt): void {
+      const value = state(scope);
+      if (value.requestGeneration === attempt.generation && value.revocationVersion === attempt.revocationVersion) {
+        value.revoked = false;
+      }
     },
   };
 }

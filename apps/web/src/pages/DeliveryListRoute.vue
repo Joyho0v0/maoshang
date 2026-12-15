@@ -26,7 +26,8 @@ const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>(
 const api = requireDeliveryReadApi(inject<DeliveryReadApi | undefined>(DELIVERY_READ_API_KEY));
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => { sessionSnapshot.value = snapshot; });
-onUnmounted(unsubscribeSession);
+let routeActive = true;
+onUnmounted(() => { routeActive = false; unsubscribeSession(); });
 
 type DeliveryStatus = NonNullable<DeliveryListQuery['filter[status]']>[number];
 type DeliveryMilestone = NonNullable<DeliveryListQuery['filter[milestone]']>[number];
@@ -52,7 +53,7 @@ const query = computed<DeliveryListQuery>(() => ({
 }));
 const querySignature = computed(() => stableStringify(query.value));
 const deliveryScopeKey = (context: DeliveryReadSessionContext) => stableStringify(context);
-const accessLatch = createReadAccessLatch(sessionRuntime);
+const accessLatch = createReadAccessLatch(sessionRuntime, 'deliveries:list');
 const accessRevoked = shallowRef(sessionContext.value !== undefined && accessLatch.isRevoked(deliveryScopeKey(sessionContext.value)));
 
 const deliveryQuery = useQuery({
@@ -61,20 +62,30 @@ const deliveryQuery = useQuery({
   queryFn: async () => {
     const requestedContext = sessionContext.value;
     if (requestedContext === undefined || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
-    const accessVersion = accessLatch.version(deliveryScopeKey(requestedContext));
+    const scope = deliveryScopeKey(requestedContext);
+    const accessAttempt = accessLatch.begin(scope);
     const requestedQuery = { ...query.value };
     const requestedSignature = stableStringify(requestedQuery);
+    const isCurrentAttempt = () => routeActive
+      && isCurrentSession(requestedContext)
+      && querySignature.value === requestedSignature
+      && accessLatch.isCurrent(scope, accessAttempt);
+    accessRevoked.value = true;
     let data: Awaited<ReturnType<DeliveryReadApi['listDeliveries']>>;
     try {
       data = await api.listDeliveries(requestedQuery);
     } catch (error) {
-      accessLatch.revoke(deliveryScopeKey(requestedContext));
-      accessRevoked.value = true;
+      if (isCurrentAttempt()) {
+        const status = toDomainApiError(error).problem.status;
+        if (status === 403 || status === 404) {
+          accessLatch.revoke(scope, accessAttempt);
+        }
+      }
       throw error;
     }
-    if (!isCurrentSession(requestedContext) || querySignature.value !== requestedSignature) throw new SessionEpochChangedError();
-    accessLatch.restore(deliveryScopeKey(requestedContext), accessVersion);
-    accessRevoked.value = accessLatch.isRevoked(deliveryScopeKey(requestedContext));
+    if (!isCurrentAttempt()) throw new SessionEpochChangedError();
+    accessLatch.restore(scope, accessAttempt);
+    accessRevoked.value = accessLatch.isRevoked(scope);
     return { data, ...requestedContext, querySignature: requestedSignature };
   },
 });

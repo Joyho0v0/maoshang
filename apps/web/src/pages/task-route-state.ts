@@ -27,8 +27,13 @@ interface CommentSessionRouteState {
   readonly receiptConfirmed: boolean;
   readonly commentsIsolated: boolean;
   readonly lateResult?: unknown;
+  readonly lateResultCommandKey?: string | undefined;
+  readonly lateResultDraftRevision?: number | undefined;
   readonly lateDetachResult?: unknown;
   readonly detachReceiptConfirmed?: boolean;
+  readonly draftRevision: number;
+  readonly activeCommandKey?: string | undefined;
+  readonly commandDraftRevisions: Readonly<Record<string, number>>;
 }
 
 // The query client owns state across remounts. Comments additionally carry user-visible
@@ -70,6 +75,7 @@ const dependency = routeStore<DependencySessionRouteState>(() => ({
 const comment = routeStore<CommentSessionRouteState>(() => ({
   commandDenied: false, resultUnknown: false, detailIsolated: false,
   receiptConfirmed: false, commentsIsolated: false, detachReceiptConfirmed: false,
+  draftRevision: 0, commandDraftRevisions: {},
 }));
 
 export function taskRouteState(client: object, current: (context: TaskReadSessionContext) => boolean) {

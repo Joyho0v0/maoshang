@@ -27,7 +27,8 @@ const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>(
 const api = requireDocumentReadApi(inject<DocumentReadApi | undefined>(DOCUMENT_READ_API_KEY));
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => { sessionSnapshot.value = snapshot; });
-onUnmounted(unsubscribeSession);
+let routeActive = true;
+onUnmounted(() => { routeActive = false; unsubscribeSession(); });
 
 type DocumentType = NonNullable<DocumentListQuery['filter[documentType]']>[number];
 type DocumentStatus = NonNullable<DocumentListQuery['filter[status]']>[number];
@@ -67,7 +68,7 @@ const query = computed<DocumentListQuery>(() => ({
 }));
 const querySignature = computed(() => stableStringify(query.value));
 const documentScopeKey = (context: DocumentReadSessionContext) => stableStringify(context);
-const accessLatch = createReadAccessLatch(sessionRuntime);
+const accessLatch = createReadAccessLatch(sessionRuntime, 'documents:list');
 const accessRevoked = shallowRef(sessionContext.value !== undefined && accessLatch.isRevoked(documentScopeKey(sessionContext.value)));
 
 const documentsQuery = useQuery({
@@ -76,20 +77,30 @@ const documentsQuery = useQuery({
   queryFn: async () => {
     const requestedContext = sessionContext.value;
     if (requestedContext === undefined || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
-    const accessVersion = accessLatch.version(documentScopeKey(requestedContext));
+    const scope = documentScopeKey(requestedContext);
+    const accessAttempt = accessLatch.begin(scope);
     const requestedQuery = { ...query.value };
     const requestedSignature = stableStringify(requestedQuery);
+    const isCurrentAttempt = () => routeActive
+      && isCurrentSession(requestedContext)
+      && querySignature.value === requestedSignature
+      && accessLatch.isCurrent(scope, accessAttempt);
+    accessRevoked.value = true;
     let data: Awaited<ReturnType<DocumentReadApi['listDocuments']>>;
     try {
       data = await api.listDocuments(requestedQuery);
     } catch (error) {
-      accessLatch.revoke(documentScopeKey(requestedContext));
-      accessRevoked.value = true;
+      if (isCurrentAttempt()) {
+        const status = toDomainApiError(error).problem.status;
+        if (status === 403 || status === 404) {
+          accessLatch.revoke(scope, accessAttempt);
+        }
+      }
       throw error;
     }
-    if (!isCurrentSession(requestedContext) || querySignature.value !== requestedSignature) throw new SessionEpochChangedError();
-    accessLatch.restore(documentScopeKey(requestedContext), accessVersion);
-    accessRevoked.value = accessLatch.isRevoked(documentScopeKey(requestedContext));
+    if (!isCurrentAttempt()) throw new SessionEpochChangedError();
+    accessLatch.restore(scope, accessAttempt);
+    accessRevoked.value = accessLatch.isRevoked(scope);
     return { data, ...requestedContext, querySignature: requestedSignature };
   },
 });
