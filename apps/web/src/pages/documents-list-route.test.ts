@@ -300,15 +300,24 @@ describe('DocumentsListRoute', () => {
         if (calls.filter((call) => call.searchParams.get('page[after]') === cursor).length === 1) {
           return jsonResponse({
             type: 'urn:autoflow:problem:validation-failed', title: 'Validation failed', status: 400,
-            code: 'VALIDATION_FAILED', retryable: false,
-            meta: { kind: 'VALIDATION', violations: [{ field: 'sort', code: 'INVALID' }] },
-          }, 400, { 'Content-Type': 'application/problem+json' });
+            code: 'VALIDATION_FAILED', requestId: '00000000-0000-4000-8000-000000000954', retryable: false,
+            meta: {
+              kind: 'VALIDATION',
+              violations: [{ field: 'sort', code: 'INVALID', message: 'Sort is invalid.' }],
+            },
+          }, 400, {
+            'Content-Type': 'application/problem+json',
+            'X-Request-ID': '00000000-0000-4000-8000-000000000954',
+          });
         }
         if (calls.filter((call) => call.searchParams.get('page[after]') === cursor).length === 2) {
           return jsonResponse({
             type: 'urn:autoflow:problem:service-unavailable', title: 'Unavailable', status: 503,
-            code: 'SERVICE_UNAVAILABLE', retryable: true, meta: { kind: 'TRANSIENT' },
-          }, 503, { 'Content-Type': 'application/problem+json' });
+            code: 'DEPENDENCY_UNAVAILABLE', requestId: '00000000-0000-4000-8000-000000000953', retryable: true,
+          }, 503, {
+            'Content-Type': 'application/problem+json',
+            'X-Request-ID': '00000000-0000-4000-8000-000000000953',
+          });
         }
       }
       return jsonResponse(page([document], calls.length === 1 ? cursor : null, calls.length === 1));
@@ -321,12 +330,14 @@ describe('DocumentsListRoute', () => {
       await wrapper.get('button[aria-label="下一页"]').trigger('click');
       await vi.waitFor(() => expect(calls).toHaveLength(2));
       await vi.waitFor(() => expect(wrapper.find('button[aria-label="重试文档列表"]').exists()).toBe(true));
+      expect(wrapper.text()).toContain('文档读取失败');
       expect(wrapper.text()).not.toContain('分页标记已失效');
       expect(wrapper.find('button[aria-label="返回文档列表首页"]').exists()).toBe(false);
 
       await wrapper.get('button[aria-label="重试文档列表"]').trigger('click');
       await vi.waitFor(() => expect(calls).toHaveLength(3));
       await vi.waitFor(() => expect(wrapper.text()).toContain('文档服务暂时不可用'));
+      expect(wrapper.text()).toContain('00000000-0000-4000-8000-000000000953');
       expect(wrapper.text()).not.toContain('分页标记已失效');
       expect(wrapper.find('button[aria-label="返回文档列表首页"]').exists()).toBe(false);
       expect(calls[1]?.searchParams.get('page[after]')).toBe(cursor);
