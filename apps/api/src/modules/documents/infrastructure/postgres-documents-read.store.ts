@@ -1,5 +1,5 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { DomainProblemError, internalError } from '../../../common/http/domain-error.js';
 import { authorize, buildScopePredicate, type AuthorizationPrincipal } from '../../identity/domain/authz.js';
 import { makeDocumentCursor, verifyDocumentCursor, type DocumentReadFilters, type DocumentReadStore, type OrderDocumentReadFilters } from '../application/documents-read.js';
 
@@ -272,4 +272,3 @@ function safeAction(value: string): string { const action = value.replace(/[^A-Z
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 function offsetPlaceholders(sql: string, offset: number): string { return sql.replace(/\$(\d+)/g, (_, value: string) => `$${Number(value) + offset}`); }
 function invalid(): never { throw new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field: 'query', code: 'INVALID', message: 'The query is invalid.' }] }); }
-function internalError(): DomainProblemError { return new DomainProblemError('INTERNAL_ERROR', 500); }

@@ -1,3 +1,4 @@
+import { headerString } from '../../../common/http/request-operation.js';
 import { Body, Controller, Get, Param, Post, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { requireIdempotencyTransaction } from '../../../common/security/idempotency-transaction-context.js';
@@ -68,8 +69,4 @@ export class FilesController {
   private problem(status: number, code: 'AUTHENTICATION_REQUIRED' | 'INTERNAL_ERROR', title: string, request: FastifyRequest): ProblemError {
     return new ProblemError(buildProblem({ status, code, title, requestId: normalizeRequestId(request.headers['x-request-id']), retryable: false }));
   }
-}
-
-function headerString(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
 }

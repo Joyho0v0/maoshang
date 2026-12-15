@@ -1,5 +1,5 @@
 import type { PoolClient, QueryResultRow } from 'pg';
-import { DomainProblemError } from '../../../../common/http/domain-error.js';
+import { DomainProblemError, internalError } from '../../../../common/http/domain-error.js';
 import { Delivery } from '../domain/delivery.js';
 import type {
   DeliveryEvent,
@@ -406,8 +406,4 @@ function validCalendarDateTime(yearText: string | undefined, monthText: string |
   const leap = year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
   const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
   return day >= 1 && day <= (daysInMonth ?? 0);
-}
-
-function internalError(): DomainProblemError {
-  return new DomainProblemError('INTERNAL_ERROR', 500);
 }

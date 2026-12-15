@@ -1,3 +1,5 @@
+import { isRetryableTransactionError } from '../../../common/transaction-retry.js';
+import { extractHref } from './resource-href.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import {
@@ -432,9 +434,6 @@ function isPostgresTimeoutError(error: unknown): boolean {
     && ((error as { code?: unknown }).code === '40P01' || (error as { code?: unknown }).code === '40001' || (error as { code?: unknown }).code === '55P03' || (error as { code?: unknown }).code === '57014');
 }
 
-function isRetryableTransactionError(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && ((error as { code?: unknown }).code === '40P01' || (error as { code?: unknown }).code === '40001');
-}
 
 function positiveIntegerOption(value: number | undefined, fallback: number, name: string): number {
   if (value === undefined) return fallback;
@@ -516,9 +515,6 @@ function hashBuffer(value: string): Buffer {
   return createHash('sha256').update(value, 'utf8').digest();
 }
 
-function extractHref(value: unknown): string | null {
-  return typeof value === 'object' && value !== null && 'href' in value && typeof value.href === 'string' ? value.href : null;
-}
 
 function isInProgressCommandStatus(value: unknown, claim: PostgresClaim): boolean {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;

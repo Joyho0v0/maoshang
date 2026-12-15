@@ -1,3 +1,4 @@
+import { isRecord } from '../../common/is-record.js';
 import type { FastifyRequest } from 'fastify';
 import { operations, type OperationId, type OperationInputMap } from '../../../../../packages/contracts/openapi/v2/client.js';
 import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.3-review/client.js';
@@ -34,7 +35,7 @@ export function isV2Request(request: FastifyRequest): boolean {
   return (request.url.split('?')[0] ?? request.url).startsWith('/api/v2/');
 }
 
-export function validateV2Request(request: FastifyRequest, operation: V2Operation, validator: RuntimeValidator): void {
+export function validateV2Request(request: FastifyRequest, operation: V2Operation, validator: RuntimeValidator, options: { deferPreconditions?: boolean } = {}): void {
   const params = request.params as Record<string, unknown> | undefined;
   const query = request.query as Record<string, unknown> | undefined;
   const headers = request.headers as Record<string, unknown>;
@@ -48,6 +49,10 @@ export function validateV2Request(request: FastifyRequest, operation: V2Operatio
     const container = parameter.in === 'path' ? params : parameter.in === 'query' ? query : headers;
     const raw = parameter.in === 'header' ? findHeader(headers, parameter.name) : container?.[parameter.name];
     if (raw === undefined) {
+      // The write pipeline reports missing preconditions as 428 after validating the body.
+      // Standalone validation and malformed values still use the full schema.
+      if (options.deferPreconditions && parameter.in === 'header' &&
+          ['idempotency-key', 'if-match'].includes(parameter.name.toLowerCase())) continue;
       if (parameter.required) violations.push({ field: parameter.name, code: 'MISSING_PARAMETER', message: `Missing ${parameter.in} parameter: ${parameter.name}` });
       continue;
     }
@@ -109,8 +114,4 @@ function validateOrderResponse(value: unknown, page: boolean): void {
     if (terminal && (capabilities.length !== 0 || transitions.length !== 0)) throw new Error('Terminal v2 order must not advertise actions');
     if (!terminal && transitions.some((item) => !isRecord(item) || item.action === undefined)) throw new Error('Invalid v2 order transition projection');
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

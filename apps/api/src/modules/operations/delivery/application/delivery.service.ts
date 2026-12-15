@@ -1,5 +1,5 @@
 import { authorize, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
-import { DomainProblemError } from '../../../../common/http/domain-error.js';
+import { DomainProblemError, internalError } from '../../../../common/http/domain-error.js';
 import {
   Delivery,
   DeliveryDomainError,
@@ -127,8 +127,4 @@ export class DeliveryApplicationService {
     }
     return internalError();
   }
-}
-
-function internalError(): DomainProblemError {
-  return new DomainProblemError('INTERNAL_ERROR', 500);
 }

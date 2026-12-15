@@ -1,3 +1,4 @@
+import { isRetryableTransactionError } from '../../../common/transaction-retry.js';
 import type { Pool, PoolClient } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
 import { assertInventoryCommandActor, type ServiceCommandActor } from '../../../common/security/command-actor.js';
@@ -230,8 +231,4 @@ function buildReconciliationResult(rows: readonly ReconciliationRow[]): Inventor
     activeReserved: row.active_reserved,
   }));
   return { healthy: mismatches.length === 0, checked: rows.length, mismatches };
-}
-
-function isRetryableTransactionError(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && ((error as { code?: unknown }).code === '40P01' || (error as { code?: unknown }).code === '40001');
 }

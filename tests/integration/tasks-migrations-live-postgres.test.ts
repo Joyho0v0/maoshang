@@ -68,7 +68,8 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     await db.query(`DELETE FROM iam.session WHERE user_id=$1`, [actorId]);
     await db.query(`DELETE FROM iam.user_account WHERE id=$1`, [actorId]);
     await db.query(`DELETE FROM org.business_group WHERE id=$1`, [groupId]);
-    await db.query(`DELETE FROM org.organization WHERE id=$1`, [organizationId]);
+    // The organization and its migration 011 service principal belong to the suite.
+    // seedBaseRows reuses them. The isolated database is discarded as a unit.
   });
 
   it.skipIf(databaseUrl === undefined)('checks the N-1 window, invalid status, append-only facts, and F-05 backfill/session idempotency with rows', async () => {
@@ -91,16 +92,16 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     const sessionId = randomUUID();
     await db.query(`INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,'00000000-0000-4000-8000-000000001001')`, [randomUUID(), organizationId, actorId]);
     await db.query(`INSERT INTO iam.session (id,organization_id,user_id,token_hash,authz_version,session_epoch,expires_at) VALUES ($1,$2,$3,$4,1,1,clock_timestamp()+interval '1 day')`, [sessionId, organizationId, actorId, randomBytes(32)]);
-    const before = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version,session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
+    const before = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version::int AS authz_version,session_epoch::int AS session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
     await db.query(await readMigration('017_documents_operations_expand.sql'));
-    const after = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version,session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
-    const scope = await db.query<{ scope_type: string; version: number }>(`SELECT scope_type,version FROM iam.user_data_scope WHERE user_id=$1 AND resource_type='DELIVERY'`, [actorId]);
+    const after = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version::int AS authz_version,session_epoch::int AS session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
+    const scope = await db.query<{ scope_type: string; version: number }>(`SELECT scope_type,version::int AS version FROM iam.user_data_scope WHERE user_id=$1 AND resource_type='DELIVERY'`, [actorId]);
     expect(scope.rows).toEqual([{ scope_type: 'ALL_ORG', version: 1 }]);
     expect(after?.authz_version).toBe(Number(before?.authz_version) + 1);
     expect(after?.session_epoch).toBe(Number(before?.session_epoch) + 1);
     expect((await db.query<{ revoked: Date | null }>(`SELECT revoked_at AS revoked FROM iam.session WHERE id=$1`, [sessionId])).rows[0]?.revoked).not.toBeNull();
     await db.query(await readMigration('017_documents_operations_expand.sql'));
-    const stable = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version,session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
+    const stable = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version::int AS authz_version,session_epoch::int AS session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
     expect(stable).toEqual(after);
 
     const matrix = await seedF05Matrix(db);
@@ -153,16 +154,17 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     const [reopenTaskId] = await insertTasks(db, 1, 'COMPLETED', 100);
     const startComplete = await concurrentTransitions(startTaskId as string, ['START', 'COMPLETE'], 'TODO', 1);
     expect(startComplete.filter(Boolean)).toHaveLength(1);
-    const startRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version FROM operations.task WHERE id=$1`, [startTaskId])).rows[0];
+    const startRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version::int AS version FROM operations.task WHERE id=$1`, [startTaskId])).rows[0];
     expect(['IN_PROGRESS', 'COMPLETED']).toContain(startRow?.status);
     expect([1, 100]).toContain(Number(startRow?.progress));
     expect(Number(startRow?.version)).toBe(2);
     const reopenResult = await concurrentTransitions(reopenTaskId as string, ['REOPEN', 'REOPEN'], 'COMPLETED', 1);
     expect(reopenResult.filter(Boolean)).toHaveLength(1);
-    const reopenRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version FROM operations.task WHERE id=$1`, [reopenTaskId])).rows[0];
+    const reopenRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version::int AS version FROM operations.task WHERE id=$1`, [reopenTaskId])).rows[0];
     expect(reopenRow).toMatchObject({ status: 'TODO', progress: 0, version: 2 });
 
-    const [predecessorOne, dependentOne] = await insertTasks(db, 2, 'COMPLETED', 100);
+    const [predecessorOne] = await insertTasks(db, 1, 'COMPLETED', 100);
+    const [dependentOne] = await insertTasks(db, 1, 'TODO', 0);
     expect(await concurrentEdges([[dependentOne as string, predecessorOne as string]])).toEqual([true]);
     const firstConsumptionRace = await controlledConsumptionRace(predecessorOne as string, dependentOne as string, 'START', 'TODO', 'REOPEN', 'COMPLETED', 'DEPENDENT_FIRST');
     expect(firstConsumptionRace.filter((result) => result.ok)).toHaveLength(1);

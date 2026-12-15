@@ -47,13 +47,20 @@ describe('PostgreSQL identity security boundaries', () => {
 
       await disableConnection.query('BEGIN');
       await disableConnection.query("UPDATE org.organization SET status = 'DISABLED' WHERE id = $1", [organizationId]);
+      const blocker = await disableConnection.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
       const currentPromise = service.getCurrentSession(created.sessionToken, requestId);
       let sessionReadBlocked = false;
       for (let attempt = 0; attempt < 40; attempt += 1) {
-        const activity = await pool.query<{ count: number }>(
-          "SELECT count(*)::int AS count FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FROM iam.session AS s%'",
+        // Observe this transaction's actual waiter, independent of SQL spelling or lock order.
+        const activity = await setup.query<{ blocked: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'
+                AND $1::int = ANY(pg_blocking_pids(pid))
+           ) AS blocked`,
+          [blocker.rows[0]!.pid],
         );
-        if ((activity.rows[0]?.count ?? 0) > 0) {
+        if (activity.rows[0]?.blocked) {
           sessionReadBlocked = true;
           break;
         }

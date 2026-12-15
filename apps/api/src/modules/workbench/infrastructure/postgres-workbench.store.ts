@@ -1,5 +1,5 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { DomainProblemError, internalError } from '../../../common/http/domain-error.js';
 import { buildScopePredicate } from '../../identity/domain/authz.js';
 import type { WorkbenchReadStore, WorkbenchSummaryData, WorkbenchSummaryReadInput } from '../application/workbench.ports.js';
 
@@ -247,8 +247,4 @@ function bucketResult<const Names extends readonly string[]>(rows: readonly Buck
     result[name as Names[number]] = { count: row.count, items };
   }
   return result;
-}
-
-function internalError(): DomainProblemError {
-  return new DomainProblemError('INTERNAL_ERROR', 500);
 }
