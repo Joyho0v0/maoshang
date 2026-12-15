@@ -671,6 +671,60 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(0);
   });
 
+  it.skipIf(databaseUrl === undefined)('hides attachment receipts and writes for an empty TASK GROUP_SET while preserving plain-comment and missing-permission semantics', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'empty TASK scope attachment hiding');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const unavailableFileId = await insertTestFile(database, organizationId, adminId, groupA, 'SCANNING');
+    const key = `empty-task-scope-failed-attachment-${randomUUID()}`;
+    const failedRequest = { method: 'POST' as const, url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(scoped, key, '"v1"'), payload: { body: 'failed attachment must be hidden', fileIds: [unavailableFileId] } };
+    const originalFailure = await client.inject(failedRequest);
+    expect(originalFailure.statusCode).toBe(409);
+    expect(originalFailure.json<JsonRecord>()).toMatchObject({ code: 'FILE_NOT_READY', meta: { fileId: unavailableFileId } });
+
+    const linkedFileId = await insertTestFile(database, organizationId, adminId, groupA);
+    const linkedComment = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `empty-task-scope-detach-fixture-${randomUUID()}`, '"v1"'), payload: { body: 'existing attachment for detach', fileIds: [linkedFileId] } });
+    expect(linkedComment.statusCode).toBe(201);
+    const linkedCommentId = stringField(linkedComment.json<JsonRecord>(), 'id');
+    const factsBefore = await taskFacts(database, taskId);
+    const versionBefore = await taskVersion(database, taskId);
+    const commentsBefore = (await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count;
+    const linksBefore = (await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND resource_type='TASK' AND resource_id IN (SELECT id FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2) AND purpose='COMMENT_ATTACHMENT'`, [organizationId, taskId])).rows[0]?.count;
+
+    try {
+      await database.query(`DELETE FROM iam.data_scope_group WHERE scope_id IN (SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK')`, [organizationId, scopedId]);
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
+
+      const hiddenStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(scoped)), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
+      const hiddenReplay = await client.inject(failedRequest);
+      const hiddenFreshAttachment = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(scoped, `empty-task-scope-fresh-${randomUUID()}`, `"v${versionBefore}"`), payload: { body: 'new attachment must be hidden', fileIds: [linkedFileId] } });
+      const hiddenDetach = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${linkedCommentId}/attachments/${linkedFileId}`, headers: mutationHeaders(scoped, `empty-task-scope-detach-${randomUUID()}`, `"v${versionBefore}"`), payload: { reason: 'scope has no groups' } });
+      const plainTextComment = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(scoped, `empty-task-scope-plain-${randomUUID()}`, `"v${versionBefore}"`), payload: { body: 'plain text keeps its existing permission response' } });
+      const missingPermissionAttachment = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(editor, `empty-task-scope-no-permission-${randomUUID()}`, `"v${versionBefore}"`), payload: { body: 'permission is still required', fileIds: [linkedFileId] } });
+
+      for (const [label, hidden] of [['status GET', hiddenStatus], ['original-key POST replay', hiddenReplay], ['fresh attachment POST', hiddenFreshAttachment], ['detach', hiddenDetach]] as const) {
+        expect(hidden.statusCode, `${label}: ${JSON.stringify(hidden.json<JsonRecord>())}`).toBe(404);
+        for (const field of ['fileId', 'state', 'statusHref', 'problem', 'resource', 'resultHref']) expect(hidden.json<JsonRecord>()).not.toHaveProperty(field);
+        expect(JSON.stringify(hidden.json<JsonRecord>())).not.toContain(unavailableFileId);
+        expect(JSON.stringify(hidden.json<JsonRecord>())).not.toContain(linkedFileId);
+      }
+      expect(hiddenReplay.headers['idempotent-replay']).toBeUndefined();
+      expect(hiddenReplay.headers['content-location']).toBeUndefined();
+      expect(hiddenFreshAttachment.headers['idempotent-replay']).toBeUndefined();
+      expect(hiddenDetach.headers['idempotent-replay']).toBeUndefined();
+      expect(plainTextComment.statusCode).toBe(403);
+      expect(missingPermissionAttachment.statusCode).toBe(403);
+      expect(await taskFacts(database, taskId)).toEqual(factsBefore);
+      expect(await taskVersion(database, taskId)).toBe(versionBefore);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(commentsBefore);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND resource_type='TASK' AND resource_id IN (SELECT id FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2) AND purpose='COMMENT_ATTACHMENT'`, [organizationId, taskId])).rows[0]?.count).toBe(linksBefore);
+    } finally {
+      await database.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) SELECT s.id,$1,$3 FROM iam.user_data_scope s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.resource_type='TASK' ON CONFLICT DO NOTHING`, [organizationId, scopedId, groupA]);
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
+    }
+  });
+
   it.skipIf(databaseUrl === undefined)('keeps comment attachment details and capability aligned to one read snapshot during detach', async () => {
     const client = requireState(http, admin, pool);
     const database = requirePool(pool);

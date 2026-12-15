@@ -120,14 +120,15 @@ export class TasksV2Controller {
   async createComment(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Body() body: TaskCommentCreateInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
     const principal = principalOf(request);
     const expected = etag(request);
-    return this.mutate(request, reply, 'createTaskCommentV2', 201, async (client, claim) => commentMutationResult(await this.tasks.createComment(principal, taskId, expected, body, requestId(request), client, claim.commandId)), 'TASK_COMMENT');
+    const hasAttachments = body.fileIds !== undefined && body.fileIds.length > 0;
+    return this.mutate(request, reply, 'createTaskCommentV2', 201, async (client, claim) => commentMutationResult(await this.tasks.createComment(principal, taskId, expected, body, requestId(request), client, claim.commandId)), 'TASK_COMMENT', hasAttachments);
   }
 
   @Delete('tasks/:taskId/comments/:commentId/attachments/:fileId')
   async detachCommentAttachment(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Param('commentId') commentId: string, @Param('fileId') fileId: string, @Body() body: ReasonInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
     const principal = principalOf(request);
     const expected = etag(request);
-    return this.mutate(request, reply, 'detachTaskCommentAttachmentV2', 200, async (client, claim) => commentMutationResult(await this.tasks.detachCommentAttachment(principal, taskId, commentId, fileId, expected, body?.reason, requestId(request), client, claim.commandId)), 'TASK_COMMENT');
+    return this.mutate(request, reply, 'detachTaskCommentAttachmentV2', 200, async (client, claim) => commentMutationResult(await this.tasks.detachCommentAttachment(principal, taskId, commentId, fileId, expected, body?.reason, requestId(request), client, claim.commandId)), 'TASK_COMMENT', true);
   }
 
   @Post('tasks/:taskId/dependencies')
@@ -150,9 +151,9 @@ export class TasksV2Controller {
     return this.mutate(request, reply, operationId, 200, (client, claim) => this.tasks.transitionTask(principal, taskId, expected, action, body, requestId(request), client, claim.commandId).then(mutationResult));
   }
 
-  private async mutate(request: TaskRequest, reply: FastifyReply, operationId: string, status: 200 | 201, work: (client: PoolClient, claim: PostgresClaim) => Promise<{ body: unknown; resource: { type: string; id: string; version: number; href: string }; headers?: Record<string, string> }>, receiptType: 'TASK' | 'TASK_COMMENT' = 'TASK'): Promise<unknown> {
+  private async mutate(request: TaskRequest, reply: FastifyReply, operationId: string, status: 200 | 201, work: (client: PoolClient, claim: PostgresClaim) => Promise<{ body: unknown; resource: { type: string; id: string; version: number; href: string }; headers?: Record<string, string> }>, receiptType: 'TASK' | 'TASK_COMMENT' = 'TASK', hideEmptyTaskGroupSet = false): Promise<unknown> {
     const principal = principalOf(request);
-    assertMutationPermission(request, principal, operationId);
+    assertMutationPermission(request, principal, operationId, hideEmptyTaskGroupSet);
     const key = header(request, 'idempotency-key');
     if (key === undefined) throw new ProblemError(buildProblem({ status: 428, code: 'PRECONDITION_REQUIRED', title: 'Idempotency-Key is required', requestId: requestId(request), retryable: false }));
     const ifMatch = header(request, 'if-match');
@@ -275,10 +276,14 @@ function principalOf(request: TaskRequest): AuthorizationPrincipal {
   return request.user;
 }
 
-function assertMutationPermission(request: FastifyRequest, principal: AuthorizationPrincipal, operationId: string): void {
+function assertMutationPermission(request: FastifyRequest, principal: AuthorizationPrincipal, operationId: string, hideEmptyTaskGroupSet: boolean): void {
   const permission = ({ createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete', cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign', addTaskDependencyV2: 'task.dependency', removeTaskDependencyV2: 'task.dependency', createTaskCommentV2: 'task.comment', detachTaskCommentAttachmentV2: 'task.comment' } as Record<string, string>)[operationId];
   const scope = principal.scopes.get('TASK');
-  if (permission === undefined || principal.status !== 'ACTIVE' || !principal.permissions.has(permission) || scope === undefined || (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) throw problem(request, 403, 'PERMISSION_DENIED', 'Permission denied');
+  if (permission === undefined || principal.status !== 'ACTIVE' || !principal.permissions.has(permission) || scope === undefined) throw problem(request, 403, 'PERMISSION_DENIED', 'Permission denied');
+  if (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) {
+    if (hideEmptyTaskGroupSet) throw problem(request, 404, 'RESOURCE_NOT_FOUND', 'Resource not found');
+    throw problem(request, 403, 'PERMISSION_DENIED', 'Permission denied');
+  }
 }
 
 function etag(request: TaskRequest): number {
