@@ -361,6 +361,7 @@ onUnmounted(() => {
   unsubscribeUpdateDetailSuccess();
   unsubscribeDependencyDetailSuccess();
   unsubscribeCommentDetailSuccess();
+  unsubscribeCurrentTaskCommentsSuccess();
   unsubscribeLateCommentResult();
   unsubscribeSession();
 });
@@ -500,6 +501,49 @@ const taskCommentsQuery = useInfiniteQuery({
   getNextPageParam: (lastPage) => lastPage.data.page.hasNext
     ? lastPage.data.page.nextCursor ?? undefined
     : undefined,
+});
+type TaskCommentPages = NonNullable<typeof taskCommentsQuery.data.value>['pages'];
+function acceptCurrentTaskCommentRead(
+  currentTaskId: string,
+  expectedContext: TaskReadSessionContext,
+  generation: number,
+  routeGeneration: number,
+  pages: TaskCommentPages | undefined,
+): boolean {
+  const currentContext = sessionContext.value;
+  if (pages === undefined || pages.length === 0
+    || !isCurrentComment(expectedContext, currentTaskId, generation)
+    || currentTaskId !== taskId.value
+    || routeGeneration !== commentRouteGeneration.value
+    || !sameReadContext(expectedContext, currentContext)
+    || pages.some((page) => page.taskId !== currentTaskId
+      || page.generation !== routeGeneration
+      || page.sessionEpoch !== expectedContext.sessionEpoch
+      || page.scopeFingerprint !== expectedContext.scopeFingerprint
+      || page.authzVersion !== expectedContext.authzVersion)) return false;
+
+  if (commentListUnreadable.value) {
+    commentListUnreadable.value = false;
+    saveCommentSessionRouteState(currentTaskId, expectedContext, { commentsIsolated: false });
+  }
+  return true;
+}
+const unsubscribeCurrentTaskCommentsSuccess = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual === true
+    || event.query.state.fetchMeta?.fetchMore !== undefined) return;
+  const queryCache = sessionRuntime.queryClient.getQueryCache();
+  const currentQuery = queryCache.find({ queryKey: taskCommentQueryKey.value, exact: true });
+  if (event.query !== currentQuery) return;
+  const expectedContext = sessionContext.value;
+  const data = event.query.state.data as NonNullable<typeof taskCommentsQuery.data.value> | undefined;
+  if (expectedContext === undefined || data === undefined) return;
+  acceptCurrentTaskCommentRead(
+    taskId.value,
+    expectedContext,
+    commentGeneration,
+    commentRouteGeneration.value,
+    data.pages,
+  );
 });
 const unsubscribeLateCommentResult = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
   if (event.type !== 'updated' || event.action.type !== 'success') return;
@@ -2620,18 +2664,9 @@ async function retryTaskComments(): Promise<void> {
       commentCursorResetPending.value = false;
       commentReadNotice.value = '已从最新评论重新读取。';
     }
-    const context = sessionContext.value;
     const currentPages = result.data?.pages ?? [];
-    const currentReadAccepted = context !== undefined && currentPages.length > 0 && currentPages.every((page) =>
-      page.taskId === currentTaskId
-      && page.generation === routeGeneration
-      && page.sessionEpoch === context.sessionEpoch
-      && page.scopeFingerprint === context.scopeFingerprint
-      && page.authzVersion === context.authzVersion);
-    if (result.isSuccess && !result.isError && currentReadAccepted && context !== undefined && commentListUnreadable.value) {
-      commentListUnreadable.value = false;
-      saveCommentSessionRouteState(currentTaskId, context, { commentsIsolated: false });
-    }
+    const currentReadAccepted = result.isSuccess && !result.isError
+      && acceptCurrentTaskCommentRead(currentTaskId, expected, generation, routeGeneration, currentPages);
     recordCommentRefreshRead('comments', result.isSuccess && !result.isError && currentReadAccepted, readAttempt);
   } catch (error) {
     if (!isCurrentComment(expected, currentTaskId, generation) || !isLatestCommentRead('comments', readAttempt)) return;
@@ -2645,6 +2680,7 @@ async function resetTaskCommentsCursor(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   const generation = commentGeneration;
+  const routeGeneration = commentRouteGeneration.value;
   if (expected === undefined) return;
   const readAttempt = beginCommentRead('comments');
   commentReadProblem.value = undefined;
@@ -2660,6 +2696,13 @@ async function resetTaskCommentsCursor(): Promise<void> {
       if (error !== null) throw error;
       throw new Error('The latest task comments were not returned.');
     }
+    if (!acceptCurrentTaskCommentRead(
+      currentTaskId,
+      expected,
+      generation,
+      routeGeneration,
+      taskCommentsQuery.data.value.pages,
+    )) throw new SessionEpochChangedError();
     commentReadProblem.value = undefined;
     commentCursorResetPending.value = false;
     commentReadNotice.value = '已从最新评论重新读取。';
