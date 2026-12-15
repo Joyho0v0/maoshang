@@ -27,6 +27,11 @@ export class AuthenticationGuard implements CanActivate {
     }
     try {
       const requestId = normalizeRequestId(request.headers['x-request-id']);
+      if (isDocumentDraftAuthorizationRequest(request)) {
+        // Keep the server-normalized ID visible to requestIdOf and every
+        // consumer of this exact request, including when the header is absent.
+        request.headers['x-request-id'] = requestId;
+      }
       const session = await this.sessions.getCurrentSession(sessionToken, requestId);
       request.session = session;
       request.user = toPrincipal(session);

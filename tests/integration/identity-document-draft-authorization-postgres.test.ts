@@ -25,6 +25,8 @@ const subjects = [
   { id: '00000000-0000-4000-8000-000000000216', role: 'SUPER_ADMIN', scope: true },
   { id: '00000000-0000-4000-8000-000000000217', role: 'SUPER_ADMIN', scope: true },
   { id: '00000000-0000-4000-8000-000000000218', role: 'SUPER_ADMIN', scope: true },
+  { id: '00000000-0000-4000-8000-000000000219', role: 'SUPER_ADMIN', scope: true },
+  { id: '00000000-0000-4000-8000-000000000220', role: 'SUPER_ADMIN', scope: true },
 ] as const;
 
 interface DraftSubject {
@@ -61,6 +63,10 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
     let protectedTransactionOpen = false;
     let competingTransactionOpen = false;
     let pendingMutation: Promise<void> | undefined;
+    let pendingSessionRead: Promise<unknown> | undefined;
+    let pendingIdentityAuthorization: Promise<unknown> | undefined;
+    let pendingResourceLock: Promise<unknown> | undefined;
+    let readerPool: pg.Pool | undefined;
     let teardownError: unknown;
 
     try {
@@ -196,6 +202,77 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
       await protectedClient.query('ROLLBACK');
       protectedTransactionOpen = false;
 
+      // Exercise the real account-first role writer while findSession is
+      // waiting on that account after taking its organization lock. The
+      // inserted role grant's foreign key also needs the organization row.
+      const roleWriteReader = preparedFor(subjects[8].id);
+      const roleWriteToken = roleWriteReader.request.cookies?.session_id;
+      if (typeof roleWriteToken !== 'string') throw new Error('The synthetic role-write session token is missing.');
+      protectedClient.release();
+      protectedClient = undefined;
+      const readerApplicationName = 'joyho166-session-read-role-fk-regression';
+      readerPool = new pg.Pool({ connectionString: databaseUrl, max: 1, application_name: readerApplicationName });
+      await competingClient.query('BEGIN');
+      competingTransactionOpen = true;
+      await competingClient.query("SET LOCAL lock_timeout = '1500ms'");
+      await competingClient.query(
+        'SELECT id FROM iam.user_account WHERE organization_id = $1 AND id = $2 FOR UPDATE',
+        [organizationId, roleWriteReader.id],
+      );
+      const roleWriterTransaction = await transactionIdentity(competingClient);
+      const readerStore = new PostgresIdentityStore(readerPool);
+      const sessionRead = readerStore.findSession(createHash('sha256').update(roleWriteToken, 'utf8').digest('hex'));
+      pendingSessionRead = sessionRead;
+      const sessionReadWait = await waitForApplicationBlocker(
+        competingClient,
+        readerApplicationName,
+        roleWriterTransaction.pid,
+      );
+      expect(sessionReadWait?.blockingPids).toContain(roleWriterTransaction.pid);
+      if (sessionReadWait === undefined) throw new Error('The session reader did not wait on the expected account-lock holder.');
+      console.info(JSON.stringify({
+        event: 'session-read.role-write-wait',
+        attemptId: process.env.JOYHO_166_PG_ATTEMPT_ID,
+        readerPid: sessionReadWait.pid,
+        roleWriter: roleWriterTransaction,
+        blockingPids: sessionReadWait.blockingPids,
+        waitEventType: sessionReadWait.waitEventType,
+      }));
+      const updatedRoles = await store.replaceRoleBindings({
+        organizationId,
+        targetUserId: roleWriteReader.id,
+        actorUserId: roleWriteReader.id,
+        roles: ['GROUP_LEADER'],
+        expectedVersion: 1,
+        audit: {
+          organizationId,
+          actorUserId: roleWriteReader.id,
+          action: 'identity.role.grant',
+          resourceType: 'USER',
+          resourceId: roleWriteReader.id,
+          outcome: 'SUCCEEDED',
+          requestId: randomUUID(),
+        },
+        client: competingClient,
+      });
+      expect(updatedRoles.roles).toContain('GROUP_LEADER');
+      await competingClient.query('COMMIT');
+      competingTransactionOpen = false;
+      const refreshedSession = await sessionRead;
+      pendingSessionRead = undefined;
+      expect(refreshedSession?.user.roles).toContain('GROUP_LEADER');
+      console.info(JSON.stringify({
+        event: 'session-read.real-role-binding-write-committed',
+        subject: roleWriteReader.id,
+        readerPid: sessionReadWait.pid,
+        roleWriter: roleWriterTransaction,
+        role: 'GROUP_LEADER',
+        writePath: 'PostgresIdentityStore.replaceRoleBindings',
+      }));
+      await readerPool.end();
+      readerPool = undefined;
+      protectedClient = await pool.connect();
+
       const noPermission = preparedFor(subjects[2].id);
       await protectedClient.query('BEGIN');
       protectedTransactionOpen = true;
@@ -258,9 +335,16 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
         await competingClient?.query('COMMIT');
         competingTransactionOpen = false;
       })();
-      const lateRevocationWaited = await waitForLock(protectedClient, competingPid);
-      expect(lateRevocationWaited).toBe(true);
-      console.info(JSON.stringify({ event: 'protect-first.revocation-waiting', subject: first.id, waitedOn: 'iam.user_account FOR UPDATE', observed: lateRevocationWaited }));
+      const lateRevocationWait = await waitForBlockingPid(protectedClient, competingPid, firstTransaction.pid);
+      expect(lateRevocationWait?.blockingPids).toContain(firstTransaction.pid);
+      console.info(JSON.stringify({
+        event: 'protect-first.revocation-waiting',
+        subject: first.id,
+        waitedOn: 'iam.user_account FOR UPDATE',
+        revokerPid: competingPid,
+        blockingPids: lateRevocationWait?.blockingPids,
+        waitEventType: lateRevocationWait?.waitEventType,
+      }));
       await protectedClient.query('UPDATE public.joyho166_identity_draft_probe SET writes = writes + 1 WHERE actor_user_id = $1', [first.id]);
       await protectedClient.query('COMMIT');
       protectedTransactionOpen = false;
@@ -307,6 +391,63 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
       expect(afterRevokeFirst).toEqual(beforeRevokeFirst);
       console.info(JSON.stringify({ event: 'revoke-first.denied-before-write', subject: revokeFirst.id, probeBefore: beforeRevokeFirst, probeAfter: afterRevokeFirst }));
 
+      const identityExpired = preparedFor(subjects[9].id);
+      const identityExpiryUpdate = await competingClient.query<{ expires_at: Date }>(
+        "UPDATE iam.session SET expires_at = clock_timestamp() + interval '1800 milliseconds' WHERE organization_id = $1 AND user_id = $2 RETURNING expires_at",
+        [organizationId, identityExpired.id],
+      );
+      const identityExpiresAt = identityExpiryUpdate.rows[0]?.expires_at;
+      if (identityExpiresAt === undefined) throw new Error('Could not prepare the Identity-lock expiry case.');
+      const beforeIdentityExpiryWait = await probeSummary(protectedClient);
+      await competingClient.query('BEGIN');
+      competingTransactionOpen = true;
+      await competingClient.query(
+        'SELECT id FROM iam.session WHERE organization_id = $1 AND user_id = $2 FOR UPDATE',
+        [organizationId, identityExpired.id],
+      );
+      const identityLockHolder = await transactionIdentity(competingClient);
+      await protectedClient.query('BEGIN');
+      protectedTransactionOpen = true;
+      const identityProtectedTransaction = await transactionIdentity(protectedClient);
+      const identityExpiryAttempt = sessionsFor(identityExpired.id).protectDocumentDraftAuthorization(
+        protectedClient,
+        identityExpired.binding,
+        identityExpired.request,
+        identityExpired.requestId,
+      );
+      pendingIdentityAuthorization = identityExpiryAttempt;
+      const identityExpiryWait = await waitForBlockingPid(
+        competingClient,
+        identityProtectedTransaction.pid,
+        identityLockHolder.pid,
+      );
+      expect(identityExpiryWait?.blockingPids).toContain(identityLockHolder.pid);
+      if (identityExpiryWait === undefined) throw new Error('Authorization did not wait on the expected session-row lock.');
+      console.info(JSON.stringify({
+        event: 'expiry.identity-lock-waiting',
+        subject: identityExpired.id,
+        expiresAt: identityExpiresAt.toISOString(),
+        protected: identityProtectedTransaction,
+        blocker: identityLockHolder,
+        blockingPids: identityExpiryWait.blockingPids,
+      }));
+      await competingClient.query('SELECT pg_sleep(2.1)');
+      await competingClient.query('COMMIT');
+      competingTransactionOpen = false;
+      await expect(identityExpiryAttempt).rejects.toBeInstanceOf(SessionExpiredError);
+      pendingIdentityAuthorization = undefined;
+      await protectedClient.query('ROLLBACK');
+      protectedTransactionOpen = false;
+      const afterIdentityExpiryWait = await probeSummary(protectedClient);
+      expect(afterIdentityExpiryWait).toEqual(beforeIdentityExpiryWait);
+      console.info(JSON.stringify({
+        event: 'expiry.identity-lock-denied-before-write',
+        subject: identityExpired.id,
+        expiresAt: identityExpiresAt.toISOString(),
+        probeBefore: beforeIdentityExpiryWait,
+        probeAfter: afterIdentityExpiryWait,
+      }));
+
       const expired = preparedFor(subjects[4].id);
       const expiryUpdate = await competingClient.query<{ expires_at: Date }>(
         "UPDATE iam.session SET expires_at = clock_timestamp() + interval '2500 milliseconds' WHERE organization_id = $1 AND user_id = $2 RETURNING expires_at",
@@ -331,13 +472,21 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
         'SELECT actor_user_id FROM public.joyho166_identity_draft_probe WHERE actor_user_id = $1 FOR UPDATE',
         [expired.id],
       );
-      const resourceWaitObserved = await waitForLock(competingClient, protectedPid);
-      expect(resourceWaitObserved).toBe(true);
-      console.info(JSON.stringify({ event: 'expiry.resource-waiting', subject: expired.id, observed: resourceWaitObserved }));
+      pendingResourceLock = waitingResource;
+      const resourceWait = await waitForBlockingPid(competingClient, protectedPid, resourceTransaction.pid);
+      expect(resourceWait?.blockingPids).toContain(resourceTransaction.pid);
+      console.info(JSON.stringify({
+        event: 'expiry.resource-waiting',
+        subject: expired.id,
+        protectedPid,
+        blockingPids: resourceWait?.blockingPids,
+        waitEventType: resourceWait?.waitEventType,
+      }));
       await competingClient.query('SELECT pg_sleep(2.7)');
       await competingClient.query('COMMIT');
       competingTransactionOpen = false;
       await waitingResource;
+      pendingResourceLock = undefined;
       await expect(expiryAuthorization.recheckSessionExpiry()).rejects.toBeInstanceOf(SessionExpiredError);
       await protectedClient.query('ROLLBACK');
       protectedTransactionOpen = false;
@@ -361,11 +510,35 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
       await expectRejectedBeforeProbeWrite(protectedClient, sessionsFor(disabledOrganization.id), disabledOrganization, 'disabled-organization');
     } finally {
       try {
+        // Release a lock holder before settling a query waiting on it. A
+        // ROLLBACK queued on the waiting client cannot run until the blocker ends.
+        if (pendingResourceLock !== undefined || pendingIdentityAuthorization !== undefined || pendingSessionRead !== undefined) {
+          if (competingTransactionOpen) {
+            await competingClient?.query('ROLLBACK').catch(() => undefined);
+            competingTransactionOpen = false;
+          }
+          await pendingResourceLock?.catch(() => undefined);
+          pendingResourceLock = undefined;
+          await pendingIdentityAuthorization?.catch(() => undefined);
+          pendingIdentityAuthorization = undefined;
+          await pendingSessionRead?.catch(() => undefined);
+          pendingSessionRead = undefined;
+        }
         if (protectedTransactionOpen) await protectedClient?.query('ROLLBACK').catch(() => undefined);
-        if (competingTransactionOpen) await competingClient?.query('ROLLBACK').catch(() => undefined);
+        protectedTransactionOpen = false;
         if (pendingMutation !== undefined) await pendingMutation.catch(() => undefined);
+        if (competingTransactionOpen) {
+          await competingClient?.query('ROLLBACK').catch(() => undefined);
+          competingTransactionOpen = false;
+        }
+        if (readerPool !== undefined) {
+          await readerPool.end();
+          readerPool = undefined;
+        }
         protectedClient?.release();
+        protectedClient = undefined;
         competingClient?.release();
+        competingClient = undefined;
         if (setupReleased) {
           setup = await pool.connect();
           setupReleased = false;
@@ -429,15 +602,56 @@ async function probeSummary(client: PoolClient): Promise<{ rowCount: number; wri
   };
 }
 
-async function waitForLock(client: PoolClient, pid: number): Promise<boolean> {
+interface LockWaitObservation {
+  pid: number;
+  waitEventType: string | null;
+  blockingPids: number[];
+}
+
+async function waitForBlockingPid(client: PoolClient, blockedPid: number, expectedBlockerPid: number): Promise<LockWaitObservation | undefined> {
   const deadline = Date.now() + 3_000;
   while (Date.now() < deadline) {
-    const result = await client.query<{ wait_event_type: string | null }>(
-      'SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1',
-      [pid],
+    const result = await client.query<{
+      pid: number;
+      wait_event_type: string | null;
+      blocking_pids: number[];
+    }>(
+      'SELECT pid, wait_event_type, pg_blocking_pids(pid) AS blocking_pids FROM pg_stat_activity WHERE pid = $1',
+      [blockedPid],
     );
-    if (result.rows[0]?.wait_event_type === 'Lock') return true;
+    const row = result.rows[0];
+    if (row?.wait_event_type === 'Lock' && row.blocking_pids.includes(expectedBlockerPid)) {
+      return { pid: row.pid, waitEventType: row.wait_event_type, blockingPids: row.blocking_pids };
+    }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  return false;
+  return undefined;
+}
+
+async function waitForApplicationBlocker(
+  client: PoolClient,
+  applicationName: string,
+  expectedBlockerPid: number,
+): Promise<LockWaitObservation | undefined> {
+  const deadline = Date.now() + 3_000;
+  while (Date.now() < deadline) {
+    const result = await client.query<{
+      pid: number;
+      wait_event_type: string | null;
+      blocking_pids: number[];
+    }>(
+      `SELECT pid, wait_event_type, pg_blocking_pids(pid) AS blocking_pids
+         FROM pg_stat_activity
+        WHERE application_name = $1
+        ORDER BY pid
+        LIMIT 1`,
+      [applicationName],
+    );
+    const row = result.rows[0];
+    if (row?.wait_event_type === 'Lock' && row.blocking_pids.includes(expectedBlockerPid)) {
+      return { pid: row.pid, waitEventType: row.wait_event_type, blockingPids: row.blocking_pids };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return undefined;
 }

@@ -54,7 +54,6 @@ interface DocumentDraftSessionRow extends QueryResultRow {
   expires_at: Date;
   created_at: Date;
   revoked_at: Date | null;
-  session_expired: boolean;
 }
 
 interface ScopeRow extends QueryResultRow {
@@ -132,8 +131,10 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
   async createSessionWithAudit(input: Omit<StoredSession, 'createdAt'>, audit: AuthenticationAuditInput): Promise<StoredSession> {
     const tokenHash = decodeHash(input.tokenHash);
     return this.withTransaction(async (client) => {
+      // Protect the organization state with a read lock that remains compatible
+      // with KEY SHARE acquired by session and grant foreign-key checks.
       const organization = await client.query<{ status: 'ACTIVE' | 'DISABLED' }>(
-        'SELECT status FROM org.organization WHERE id = $1 FOR UPDATE',
+        'SELECT status FROM org.organization WHERE id = $1 FOR SHARE',
         [input.organizationId],
       );
       const organizationStatus = organization.rows[0]?.status;
@@ -206,9 +207,10 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
       if (targetRow === undefined) return undefined;
 
       // Keep snapshot reads in the same organization -> account -> session
-      // lock order as the transaction-bound Documents authorization path.
+      // lock order as login issuance and Documents authorization. FOR SHARE
+      // serializes organization status changes while allowing FK KEY SHARE.
       const organization = await client.query<{ id: string }>(
-        'SELECT id FROM org.organization WHERE id = $1 FOR UPDATE',
+        'SELECT id FROM org.organization WHERE id = $1 FOR SHARE',
         [targetRow.organization_id],
       );
       if (organization.rows[0] === undefined) return undefined;
@@ -304,8 +306,7 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
 
     const sessionResult = await client.query<DocumentDraftSessionRow>(
       `SELECT id, token_hash, user_id, organization_id, authz_version,
-              session_epoch, expires_at, created_at, revoked_at,
-              expires_at <= clock_timestamp() AS session_expired
+              session_epoch, expires_at, created_at, revoked_at
          FROM iam.session
         WHERE token_hash = $1 AND organization_id = $2 AND user_id = $3
         FOR SHARE`,
@@ -315,6 +316,12 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
     if (sessionRow === undefined) return undefined;
 
     const user = await this.loadUser(client, accountRow);
+    const sessionUnexpired = await this.isDocumentDraftSessionUnexpired(client, {
+      sessionId: sessionRow.id,
+      sessionTokenHash: sessionRow.token_hash.toString('hex'),
+      actorUserId: sessionRow.user_id,
+      organizationId: sessionRow.organization_id,
+    });
     return {
       user,
       session: {
@@ -328,7 +335,7 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
         createdAt: sessionRow.created_at.toISOString(),
       },
       sessionRevoked: sessionRow.revoked_at !== null,
-      sessionExpired: sessionRow.session_expired,
+      sessionExpired: !sessionUnexpired,
     };
   }
 
