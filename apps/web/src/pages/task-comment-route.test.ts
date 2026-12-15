@@ -11,8 +11,30 @@ import type { ApiRequest, ContractAdapter, SessionIdentity, SessionUser } from '
 import TaskDetailRoute from './TaskDetailRoute.vue';
 
 const taskId = taskDetailFixture.id;
+const otherTaskId = '00000000-0000-4000-8000-000000000913';
 const firstCommentId = '00000000-0000-4000-8000-000000000911';
 const secondCommentId = '00000000-0000-4000-8000-000000000912';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+function apiProblem(status: number, code: string) {
+  return new DomainApiError({ problem: {
+    type: `urn:autoflow:problem:${code.toLowerCase()}`,
+    title: status === 403 ? 'Forbidden' : status === 503 ? 'Service unavailable' : 'Validation failed',
+    status,
+    code,
+    requestId: `comment-${status}`,
+    retryable: status >= 500,
+  } });
+}
 
 function identity(capabilities: string[]): SessionIdentity {
   return {
@@ -21,8 +43,8 @@ function identity(capabilities: string[]): SessionIdentity {
   };
 }
 
-function taskWithCommentCapability(capabilities = ['task.comment']) {
-  return { ...taskDetailFixture, capabilities, readonlyFields: [] };
+function taskWithCommentCapability(capabilities = ['task.comment'], id = taskId) {
+  return { ...taskDetailFixture, id, capabilities, readonlyFields: [] };
 }
 
 function comment(id: string, body: string, visibility: 'VISIBLE' | 'REDACTED' = 'VISIBLE') {
@@ -62,7 +84,10 @@ async function mountTaskRoute(
   await runtime.bootstrap();
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/tasks/:taskId', component: TaskDetailRoute }],
+    routes: [
+      { path: '/tasks/:taskId', component: TaskDetailRoute },
+      { path: '/away', component: { template: '<div>离开任务详情</div>' } },
+    ],
   });
   await router.push(`/tasks/${taskId}`);
   await router.isReady();
@@ -77,7 +102,7 @@ async function mountTaskRoute(
     },
   });
   await flushPromises();
-  return { wrapper, runtime };
+  return { wrapper, runtime, router };
 }
 
 function button(wrapper: ReturnType<typeof mount>, label: string) {
@@ -328,5 +353,240 @@ describe('TaskDetailRoute task comments', () => {
     expect(wrapper.text()).not.toContain(taskDetailFixture.title);
     expect(wrapper.text()).not.toContain('旧评论不得回显');
     expect(wrapper.text()).not.toContain('旧活动不得回显');
+  });
+
+  it('hides cached comments and the composer after a same-session comments 403 until a fresh read succeeds', async () => {
+    const requests: ApiRequest[] = [];
+    let commentReads = 0;
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') return { status: 200, data: taskWithCommentCapability(), headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        if (commentReads === 1) return {
+          status: 200,
+          data: { data: [{ ...comment(firstCommentId, '旧正文'), author: { visibility: 'VISIBLE', id: 'old-author', label: '旧评论作者' } }], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+        if (commentReads === 2) throw apiProblem(403, 'FORBIDDEN');
+        return {
+          status: 200,
+          data: { data: [comment(secondCommentId, '现权读取的新正文')], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('旧正文'));
+    const commentsQuery = runtime.queryClient.getQueryCache().getAll()
+      .find((query) => JSON.stringify(query.queryKey).includes('listTaskCommentsV2'));
+    expect(commentsQuery).toBeDefined();
+    await runtime.queryClient.refetchQueries({ queryKey: commentsQuery!.queryKey, exact: true });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Forbidden'));
+    expect(wrapper.text()).not.toContain('旧正文');
+    expect(wrapper.text()).not.toContain('旧评论作者');
+    expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(false);
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(0);
+
+    await button(wrapper, '重试读取评论').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('现权读取的新正文'));
+    expect(wrapper.text()).not.toContain('旧正文');
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(0);
+    expect(commentReads).toBe(3);
+  });
+
+  it('applies a late 201 to the same task after leaving and re-entering without another POST', async () => {
+    const requests: ApiRequest[] = [];
+    const publishResponse = deferred<{ status: number; data: ReturnType<typeof comment>; headers: Record<string, string> }>();
+    const published = comment(firstCommentId, '离开期间已发布的评论');
+    let publishHasSettled = false;
+    const { wrapper, router } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        const requestedTaskId = new URL(request.href, 'http://localhost').pathname.split('/').at(-1);
+        return {
+          status: 200,
+          data: taskWithCommentCapability(['task.comment'], requestedTaskId ?? taskId),
+          headers: { ETag: '"v1"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') return {
+        status: 200,
+        data: {
+          data: publishHasSettled && new URL(request.href, 'http://localhost').pathname.includes(taskId)
+            ? [published]
+            : [],
+          page: { nextCursor: null, hasNext: false },
+        },
+        headers: {},
+      };
+      if (request.operationId === 'createTaskCommentV2') return publishResponse.promise;
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true));
+    await wrapper.get('[aria-label="评论正文"]').setValue('待发布评论');
+    await submitComment(wrapper);
+    await submitComment(wrapper);
+    await vi.waitFor(() => expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(1));
+
+    await router.push('/away');
+    await flushPromises();
+    await router.push(`/tasks/${otherTaskId}`);
+    await flushPromises();
+    await router.push('/away');
+    await flushPromises();
+    await router.push(`/tasks/${taskId}`);
+    await flushPromises();
+
+    publishHasSettled = true;
+    publishResponse.resolve({ status: 201, data: published, headers: { ETag: '"v2"' } });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('离开期间已发布的评论'));
+    expect(wrapper.text()).toContain('评论发布已确认');
+    expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true);
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(1);
+    expect(requests.filter((request) => request.operationId === 'getCommandStatusV2')).toHaveLength(0);
+    expect(wrapper.text()).not.toContain('离开任务详情');
+
+    await router.push(`/tasks/${otherTaskId}`);
+    await vi.waitFor(() => expect(wrapper.text()).toContain('暂无评论'));
+    expect(wrapper.text()).not.toContain('离开期间已发布的评论');
+  });
+
+  it('does not apply a late publish result after the session has been replaced', async () => {
+    const requests: ApiRequest[] = [];
+    const publishResponse = deferred<{ status: number; data: ReturnType<typeof comment>; headers: Record<string, string> }>();
+    const published = comment(firstCommentId, '旧会话的迟到评论');
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') return { status: 200, data: taskWithCommentCapability(), headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') return { status: 200, data: { data: [], page: { nextCursor: null, hasNext: false } }, headers: {} };
+      if (request.operationId === 'createTaskCommentV2') return publishResponse.promise;
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true));
+    await wrapper.get('[aria-label="评论正文"]').setValue('旧会话待发布评论');
+    await submitComment(wrapper);
+    await submitComment(wrapper);
+    await vi.waitFor(() => expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(1));
+
+    await runtime.logout();
+    await runtime.login({ email: 'comment-user@example.test', password: 'synthetic-password' });
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true));
+    publishResponse.resolve({ status: 201, data: published, headers: { ETag: '"v2"' } });
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain('旧会话的迟到评论');
+    expect(wrapper.text()).not.toContain('评论发布已确认');
+    expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true);
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(1);
+  });
+
+  it('keeps an expired-cursor homepage 503 as an error until a fresh homepage read succeeds', async () => {
+    const requests: ApiRequest[] = [];
+    let cursorReads = 0;
+    let homepageReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') return { status: 200, data: taskWithCommentCapability(), headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        const cursor = new URL(request.href, 'http://localhost').searchParams.get('page[after]');
+        if (cursor !== null) {
+          cursorReads += 1;
+          throw apiProblem(400, 'VALIDATION_FAILED');
+        }
+        homepageReads += 1;
+        if (homepageReads === 2) throw apiProblem(503, 'SERVICE_UNAVAILABLE');
+        return {
+          status: 200,
+          data: { data: homepageReads === 1 ? [comment(firstCommentId, '旧首页评论')] : [], page: { nextCursor: homepageReads === 1 ? 'expired-cursor' : null, hasNext: homepageReads === 1 } },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('旧首页评论'));
+    await button(wrapper, '加载更多评论').trigger('click');
+    await vi.waitFor(() => expect(cursorReads).toBe(1));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('评论游标已失效'));
+    await button(wrapper, '重新加载最新评论').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Service unavailable'));
+    expect(wrapper.text()).not.toContain('已从最新评论重新读取');
+    expect(wrapper.text()).not.toContain('暂无评论');
+    expect(button(wrapper, '重试读取评论').exists()).toBe(true);
+
+    await button(wrapper, '重试读取评论').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('暂无评论'));
+    expect(wrapper.text()).toContain('已从最新评论重新读取');
+    expect(cursorReads).toBe(1);
+    expect(homepageReads).toBe(3);
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(0);
+  });
+
+  it.each(['comments', 'activity'] as const)(
+    'keeps the publish receipt and exposes the retry action when the %s refresh fails',
+    async (failedRead) => {
+    const requests: ApiRequest[] = [];
+    const published = comment(firstCommentId, '已确认发布，刷新暂不可用');
+    let detailReads = 0;
+    let commentReads = 0;
+    let activityReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return { status: 200, data: taskWithCommentCapability(), headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' } };
+      }
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        if (commentReads === 1 || commentReads >= 3 || failedRead !== 'comments') {
+          return { status: 200, data: { data: commentReads === 1 ? [] : [published], page: { nextCursor: null, hasNext: false } }, headers: {} };
+        }
+        throw apiProblem(503, 'SERVICE_UNAVAILABLE');
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        if (activityReads === 1 || activityReads >= 3 || failedRead !== 'activity') {
+          return { status: 200, data: taskActivityFixture, headers: {} };
+        }
+        throw apiProblem(503, 'SERVICE_UNAVAILABLE');
+      }
+      if (request.operationId === 'createTaskCommentV2') return { status: 201, data: published, headers: { ETag: '"v2"' } };
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true));
+    await wrapper.get('[aria-label="评论正文"]').setValue('刷新失败时仍保留成功回执');
+    await submitComment(wrapper);
+    await submitComment(wrapper);
+    const retryButton = failedRead === 'comments' ? '重试读取评论' : '重试读取活动';
+    await vi.waitFor(() => expect(button(wrapper, retryButton).exists()).toBe(true));
+
+    expect(wrapper.text()).toContain('评论发布已确认');
+    expect(wrapper.text()).not.toContain('评论和活动已重新读取');
+    const hasRetryButton = (label: string) => wrapper.findAll('button')
+      .some((candidate) => candidate.text().trim() === label);
+    if (failedRead === 'comments') {
+      expect(wrapper.text()).toContain('Service unavailable');
+      expect(hasRetryButton('重试读取活动')).toBe(false);
+    } else {
+      expect(wrapper.text()).toContain('任务活动服务暂时不可用');
+      expect(hasRetryButton('重试读取评论')).toBe(false);
+    }
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(1);
+
+    await button(wrapper, retryButton).trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('评论发布已确认，任务详情、评论和活动已重新读取'));
+    expect(wrapper.text()).toContain('已确认发布，刷新暂不可用');
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(1);
+    expect(commentReads).toBe(failedRead === 'comments' ? 3 : 2);
+    expect(activityReads).toBe(failedRead === 'activity' ? 3 : 2);
   });
 });

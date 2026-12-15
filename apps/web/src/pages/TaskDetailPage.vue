@@ -46,6 +46,8 @@ withDefaults(defineProps<{
   commentNotice?: string
   commentProblem?: ProblemDetails | undefined
   activityState?: DomainPageState
+  canRetryActivity?: boolean
+  refreshingActivity?: boolean
   showStartAction?: boolean
   showCompleteAction?: boolean
   showCancelAction?: boolean
@@ -247,6 +249,8 @@ withDefaults(defineProps<{
   refreshingCommentDetail: false,
   commentNotice: '',
   commentProblem: undefined,
+  canRetryActivity: false,
+  refreshingActivity: false,
 })
 
 const emit = defineEmits<{
@@ -297,6 +301,7 @@ const emit = defineEmits<{
   publishComment: []
   recoverComment: []
   retryCommentDetail: []
+  retryActivity: []
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -1111,6 +1116,14 @@ function activityMessage(state: DomainPageState | undefined) {
           :message="activityMessage(activityState).message"
           :heading-level="3"
         />
+        <button
+          v-if="canRetryActivity"
+          type="button"
+          :disabled="refreshingActivity"
+          @click="emit('retryActivity')"
+        >
+          {{ refreshingActivity ? '正在重试活动读取…' : '重试读取活动' }}
+        </button>
       </section>
     </template>
   </div>
