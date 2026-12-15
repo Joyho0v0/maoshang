@@ -1,4 +1,4 @@
-import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { DomainProblemError, internalError } from '../../../common/http/domain-error.js';
 import type { AuthorizationPrincipal, DataScopeGrant } from '../../identity/domain/authz.js';
 import type { WorkbenchReadStore, WorkbenchSectionName, WorkbenchSectionScopes, WorkbenchSummaryApi, WorkbenchSummaryQuery, WorkbenchTimeZonePolicy } from './workbench.ports.js';
 
@@ -89,8 +89,4 @@ function narrowestScope(scopes: readonly DataScopeGrant[]): WorkbenchSummaryApi[
 
 function invalidQuery(field: string): DomainProblemError {
   return new DomainProblemError('VALIDATION_FAILED', 400, { violations: [{ field, code: 'INVALID', message: `Invalid ${field} value.` }] });
-}
-
-function internalError(): DomainProblemError {
-  return new DomainProblemError('INTERNAL_ERROR', 500);
 }

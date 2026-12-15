@@ -1,3 +1,4 @@
+import { invalidDeliveryCursor } from './delivery-cursor-error.js';
 import { createHash, createHmac } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
@@ -297,24 +298,17 @@ function encodeCursor(binding: Record<string, unknown>, sort: string, value: str
 
 function decodeCursor(cursor: string, binding: Record<string, unknown>, sort: string): PageCursor {
   const match = /^v2\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(cursor);
-  if (match === null || createHmac('sha256', cursorSecret()).update(match[1]!).digest('base64url') !== match[2]) throw invalidCursorProblem();
+  if (match === null || createHmac('sha256', cursorSecret()).update(match[1]!).digest('base64url') !== match[2]) throw invalidDeliveryCursor();
   try {
     const parsed = JSON.parse(Buffer.from(match[1]!, 'base64url').toString()) as Record<string, unknown>;
-    if (parsed.version !== 2 || parsed.bindingHash !== hash(binding) || parsed.sort !== sort || typeof parsed.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsed.id) || !(typeof parsed.value === 'string' || parsed.value === null)) throw invalidCursorProblem();
+    if (parsed.version !== 2 || parsed.bindingHash !== hash(binding) || parsed.sort !== sort || typeof parsed.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsed.id) || !(typeof parsed.value === 'string' || parsed.value === null)) throw invalidDeliveryCursor();
     return { value: parsed.value, id: canonicalUuid(parsed.id) };
   } catch (error) {
     if (error instanceof DomainProblemError) throw error;
-    throw invalidCursorProblem();
+    throw invalidDeliveryCursor();
   }
 }
 
-function invalidCursorProblem(): DomainProblemError {
-  const message = 'The page cursor is invalid.';
-  return new DomainProblemError('VALIDATION_FAILED', 400, {
-    kind: 'VALIDATION',
-    violations: [{ field: 'page[after]', code: 'INVALID_CURSOR', message }],
-  }, message);
-}
 
 function hash(value: Record<string, unknown>): string { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
 function cursorSecret(): string { return process.env.V2_CURSOR_SECRET ?? 'local-v2-cursor-secret'; }

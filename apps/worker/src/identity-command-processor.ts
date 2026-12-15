@@ -1,3 +1,4 @@
+import { isRecord } from '../../api/src/common/is-record.js';
 import { buildProblem, type ProblemDocument } from '../../api/src/common/http/problem.js';
 import {
   IdentityUserNotFoundError,
@@ -108,8 +109,4 @@ function commandProblem(error: unknown, requestId: string, resourceId: string): 
   if (error instanceof IdentityVersionConflictError) return buildProblem({ status: 409, code: 'VERSION_CONFLICT', title: 'Resource version conflict', requestId, retryable: false, meta: { currentVersion: error.currentVersion, currentEtag: `"v${error.currentVersion}"`, resourceHref: `/api/v1/users/${resourceId}` } });
   if (error instanceof AuthorizationDeniedError) return buildProblem({ status: 403, code: 'PERMISSION_DENIED', title: 'Permission denied', requestId, retryable: false });
   return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

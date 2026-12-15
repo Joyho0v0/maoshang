@@ -1,5 +1,5 @@
 import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
-import { DomainProblemError } from '../../../../common/http/domain-error.js';
+import { DomainProblemError, internalError } from '../../../../common/http/domain-error.js';
 import type { DeliveryActivityPageApi, DeliveryActivityQuery, DeliveryDetailApi, DeliveryListQuery, DeliveryPageApi, DeliveryReadStore } from './delivery-read.ports.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,7 +63,3 @@ function assertDeliveryRead(principal: AuthorizationPrincipal) {
 }
 
 function notFound(): DomainProblemError { return new DomainProblemError('RESOURCE_NOT_FOUND', 404); }
-
-function internalError(): DomainProblemError {
-  return new DomainProblemError('INTERNAL_ERROR', 500);
-}

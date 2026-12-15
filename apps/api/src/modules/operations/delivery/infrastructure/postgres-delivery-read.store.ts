@@ -1,6 +1,7 @@
+import { invalidDeliveryCursor } from './delivery-cursor-error.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import { DomainProblemError } from '../../../../common/http/domain-error.js';
+import { DomainProblemError, internalError } from '../../../../common/http/domain-error.js';
 import { authorize, buildScopePredicate, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import { PostgresDeliverySnapshotReader } from './postgres-delivery-snapshot.reader.js';
 import type { DeliverySnapshot } from '../domain/delivery.js';
@@ -442,29 +443,22 @@ function encodeActivityCursor(binding: Record<string, unknown>, sort: string, oc
 
 function decodeActivityCursor(cursor: string, binding: Record<string, unknown>, sort: string): ActivityCursor {
   const match = /^v2\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(cursor);
-  if (match === null || createHmac('sha256', cursorSecret()).update(match[1]!).digest('base64url') !== match[2]) throw invalidActivityCursor();
+  if (match === null || createHmac('sha256', cursorSecret()).update(match[1]!).digest('base64url') !== match[2]) throw invalidDeliveryCursor();
   try {
     const parsed = JSON.parse(Buffer.from(match[1]!, 'base64url').toString('utf8')) as Record<string, unknown>;
-    if (!Object.entries(binding).every(([key, value]) => JSON.stringify(parsed[key]) === JSON.stringify(value)) || parsed.sort !== sort) throw invalidActivityCursor();
+    if (!Object.entries(binding).every(([key, value]) => JSON.stringify(parsed[key]) === JSON.stringify(value)) || parsed.sort !== sort) throw invalidDeliveryCursor();
     const tuple = parsed.lastTuple;
-    if (tuple === null || typeof tuple !== 'object' || Array.isArray(tuple)) throw invalidActivityCursor();
+    if (tuple === null || typeof tuple !== 'object' || Array.isArray(tuple)) throw invalidDeliveryCursor();
     const lastTuple = tuple as Record<string, unknown>;
     if (typeof lastTuple.occurredAt !== 'string' || !isDatabaseTimestamp(lastTuple.occurredAt)
-      || typeof lastTuple.id !== 'string' || !isUuid(lastTuple.id)) throw invalidActivityCursor();
+      || typeof lastTuple.id !== 'string' || !isUuid(lastTuple.id)) throw invalidDeliveryCursor();
     return { occurredAt: lastTuple.occurredAt, id: canonicalUuid(lastTuple.id) };
   } catch (error) {
     if (error instanceof DomainProblemError) throw error;
-    throw invalidActivityCursor();
+    throw invalidDeliveryCursor();
   }
 }
 
-function invalidActivityCursor(): DomainProblemError {
-  const message = 'The page cursor is invalid.';
-  return new DomainProblemError('VALIDATION_FAILED', 400, {
-    kind: 'VALIDATION',
-    violations: [{ field: 'page[after]', code: 'INVALID_CURSOR', message }],
-  }, message);
-}
 
 function cursorSecret(): string {
   const configured = process.env.V2_CURSOR_SECRET;
@@ -510,8 +504,4 @@ function requiredTimestamp(value: string): string {
 
 function nullableTimestamp(value: string | null): string | null {
   return value === null ? null : requiredTimestamp(value);
-}
-
-function internalError(): DomainProblemError {
-  return new DomainProblemError('INTERNAL_ERROR', 500);
 }
