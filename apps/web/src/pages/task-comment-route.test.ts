@@ -712,6 +712,221 @@ describe('TaskDetailRoute task comments', () => {
     expect(requests.filter((request) => request.method === 'DELETE')).toHaveLength(2);
   });
 
+  it.each([409, 412])('waits for the fresh detail before a manual comments retry after detach conflict (%i)', async (status) => {
+    const requests: ApiRequest[] = [];
+    const writes: ApiRequest[] = [];
+    const freshDetailRead = deferred<{
+      status: number;
+      data: ReturnType<typeof taskWithCommentCapability>;
+      headers: Record<string, string>;
+    }>();
+    const freshCommentsRead = deferred<{
+      status: number;
+      data: { data: ReturnType<typeof commentWithAttachments>[]; page: { nextCursor: null; hasNext: false } };
+      headers: Record<string, string>;
+    }>();
+    const visibleComment = commentWithAttachments(secondCommentId, '详情刷新后仍可解绑的评论', [
+      { fileId: firstFileId, status: 'AVAILABLE' },
+    ]);
+    let detailReads = 0;
+    let commentReads = 0;
+    let freshDetailResolved = false;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detailReads === 2) return freshDetailRead.promise;
+        return {
+          status: 200,
+          data: taskWithCommentCapability(['task.comment', 'task.detachCommentAttachment'], taskId),
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v3"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        if (commentReads === 1) return {
+          status: 200,
+          data: { data: [visibleComment], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+        if (!freshDetailResolved) throw apiProblem(403, 'FORBIDDEN');
+        return freshCommentsRead.promise;
+      }
+      if (request.operationId === 'detachTaskCommentAttachmentV2') {
+        writes.push(request);
+        if (writes.length === 1) throw apiProblem(status, status === 409 ? 'CONFLICT' : 'PRECONDITION_FAILED');
+        return { status: 200, data: visibleComment, headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('详情刷新后仍可解绑的评论'));
+    await button(wrapper, '解除关联').trigger('click');
+    await wrapper.get('[aria-label="解除附件关联原因"]').setValue('详情刷新期间保留的原因');
+    const submitDetach = async () => {
+      const form = wrapper.findAll('form').find((candidate) => candidate.find('[aria-label="解除附件关联原因"]').exists());
+      if (form === undefined) throw new Error('Missing attachment detach confirmation form.');
+      await form.trigger('submit');
+      await flushPromises();
+    };
+    await submitDetach();
+    await submitDetach();
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+
+    expect(wrapper.findAll('button').some((candidate) => candidate.text().includes('重试读取评论'))).toBe(false);
+    expect(commentReads).toBe(1);
+    expect(wrapper.text()).not.toContain('Forbidden');
+    expect(writes).toHaveLength(1);
+
+    freshDetailResolved = true;
+    freshDetailRead.resolve({
+      status: 200,
+      data: taskWithCommentCapability(['task.comment', 'task.detachCommentAttachment'], taskId),
+      headers: { ETag: '"v2"' },
+    });
+    await vi.waitFor(() => expect(commentReads).toBe(2));
+    expect(wrapper.text()).not.toContain(firstFileId);
+    expect(wrapper.find('[aria-label="解除附件关联原因"]').exists()).toBe(false);
+
+    freshCommentsRead.resolve({
+      status: 200,
+      data: { data: [visibleComment], page: { nextCursor: null, hasNext: false } },
+      headers: {},
+    });
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="解除附件关联原因"]').exists()).toBe(true));
+    expect((wrapper.get('[aria-label="解除附件关联原因"]').element as HTMLTextAreaElement).value)
+      .toBe('详情刷新期间保留的原因');
+    expect(wrapper.text()).not.toContain('Forbidden');
+    expect(writes).toHaveLength(1);
+    expect(requests.filter((request) => request.method === 'DELETE')).toHaveLength(1);
+
+    await submitDetach();
+    expect(writes).toHaveLength(1);
+    await submitDetach();
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.etag).toBe('"v2"');
+    expect(typeof writes[1]?.body === 'string' ? JSON.parse(writes[1].body) : writes[1]?.body)
+      .toEqual({ reason: '详情刷新期间保留的原因' });
+  });
+
+  it.each([409, 412])('ignores a manual comments retry error that becomes stale during detach conflict (%i)', async (status) => {
+    const requests: ApiRequest[] = [];
+    const writes: ApiRequest[] = [];
+    const staleRetryRead = deferred<{
+      status: number;
+      data: { data: ReturnType<typeof commentWithAttachments>[]; page: { nextCursor: null; hasNext: false } };
+      headers: Record<string, string>;
+    }>();
+    const freshDetailRead = deferred<{
+      status: number;
+      data: ReturnType<typeof taskWithCommentCapability>;
+      headers: Record<string, string>;
+    }>();
+    const visibleComment = commentWithAttachments(secondCommentId, '仍可解绑的现权评论', [
+      { fileId: firstFileId, status: 'AVAILABLE' },
+    ]);
+    let detailReads = 0;
+    let commentReads = 0;
+    let detachConflictStarted = false;
+    let conflictDetailReadStarted = false;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        if (detachConflictStarted && !conflictDetailReadStarted) {
+          conflictDetailReadStarted = true;
+          return freshDetailRead.promise;
+        }
+        return {
+          status: 200,
+          data: taskWithCommentCapability(['task.comment', 'task.detachCommentAttachment'], taskId),
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v3"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        if (commentReads === 1) return {
+          status: 200,
+          data: { data: [visibleComment], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+        if (commentReads === 2) throw apiProblem(503, 'SERVICE_UNAVAILABLE');
+        if (commentReads === 3) return staleRetryRead.promise;
+        return {
+          status: 200,
+          data: { data: [visibleComment], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'detachTaskCommentAttachmentV2') {
+        writes.push(request);
+        if (writes.length === 1) {
+          detachConflictStarted = true;
+          throw apiProblem(status, status === 409 ? 'CONFLICT' : 'PRECONDITION_FAILED');
+        }
+        return { status: 200, data: visibleComment, headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('仍可解绑的现权评论'));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(commentReads).toBe(2));
+    await vi.waitFor(() => expect(button(wrapper, '重试读取评论').exists()).toBe(true));
+    await button(wrapper, '重试读取评论').trigger('click');
+    await vi.waitFor(() => expect(commentReads).toBe(3));
+
+    await button(wrapper, '解除关联').trigger('click');
+    await wrapper.get('[aria-label="解除附件关联原因"]').setValue('迟到重试后保留的原因');
+    const submitDetach = async () => {
+      const form = wrapper.findAll('form').find((candidate) => candidate.find('[aria-label="解除附件关联原因"]').exists());
+      if (form === undefined) throw new Error('Missing attachment detach confirmation form.');
+      await form.trigger('submit');
+      await flushPromises();
+    };
+    await submitDetach();
+    await submitDetach();
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    await vi.waitFor(() => expect(conflictDetailReadStarted).toBe(true));
+
+    staleRetryRead.reject(apiProblem(403, 'FORBIDDEN'));
+    await flushPromises();
+    expect(wrapper.findAll('button').some((candidate) => candidate.text().includes('重试读取评论'))).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('暂时无法连接业务服务');
+    expect(wrapper.text()).not.toContain('Service unavailable');
+    expect(wrapper.text()).not.toContain('Forbidden');
+    expect(wrapper.text()).not.toContain('comment-403');
+    expect(writes).toHaveLength(1);
+    expect(requests.filter((request) => request.method === 'DELETE')).toHaveLength(1);
+
+    freshDetailRead.resolve({
+      status: 200,
+      data: taskWithCommentCapability(['task.comment', 'task.detachCommentAttachment'], taskId),
+      headers: { ETag: '"v2"' },
+    });
+    await vi.waitFor(() => expect(commentReads).toBe(4));
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="解除附件关联原因"]').exists()).toBe(true));
+    expect((wrapper.get('[aria-label="解除附件关联原因"]').element as HTMLTextAreaElement).value)
+      .toBe('迟到重试后保留的原因');
+    expect(wrapper.text()).not.toContain('Service unavailable');
+    expect(wrapper.text()).not.toContain('Forbidden');
+    expect(writes).toHaveLength(1);
+
+    await submitDetach();
+    expect(writes).toHaveLength(1);
+    await submitDetach();
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.etag).toBe('"v2"');
+    expect(typeof writes[1]?.body === 'string' ? JSON.parse(writes[1].body) : writes[1]?.body)
+      .toEqual({ reason: '迟到重试后保留的原因' });
+  });
+
   it('uses the original detach key and hides cached attachments after a hidden status 404', async () => {
     const requests: ApiRequest[] = [];
     const visibleComment = commentWithAttachments(secondCommentId, '隐藏结果前不可回填的评论', [

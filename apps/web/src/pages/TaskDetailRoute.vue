@@ -665,6 +665,7 @@ const taskCommentsLoading = computed(() => taskCommentsQuery.isPending.value || 
 const taskCommentsFetchingNextPage = computed(() => taskCommentsQuery.isFetchingNextPage.value);
 const canRetryTaskComments = computed(() => (taskCommentsQuery.isError.value || commentListUnreadable.value)
   && !taskCommentCursorInvalid.value
+  && !awaitingFreshCommentDetail.value
   && commentsReadable.value
   && !taskCommentsQuery.isFetching.value);
 const canRetryTaskActivity = computed(() => activityQuery.isError.value && !activityQuery.isFetching.value);
@@ -3108,18 +3109,23 @@ function isLatestCommentRead(kind: CommentReadKind, attempt: number): boolean {
 }
 
 async function retryTaskComments(): Promise<void> {
-  if (!commentsReadable.value || taskCommentsQuery.isFetching.value) return;
+  if (!commentsReadable.value || awaitingFreshCommentDetail.value || taskCommentsQuery.isFetching.value) return;
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   const generation = commentGeneration;
   const routeGeneration = commentRouteGeneration.value;
+  const projectionGeneration = commentProjectionGeneration.value;
   if (expected === undefined) return;
   const readAttempt = beginCommentRead('comments');
   commentReadProblem.value = undefined;
   commentReadNotice.value = '';
   try {
     const result = await taskCommentsQuery.refetch();
-    if (!isCurrentComment(expected, currentTaskId, generation) || !isLatestCommentRead('comments', readAttempt)) return;
+    if (!isCurrentComment(expected, currentTaskId, generation)
+      || routeGeneration !== commentRouteGeneration.value
+      || projectionGeneration !== commentProjectionGeneration.value
+      || awaitingFreshCommentDetail.value
+      || !isLatestCommentRead('comments', readAttempt)) return;
     if (result.isError) {
       commentReadProblem.value = toDomainApiError(result.error).problem;
       if (commentCursorResetPending.value) commentReadNotice.value = '最新评论读取失败，请重试。';
@@ -3132,18 +3138,23 @@ async function retryTaskComments(): Promise<void> {
       && acceptCurrentTaskCommentRead(currentTaskId, expected, generation, routeGeneration, currentPages);
     recordCommentRefreshRead('comments', result.isSuccess && !result.isError && currentReadAccepted, readAttempt);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation) || !isLatestCommentRead('comments', readAttempt)) return;
+    if (!isCurrentComment(expected, currentTaskId, generation)
+      || routeGeneration !== commentRouteGeneration.value
+      || projectionGeneration !== commentProjectionGeneration.value
+      || awaitingFreshCommentDetail.value
+      || !isLatestCommentRead('comments', readAttempt)) return;
     commentReadProblem.value = toDomainApiError(error).problem;
     recordCommentRefreshRead('comments', false, readAttempt);
   }
 }
 
 async function resetTaskCommentsCursor(): Promise<void> {
-  if (taskCommentsQuery.isFetching.value) return;
+  if (awaitingFreshCommentDetail.value || taskCommentsQuery.isFetching.value) return;
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   const generation = commentGeneration;
   const routeGeneration = commentRouteGeneration.value;
+  const projectionGeneration = commentProjectionGeneration.value;
   if (expected === undefined) return;
   const readAttempt = beginCommentRead('comments');
   commentReadProblem.value = undefined;
@@ -3153,7 +3164,11 @@ async function resetTaskCommentsCursor(): Promise<void> {
       { queryKey: taskCommentQueryKey.value, exact: true },
       { throwOnError: true },
     );
-    if (!isCurrentComment(expected, currentTaskId, generation) || !isLatestCommentRead('comments', readAttempt)) return;
+    if (!isCurrentComment(expected, currentTaskId, generation)
+      || routeGeneration !== commentRouteGeneration.value
+      || projectionGeneration !== commentProjectionGeneration.value
+      || awaitingFreshCommentDetail.value
+      || !isLatestCommentRead('comments', readAttempt)) return;
     if (taskCommentsQuery.isError.value || taskCommentsQuery.data.value === undefined) {
       const error = taskCommentsQuery.error.value;
       if (error !== null) throw error;
@@ -3171,7 +3186,11 @@ async function resetTaskCommentsCursor(): Promise<void> {
     commentReadNotice.value = '已从最新评论重新读取。';
     recordCommentRefreshRead('comments', true, readAttempt);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation) || !isLatestCommentRead('comments', readAttempt)) return;
+    if (!isCurrentComment(expected, currentTaskId, generation)
+      || routeGeneration !== commentRouteGeneration.value
+      || projectionGeneration !== commentProjectionGeneration.value
+      || awaitingFreshCommentDetail.value
+      || !isLatestCommentRead('comments', readAttempt)) return;
     commentReadProblem.value = toDomainApiError(error).problem;
     commentCursorResetPending.value = true;
     commentReadNotice.value = '最新评论读取失败，请重试。';
