@@ -48,7 +48,7 @@ async function start(): Promise<void> {
     app.provide(documentRead.DOCUMENT_READ_API_KEY, documentRead.createDocumentReadApi(sessionRuntime));
   }
   if (stage9Mode === 'api') {
-    const [taskCreate, taskStart, taskComplete, taskCancel, taskReopen, taskReassign, taskUpdate, taskDependency] = await Promise.all([
+    const [taskCreate, taskStart, taskComplete, taskCancel, taskReopen, taskReassign, taskUpdate, taskDependency, taskComment] = await Promise.all([
       import('./core/task-create-api'),
       import('./core/task-start-api'),
       import('./core/task-complete-api'),
@@ -57,6 +57,7 @@ async function start(): Promise<void> {
       import('./core/task-reassign-api'),
       import('./core/task-update-api'),
       import('./core/task-dependency-api'),
+      import('./core/task-comment-api'),
     ]);
     app.provide(taskCreate.TASK_CREATE_API_KEY, taskCreate.createTaskCreateApi(sessionRuntime));
     app.provide(taskStart.TASK_START_API_KEY, taskStart.createTaskStartApi(sessionRuntime));
@@ -66,6 +67,7 @@ async function start(): Promise<void> {
     app.provide(taskReassign.TASK_REASSIGN_API_KEY, taskReassign.createTaskReassignApi(sessionRuntime));
     app.provide(taskUpdate.TASK_UPDATE_API_KEY, taskUpdate.createTaskUpdateApi(sessionRuntime));
     app.provide(taskDependency.TASK_DEPENDENCY_API_KEY, taskDependency.createTaskDependencyApi(sessionRuntime));
+    app.provide(taskComment.TASK_COMMENT_API_KEY, taskComment.createTaskCommentApi(sessionRuntime));
   }
   if (stage9Mode === 'fixture') {
     const [fixtureAdapter, taskFixtures, workspaceFixtures, deliveryFixtures, adminFixtures] = await Promise.all([

@@ -36,6 +36,20 @@ interface DependencySessionRouteStateEntry {
 }
 
 const dependencySessionRouteStates = new WeakMap<object, Map<string, DependencySessionRouteStateEntry>>();
+
+interface CommentSessionRouteState {
+  readonly commandDenied: boolean;
+  readonly resultUnknown: boolean;
+  readonly detailIsolated: boolean;
+  readonly receiptConfirmed: boolean;
+}
+
+interface CommentSessionRouteStateEntry {
+  readonly sessionEpoch: number;
+  readonly state: CommentSessionRouteState;
+}
+
+const commentSessionRouteStates = new WeakMap<object, Map<string, CommentSessionRouteStateEntry>>();
 </script>
 
 <script setup lang="ts">
@@ -51,7 +65,7 @@ import {
   sameAdminReadContext,
   type AdminApi,
 } from '../core/admin-api';
-import { applyStage9MutationEffects } from '../core/stage9-cache';
+import { applyStage9MutationEffects, stage9QueryKey } from '../core/stage9-cache';
 import {
   TASK_READ_API_KEY,
   taskPageStateForError,
@@ -112,6 +126,14 @@ import {
   type TaskDependencyPendingResult,
   type TaskDependencyResult,
 } from '../core/task-dependency-api';
+import {
+  pendingTaskCommentFromRuntime,
+  TASK_COMMENT_API_KEY,
+  type TaskCommentApi,
+  type TaskCommentPendingResult,
+  type TaskCommentResult,
+  type TaskCommentV2,
+} from '../core/task-comment-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
 import TaskDetailPage from './TaskDetailPage.vue';
@@ -128,6 +150,7 @@ const reopenApi = inject<TaskReopenApi | undefined>(TASK_REOPEN_API_KEY);
 const reassignApi = inject<TaskReassignApi | undefined>(TASK_REASSIGN_API_KEY);
 const updateApi = inject<TaskUpdateApi | undefined>(TASK_UPDATE_API_KEY);
 const dependencyApi = inject<TaskDependencyApi | undefined>(TASK_DEPENDENCY_API_KEY);
+const commentApi = inject<TaskCommentApi | undefined>(TASK_COMMENT_API_KEY);
 const adminApi = inject<AdminApi | undefined>(ADMIN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 let active = true;
@@ -138,6 +161,7 @@ let reopenGeneration = 0;
 let reassignGeneration = 0;
 let updateGeneration = 0;
 let dependencyGeneration = 0;
+let commentGeneration = 0;
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -239,6 +263,27 @@ const refreshingDependencyDetail = shallowRef(false);
 const dependencyDetailUnreadable = shallowRef(false);
 const dependencyCommandDenied = shallowRef(false);
 const dependencyResultUnknown = shallowRef(false);
+const pendingComment = shallowRef<TaskCommentPendingResult | undefined>();
+const commentDraft = shallowRef('');
+const commentProblem = shallowRef<ProblemDetails>();
+const commentNotice = shallowRef('');
+const commentReadNotice = shallowRef('');
+const commentReadProblem = shallowRef<ProblemDetails>();
+const commentNeedsConfirmation = shallowRef(false);
+const commentConfirmationContext = shallowRef<{
+  readonly taskId: string;
+  readonly etag: string;
+  readonly body: string;
+  readonly context: TaskReadSessionContext;
+}>();
+const publishingComment = shallowRef(false);
+const awaitingFreshCommentDetail = shallowRef(false);
+const refreshingCommentDetail = shallowRef(false);
+const commentDetailUnreadable = shallowRef(false);
+const commentCommandDenied = shallowRef(false);
+const commentResultUnknown = shallowRef(false);
+const commentReceiptConfirmed = shallowRef(false);
+const commentRefreshVersion = shallowRef(0);
 const needsUpdateConfirmation = shallowRef(false);
 const updateConfirmationContext = shallowRef<{
   readonly taskId: string;
@@ -272,6 +317,7 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   resetReassignState();
   resetUpdateState();
   resetDependencyState();
+  resetCommentState();
 });
 onUnmounted(() => {
   active = false;
@@ -281,9 +327,11 @@ onUnmounted(() => {
   reopenGeneration += 1;
   reassignGeneration += 1;
   updateGeneration += 1;
+  commentGeneration += 1;
   unsubscribeReassignDetailSuccess();
   unsubscribeUpdateDetailSuccess();
   unsubscribeDependencyDetailSuccess();
+  unsubscribeCommentDetailSuccess();
   unsubscribeSession();
 });
 
@@ -294,6 +342,7 @@ pendingReopen.value = findPendingReopen(taskId.value);
 resetReassignState();
 resetUpdateState();
 resetDependencyState();
+resetCommentState();
 watch(taskId, () => {
   resetStartState();
   resetCompleteState();
@@ -302,6 +351,7 @@ watch(taskId, () => {
   resetReassignState();
   resetUpdateState();
   resetDependencyState();
+  resetCommentState();
 });
 const sessionContext = computed(() => taskReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<TaskReadSessionContext>(() => sessionContext.value ?? {
@@ -321,6 +371,8 @@ const taskQuery = useQuery({
   }),
   enabled: computed(() => taskId.value.length > 0 && sessionContext.value !== undefined),
 });
+const taskListReadPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true);
 
 const unsubscribeReassignDetailSuccess = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
   if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual === true) return;
@@ -342,6 +394,16 @@ const unsubscribeUpdateDetailSuccess = sessionRuntime.queryClient.getQueryCache(
   allowFreshUpdateDetail(false);
 });
 
+const unsubscribeCommentDetailSuccess = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== 'updated' || event.action.type !== 'success') return;
+  const currentQuery = sessionRuntime.queryClient.getQueryCache().find({ queryKey: taskDetailQueryKey.value, exact: true });
+  if (event.query !== currentQuery) return;
+  const latestDetail = currentSessionData(event.query.state.data as ScopedRead<TaskDetailData> | undefined);
+  if (latestDetail === undefined || !isCurrentSession(latestDetail)) return;
+  if (!commentDetailUnreadable.value && !awaitingFreshCommentDetail.value) return;
+  allowFreshCommentDetail();
+});
+
 const activityQueryEnabled = computed(() => taskId.value.length > 0
   && currentSessionData(taskQuery.data.value) !== undefined
   && taskQuery.error.value === null
@@ -349,7 +411,8 @@ const activityQueryEnabled = computed(() => taskId.value.length > 0
   && !reopenDetailUnreadable.value
   && !reassignDetailUnreadable.value
   && !updateDetailUnreadable.value
-  && !dependencyDetailUnreadable.value);
+  && !dependencyDetailUnreadable.value
+  && !commentDetailUnreadable.value);
 
 const activityQuery = useQuery({
   queryKey: computed(() => [
@@ -362,8 +425,113 @@ const activityQuery = useQuery({
 
 const taskForCurrentSession = computed(() => currentSessionData(taskQuery.data.value));
 const activityForCurrentSession = computed(() => currentSessionData(activityQuery.data.value));
-const taskListReadPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
-  && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true);
+const taskCommentPermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('task.comment') === true);
+const taskCommentTaskCapability = computed(() => taskForCurrentSession.value?.data.task.capabilities.includes('task.comment') === true);
+const taskCommentQueryKey = computed(() => [
+  ...stage9QueryKey('tasks:comments', {
+    operation: 'listTaskCommentsV2',
+    resourceId: taskId.value,
+    pageSize: 20,
+    sort: '-createdAt,-id',
+    scopeFingerprint: queryContext.value.scopeFingerprint,
+    authzVersion: queryContext.value.authzVersion,
+  }),
+  queryContext.value.sessionEpoch,
+  commentRefreshVersion.value,
+]);
+const taskCommentsQuery = useInfiniteQuery({
+  queryKey: taskCommentQueryKey,
+  initialPageParam: null as string | null,
+  enabled: computed(() => commentApi !== undefined
+    && taskListReadPermission.value
+    && taskForCurrentSession.value !== undefined
+    && taskQuery.error.value === null
+    && !commentDetailUnreadable.value),
+  queryFn: async ({ pageParam }) => {
+    const requestedTaskId = taskId.value;
+    const requestedContext = sessionContext.value;
+    const generation = commentGeneration;
+    if (commentApi === undefined || !taskListReadPermission.value || requestedContext === undefined
+      || !isCurrentSession(requestedContext) || commentDetailUnreadable.value) {
+      throw new SessionEpochChangedError();
+    }
+    const data = await commentApi.listTaskComments(requestedTaskId, {
+      ...(pageParam === null ? {} : { cursor: pageParam }),
+    });
+    if (!isCurrentComment(requestedContext, requestedTaskId, generation) || commentDetailUnreadable.value) {
+      throw new SessionEpochChangedError();
+    }
+    return { taskId: requestedTaskId, data, ...requestedContext };
+  },
+  getNextPageParam: (lastPage) => lastPage.data.page.hasNext
+    ? lastPage.data.page.nextCursor ?? undefined
+    : undefined,
+});
+const commentsReadable = computed(() => state.value === 'ready' && !commentDetailUnreadable.value);
+const taskComments = computed<TaskCommentV2[]>(() => {
+  if (!commentsReadable.value || taskCommentsQuery.data.value === undefined) return [];
+  const context = sessionContext.value;
+  if (context === undefined) return [];
+  const pages = taskCommentsQuery.data.value.pages;
+  if (pages.some((page) => page.taskId !== taskId.value
+    || page.sessionEpoch !== context.sessionEpoch
+    || page.scopeFingerprint !== context.scopeFingerprint
+    || page.authzVersion !== context.authzVersion)) return [];
+  const unique = new Map<string, TaskCommentV2>();
+  for (const page of pages) for (const item of page.data.data) unique.set(item.id, item);
+  return [...unique.values()];
+});
+const taskCommentsHasNextPage = computed(() => taskCommentsQuery.hasNextPage.value);
+const taskCommentsLoading = computed(() => taskCommentsQuery.isPending.value || taskCommentsQuery.isFetching.value);
+const taskCommentsFetchingNextPage = computed(() => taskCommentsQuery.isFetchingNextPage.value);
+const canRetryTaskComments = computed(() => taskCommentsQuery.isError.value
+  && !taskCommentCursorInvalid.value
+  && commentsReadable.value
+  && !taskCommentsQuery.isFetching.value);
+const showCommentComposer = computed(() => commentsReadable.value
+  && taskCommentPermission.value
+  && taskCommentTaskCapability.value
+  && !commentCommandDenied.value
+  && !commentResultUnknown.value
+  && pendingComment.value === undefined
+  && !commentDetailUnreadable.value);
+const canPublishTaskComment = computed(() => showCommentComposer.value
+  && commentApi !== undefined
+  && isStrongTaskEtag(taskEtag.value)
+  && commentDraft.value.trim().length > 0
+  && [...commentDraft.value].length <= 10_000
+  && !awaitingFreshCommentDetail.value
+  && !publishingComment.value);
+const canRecoverTaskComment = computed(() => pendingComment.value !== undefined
+  && taskCommentPermission.value
+  && !publishingComment.value);
+const canRetryCommentDetail = computed(() => awaitingFreshCommentDetail.value
+  && !refreshingCommentDetail.value
+  && !taskQuery.isFetching.value);
+const taskCommentCursorInvalid = computed(() => taskCommentsQuery.isFetchNextPageError.value
+  && toDomainApiError(taskCommentsQuery.error.value).problem.status === 400);
+watch(() => taskCommentsQuery.error.value, (error) => {
+  if (error === null || error === undefined) return;
+  const problem = toDomainApiError(error).problem;
+  if (problem.status === 400 && taskCommentsQuery.isFetchNextPageError.value) {
+    commentReadProblem.value = undefined;
+    commentReadNotice.value = '评论游标已失效，正在重新读取最新评论。';
+    void resetTaskCommentsCursor();
+    return;
+  }
+  commentReadProblem.value = problem;
+  if (problem.status === 404) void isolateCommentDetail('评论读取时任务已不可见。');
+  if (problem.status === 403) {
+    void sessionRuntime.queryClient.removeQueries({ queryKey: taskCommentQueryKey.value, exact: true });
+  }
+}, { flush: 'sync' });
+watch(() => [taskCommentPermission.value, taskCommentTaskCapability.value], ([sessionAllowed, taskAllowed]) => {
+  if (sessionAllowed && taskAllowed) return;
+  commentNeedsConfirmation.value = false;
+  commentConfirmationContext.value = undefined;
+  if (!taskAllowed && taskForCurrentSession.value !== undefined) commentDraft.value = '';
+}, { flush: 'sync' });
 const dependencyBasePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
   && sessionSnapshot.value.identity?.capabilities.includes('task.dependency') === true);
 const dependencyAddPermission = dependencyBasePermission;
@@ -472,7 +640,7 @@ watch(() => taskQuery.error.value, (error) => {
 const state = computed<DomainPageState>(() => {
   if (taskId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
-  if ((reopenDetailUnreadable.value || reassignDetailUnreadable.value || updateDetailUnreadable.value || dependencyDetailUnreadable.value)
+  if ((reopenDetailUnreadable.value || reassignDetailUnreadable.value || updateDetailUnreadable.value || dependencyDetailUnreadable.value || commentDetailUnreadable.value)
     && taskQuery.error.value === null) return 'loading';
   if (taskQuery.isPending.value) return 'loading';
   if (taskQuery.error.value !== null) return taskPageStateForError(taskQuery.error.value);
@@ -752,6 +920,7 @@ const activities = computed(() => !cancelDetailUnreadable.value && activityQuery
   && !reassignDetailUnreadable.value
   && !updateDetailUnreadable.value
   && !dependencyDetailUnreadable.value
+  && !commentDetailUnreadable.value
   ? activityForCurrentSession.value?.data.data ?? []
   : []);
 
@@ -1131,6 +1300,81 @@ function resetDependencyState(): void {
   }
 }
 
+function resetCommentState(): void {
+  commentGeneration += 1;
+  publishingComment.value = false;
+  pendingComment.value = findPendingComment(taskId.value);
+  commentDraft.value = '';
+  commentProblem.value = undefined;
+  commentNotice.value = '';
+  commentReadNotice.value = '';
+  commentReadProblem.value = undefined;
+  commentNeedsConfirmation.value = false;
+  commentConfirmationContext.value = undefined;
+  awaitingFreshCommentDetail.value = false;
+  refreshingCommentDetail.value = false;
+  commentDetailUnreadable.value = false;
+  commentCommandDenied.value = false;
+  commentResultUnknown.value = false;
+  commentReceiptConfirmed.value = false;
+
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (context === undefined) return;
+  const saved = commentSessionRouteState(taskId.value, context);
+  commentCommandDenied.value = saved.commandDenied;
+  commentResultUnknown.value = saved.resultUnknown || pendingComment.value?.state === 'RESULT_UNKNOWN';
+  commentDetailUnreadable.value = saved.detailIsolated;
+  awaitingFreshCommentDetail.value = saved.detailIsolated;
+  commentReceiptConfirmed.value = saved.receiptConfirmed;
+  if (commentResultUnknown.value) {
+    commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
+  } else if (pendingComment.value !== undefined) {
+    commentNotice.value = '评论发布命令已受理，请查询原命令状态。';
+  } else if (commentCommandDenied.value) {
+    commentNotice.value = '评论发布被拒绝，已停用本会话中的评论写入口。';
+  } else if (commentReceiptConfirmed.value) {
+    commentNotice.value = '评论发布已确认。';
+  }
+}
+
+function commentSessionRouteStateKey(currentTaskId: string): string {
+  return JSON.stringify(['tasks:comment-route-state', currentTaskId]);
+}
+
+function commentSessionRouteState(currentTaskId: string, context: TaskReadSessionContext): CommentSessionRouteState {
+  const states = commentSessionRouteStateStore();
+  for (const [key, entry] of states) {
+    if (entry.sessionEpoch !== context.sessionEpoch) states.delete(key);
+  }
+  const entry = states.get(commentSessionRouteStateKey(currentTaskId));
+  return entry?.sessionEpoch === context.sessionEpoch
+    ? entry.state
+    : { commandDenied: false, resultUnknown: false, detailIsolated: false, receiptConfirmed: false };
+}
+
+function saveCommentSessionRouteState(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+  patch: Partial<CommentSessionRouteState>,
+): void {
+  if (!isCurrentSession(context)) return;
+  const states = commentSessionRouteStateStore();
+  const key = commentSessionRouteStateKey(currentTaskId);
+  states.set(key, {
+    sessionEpoch: context.sessionEpoch,
+    state: { ...commentSessionRouteState(currentTaskId, context), ...patch },
+  });
+}
+
+function commentSessionRouteStateStore(): Map<string, CommentSessionRouteStateEntry> {
+  let states = commentSessionRouteStates.get(sessionRuntime.queryClient);
+  if (states === undefined) {
+    states = new Map();
+    commentSessionRouteStates.set(sessionRuntime.queryClient, states);
+  }
+  return states;
+}
+
 function dependencySessionRouteStateKey(currentTaskId: string): string {
   return JSON.stringify(['tasks:dependency-route-state', currentTaskId]);
 }
@@ -1350,6 +1594,19 @@ function findPendingDependency(currentTaskId: string): TaskDependencyPendingResu
   return pendingTaskDependencyFromRuntime(command, sessionRuntime, currentTaskId, dependsOnTaskId);
 }
 
+function findPendingComment(currentTaskId: string): TaskCommentPendingResult | undefined {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (currentTaskId.length === 0 || context === undefined) return undefined;
+  const href = `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/comments`;
+  const command = sessionRuntime.pendingCommands.list()
+    .filter((item) => item.operationId === 'createTaskCommentV2'
+      && item.sessionEpoch === context.sessionEpoch
+      && item.status === 'in-flight'
+      && item.href === href)
+    .sort((left, right) => right.createdAt - left.createdAt)[0];
+  return command === undefined ? undefined : pendingTaskCommentFromRuntime(command, sessionRuntime, currentTaskId);
+}
+
 function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === startGeneration
@@ -1395,6 +1652,13 @@ function isCurrentUpdate(expected: TaskReadSessionContext, expectedTaskId: strin
 function isCurrentDependency(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
   return active
     && generation === dependencyGeneration
+    && expectedTaskId === taskId.value
+    && isCurrentSession(expected);
+}
+
+function isCurrentComment(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
+  return active
+    && generation === commentGeneration
     && expectedTaskId === taskId.value
     && isCurrentSession(expected);
 }
@@ -2140,6 +2404,324 @@ async function retryDependencyDetail(): Promise<void> {
   } finally {
     if (isCurrentDependency(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
   }
+}
+
+function updateCommentDraft(value: string): void {
+  commentDraft.value = value;
+  commentNeedsConfirmation.value = false;
+  commentConfirmationContext.value = undefined;
+  if (!commentReceiptConfirmed.value && pendingComment.value === undefined) {
+    commentProblem.value = undefined;
+    commentNotice.value = '';
+  }
+}
+
+function loadMoreTaskComments(): void {
+  if (!commentsReadable.value || !taskCommentsHasNextPage.value || taskCommentsQuery.isFetchingNextPage.value) return;
+  void taskCommentsQuery.fetchNextPage();
+}
+
+async function retryTaskComments(): Promise<void> {
+  if (!commentsReadable.value || taskCommentsQuery.isFetching.value) return;
+  commentReadProblem.value = undefined;
+  commentReadNotice.value = '';
+  try {
+    await taskCommentsQuery.refetch();
+  } catch (error) {
+    commentReadProblem.value = toDomainApiError(error).problem;
+  }
+}
+
+async function resetTaskCommentsCursor(): Promise<void> {
+  if (taskCommentsQuery.isFetching.value) return;
+  try {
+    await sessionRuntime.queryClient.resetQueries({ queryKey: taskCommentQueryKey.value, exact: true });
+    commentReadProblem.value = undefined;
+    commentReadNotice.value = '已从最新评论重新读取。';
+  } catch (error) {
+    commentReadProblem.value = toDomainApiError(error).problem;
+  }
+}
+
+async function publishTaskComment(): Promise<void> {
+  const apiClient = commentApi;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  const etag = taskEtag.value;
+  const body = commentDraft.value;
+  if (!canPublishTaskComment.value || apiClient === undefined || expected === undefined || !isStrongTaskEtag(etag)) return;
+
+  if (!commentNeedsConfirmation.value) {
+    commentConfirmationContext.value = { taskId: currentTaskId, etag, body, context: expected };
+    commentNeedsConfirmation.value = true;
+    commentNotice.value = '请检查评论正文并再次确认发布。';
+    commentProblem.value = undefined;
+    return;
+  }
+
+  const confirmation = commentConfirmationContext.value;
+  if (confirmation === undefined
+    || confirmation.taskId !== currentTaskId
+    || confirmation.etag !== etag
+    || confirmation.body !== body
+    || !sameReadContext(confirmation.context, expected)
+    || !taskCommentPermission.value
+    || !taskCommentTaskCapability.value) {
+    commentNeedsConfirmation.value = false;
+    commentConfirmationContext.value = undefined;
+    commentNotice.value = '任务、会话、正文或版本已变化，请检查后重新确认。';
+    return;
+  }
+
+  const generation = commentGeneration;
+  publishingComment.value = true;
+  commentProblem.value = undefined;
+  commentNotice.value = '';
+  commentNeedsConfirmation.value = false;
+  commentConfirmationContext.value = undefined;
+  try {
+    const result = await apiClient.createTaskComment(currentTaskId, etag, body);
+    await applyTaskCommentResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) {
+      pendingComment.value = undefined;
+      commentResultUnknown.value = false;
+      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    }
+    await handleTaskCommentFailure(error, expected, currentTaskId, generation, 'submit');
+  } finally {
+    if (isCurrentComment(expected, currentTaskId, generation)) publishingComment.value = false;
+  }
+}
+
+async function recoverTaskComment(): Promise<void> {
+  const pending = pendingComment.value;
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (pending === undefined || expected === undefined || publishingComment.value || !taskCommentPermission.value) return;
+  const generation = commentGeneration;
+  publishingComment.value = true;
+  commentProblem.value = undefined;
+  commentNotice.value = '正在用原命令键查询评论发布结果。';
+  try {
+    const result = await pending.recover();
+    await applyTaskCommentResult(result, expected, currentTaskId, generation);
+  } catch (error) {
+    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (error instanceof PendingCommandFailedError) {
+      pendingComment.value = undefined;
+      commentResultUnknown.value = false;
+      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    }
+    await handleTaskCommentFailure(error, expected, currentTaskId, generation, 'recovery');
+  } finally {
+    if (isCurrentComment(expected, currentTaskId, generation)) publishingComment.value = false;
+  }
+}
+
+async function retryCommentDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (expected === undefined || !awaitingFreshCommentDetail.value
+    || refreshingCommentDetail.value || taskQuery.isFetching.value) return;
+  const generation = commentGeneration;
+  await refreshCommentDetail(expected, currentTaskId, generation);
+}
+
+async function applyTaskCommentResult(
+  result: TaskCommentResult,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  commentProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingComment.value = result;
+    commentResultUnknown.value = result.state === 'RESULT_UNKNOWN';
+    if (commentResultUnknown.value) {
+      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: true });
+      commentNotice.value = '无法确认评论发布结果。原命令键已保留，请查询原命令状态；请勿再次发布。';
+    } else {
+      commentNotice.value = '评论发布命令已受理，请查询原命令状态。';
+    }
+    return;
+  }
+
+  pendingComment.value = undefined;
+  commentResultUnknown.value = false;
+  commentReceiptConfirmed.value = true;
+  commentDraft.value = '';
+  commentNeedsConfirmation.value = false;
+  commentConfirmationContext.value = undefined;
+  commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
+  commentDetailUnreadable.value = true;
+  awaitingFreshCommentDetail.value = true;
+  commentReceiptConfirmed.value = true;
+  saveCommentSessionRouteState(currentTaskId, expected, {
+    detailIsolated: true,
+    resultUnknown: false,
+    receiptConfirmed: true,
+  });
+
+  const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
+  const activityKey = [...taskReadQueryKey('tasks:activity', currentTaskId, expected), activityRefreshVersion.value];
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
+  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: activityKey, exact: true }, { revert: false });
+  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: taskCommentQueryKey.value, exact: true }, { revert: false });
+  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId: 'createTaskCommentV2',
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentTaskId,
+  });
+  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  await refreshCommentDetail(expected, currentTaskId, generation);
+}
+
+async function refreshCommentDetail(
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  refreshingCommentDetail.value = true;
+  try {
+    const refreshed = await taskQuery.refetch();
+    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (refreshed.isError) {
+      handleCommentDetailReadFailure(refreshed.error, expected, currentTaskId);
+      commentProblem.value = toDomainApiError(refreshed.error).problem;
+      commentNotice.value = commentReceiptConfirmed.value
+        ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
+        : commentResultUnknown.value
+          ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+          : '最新任务详情读取失败；成功重试前不会提交评论。';
+      return;
+    }
+    allowFreshCommentDetail();
+  } catch (error) {
+    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    handleCommentDetailReadFailure(error, expected, currentTaskId);
+    commentProblem.value = toDomainApiError(error).problem;
+    commentNotice.value = commentReceiptConfirmed.value
+      ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
+      : commentResultUnknown.value
+        ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+        : '最新任务详情读取失败；成功重试前不会提交评论。';
+  } finally {
+    if (isCurrentComment(expected, currentTaskId, generation)) refreshingCommentDetail.value = false;
+  }
+}
+
+function allowFreshCommentDetail(): void {
+  const latestDetail = currentSessionData(taskQuery.data.value);
+  if (latestDetail === undefined || taskQuery.error.value !== null) return;
+  const wasWaiting = awaitingFreshCommentDetail.value || commentDetailUnreadable.value;
+  if (!wasWaiting) return;
+  commentDetailUnreadable.value = false;
+  awaitingFreshCommentDetail.value = false;
+  saveCommentSessionRouteState(latestDetail.taskId, queryContext.value, { detailIsolated: false });
+  commentProblem.value = undefined;
+  commentReadProblem.value = undefined;
+  commentRefreshVersion.value += 1;
+  activityRefreshVersion.value += 1;
+  if (commentResultUnknown.value) {
+    commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新发布。';
+  } else if (commentReceiptConfirmed.value) {
+    commentNotice.value = '评论发布已确认，任务详情、评论和活动已重新读取。';
+  } else {
+    commentNotice.value = '任务详情已刷新；检查评论草稿后可重新确认发布。';
+  }
+}
+
+async function isolateCommentDetail(notice: string): Promise<void> {
+  const expected = sessionContext.value;
+  const currentTaskId = taskId.value;
+  if (expected === undefined || !isCurrentSession(expected)) return;
+  commentDetailUnreadable.value = true;
+  awaitingFreshCommentDetail.value = true;
+  commentNeedsConfirmation.value = false;
+  commentConfirmationContext.value = undefined;
+  commentReadNotice.value = notice;
+  saveCommentSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+  activityRefreshVersion.value += 1;
+  if (refreshingCommentDetail.value) return;
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: taskReadQueryKey('tasks:detail', currentTaskId, expected), exact: true }, { revert: false });
+  await sessionRuntime.queryClient.cancelQueries({ queryKey: taskReadQueryKey('tasks:activity', currentTaskId, expected), exact: false }, { revert: false });
+  if (!isCurrentSession(expected) || taskId.value !== currentTaskId) return;
+  const generation = commentGeneration;
+  await refreshCommentDetail(expected, currentTaskId, generation);
+}
+
+function handleCommentDetailReadFailure(error: unknown, expected: TaskReadSessionContext, currentTaskId: string): void {
+  const status = toDomainApiError(error).problem.status;
+  if (status === 403 || status === 404) {
+    commentDetailUnreadable.value = true;
+    awaitingFreshCommentDetail.value = true;
+    saveCommentSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+    commentNeedsConfirmation.value = false;
+    commentConfirmationContext.value = undefined;
+  }
+}
+
+async function handleTaskCommentFailure(
+  error: unknown,
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+  source: 'submit' | 'recovery',
+): Promise<void> {
+  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  const problem = error instanceof PendingCommandFailedError ? error.problem : toDomainApiError(error).problem;
+  if (problem.status === 409 || problem.status === 412) {
+    pendingComment.value = undefined;
+    commentResultUnknown.value = false;
+    commentNeedsConfirmation.value = false;
+    commentConfirmationContext.value = undefined;
+    commentProblem.value = problem;
+    commentNotice.value = '任务版本已变化，评论草稿已保留；正在刷新详情，刷新后请再次确认发布。';
+    saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    awaitingFreshCommentDetail.value = true;
+    await refreshCommentDetail(expected, currentTaskId, generation);
+    return;
+  }
+  commentProblem.value = problem;
+  if (problem.status === 403 && source === 'submit') {
+    pendingComment.value = undefined;
+    commentCommandDenied.value = true;
+    commentNeedsConfirmation.value = false;
+    commentConfirmationContext.value = undefined;
+    saveCommentSessionRouteState(currentTaskId, expected, { commandDenied: true });
+    commentNotice.value = '评论发布被拒绝，已停用本会话中的评论写入口。';
+    return;
+  }
+  if (problem.status === 404) {
+    commentResultUnknown.value = source === 'recovery' || pendingComment.value !== undefined;
+    if (commentResultUnknown.value) {
+      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: true, detailIsolated: true });
+      commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新发布。';
+    } else {
+      commentNotice.value = '当前任务不可见，正在按现有权限重新读取。';
+    }
+    await isolateCommentDetail(commentNotice.value);
+    return;
+  }
+  if (source === 'recovery') {
+    commentResultUnknown.value = true;
+    saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: true });
+    commentNotice.value = problem.status === 403
+      ? '未获授权查询评论发布结果；原命令键和恢复关联已保留，请稍后重试查询。'
+      : '评论发布结果仍待确认；保留原命令键，请勿再次发布。';
+    return;
+  }
+  commentNotice.value = problem.title || '评论未发布，请检查后重试。';
 }
 
 async function retryStartDetail(): Promise<void> {
@@ -3937,6 +4519,25 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     :task="task"
     :dependencies="dependencies"
     :activities="activities"
+    :comments="taskComments"
+    :comments-readable="commentsReadable"
+    :comments-loading="taskCommentsLoading"
+    :comments-fetching-next-page="taskCommentsFetchingNextPage"
+    :comments-has-next-page="taskCommentsHasNextPage"
+    :comments-read-notice="commentReadNotice"
+    :comments-problem="commentReadProblem"
+    :can-retry-comments="canRetryTaskComments"
+    :can-reset-comment-cursor="taskCommentCursorInvalid"
+    :comment-draft="commentDraft"
+    :show-comment-composer="showCommentComposer"
+    :can-publish-comment="canPublishTaskComment"
+    :confirm-publish-comment="commentNeedsConfirmation"
+    :publishing-comment="publishingComment"
+    :can-recover-comment="canRecoverTaskComment"
+    :can-retry-comment-detail="canRetryCommentDetail"
+    :refreshing-comment-detail="refreshingCommentDetail"
+    :comment-notice="commentNotice"
+    :comment-problem="commentProblem"
     :activity-state="activityState"
     :show-start-action="startActionAvailable && !starting"
     :show-complete-action="completeActionAvailable && !completing"
@@ -4045,6 +4646,13 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
     @cancel-dependency-change="cancelDependencyChange"
     @recover-dependency="recoverDependency"
     @retry-dependency-detail="retryDependencyDetail"
+    @load-more-comments="loadMoreTaskComments"
+    @retry-comments="retryTaskComments"
+    @reset-comment-cursor="resetTaskCommentsCursor"
+    @update-comment-draft="updateCommentDraft"
+    @publish-comment="publishTaskComment"
+    @recover-comment="recoverTaskComment"
+    @retry-comment-detail="retryCommentDetail"
     @update-start-note="startNote = $event"
     @update-complete-note="completeNote = $event"
     @update-cancel-reason="updateCancelReason"

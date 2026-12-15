@@ -5,6 +5,7 @@ import type { DomainPageState } from '../core/domain-api'
 import PageState, { type PageStateKind } from '../ui/PageState.vue'
 import ProblemSummary from '../ui/ProblemSummary.vue'
 import TaskActivityFeed from '../ui/TaskActivityFeed.vue'
+import TaskCommentsPanel from '../ui/TaskCommentsPanel.vue'
 import TaskDependencyList from '../ui/TaskDependencyList.vue'
 import type { ProblemDetails } from '../core/types'
 
@@ -16,6 +17,7 @@ type ActivityItem = components['schemas']['ActivityItemV2']
 type AssigneeCandidate = { readonly id: string; readonly label: string }
 type DependencyCandidate = { readonly id: string; readonly label: string }
 type TaskUpdateRequest = components['schemas']['TaskUpdateRequestV2']
+type TaskComment = components['schemas']['TaskCommentV2']
 type TaskUpdateField = keyof TaskUpdateRequest
 const UNASSIGNED_ASSIGNEE = '__unassigned__'
 
@@ -24,6 +26,25 @@ withDefaults(defineProps<{
   task: TaskSummary | null
   dependencies: TaskDependency[]
   activities: ActivityItem[]
+  comments?: TaskComment[]
+  commentsReadable?: boolean
+  commentsLoading?: boolean
+  commentsFetchingNextPage?: boolean
+  commentsHasNextPage?: boolean
+  commentsReadNotice?: string
+  commentsProblem?: ProblemDetails | undefined
+  canRetryComments?: boolean
+  canResetCommentCursor?: boolean
+  commentDraft?: string
+  showCommentComposer?: boolean
+  canPublishComment?: boolean
+  confirmPublishComment?: boolean
+  publishingComment?: boolean
+  canRecoverComment?: boolean
+  canRetryCommentDetail?: boolean
+  refreshingCommentDetail?: boolean
+  commentNotice?: string
+  commentProblem?: ProblemDetails | undefined
   activityState?: DomainPageState
   showStartAction?: boolean
   showCompleteAction?: boolean
@@ -207,6 +228,25 @@ withDefaults(defineProps<{
   updateNotice: '',
   dependencyNotice: '',
   dependencyCandidatesNotice: '',
+  comments: () => [],
+  commentsReadable: false,
+  commentsLoading: false,
+  commentsFetchingNextPage: false,
+  commentsHasNextPage: false,
+  commentsReadNotice: '',
+  commentsProblem: undefined,
+  canRetryComments: false,
+  canResetCommentCursor: false,
+  commentDraft: '',
+  showCommentComposer: false,
+  canPublishComment: false,
+  confirmPublishComment: false,
+  publishingComment: false,
+  canRecoverComment: false,
+  canRetryCommentDetail: false,
+  refreshingCommentDetail: false,
+  commentNotice: '',
+  commentProblem: undefined,
 })
 
 const emit = defineEmits<{
@@ -250,6 +290,13 @@ const emit = defineEmits<{
   updateProgressValue: [value: string]
   updateDependencyAddTarget: [value: string]
   updateDependencyRemoveReason: [value: string]
+  loadMoreComments: []
+  retryComments: []
+  resetCommentCursor: []
+  updateCommentDraft: [value: string]
+  publishComment: []
+  recoverComment: []
+  retryCommentDetail: []
 }>()
 
 function updateStartNote(event: unknown): void {
@@ -839,6 +886,35 @@ function activityMessage(state: DomainPageState | undefined) {
         :problem="dependencyProblem"
       />
     </section>
+    <TaskCommentsPanel
+      v-if="state === 'ready' || canRecoverComment || canRetryCommentDetail || commentNotice || commentProblem"
+      :readable="state === 'ready'"
+      :comments="comments ?? []"
+      :loading="commentsLoading ?? false"
+      :fetching-next-page="commentsFetchingNextPage ?? false"
+      :has-next-page="commentsHasNextPage ?? false"
+      :read-notice="commentsReadNotice ?? ''"
+      :problem="commentsProblem"
+      :can-retry-read="canRetryComments ?? false"
+      :can-reset-cursor="canResetCommentCursor ?? false"
+      :draft="commentDraft ?? ''"
+      :show-composer="showCommentComposer ?? false"
+      :can-publish="canPublishComment ?? false"
+      :confirm-publish="confirmPublishComment ?? false"
+      :publishing="publishingComment ?? false"
+      :can-recover="canRecoverComment ?? false"
+      :can-retry-detail="canRetryCommentDetail ?? false"
+      :refreshing-detail="refreshingCommentDetail ?? false"
+      :notice="commentNotice ?? ''"
+      :command-problem="commentProblem"
+      @load-more="emit('loadMoreComments')"
+      @retry-read="emit('retryComments')"
+      @reset-cursor="emit('resetCommentCursor')"
+      @update-draft="(value) => emit('updateCommentDraft', value)"
+      @publish="emit('publishComment')"
+      @recover="emit('recoverComment')"
+      @retry-detail="emit('retryCommentDetail')"
+    />
     <PageState
       v-if="state !== 'ready' || !task"
       :state="pageStateKind(state)"
