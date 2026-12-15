@@ -154,8 +154,8 @@ const invalidCursor = computed(() => {
   const meta = problem.meta;
   if (problem.status !== 400 || problem.code !== 'VALIDATION_FAILED' || meta?.kind !== 'VALIDATION' || !Array.isArray(meta.violations)) return false;
   return meta.violations.some((violation) => isRecord(violation)
-    && violation.field === 'page[after]'
-    && violation.code === 'INVALID_CURSOR');
+    && ((violation.field === 'page[after]' && violation.code === 'INVALID_CURSOR')
+      || (violation.field === 'cursor' && violation.code === 'INVALID')));
 });
 const requestId = computed(() => documentsQuery.error.value === null
   ? ''

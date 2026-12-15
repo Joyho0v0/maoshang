@@ -241,6 +241,106 @@ describe('DocumentsListRoute', () => {
     }
   });
 
+  it('recovers the Documents API cursor INVALID validation shape and retains the full list query', async () => {
+    const cursor = 'v2.documents.api-cursor';
+    const calls: URL[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), window.location.origin);
+      calls.push(url);
+      if (url.searchParams.get('page[after]') === cursor) {
+        return jsonResponse({
+          type: 'urn:autoflow:problem:validation-failed',
+          title: 'Validation failed',
+          status: 400,
+          code: 'VALIDATION_FAILED',
+          requestId: 'e4e5df8f-23cd-4951-8e79-b0b7a0566fcc',
+          retryable: false,
+          meta: { kind: 'VALIDATION', violations: [{ field: 'cursor', code: 'INVALID', message: 'Cursor is invalid.' }] },
+        }, 400, {
+          'Content-Type': 'application/problem+json',
+          'X-Request-ID': 'e4e5df8f-23cd-4951-8e79-b0b7a0566fcc',
+        });
+      }
+      return jsonResponse(page([document], calls.length === 1 ? cursor : null, calls.length === 1));
+    });
+    const runtime = createRuntime(fetchImpl, ['document.read']);
+    const { wrapper, router } = await mountDocumentsList(runtime,
+      '/documents?filter%5BdocumentType%5D=QT&filter%5Bstatus%5D=DRAFT&sort=title%2Cid&page%5Bsize%5D=20&cursorHistory=');
+
+    try {
+      await vi.waitFor(() => expect(wrapper.get('button[aria-label="下一页"]').attributes('disabled')).toBeUndefined());
+      await wrapper.get('button[aria-label="下一页"]').trigger('click');
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      await vi.waitFor(() => expect(wrapper.text()).toContain('分页标记已失效'));
+      await wrapper.get('button[aria-label="返回文档列表首页"]').trigger('click');
+      await vi.waitFor(() => expect(calls).toHaveLength(3));
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Fixture quotation'));
+
+      expect(calls[1]?.searchParams.get('page[after]')).toBe(cursor);
+      expect(calls[2]?.searchParams.has('page[after]')).toBe(false);
+      expect(calls[2]?.searchParams.has('cursorHistory')).toBe(false);
+      expect(calls[2]?.searchParams.get('filter[documentType]')).toBe('QT');
+      expect(calls[2]?.searchParams.get('filter[status]')).toBe('DRAFT');
+      expect(calls[2]?.searchParams.get('sort')).toBe('title,id');
+      expect(calls[2]?.searchParams.get('page[size]')).toBe('20');
+      expect(router.currentRoute.value.query['page[after]']).toBeUndefined();
+      expect(router.currentRoute.value.query.cursorHistory).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('keeps ordinary validation errors generic and retries a continuation 503 on the same cursor', async () => {
+    const cursor = 'v2.documents.retry-cursor';
+    const calls: URL[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), window.location.origin);
+      calls.push(url);
+      if (url.searchParams.get('page[after]') === cursor) {
+        if (calls.filter((call) => call.searchParams.get('page[after]') === cursor).length === 1) {
+          return jsonResponse({
+            type: 'urn:autoflow:problem:validation-failed', title: 'Validation failed', status: 400,
+            code: 'VALIDATION_FAILED', retryable: false,
+            meta: { kind: 'VALIDATION', violations: [{ field: 'sort', code: 'INVALID' }] },
+          }, 400, { 'Content-Type': 'application/problem+json' });
+        }
+        if (calls.filter((call) => call.searchParams.get('page[after]') === cursor).length === 2) {
+          return jsonResponse({
+            type: 'urn:autoflow:problem:service-unavailable', title: 'Unavailable', status: 503,
+            code: 'SERVICE_UNAVAILABLE', retryable: true, meta: { kind: 'TRANSIENT' },
+          }, 503, { 'Content-Type': 'application/problem+json' });
+        }
+      }
+      return jsonResponse(page([document], calls.length === 1 ? cursor : null, calls.length === 1));
+    });
+    const runtime = createRuntime(fetchImpl, ['document.read']);
+    const { wrapper } = await mountDocumentsList(runtime);
+
+    try {
+      await vi.waitFor(() => expect(wrapper.get('button[aria-label="下一页"]').attributes('disabled')).toBeUndefined());
+      await wrapper.get('button[aria-label="下一页"]').trigger('click');
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      await vi.waitFor(() => expect(wrapper.find('button[aria-label="重试文档列表"]').exists()).toBe(true));
+      expect(wrapper.text()).not.toContain('分页标记已失效');
+      expect(wrapper.find('button[aria-label="返回文档列表首页"]').exists()).toBe(false);
+
+      await wrapper.get('button[aria-label="重试文档列表"]').trigger('click');
+      await vi.waitFor(() => expect(calls).toHaveLength(3));
+      await vi.waitFor(() => expect(wrapper.text()).toContain('文档服务暂时不可用'));
+      expect(wrapper.text()).not.toContain('分页标记已失效');
+      expect(wrapper.find('button[aria-label="返回文档列表首页"]').exists()).toBe(false);
+      expect(calls[1]?.searchParams.get('page[after]')).toBe(cursor);
+      expect(calls[2]?.searchParams.get('page[after]')).toBe(cursor);
+
+      await wrapper.get('button[aria-label="重试文档列表"]').trigger('click');
+      await vi.waitFor(() => expect(calls).toHaveLength(4));
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Fixture quotation'));
+      expect(calls[3]?.searchParams.get('page[after]')).toBe(cursor);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('clears list pagination history and the cursor when a filter changes', async () => {
     const cursor = 'v2.Y3Vyc29y.c2lnbmF0dXJl';
     const calls: URL[] = [];
