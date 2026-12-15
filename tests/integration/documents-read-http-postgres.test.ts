@@ -173,7 +173,17 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     const hidden = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(outOfScope));
     const absent = await request(origin, 'GET', '/api/v2/orders/00000000-0000-4000-8000-000000001a99/documents', session);
     expect(hidden).toMatchObject({ status: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
-    expect(hidden.body).toEqual(absent.body);
+    expect(hidden.body).toMatchObject({
+      type: absent.body.type,
+      title: absent.body.title,
+      status: absent.body.status,
+      code: absent.body.code,
+      retryable: absent.body.retryable,
+    });
+    expect(hidden.body.meta).toBe(absent.body.meta);
+    expect(hidden.body.instance).toBe(`/api/v2/orders/${orderId}/documents`);
+    expect(absent.body.instance).toBe('/api/v2/orders/00000000-0000-4000-8000-000000001a99/documents');
+    expect(hidden.body.requestId).not.toBe(absent.body.requestId);
     expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(noRead))).toMatchObject({ status: 403, body: { code: 'PERMISSION_DENIED' } });
 
     const empty = await request(origin, 'GET', `/api/v2/orders/${secondOrderId}/documents`, session);
