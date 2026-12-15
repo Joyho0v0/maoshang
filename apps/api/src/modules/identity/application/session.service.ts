@@ -1,7 +1,15 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import type { CsrfService } from '../../auth/csrf/csrf.service.js';
+import { AuthorizationDeniedError } from '../domain/authz.js';
 import type {
+  CurrentDocumentDraftAuthorization,
+  DocumentDraftAuthorizationBinding,
+  DocumentDraftAuthorizationQuery,
+  DocumentDraftAuthorizationRequest,
+  DocumentDraftSessionExpiryQuery,
   IdentityUser,
+  ProtectedDocumentDraftAuthorization,
   ProviderIdentity,
   SessionCredentials,
   SessionDocument,
@@ -17,6 +25,8 @@ export interface IdentityStore {
   createSession(input: Omit<StoredSession, 'createdAt'>): Promise<StoredSession>;
   createSessionWithAudit(input: Omit<StoredSession, 'createdAt'>, audit: AuthenticationAuditInput): Promise<StoredSession>;
   findSession(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined>;
+  protectDocumentDraftAuthorization?(client: PoolClient, input: DocumentDraftAuthorizationQuery): Promise<CurrentDocumentDraftAuthorization | undefined>;
+  isDocumentDraftSessionUnexpired?(client: PoolClient, input: DocumentDraftSessionExpiryQuery): Promise<boolean>;
   revokeSession(tokenHash: string): Promise<void>;
   recordAuthenticationAudit?(input: AuthenticationAuditInput): Promise<void>;
 }
@@ -83,6 +93,23 @@ export class DisabledAuthenticationProvider implements AuthenticationProvider {
 }
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const DOCUMENT_DRAFT_AUTHORIZATION_PURPOSE = 'DOCUMENT_DRAFT_SAVE';
+const DOCUMENT_DRAFT_OPERATION_ID = 'updateDocumentDraftV2';
+
+interface DocumentDraftAuthorizationBindingState {
+  request: DocumentDraftAuthorizationRequest;
+  requestId: string;
+  sessionDocument: SessionDocument;
+  sessionTokenHash: string;
+  actorUserId: string;
+  organizationId: string;
+  authzVersion: number;
+  sessionEpoch: number;
+  purpose: typeof DOCUMENT_DRAFT_AUTHORIZATION_PURPOSE;
+}
+
+const verifiedSessionTokenHashes = new WeakMap<SessionDocument, string>();
+const documentDraftAuthorizationBindings = new WeakMap<object, DocumentDraftAuthorizationBindingState>();
 
 export interface LoginAttemptLimiterOptions {
   limit?: number;
@@ -275,7 +302,135 @@ export class SessionService {
       await this.recordAudit({ provider: 'LOCAL_PASSWORD', outcome: 'DENIED', requestId, organizationId: user.organizationId, actorUserId: user.id, reason: 'session-snapshot-mismatch' });
       throw new SessionExpiredError();
     }
-    return this.toDocument(user, this.csrf.bootstrap(`session:${sessionToken}`).csrfToken);
+    const document = this.toDocument(user, this.csrf.bootstrap(`session:${sessionToken}`).csrfToken);
+    verifiedSessionTokenHashes.set(document, tokenHash);
+    return document;
+  }
+
+  bindDocumentDraftAuthorizationRequest(
+    request: DocumentDraftAuthorizationRequest,
+    requestId: string,
+  ): DocumentDraftAuthorizationBinding {
+    const session = request.session;
+    const sessionToken = request.cookies?.session_id;
+    const principal = request.user;
+    if (
+      !isDocumentDraftAuthorizationRequest(request)
+      || session === undefined
+      || typeof sessionToken !== 'string'
+      || sessionToken.length === 0
+      || principal === undefined
+    ) {
+      throw new SessionExpiredError();
+    }
+
+    const verifiedTokenHash = verifiedSessionTokenHashes.get(session);
+    if (
+      verifiedTokenHash === undefined
+      || verifiedTokenHash !== hashToken(sessionToken)
+      || principal.userId !== session.user.id
+      || principal.organizationId !== session.organizationId
+      || principal.status !== session.user.data.status
+      || principal.authzVersion !== session.authzVersion
+      || principal.sessionEpoch !== session.sessionEpoch
+    ) {
+      throw new SessionExpiredError();
+    }
+
+    const binding = Object.freeze(Object.create(null)) as DocumentDraftAuthorizationBinding;
+    documentDraftAuthorizationBindings.set(binding, {
+      request,
+      requestId,
+      sessionDocument: session,
+      sessionTokenHash: verifiedTokenHash,
+      actorUserId: session.user.id,
+      organizationId: session.organizationId,
+      authzVersion: session.authzVersion,
+      sessionEpoch: session.sessionEpoch,
+      purpose: DOCUMENT_DRAFT_AUTHORIZATION_PURPOSE,
+    });
+    return binding;
+  }
+
+  async protectDocumentDraftAuthorization(
+    client: PoolClient,
+    binding: DocumentDraftAuthorizationBinding,
+    request: DocumentDraftAuthorizationRequest,
+    requestId: string,
+  ): Promise<ProtectedDocumentDraftAuthorization> {
+    const state = documentDraftAuthorizationBindings.get(binding as object);
+    const sessionToken = request.cookies?.session_id;
+    if (
+      state === undefined
+      || state.purpose !== DOCUMENT_DRAFT_AUTHORIZATION_PURPOSE
+      || state.request !== request
+      || state.requestId !== requestId
+      || state.sessionDocument !== request.session
+      || !isDocumentDraftAuthorizationRequest(request)
+      || typeof sessionToken !== 'string'
+      || hashToken(sessionToken) !== state.sessionTokenHash
+      || request.user?.userId !== state.actorUserId
+      || request.user.organizationId !== state.organizationId
+      || request.user.authzVersion !== state.authzVersion
+      || request.user.sessionEpoch !== state.sessionEpoch
+    ) {
+      throw new SessionExpiredError();
+    }
+
+    const store = this.store;
+    if (store.protectDocumentDraftAuthorization === undefined || store.isDocumentDraftSessionUnexpired === undefined) {
+      throw new Error('Identity store does not support transaction-bound Documents authorization.');
+    }
+    const checkSessionExpiry = store.isDocumentDraftSessionUnexpired.bind(store);
+    const current = await store.protectDocumentDraftAuthorization(client, {
+      sessionTokenHash: state.sessionTokenHash,
+      actorUserId: state.actorUserId,
+      organizationId: state.organizationId,
+      authzVersion: state.authzVersion,
+      sessionEpoch: state.sessionEpoch,
+    });
+    if (
+      current === undefined
+      || current.sessionRevoked
+      || current.sessionExpired
+      || current.session.tokenHash !== state.sessionTokenHash
+      || current.session.userId !== state.actorUserId
+      || current.session.organizationId !== state.organizationId
+      || current.session.authzVersion !== state.authzVersion
+      || current.session.sessionEpoch !== state.sessionEpoch
+      || current.user.id !== state.actorUserId
+      || current.user.organizationId !== state.organizationId
+      || current.user.status !== 'ACTIVE'
+      || current.user.organizationStatus !== 'ACTIVE'
+      || current.user.authzVersion !== state.authzVersion
+      || current.user.sessionEpoch !== state.sessionEpoch
+    ) {
+      throw new SessionExpiredError();
+    }
+
+    const documentScope = current.user.scopes.find((grant) => grant.resourceType === 'DOCUMENT');
+    if (
+      !current.user.permissions.includes('document.update')
+      || documentScope === undefined
+      || (documentScope.scopeType === 'GROUP_SET' && documentScope.groupIds.length === 0)
+    ) {
+      throw new AuthorizationDeniedError('document-draft-authorization');
+    }
+
+    return Object.freeze({
+      actorUserId: state.actorUserId,
+      organizationId: state.organizationId,
+      documentScope: Object.freeze({ ...documentScope, groupIds: Object.freeze([...documentScope.groupIds]) }),
+      recheckSessionExpiry: async () => {
+        const unexpired = await checkSessionExpiry(client, {
+          sessionId: current.session.id,
+          sessionTokenHash: state.sessionTokenHash,
+          actorUserId: state.actorUserId,
+          organizationId: state.organizationId,
+        });
+        if (!unexpired) throw new SessionExpiredError();
+      },
+    });
   }
 
   private async recordAudit(input: AuthenticationAuditInput): Promise<void> {
@@ -332,4 +487,13 @@ export class SessionService {
 
 export function hashToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+export function isDocumentDraftAuthorizationRequest(request: DocumentDraftAuthorizationRequest): boolean {
+  const path = request.url.split('?', 1)[0] ?? request.url;
+  const method = request.method.toUpperCase();
+  if (method === 'PATCH') return /^\/api\/v2\/documents\/[^/]+\/?$/.test(path);
+  return method === 'GET'
+    && path === '/api/v2/commands/status'
+    && request.headers['x-command-operation'] === DOCUMENT_DRAFT_OPERATION_ID;
 }

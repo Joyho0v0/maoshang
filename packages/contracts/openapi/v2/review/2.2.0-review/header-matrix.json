@@ -1,0 +1,1398 @@
+{
+  "candidateVersion": "2.2.0-review",
+  "sourceSha256": "1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3",
+  "etagPattern": "^\"v[1-9][0-9]*\"$",
+  "rules": {
+    "staleIfMatch": "412_PRECONDITION_FAILED_ONLY",
+    "conflict409": [
+      "STATE",
+      "DEPENDENCY",
+      "UNIQUE",
+      "DOWNSTREAM_FACT",
+      "FILE_NOT_READY",
+      "IDEMPOTENCY_KEY_REUSED"
+    ],
+    "validation400": "meta.kind=VALIDATION + meta.violations[]",
+    "business422": "meta.kind=BUSINESS_RULE + meta.violations[]"
+  },
+  "operations": {
+    "listDocumentsV2": {
+      "method": "GET",
+      "path": "/documents",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "listOrderDocumentsV2": {
+      "method": "GET",
+      "path": "/orders/{orderId}/documents",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "createOrderDocumentV2": {
+      "method": "POST",
+      "path": "/orders/{orderId}/documents",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 201,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag",
+          "Location"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:createOrderDocumentV2"
+      }
+    },
+    "getDocumentV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "updateDocumentDraftV2": {
+      "method": "PATCH",
+      "path": "/documents/{documentId}",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:updateDocumentDraftV2"
+      }
+    },
+    "listDocumentVersionsV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}/versions",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "createDocumentVersionV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/versions",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 201,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag",
+          "Location"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:createDocumentVersionV2"
+      }
+    },
+    "getDocumentVersionV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}/versions/{versionId}",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "listDocumentActivityV2": {
+      "method": "GET",
+      "path": "/documents/{documentId}/activity",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "attachDocumentRelationV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/relations",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:attachDocumentRelationV2"
+      }
+    },
+    "detachDocumentRelationV2": {
+      "method": "DELETE",
+      "path": "/documents/{documentId}/relations/{relationId}",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:detachDocumentRelationV2"
+      }
+    },
+    "submitDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/submit",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:submitDocumentV2"
+      }
+    },
+    "approveDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/approve",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:approveDocumentV2"
+      }
+    },
+    "rejectDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/reject",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:rejectDocumentV2"
+      }
+    },
+    "finalizeDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/finalize",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:finalizeDocumentV2"
+      }
+    },
+    "retryDocumentRenderV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/render/retry",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:retryDocumentRenderV2"
+      }
+    },
+    "issueDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/issue",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:issueDocumentV2"
+      }
+    },
+    "voidDocumentV2": {
+      "method": "POST",
+      "path": "/documents/{documentId}/void",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:voidDocumentV2"
+      }
+    },
+    "listDeliveriesV2": {
+      "method": "GET",
+      "path": "/deliveries",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "getOrderDeliveryV2": {
+      "method": "GET",
+      "path": "/orders/{orderId}/delivery",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "getDeliveryV2": {
+      "method": "GET",
+      "path": "/deliveries/{deliveryId}",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "createOrderDeliveryV2": {
+      "method": "POST",
+      "path": "/orders/{orderId}/delivery",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 201,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag",
+          "Location"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:createOrderDeliveryV2"
+      }
+    },
+    "updateDeliveryV2": {
+      "method": "PATCH",
+      "path": "/deliveries/{deliveryId}",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:updateDeliveryV2"
+      }
+    },
+    "listDeliveryActivityV2": {
+      "method": "GET",
+      "path": "/deliveries/{deliveryId}/activity",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "reassignDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/reassign",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:reassignDeliveryV2"
+      }
+    },
+    "startDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/start",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:startDeliveryV2"
+      }
+    },
+    "completeDeliveryMilestoneV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/milestones/{milestoneCode}/complete",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:completeDeliveryMilestoneV2"
+      }
+    },
+    "skipDeliveryMilestoneV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/milestones/{milestoneCode}/skip",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:skipDeliveryMilestoneV2"
+      }
+    },
+    "reportDeliveryExceptionV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/exceptions",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:reportDeliveryExceptionV2"
+      }
+    },
+    "resolveDeliveryExceptionV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/exceptions/{exceptionId}/resolve",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:resolveDeliveryExceptionV2"
+      }
+    },
+    "correctDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/correct",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:correctDeliveryV2"
+      }
+    },
+    "reopenDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/reopen",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:reopenDeliveryV2"
+      }
+    },
+    "cancelDeliveryV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/cancel",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:cancelDeliveryV2"
+      }
+    },
+    "attachDeliveryEvidenceV2": {
+      "method": "POST",
+      "path": "/deliveries/{deliveryId}/evidence",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:attachDeliveryEvidenceV2"
+      }
+    },
+    "detachDeliveryEvidenceV2": {
+      "method": "DELETE",
+      "path": "/deliveries/{deliveryId}/evidence/{evidenceId}",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:detachDeliveryEvidenceV2"
+      }
+    },
+    "listTasksV2": {
+      "method": "GET",
+      "path": "/tasks",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "createTaskV2": {
+      "method": "POST",
+      "path": "/tasks",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 201,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag",
+          "Location"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:createTaskV2"
+      }
+    },
+    "getTaskV2": {
+      "method": "GET",
+      "path": "/tasks/{taskId}",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "updateTaskV2": {
+      "method": "PATCH",
+      "path": "/tasks/{taskId}",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:updateTaskV2"
+      }
+    },
+    "listTaskActivityV2": {
+      "method": "GET",
+      "path": "/tasks/{taskId}/activity",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "listTaskCommentsV2": {
+      "method": "GET",
+      "path": "/tasks/{taskId}/comments",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "createTaskCommentV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/comments",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 201,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag",
+          "Location"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:createTaskCommentV2"
+      }
+    },
+    "startTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/start",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:startTaskV2"
+      }
+    },
+    "completeTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/complete",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:completeTaskV2"
+      }
+    },
+    "cancelTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/cancel",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:cancelTaskV2"
+      }
+    },
+    "reopenTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/reopen",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:reopenTaskV2"
+      }
+    },
+    "reassignTaskV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/reassign",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:reassignTaskV2"
+      }
+    },
+    "addTaskDependencyV2": {
+      "method": "POST",
+      "path": "/tasks/{taskId}/dependencies",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:addTaskDependencyV2"
+      }
+    },
+    "removeTaskDependencyV2": {
+      "method": "DELETE",
+      "path": "/tasks/{taskId}/dependencies/{dependsOnTaskId}",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:removeTaskDependencyV2"
+      }
+    },
+    "detachTaskCommentAttachmentV2": {
+      "method": "DELETE",
+      "path": "/tasks/{taskId}/comments/{commentId}/attachments/{fileId}",
+      "request": {
+        "csrf": true,
+        "idempotencyKey": true,
+        "ifMatch": true
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "ETag"
+        ],
+        "optional": [
+          "Idempotent-Replay:true"
+        ]
+      },
+      "command202": {
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store",
+          "Content-Location:/api/v2/commands/status",
+          "Retry-After"
+        ],
+        "recoveryHeader": "X-Command-Operation:detachTaskCommentAttachmentV2"
+      }
+    },
+    "getWorkbenchSummaryV2": {
+      "method": "GET",
+      "path": "/workbench/summary",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "getCurrentOrganizationTreeV2": {
+      "method": "GET",
+      "path": "/organizations/current/tree",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "listOrganizationUsersV2": {
+      "method": "GET",
+      "path": "/organizations/{organizationId}/users",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    },
+    "getGrantableAccessCatalogV2": {
+      "method": "GET",
+      "path": "/organizations/{organizationId}/grantable-access",
+      "request": {
+        "csrf": false,
+        "idempotencyKey": false,
+        "ifMatch": false
+      },
+      "success": {
+        "status": 200,
+        "required": [
+          "X-Request-ID",
+          "Cache-Control:no-store"
+        ],
+        "optional": []
+      },
+      "command202": null
+    }
+  }
+}

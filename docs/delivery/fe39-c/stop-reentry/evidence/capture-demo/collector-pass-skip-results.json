@@ -1,0 +1,12 @@
+{
+  "schema": "capture-demo-unittest-v1",
+  "statistics": {
+    "files": 1,
+    "cases": 2,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 1,
+    "todo": 0
+  },
+  "boundary": "collector demonstration only; no application tests executed"
+}

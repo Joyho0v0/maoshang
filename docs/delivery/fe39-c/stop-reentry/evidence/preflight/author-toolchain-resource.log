@@ -1,0 +1,58 @@
+{
+  "python": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "pythonExecutable": {
+    "path": "/usr/bin/python3.10",
+    "bytes": 5941800,
+    "sha256": "badbe6a9bedb0a7c3ac0effa50119a7b55c20437fb921c67f871052f5d6467b9"
+  },
+  "node": {
+    "name": "node",
+    "found": true,
+    "path": "/home/dongli911/.nvm/versions/node/v22.22.3/bin/node",
+    "versionExit": 0,
+    "version": "v22.22.3",
+    "executable": {
+      "path": "/home/dongli911/.nvm/versions/node/v22.22.3/bin/node",
+      "bytes": 124819136,
+      "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+    }
+  },
+  "npm": {
+    "name": "npm",
+    "found": true,
+    "path": "/home/dongli911/.nvm/versions/node/v22.22.3/lib/node_modules/npm/bin/npm-cli.js",
+    "versionExit": 0,
+    "version": "11.6.2",
+    "executable": {
+      "path": "/home/dongli911/.nvm/versions/node/v22.22.3/lib/node_modules/npm/bin/npm-cli.js",
+      "bytes": 54,
+      "sha256": "8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7"
+    }
+  },
+  "disk": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree",
+    "freeBytes": 567527870464,
+    "totalBytes": 983350091776
+  },
+  "cpuAffinity": [
+    0,
+    1
+  ],
+  "lockInputs": [
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/package-lock.json",
+      "bytes": 167509,
+      "sha256": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/apps/web/package-lock.json",
+      "bytes": 193874,
+      "sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/apps/web/package.json",
+      "bytes": 1327,
+      "sha256": "5ac748c6b6ba165bd22d7239ee6adcf80205ffa110d944d73d95fea2eb9b14e6"
+    }
+  ]
+}

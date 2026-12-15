@@ -5,6 +5,7 @@ import Dialog from '../ui/Dialog.vue';
 import Drawer from '../ui/Drawer.vue';
 import CapabilityGate from '../ui/CapabilityGate.vue';
 import FormErrorSummary from '../ui/FormErrorSummary.vue';
+import RecoveryFixturePanel from '../ui/RecoveryFixturePanel.vue';
 import { formErrorId } from '../ui/form-error';
 
 const dialogOpen = ref(false);
@@ -130,5 +131,7 @@ function attemptCapabilityAction(): void {
         应用筛选
       </button>
     </Drawer>
+
+    <RecoveryFixturePanel />
   </div>
 </template>

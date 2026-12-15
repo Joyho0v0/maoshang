@@ -1,0 +1,89 @@
+started_at=2026-12-12T02:13:02Z
+cwd=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree
+argv=python3 execution_lease.py run --key maoshang/fe/joyho-114/9055b3cc-fib/validation --owner 01a267d0-c11b-74be-b0dd-84edb6fafe09 --expected-generation 12 -- taskset -c 0,1 env PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:/usr/bin:/bin NODE_OPTIONS=--max-old-space-size=3072 VITE_STAGE9_MODE=api /usr/bin/time -v npm --prefix apps/web run build
+
+> @autoflow/web@0.1.0 build
+> vue-tsc --noEmit && vite build
+
+vite v6.4.5 building for production...
+transforming...
+✓ 456 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                                   0.61 kB │ gzip:  0.36 kB
+dist/assets/index-CDml5RRG.css                                                   14.96 kB │ gzip:  3.74 kB
+dist/assets/form-error-DGQOj9oy.js                                                0.05 kB │ gzip:  0.07 kB
+dist/assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js          0.29 kB │ gzip:  0.23 kB
+dist/assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js             0.29 kB │ gzip:  0.23 kB
+dist/assets/LoadingPage-Ds_n0bnr.js                                               0.44 kB │ gzip:  0.37 kB
+dist/assets/EmptyPage-Dqgc6Mjc.js                                                 0.48 kB │ gzip:  0.42 kB
+dist/assets/formatters-D2XKnu9k.js                                                0.76 kB │ gzip:  0.48 kB
+dist/assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js      0.82 kB │ gzip:  0.56 kB
+dist/assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js        0.88 kB │ gzip:  0.50 kB
+dist/assets/WorkspacePage-CorAcgp4.js                                             0.88 kB │ gzip:  0.71 kB
+dist/assets/ErrorPage-BtfFghB1.js                                                 1.15 kB │ gzip:  0.79 kB
+dist/assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js             1.41 kB │ gzip:  0.83 kB
+dist/assets/v2-cache-BBfML-j6.js                                                  1.53 kB │ gzip:  0.39 kB
+dist/assets/CapabilityGate.vue_vue_type_script_setup_true_lang-CTKKL87U.js        1.54 kB │ gzip:  0.81 kB
+dist/assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js             1.67 kB │ gzip:  0.87 kB
+dist/assets/InventoryObservationDetailPage-2mqbiUBb.js                            2.23 kB │ gzip:  1.14 kB
+dist/assets/ProductDetailPage-3Z_kKPk0.js                                         2.32 kB │ gzip:  1.26 kB
+dist/assets/SkuDetailPage-BgJ1eXEo.js                                             2.71 kB │ gzip:  1.44 kB
+dist/assets/useMutation-E-S3SyWc.js                                               3.33 kB │ gzip:  1.36 kB
+dist/assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js        3.35 kB │ gzip:  1.62 kB
+dist/assets/InventoryObservationFormPage-B4goscYJ.js                              3.82 kB │ gzip:  1.94 kB
+dist/assets/PaymentFormPage-CGDfWeEl.js                                           4.21 kB │ gzip:  2.12 kB
+dist/assets/CustomersPage-CtFiOtr8.js                                             4.67 kB │ gzip:  2.13 kB
+dist/assets/OrdersPage-cvjnDyzj.js                                                4.77 kB │ gzip:  2.18 kB
+dist/assets/inventory-api-production-BO_lta36.js                                  5.29 kB │ gzip:  1.94 kB
+dist/assets/CustomerFormPage-ChKUF2CA.js                                          5.32 kB │ gzip:  2.51 kB
+dist/assets/InventoryOperationDetailPage-D5IuUZyK.js                              5.37 kB │ gzip:  2.52 kB
+dist/assets/domain-page-helpers-DauYfM8U.js                                       5.40 kB │ gzip:  2.45 kB
+dist/assets/CatalogPage-DrE4LtLy.js                                               6.06 kB │ gzip:  2.48 kB
+dist/assets/PaymentsPage-CxGj6ovy.js                                              6.20 kB │ gzip:  2.59 kB
+dist/assets/OrderDetailPage-CkRXZu5U.js                                           6.72 kB │ gzip:  2.98 kB
+dist/assets/PaymentDetailPage-CjYVw9ej.js                                         8.76 kB │ gzip:  3.53 kB
+dist/assets/CustomerDetailPage-LENYl8sX.js                                        8.91 kB │ gzip:  3.51 kB
+dist/assets/useQuery-BA4aPPBD.js                                                  9.41 kB │ gzip:  3.40 kB
+dist/assets/InventoryReservationDetailPage-C6dlWYQh.js                            9.42 kB │ gzip:  3.91 kB
+dist/assets/CatalogFormPage-D8ZH4sga.js                                           9.79 kB │ gzip:  3.73 kB
+dist/assets/OrderFormPage-XJoz85TW.js                                            10.49 kB │ gzip:  3.86 kB
+dist/assets/AuditEventsPage-0zkDgMVV.js                                          11.29 kB │ gzip:  4.25 kB
+dist/assets/InventoryOperationFormPage-C2amkN0R.js                               11.71 kB │ gzip:  4.75 kB
+dist/assets/InventoryPage-BbzG4KwZ.js                                            14.78 kB │ gzip:  4.78 kB
+dist/assets/web-v2-client-BpfEECtN.js                                           146.42 kB │ gzip:  7.76 kB
+dist/assets/contract-adapter-CtuBrrnG.js                                        153.10 kB │ gzip: 17.45 kB
+dist/assets/index-DCFqmr8A.js                                                   193.58 kB │ gzip: 65.88 kB
+dist/assets/contract-runtime-vendor-C1VOXTi9.js                                 249.71 kB │ gzip: 76.05 kB
+dist/assets/v2-runtime-adapter-D_9gJb_K.js                                    1,447.18 kB │ gzip: 35.00 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.99s
+	Command being timed: "npm --prefix apps/web run build"
+	User time (seconds): 35.35
+	System time (seconds): 1.47
+	Percent of CPU this job got: 140%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:26.24
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3109132
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 1005053
+	Voluntary context switches: 15238
+	Involuntary context switches: 7731
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 19024
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+finished_at=2026-12-12T02:13:29Z
+exit_code=0

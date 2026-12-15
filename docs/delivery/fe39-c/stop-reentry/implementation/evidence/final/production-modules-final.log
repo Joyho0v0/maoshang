@@ -1,0 +1,57 @@
+vite v6.4.5 building for production...
+transforming...
+✓ 456 modules transformed.
+rendering chunks...
+computing gzip size...
+.implementation-dist/index.html                                                                   0.61 kB │ gzip:  0.36 kB
+.implementation-dist/assets/index-CDml5RRG.css                                                   14.96 kB │ gzip:  3.74 kB
+.implementation-dist/assets/form-error-DGQOj9oy.js                                                0.05 kB │ gzip:  0.07 kB
+.implementation-dist/assets/QuantityText.vue_vue_type_script_setup_true_lang-Q1-Dj2jw.js          0.29 kB │ gzip:  0.23 kB
+.implementation-dist/assets/MoneyText.vue_vue_type_script_setup_true_lang-WU0Y7QI0.js             0.29 kB │ gzip:  0.23 kB
+.implementation-dist/assets/LoadingPage-D0ee2e5h.js                                               0.44 kB │ gzip:  0.37 kB
+.implementation-dist/assets/EmptyPage-D4x0QfoH.js                                                 0.48 kB │ gzip:  0.42 kB
+.implementation-dist/assets/formatters-D2XKnu9k.js                                                0.76 kB │ gzip:  0.48 kB
+.implementation-dist/assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CVWQ6VpU.js      0.82 kB │ gzip:  0.56 kB
+.implementation-dist/assets/ProblemSummary.vue_vue_type_script_setup_true_lang-Bvi_1GIP.js        0.88 kB │ gzip:  0.50 kB
+.implementation-dist/assets/WorkspacePage-BpABDG7Q.js                                             0.88 kB │ gzip:  0.71 kB
+.implementation-dist/assets/ErrorPage-DKhh9-gq.js                                                 1.15 kB │ gzip:  0.79 kB
+.implementation-dist/assets/PageState.vue_vue_type_script_setup_true_lang-CEWq4Mv-.js             1.41 kB │ gzip:  0.83 kB
+.implementation-dist/assets/v2-cache-BBfML-j6.js                                                  1.53 kB │ gzip:  0.39 kB
+.implementation-dist/assets/CapabilityGate.vue_vue_type_script_setup_true_lang-GcXuFBNk.js        1.54 kB │ gzip:  0.81 kB
+.implementation-dist/assets/DataTable.vue_vue_type_script_setup_true_lang-DcwF0hjr.js             1.67 kB │ gzip:  0.87 kB
+.implementation-dist/assets/InventoryObservationDetailPage-DZrx9ho3.js                            2.23 kB │ gzip:  1.14 kB
+.implementation-dist/assets/ProductDetailPage-DUB8SpRE.js                                         2.32 kB │ gzip:  1.26 kB
+.implementation-dist/assets/SkuDetailPage-DRurP1cO.js                                             2.71 kB │ gzip:  1.44 kB
+.implementation-dist/assets/useMutation-Dy2fiM3Y.js                                               3.33 kB │ gzip:  1.36 kB
+.implementation-dist/assets/ConflictDialog.vue_vue_type_script_setup_true_lang-pjBAwWa8.js        3.35 kB │ gzip:  1.62 kB
+.implementation-dist/assets/InventoryObservationFormPage-CUqViUHQ.js                              3.82 kB │ gzip:  1.94 kB
+.implementation-dist/assets/PaymentFormPage-Y4G7vBKi.js                                           4.21 kB │ gzip:  2.12 kB
+.implementation-dist/assets/CustomersPage-CPj9eVRb.js                                             4.67 kB │ gzip:  2.13 kB
+.implementation-dist/assets/OrdersPage-BbsQKBrd.js                                                4.77 kB │ gzip:  2.18 kB
+.implementation-dist/assets/inventory-api-production-DhclYy5-.js                                  5.29 kB │ gzip:  1.94 kB
+.implementation-dist/assets/CustomerFormPage-ByVt5bSS.js                                          5.32 kB │ gzip:  2.51 kB
+.implementation-dist/assets/InventoryOperationDetailPage-Ce82NZsn.js                              5.37 kB │ gzip:  2.52 kB
+.implementation-dist/assets/domain-page-helpers-CROwj3cm.js                                       5.40 kB │ gzip:  2.45 kB
+.implementation-dist/assets/CatalogPage-KoQi16pv.js                                               6.06 kB │ gzip:  2.48 kB
+.implementation-dist/assets/PaymentsPage-4PmqwiNI.js                                              6.20 kB │ gzip:  2.59 kB
+.implementation-dist/assets/OrderDetailPage-OIUc1hSD.js                                           6.72 kB │ gzip:  2.98 kB
+.implementation-dist/assets/PaymentDetailPage-BpEsDadj.js                                         8.76 kB │ gzip:  3.53 kB
+.implementation-dist/assets/CustomerDetailPage-CTfY1bb6.js                                        8.91 kB │ gzip:  3.51 kB
+.implementation-dist/assets/useQuery-rqs5Sx-h.js                                                  9.41 kB │ gzip:  3.39 kB
+.implementation-dist/assets/InventoryReservationDetailPage-BjjxvMBu.js                            9.42 kB │ gzip:  3.92 kB
+.implementation-dist/assets/CatalogFormPage-BaF9bk09.js                                           9.79 kB │ gzip:  3.73 kB
+.implementation-dist/assets/OrderFormPage-w2q48SBf.js                                            10.49 kB │ gzip:  3.86 kB
+.implementation-dist/assets/AuditEventsPage-BbrA7GUM.js                                          11.29 kB │ gzip:  4.25 kB
+.implementation-dist/assets/InventoryOperationFormPage-BAxxvkTv.js                               11.71 kB │ gzip:  4.75 kB
+.implementation-dist/assets/InventoryPage-BZ5pi6_A.js                                            14.78 kB │ gzip:  4.78 kB
+.implementation-dist/assets/web-v2-client-BpfEECtN.js                                           146.42 kB │ gzip:  7.76 kB
+.implementation-dist/assets/contract-adapter-rCQ4DOuR.js                                        153.10 kB │ gzip: 17.45 kB
+.implementation-dist/assets/index-Ce9isyYb.js                                                   193.17 kB │ gzip: 65.84 kB
+.implementation-dist/assets/contract-runtime-vendor-C1VOXTi9.js                                 249.71 kB │ gzip: 76.05 kB
+.implementation-dist/assets/v2-runtime-adapter-CbehI7b4.js                                    1,447.18 kB │ gzip: 35.00 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 3.01s

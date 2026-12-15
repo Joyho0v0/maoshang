@@ -1,0 +1,18 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run src/core/session-runtime.test.ts src/core/v2-session-runtime.test.ts src/core/stage9-cache.test.ts src/core/stage9-l1-r1.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/green/green-focused-results.json
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/apps/web
+
+ ✓ src/core/session-runtime.test.ts (38 tests) 56ms
+ ✓ src/core/stage9-l1-r1.test.ts (12 tests) 254ms
+ ✓ src/core/stage9-cache.test.ts (12 tests) 43ms
+ ✓ src/core/v2-session-runtime.test.ts (8 tests) 10ms
+
+ Test Files  4 passed (4)
+      Tests  70 passed (70)
+   Start at  01:18:37
+   Duration  3.08s (transform 696ms, setup 31ms, import 1.61s, tests 364ms, environment 809ms)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/green/green-focused-results.json

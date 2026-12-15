@@ -12072,7 +12072,7 @@ function validateResponseSemantics(operation: { readonly operationId: string; re
   if (replay !== undefined && !declaredReplay) throw new Error('Idempotent-Replay is forbidden for this response');
   if (replay !== undefined && (status === 502 || status === 503 || (status === 500 && (payload as { retryable?: boolean } | undefined)?.retryable === true))) throw new Error('recoverable problem cannot be replayed');
   if ((status === 429 || status === 500 || status === 502 || status === 503) && headers['Cache-Control'] !== 'no-store') throw new Error('Problem response requires Cache-Control no-store');
-  if (operation.operationId === 'getCommandStatusV2') {
+  if (status === 200 && operation.operationId === 'getCommandStatusV2') {
     const commandOperation = findHeader(input.headers as Record<string, unknown> | undefined, 'X-Command-Operation');
     if (commandOperation !== undefined && (payload as { operationId?: unknown } | undefined)?.operationId !== commandOperation) throw new Error('CommandStatus operationId must match X-Command-Operation');
     if ((state === 'IN_PROGRESS' || state === 'RECOVERY_REQUIRED') && retry === undefined) throw new Error(state + ' command status requires Retry-After');

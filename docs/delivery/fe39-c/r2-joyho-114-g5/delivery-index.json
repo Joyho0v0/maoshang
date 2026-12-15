@@ -1,0 +1,251 @@
+{
+  "schemaVersion": "joyho-114-fib-delivery-index/v1",
+  "issue": "JOYHO-114",
+  "branch": "agent/web/joyho-114",
+  "startingCommit": "d29101a5ab03367ffeaf76d002ab086ef0bbdb80",
+  "implementationCommit": "4a8297c8c8c6a52302d122a7a87c65a7fe0746d9",
+  "implementationTree": "4b215a79b118704fcced332084616a69cd480449",
+  "generatedAtUtc": "2026-12-12T02:43:32.432Z",
+  "indexedFileCount": 39,
+  "selfExclusion": {
+    "path": "docs/delivery/fe39-c/r2-joyho-114-g5/delivery-index.json",
+    "excluded": true,
+    "reason": "The index cannot contain its own byte SHA-256 or Git blob without a self-reference; verify the index through the committed Git tree."
+  },
+  "files": [
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-initial-green.log.gz",
+      "bytes": 323,
+      "sha256": "ec614d10bd63ab6fd90ba27c81fe6baad92335831d69e4f2ac9acf22267ee3e0",
+      "gitBlob": "96d8aecf3ae6ee1000bb158ce86c58d9f11d1d66"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-matrix-green.log",
+      "bytes": 1496,
+      "sha256": "f54151042a425b786885d55b488a5c8ea0736d96eff2a60ea08db512301c0c3d",
+      "gitBlob": "b76a7f9777a25f80bd8408bb9f1de401fb61a81b"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-matrix-harness-r1.log",
+      "bytes": 33659,
+      "sha256": "610113d0fc2ef494c663b5459a6781f312b8f7c3b7efe402e9c1ff0156fe12fa",
+      "gitBlob": "d4875480251caf2ebcab551732533473da8da342"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-matrix-harness-r2.log",
+      "bytes": 28109,
+      "sha256": "52b06c5ab4bc4b4f3d7443fa0d2ddc6345b272beb6beff963597ebbd9d752e91",
+      "gitBlob": "612aee2a67798ae4103ea34cc5f1c2fcec810c1c"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-matrix-targeted-debug.log.gz",
+      "bytes": 1472,
+      "sha256": "2d5616bdda9433d6e7d573529461c1e7c3d43cdf82d0ed62f7040a61646efa3f",
+      "gitBlob": "0c3be69301a83ac613d64e1319e29711338e8a39"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-red-no-root-deps.log.gz",
+      "bytes": 859,
+      "sha256": "ba91b4d6ac5ef6a6e185075151ecd44f66f15cd67476cf5ffb32f4e098bd4598",
+      "gitBlob": "268fb8584c67620f723e37c996e75d6d8ad3f11a"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-red-with-deps.log.gz",
+      "bytes": 868,
+      "sha256": "c9e6c9db8151a58aa5e9982f31815f79eafce90a7cc96b2d8a1a1ed68314aa0a",
+      "gitBlob": "1af31b4b14ef9858a2747de11a270b7191d51124"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/adapter-targeted.log.gz",
+      "bytes": 374,
+      "sha256": "1f4b1d1f7e74e847a49cafe594d6c76560298af0268c98dd46f59afe9804e00f",
+      "gitBlob": "ca455ebd9cb3e6b4ac8fbb24b6d205d7d5435d60"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/backend-consumer-composition.json",
+      "bytes": 1687,
+      "sha256": "65021f4bd4a7adede500c7d4747dc3c388e62270ef67e152f2dfae5eeb8f37b8",
+      "gitBlob": "03b3840cd7a853adfac8d0a0dd795a5040a15162"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/backend-identity-verification.json",
+      "bytes": 2937,
+      "sha256": "508857cedec507e494d7b7878424c1277f31fc07a6d11d7a5e7f78e1beab6be3",
+      "gitBlob": "25394ab0bae8c2d96a73c2884e8fe819582bf0e9"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/backend-independent-review.json",
+      "bytes": 2775,
+      "sha256": "373394f6e05d45aaa231ddd385cfda4ef5cc7a2e259b5a80802125a2bdca543e",
+      "gitBlob": "22624a845af5290531c6739b6085798869940c66"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/composition-verification-final.log",
+      "bytes": 1879,
+      "sha256": "56764f1c92d0c90aed26f5d43ea2d47f8dcb0811f0c280495481dbab01d810a1",
+      "gitBlob": "3f48a0f4bee3f9e9ce15e2c60feb1393b5df437c"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/composition-verification-r2.log",
+      "bytes": 2130,
+      "sha256": "3ea19c500f27eec9330da551d3338c97ddca294f6a4e6479ce2a65f6f811545e",
+      "gitBlob": "c16fda37776f3f76f2b4a481cd8983b454f6ca41"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/composition-verification-r3.log",
+      "bytes": 1765,
+      "sha256": "ccc5f5502074472ba87a9760e04a8017bfe7c188d18e4b9e2c42b363595f1033",
+      "gitBlob": "d3d21042a147de48df61a5c498aedcb7670f9e41"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/composition-verification-r4.log",
+      "bytes": 1765,
+      "sha256": "1fa6a89996bd7d111c89dba53a88e7b29cc8f0aa39f5aea10627430ba4e5f446",
+      "gitBlob": "8d8dad42f8e3696550a1c92a4d297f5656f36d3c"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/composition-verification-r5.log",
+      "bytes": 1796,
+      "sha256": "3e8e7cf53b8f5e00142028de8173f71d8649fc90a9f19ca71e4ad57314137acb",
+      "gitBlob": "3f196fbc121ac0f3e0e923b5e93052d4d88e49e7"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/composition-verification.log",
+      "bytes": 3371,
+      "sha256": "8873f12cdd67e6a4b3a445e120e9687f584e0a1590d83f6c381781b5e97f0856",
+      "gitBlob": "c91e87f9d50f200b0ee2fc44f2eb08d4b6339616"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/consumer-identity-mapping.md",
+      "bytes": 3555,
+      "sha256": "e85bbf4d89c61523dd2aaef802a45d2069d1be31fbd9b7a0c3ede3ed1dbd0181",
+      "gitBlob": "81ed4fd5fb8c3d6cb040b15b0d2c1e02dd11fd56"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/consumer-verified-input.json",
+      "bytes": 6931,
+      "sha256": "64283fb5a3fa9e6eb91236c82c2b5aaf7a0da37574f0aed597c124806980053c",
+      "gitBlob": "d533c07e3215c4f3983d9183bcb2ea051fb62963"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/create-delivery-index.mjs",
+      "bytes": 2053,
+      "sha256": "55ccf2474ee9c8963d2f5f23dcc0c7e5331e38e6799bcea51e64123608ead665",
+      "gitBlob": "4502b6ea9ffb728f7fc0e95a8e1081878c23c7c9"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/lint.log",
+      "bytes": 1042,
+      "sha256": "e29919afa750d6968c8ca73663fb4166ba79cbfc43ab1ba187f470c639215a72",
+      "gitBlob": "b498b2dbcd1ff8268ebcd32f21c65bd04b40e2dc"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/production-boundary.log",
+      "bytes": 324,
+      "sha256": "0406f8a0b171bb2da2114cd5aa3409d5c17426cb5ed5271663a472c08e24b664",
+      "gitBlob": "8242fe8d2caea7f753c4feef6c621832bb20d85b"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/production-build.log",
+      "bytes": 6863,
+      "sha256": "d9b8d37c63ec045503e289638deb5ae5cb019d6e6250dc600a86dc2dfb6d822a",
+      "gitBlob": "4f2ef9e6321e1979c6c7213bc6c7d07f03890e13"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/production-module-membership-r2.log",
+      "bytes": 1786,
+      "sha256": "32756a8012ea4cd2b0462d241f3cc4d7c8d1236f9e1d2f48058bf76ba21c5747",
+      "gitBlob": "261bc36022a0dbb7643541202c2925570ea9d27f"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/production-module-membership.log",
+      "bytes": 2461,
+      "sha256": "c9459121c9e4aabe78fbac6ada1530ca6507212c4127d5565261897870e1f0d6",
+      "gitBlob": "24bb39dea0a7dd4359211d8b70a91699fa98d404"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/production-modules.json",
+      "bytes": 137708,
+      "sha256": "18647ac2b8ed5e3a33b93a3f388cc09e76a4e1b7eb94d10af116f809d5eec909",
+      "gitBlob": "b740c6bb310f7a9a20a0a316781798516b0d2974"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/production-observer-build.log",
+      "bytes": 7322,
+      "sha256": "590783adf022563e4de9d8c579ca89519d95d8d1a26139c2d14846ad8152ccf9",
+      "gitBlob": "1c1a151cedcda4ed2b08528cb02e099d0de85689"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/production-observer.config.mts",
+      "bytes": 1601,
+      "sha256": "6b570c8bd8499140943631c2ca44349d66f10e58049da992593ea894c78a6b7d",
+      "gitBlob": "119a9b7b25daef2ea09bcfa29ee0a7a20fa68a2b"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/root-dependency-preflight.json",
+      "bytes": 1519,
+      "sha256": "7d7fb077afe492985766bdc084b2cbe7e6e5ad8b0ac5437cb42925779c2c9816",
+      "gitBlob": "6301e9a2ee651082f043b7cad447e208c270e3aa"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/typecheck-r2.log",
+      "bytes": 1043,
+      "sha256": "6a8ce163a0409915df71ed823443a5acce79294fa5b266d2ebc7994c4556bbd3",
+      "gitBlob": "ca562de5ad1e14f50dde573ff75cd2f9df8f9587"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/typecheck.log",
+      "bytes": 2065,
+      "sha256": "a1c33d1922929ed6ebcffc90ada0f56e48e2dcb45c2bc0c986eeedd06cdc4b23",
+      "gitBlob": "f8f7aee907b765e6249fcf691cc3a946352dae1a"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/verify-consumer-composition.mjs",
+      "bytes": 9728,
+      "sha256": "6a138c19f735a8c818bf8536eb55a9860cb8a75a3308823c9b77fab6a78b65e2",
+      "gitBlob": "c851ac35305d74db25aba0d8b64cfdcfe2c7fb01"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/verify-delivery-index.mjs",
+      "bytes": 1816,
+      "sha256": "c661410e08bde4dcc01445f4c6b85f1123dfa8e523292f608b3e03c23977b4de",
+      "gitBlob": "2477d3963b195da58e27ee128146f7dbb06da909"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/verify-production-modules.mjs",
+      "bytes": 1711,
+      "sha256": "85c2092dc177d347821feaa5cdd40848345e3b8e10d96bcb44863124244900cc",
+      "gitBlob": "f0f9e23e310b5ebfc68cd6a255495164534ccdb7"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/web-dependency-preflight.json",
+      "bytes": 1585,
+      "sha256": "5605625aa67bea5e6defabf15b94b0261b828dc2526bd419552b4eb6e491706a",
+      "gitBlob": "c2ffaceed1ad98527d12a8f19110837c5f06d0e0"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/evidence/web-full.log",
+      "bytes": 1418,
+      "sha256": "28104ad8cdf14673fce58dbdab25875c4c71f2224feebf56b8052b7b1573acd1",
+      "gitBlob": "90853dede30328270722fb5b3863e4b3ba07344c"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/r2-command-ledger.json",
+      "bytes": 15836,
+      "sha256": "6cff5aeebb7dc17fc230b4084deb8fa174d52f9e2fe6334143ac8c48353fdf41",
+      "gitBlob": "3a6522c99dfa8a3d270df22049869a0b4def09e9"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/r2-consumer-composition.json",
+      "bytes": 14693,
+      "sha256": "bb77bc87d1134dd35590edd36e2c49709ce72cef72550ecc26250c256d38d584",
+      "gitBlob": "ee558ace83c9ed17fbcd23f824ac1682341aa653"
+    },
+    {
+      "path": "docs/delivery/fe39-c/r2-joyho-114-g5/r2-summary.md",
+      "bytes": 5034,
+      "sha256": "951e13411dae386cc589480fe89de4b7fbc381d7f52a0ea2c144b1bccc762b03",
+      "gitBlob": "ff2abd76e366db968e1d3106a0afb991d392be0c"
+    }
+  ]
+}

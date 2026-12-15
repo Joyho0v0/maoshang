@@ -1,0 +1,73 @@
+{
+  "label": "root-dependency-prepare",
+  "scope": "author-preflight",
+  "actorRole": "frontend developer / self-test",
+  "runId": "01a2568d-7059-72fc-85cc-2575d7675609",
+  "sourceRevision": "f4ff3e6a8b1fccc22829494b6c4c7dfe1fa98a74",
+  "sourceTree": "e89f2ee4a2f355e4c4273784f17f484b37a9cc4e",
+  "argv": [
+    "npm",
+    "ci",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund"
+  ],
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree",
+  "inputs": [
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "bytes": 6746,
+      "sha256": "a6842e28f12d0037eaf579d19cda09c121cf8c303946795c45c6cb6c975d3e89",
+      "repositoryPath": "docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "gitBlob": "b28d78f41883d34552d164822b153b37002c59da"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/package-lock.json",
+      "bytes": 167509,
+      "sha256": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c",
+      "repositoryPath": "package-lock.json",
+      "gitBlob": "585b08abb75b11cda73287eb7b7838eb5f171986"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/package.json",
+      "bytes": 2788,
+      "sha256": "377838bbceef23f322ef15d34b4630c209a8688a157b6913c76829701d5b6795",
+      "repositoryPath": "package.json",
+      "gitBlob": "ba8036c40177b8dab0a2f156ffedaa50a26fd1eb"
+    }
+  ],
+  "utcStart": "2026-12-08T16:53:51.494376+00:00",
+  "collectorPython": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "requestedCpuAffinity": [
+    0,
+    1
+  ],
+  "env": {},
+  "rssLimitBytes": 4294967296,
+  "rssSamplePeriodSeconds": 0.05,
+  "resourceMethod": "process-group /proc samples; not a kernel hard limit; CPU time from child resource accounting",
+  "rawStream": "stdout and stderr combined in exact emitted bytes",
+  "state": "COMPLETE",
+  "utcEnd": "2026-12-08T16:53:53.241009+00:00",
+  "durationSeconds": 1.7464920680067735,
+  "childExitCode": 0,
+  "signal": null,
+  "observedCpuAffinity": [
+    0,
+    1
+  ],
+  "rssSamples": 34,
+  "peakGroupRssBytes": 439279616,
+  "cpuUserSeconds": 1.804948,
+  "cpuSystemSeconds": 0.724246,
+  "raw": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/evidence/preflight/root-dependency-prepare.log",
+    "bytes": 163,
+    "sha256": "64965925e48fedb848c513c3cbeb7893d295f3d36fffee6be6677416c6ecdeba"
+  },
+  "statistics": null,
+  "statisticsFile": null,
+  "statisticsReason": "not a test command; no test counts inferred",
+  "collectionErrors": [],
+  "wrapperExitCode": 0
+}

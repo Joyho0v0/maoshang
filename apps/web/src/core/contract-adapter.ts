@@ -1,20 +1,14 @@
 import {
-  ApiProblemError,
-  type ClientCallInput,
-} from '../../../../packages/contracts/openapi/client.js';
-import {
-  GeneratedApiClient,
   operations,
-  TransferExecutor,
+  WebGeneratedApiClient,
+  type ClientCallInput,
   type OperationId,
-  type OperationInputMap,
-  type OperationResponseMap,
-  type TransferExecutorOptions,
-} from '../../../../packages/contracts/openapi/generated-client.js';
-import type { OperationParameterContract } from '../../../../packages/contracts/openapi/client.js';
-import { createContractValidator } from '../../../../packages/contracts/openapi/runtime-validator.js';
+  type OperationParameterContract,
+} from './web-v1-client';
+import { ApiProblemError, createContractValidator, TransferExecutor, type TransferExecutorOptions } from './web-contract-runtime';
 import type { components } from '../../../../packages/contracts/openapi/generated.js';
 import { frozenOpenApiDocument } from './contract-document';
+import { STAGE9_MUTATION_IDS } from './stage9-contract';
 import type {
   ApiRequest,
   ContractAdapter,
@@ -28,6 +22,25 @@ import type {
 
 const contractValidator = createContractValidator(frozenOpenApiDocument);
 const API_PREFIX = '/api/v1';
+
+function isStage9CandidateOperation(operationId: string | undefined): boolean {
+  return operationId !== undefined
+    && operationId.endsWith('V2')
+    && /(Document|Deliver(?:y|ies)|Task|Workbench|Organization|Grantable)/.test(operationId);
+}
+
+function isStage9CandidateRequest(request: ApiRequest): boolean {
+  if (isStage9CandidateOperation(request.operationId)) return true;
+  if (request.operationId !== 'getCommandStatusV2') return false;
+  const header = Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === 'x-command-operation')?.[1];
+  return header !== undefined && (STAGE9_MUTATION_IDS as readonly string[]).includes(header);
+}
+
+function stage9Mode(): 'fixture' | 'api' | undefined {
+  if (!import.meta.env.DEV) return undefined;
+  const mode = import.meta.env.VITE_STAGE9_MODE;
+  return mode === 'fixture' || mode === 'api' ? mode : undefined;
+}
 
 export interface GeneratedContractAdapterOptions {
   readonly baseUrl?: string;
@@ -44,12 +57,12 @@ export function createGeneratedContractAdapter(
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   let csrfToken: string | undefined;
 
-  async function call<Id extends OperationId>(
-    operationId: Id,
-    input: OperationInputMap[Id],
+  async function call<T>(
+    operationId: OperationId,
+    input: ClientCallInput,
     signal?: AbortSignal,
-  ): Promise<OperationResponseMap[Id]> {
-    const client = new GeneratedApiClient({
+  ): Promise<HttpResponse<T>> {
+    const client = new WebGeneratedApiClient({
       baseUrl: options.baseUrl ?? API_PREFIX,
       validator: contractValidator,
       fetch: async (inputUrl, init) => {
@@ -58,15 +71,15 @@ export function createGeneratedContractAdapter(
         return fetchImpl(inputUrl, requestInit);
       },
     });
-    return client.call(operationId, input as never) as Promise<OperationResponseMap[Id]>;
+    return client.call<T>(operationId, input);
   }
 
   return {
     async bootstrap(signal): Promise<SessionBootstrapResponse> {
-      const csrf = await call('getCsrfToken', {}, signal);
+      const csrf = await call<components['schemas']['CsrfToken']>('getCsrfToken', {}, signal);
       csrfToken = csrf.data.csrfToken;
       try {
-        const session = await call('getCurrentSession', {}, signal);
+        const session = await call<components['schemas']['Session']>('getCurrentSession', {}, signal);
         csrfToken = session.data.csrfToken;
         return {
           authenticated: true,
@@ -83,9 +96,9 @@ export function createGeneratedContractAdapter(
     },
 
     async login(input: LoginInput, signal): Promise<SessionCredentials> {
-      const csrf = await call('getCsrfToken', {}, signal);
+      const csrf = await call<components['schemas']['CsrfToken']>('getCsrfToken', {}, signal);
       csrfToken = csrf.data.csrfToken;
-      const session = await call('createSession', {
+      const session = await call<components['schemas']['Session']>('createSession', {
         headers: { 'X-CSRF-Token': csrfToken },
         body: {
           provider: 'LOCAL_PASSWORD',
@@ -111,12 +124,36 @@ export function createGeneratedContractAdapter(
     },
 
     async rotateCsrf(signal): Promise<{ csrfToken: string }> {
-      const response = await call('getCsrfToken', {}, signal);
+      const response = await call<components['schemas']['CsrfToken']>('getCsrfToken', {}, signal);
       csrfToken = response.data.csrfToken;
       return { csrfToken: response.data.csrfToken };
     },
 
+    async rotateCsrfV2(signal): Promise<{ csrfToken: string }> {
+      const { requestV2 } = await import('./v2-runtime-adapter');
+      const response = await requestV2<{ csrfToken: string }>({ apiVersion: 'v2', method: 'GET', href: '/api/v2/auth/csrf', operationId: 'getCsrfTokenV2', requiresCsrf: false }, fetchImpl, signal, options.baseUrl);
+      return { csrfToken: response.data.csrfToken };
+    },
+
     async request(request: ApiRequest, signal: AbortSignal): Promise<HttpResponse<unknown>> {
+      if (request.apiVersion === 'v2') {
+        if (isStage9CandidateRequest(request)) {
+          if (import.meta.env.DEV) {
+            const mode = stage9Mode();
+            if (mode === 'api') {
+              const { requestStage9 } = await import('./stage9-review-adapter');
+              return requestStage9(request, fetchImpl, signal, options.baseUrl);
+            }
+            if (mode === 'fixture') {
+              const { createStage9FixtureAdapter } = await import('./stage9-fixtures');
+              return createStage9FixtureAdapter({ mode }).request(request);
+            }
+          }
+          throw new Error('Stage 9 candidate operations require explicit VITE_STAGE9_MODE=fixture|api in development/test.');
+        }
+        const { requestV2 } = await import('./v2-runtime-adapter');
+        return requestV2(request, fetchImpl, signal, options.baseUrl);
+      }
       const resolved = resolveOperation(request);
       const response = await call(resolved.operationId, resolved.input, signal);
       return response as HttpResponse<unknown>;

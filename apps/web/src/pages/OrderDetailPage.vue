@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { RouterLink, useRoute } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import type { DomainMutationResult, OrderCommandInput, PendingMutation } from '../core/domain-api';
 import { isConflictError } from '../core/domain-api';
@@ -14,11 +14,13 @@ import { asDecimalString } from '../core/formatters';
 import { canUsePageCapability, listState, pageStateMessage, pendingRecoveryFeedback, problemCurrentEtag, problemCurrentVersion, problemRequestId, routeString, useDomainApi } from './domain-page-helpers';
 
 const route = useRoute();
+const router = useRouter();
 const api = useDomainApi();
 const queryClient = useQueryClient();
 const id = computed(() => routeString(route.params.id) ?? '');
 const orderQuery = useQuery({ queryKey: computed(() => ['order', id.value]), queryFn: () => api.getOrder(id.value), enabled: computed(() => id.value.length > 0) });
 const order = computed(() => orderQuery.data.value?.data);
+const canOpenDeliveryContext = computed(() => router.hasRoute('order-delivery') && canUsePageCapability(api, 'delivery.read'));
 const state = computed(() => listState(orderQuery.isPending.value, order.value ? 1 : 0, orderQuery.error.value));
 const copy = computed(() => pageStateMessage(state.value));
 const conflictOpen = ref(false);
@@ -110,6 +112,13 @@ function recoverPending(): void {
           :to="`/orders/${order.id}/edit`"
         >
           编辑订单
+        </RouterLink>
+        <RouterLink
+          v-if="canOpenDeliveryContext"
+          class="button button--quiet"
+          :to="`/orders/${order.id}/delivery`"
+        >
+          查看交付
         </RouterLink>
       </section>
       <section
