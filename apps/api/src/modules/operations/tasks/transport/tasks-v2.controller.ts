@@ -15,7 +15,7 @@ import type { ActivityPageApi, ReassignInput, TaskApi, TaskCompleteInput, TaskCr
 
 type TaskRequest = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
-const TASK_SCOPED_COMMAND_OPERATION_IDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
+const TASK_SCOPED_COMMAND_OPERATION_IDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
 
 @Controller('api/v2')
 export class TasksV2Controller {
@@ -110,6 +110,13 @@ export class TasksV2Controller {
     const principal = principalOf(request);
     const expected = etag(request);
     return this.mutate(request, reply, 'createTaskCommentV2', 201, async (client, claim) => commentMutationResult(await this.tasks.createComment(principal, taskId, expected, body, requestId(request), client, claim.commandId)), 'TASK_COMMENT');
+  }
+
+  @Delete('tasks/:taskId/comments/:commentId/attachments/:fileId')
+  async detachCommentAttachment(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Param('commentId') commentId: string, @Param('fileId') fileId: string, @Body() body: ReasonInput, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    const principal = principalOf(request);
+    const expected = etag(request);
+    return this.mutate(request, reply, 'detachTaskCommentAttachmentV2', 200, async (client, claim) => commentMutationResult(await this.tasks.detachCommentAttachment(principal, taskId, commentId, fileId, expected, body?.reason, requestId(request), client, claim.commandId)), 'TASK_COMMENT');
   }
 
   @Post('tasks/:taskId/dependencies')
@@ -258,7 +265,7 @@ function principalOf(request: TaskRequest): AuthorizationPrincipal {
 }
 
 function assertMutationPermission(request: FastifyRequest, principal: AuthorizationPrincipal, operationId: string): void {
-  const permission = ({ createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete', cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign', addTaskDependencyV2: 'task.dependency', removeTaskDependencyV2: 'task.dependency', createTaskCommentV2: 'task.comment' } as Record<string, string>)[operationId];
+  const permission = ({ createTaskV2: 'task.create', updateTaskV2: 'task.update', startTaskV2: 'task.start', completeTaskV2: 'task.complete', cancelTaskV2: 'task.cancel', reopenTaskV2: 'task.reopen', reassignTaskV2: 'task.reassign', addTaskDependencyV2: 'task.dependency', removeTaskDependencyV2: 'task.dependency', createTaskCommentV2: 'task.comment', detachTaskCommentAttachmentV2: 'task.comment' } as Record<string, string>)[operationId];
   const scope = principal.scopes.get('TASK');
   if (permission === undefined || principal.status !== 'ACTIVE' || !principal.permissions.has(permission) || scope === undefined || (scope.scopeType === 'GROUP_SET' && scope.groupIds.length === 0)) throw problem(request, 403, 'PERMISSION_DENIED', 'Permission denied');
 }

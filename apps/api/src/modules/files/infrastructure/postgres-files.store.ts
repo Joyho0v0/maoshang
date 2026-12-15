@@ -72,6 +72,13 @@ export interface FileAuditInput {
   outcome: 'SUCCEEDED' | 'DENIED' | 'FAILED';
   reason?: string;
   requestId: string;
+  beforeSummary?: Record<string, unknown>;
+  afterSummary?: Record<string, unknown>;
+}
+
+export interface TaskCommentAttachmentFile {
+  commentId: string;
+  file: FileRecord;
 }
 
 interface FileRow extends QueryResultRow {
@@ -105,6 +112,10 @@ interface LinkRow extends QueryResultRow {
   purpose: string;
   resource_owner_id: string | null;
   resource_business_group_id: string | null;
+}
+
+interface TaskCommentAttachmentRow extends FileRow {
+  comment_id: string;
 }
 
 export class PostgresFilesStore {
@@ -170,6 +181,24 @@ export class PostgresFilesStore {
       ...(row.resource_owner_id === null ? {} : { resourceOwnerId: row.resource_owner_id }),
       ...(row.resource_business_group_id === null ? {} : { resourceBusinessGroupId: row.resource_business_group_id }),
     })) };
+  }
+
+  async listTaskCommentAttachmentFiles(organizationId: string, commentIds: readonly string[], executor: Pool | PoolClient = this.pool): Promise<readonly TaskCommentAttachmentFile[]> {
+    if (commentIds.length === 0) return [];
+    const result = await executor.query<TaskCommentAttachmentRow>(
+      `SELECT f.id,f.organization_id,f.created_by,f.business_group_id,f.object_key,
+              f.original_name,f.declared_content_type,f.detected_content_type,
+              f.declared_size_bytes,f.actual_size_bytes,f.declared_checksum,
+              f.actual_checksum,f.status,f.metadata,f.version,f.created_at,f.updated_at,
+              l.resource_id AS comment_id
+         FROM files.file_link l
+         JOIN files.file_object f ON f.organization_id=l.organization_id AND f.id=l.file_id
+        WHERE l.organization_id=$1 AND l.resource_type='TASK'
+          AND l.purpose='COMMENT_ATTACHMENT' AND l.resource_id=ANY($2::uuid[])
+        ORDER BY l.resource_id,l.linked_at,l.id`,
+      [organizationId, [...commentIds]],
+    );
+    return result.rows.map((row) => ({ commentId: row.comment_id, file: mapFile(row) }));
   }
 
   async findCompletionSnapshot(client: PoolClient, organizationId: string, fileId: string): Promise<CompletionSnapshot | undefined> {
@@ -364,6 +393,65 @@ export class PostgresFilesStore {
     await this.appendAudit(client, { organizationId: input.organizationId, actorUserId: input.linkedBy, action: 'file.linked', resourceId: input.fileId, outcome: 'SUCCEEDED', requestId: input.fileId });
   }
 
+  async linkTaskCommentAttachment(client: PoolClient, input: { organizationId: string; fileId: string; commentId: string; linkedBy: string; requestId: string }): Promise<void> {
+    const file = await client.query<{ status: FileState }>(
+      'SELECT status FROM files.file_object WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+      [input.organizationId, input.fileId],
+    );
+    if (file.rows[0]?.status !== FileState.AVAILABLE) throw new Error('Only an available file can be linked.');
+    const inserted = await client.query(
+      `INSERT INTO files.file_link
+        (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by)
+       VALUES ($1,$2,$3,'TASK',$4,'COMMENT_ATTACHMENT',$5)
+       ON CONFLICT (organization_id,file_id,resource_type,resource_id,purpose) DO NOTHING
+       RETURNING id`,
+      [randomUUID(), input.organizationId, input.fileId, input.commentId, input.linkedBy],
+    );
+    if (inserted.rowCount === 1) {
+      await this.appendAudit(client, {
+        organizationId: input.organizationId,
+        actorUserId: input.linkedBy,
+        action: 'file.task_comment_attachment.linked',
+        resourceId: input.fileId,
+        outcome: 'SUCCEEDED',
+        requestId: input.requestId,
+        beforeSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: false },
+        afterSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: true },
+      });
+    }
+  }
+
+  async unlinkTaskCommentAttachment(client: PoolClient, input: { organizationId: string; fileId: string; commentId: string; actorUserId: string; requestId: string; reason: string }): Promise<boolean> {
+    const link = await client.query<{ id: string }>(
+      `SELECT id FROM files.file_link
+        WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK'
+          AND resource_id=$3 AND purpose='COMMENT_ATTACHMENT'
+        FOR UPDATE`,
+      [input.organizationId, input.fileId, input.commentId],
+    );
+    const linkId = link.rows[0]?.id;
+    if (linkId === undefined) return false;
+    const deleted = await client.query(
+      `DELETE FROM files.file_link
+        WHERE organization_id=$1 AND id=$2 AND file_id=$3 AND resource_type='TASK'
+          AND resource_id=$4 AND purpose='COMMENT_ATTACHMENT'`,
+      [input.organizationId, linkId, input.fileId, input.commentId],
+    );
+    if (deleted.rowCount !== 1) return false;
+    await this.appendAudit(client, {
+      organizationId: input.organizationId,
+      actorUserId: input.actorUserId,
+      action: 'file.task_comment_attachment.unlinked',
+      resourceId: input.fileId,
+      outcome: 'SUCCEEDED',
+      reason: input.reason,
+      requestId: input.requestId,
+      beforeSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: true },
+      afterSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: false },
+    });
+    return true;
+  }
+
   async recordDownloadIssued(organizationId: string, actorUserId: string, fileId: string, requestId: string): Promise<void> {
     const client = await this.pool.connect();
     try {
@@ -396,8 +484,8 @@ export class PostgresFilesStore {
     await client.query(
       `INSERT INTO audit.audit_event
         (id, organization_id, actor_user_id, action, resource_type, resource_id, outcome, reason, before_summary, after_summary, request_id)
-       VALUES ($1, $2, $3, $4, 'FILE', $5, $6, $7, '{}'::jsonb, '{}'::jsonb, $8)`,
-      [randomUUID(), input.organizationId, input.actorUserId ?? null, input.action, input.resourceId, input.outcome, input.reason ?? null, input.requestId],
+       VALUES ($1, $2, $3, $4, 'FILE', $5, $6, $7, $8::jsonb, $9::jsonb, $10)`,
+      [randomUUID(), input.organizationId, input.actorUserId ?? null, input.action, input.resourceId, input.outcome, input.reason ?? null, JSON.stringify(input.beforeSummary ?? {}), JSON.stringify(input.afterSummary ?? {}), input.requestId],
     );
   }
 

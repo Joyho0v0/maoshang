@@ -331,8 +331,8 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
 
     const invalidWhitespace = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-whitespace-${randomUUID()}`, '"v3"'), payload: { body: ' \t  ' } });
     expect(invalidWhitespace.statusCode).toBe(400);
-    const unsupportedFiles = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-files-${randomUUID()}`, '"v3"'), payload: { body: 'files are not linked in this slice', fileIds: [randomUUID()] } });
-    expect(unsupportedFiles.statusCode).toBe(400);
+    const missingFile = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-files-${randomUUID()}`, '"v3"'), payload: { body: 'missing file is hidden', fileIds: [randomUUID()] } });
+    expect(missingFile.statusCode).toBe(404);
     await expect(database.query(`UPDATE operations.task_comment SET body='changed' WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rejects.toMatchObject({ code: '55000' });
 
     const beforeDenied = await database.query<{ task_version: number; comment_count: number; activity_count: number; audit_count: number; outbox_count: number }>(
@@ -419,6 +419,147 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(beforeHiddenComments);
     } finally {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, commentWriterId]);
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('creates authorized comment attachments atomically and returns live Files references', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'comment attachment writer parent');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const writerFileId = await insertTestFile(database, organizationId, commentWriterId, groupA);
+    const writer = requireSession(commentWriter);
+    const key = `task-comment-attachment-writer-${randomUUID()}`;
+    const payload = { body: 'comment-only writer can attach an owned file', fileIds: [writerFileId] };
+
+    const created = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, key, '"v1"'), payload });
+    expect(created.statusCode, JSON.stringify(created.json<JsonRecord>())).toBe(201);
+    const commentId = stringField(created.json<JsonRecord>(), 'id');
+    expect(created.headers.etag).toBe('"v2"');
+    expect(created.json<JsonRecord>().attachments).toEqual([taskCommentFileReference(writerFileId, 'AVAILABLE')]);
+
+    const replay = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, key, '"v1"'), payload });
+    expect(replay.statusCode).toBe(201);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.json<JsonRecord>()).toEqual(created.json<JsonRecord>());
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND resource_id=$3 AND purpose='COMMENT_ATTACHMENT'`, [organizationId, writerFileId, commentId])).rows[0]?.count).toBe(1);
+
+    const writerList = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(writer) });
+    expect(writerList.statusCode).toBe(403);
+    const adminList = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(requireSession(admin)) });
+    expect(adminList.statusCode).toBe(200);
+    expect((adminList.json<JsonRecord>().data as JsonRecord[])[0]?.attachments).toEqual([taskCommentFileReference(writerFileId, 'AVAILABLE')]);
+
+    const adminFileId = await insertTestFile(database, organizationId, adminId, groupA);
+    const beforeDenied = await taskFacts(database, taskId);
+    const beforeDeniedVersion = await taskVersion(database, taskId);
+    const denied = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(writer, `task-comment-file-scope-${randomUUID()}`, '"v2"'), payload: { body: 'cannot attach a file outside FILE scope', fileIds: [adminFileId] } });
+    expect(denied.statusCode).toBe(404);
+    expect(denied.json<JsonRecord>()).toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
+    expect(await taskFacts(database, taskId)).toEqual(beforeDenied);
+    expect(await taskVersion(database, taskId)).toBe(beforeDeniedVersion);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(1);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, adminFileId])).rows[0]?.count).toBe(0);
+  });
+
+  it.skipIf(databaseUrl === undefined)('keeps same-file comment links independent and rechecks both live scopes for read, download, and detach', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'comment attachment live scope parent');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const fileId = await insertTestFile(database, organizationId, adminId, groupA);
+    const first = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-file-first-${randomUUID()}`, '"v1"'), payload: { body: 'first file reference', fileIds: [fileId] } });
+    expect(first.statusCode, JSON.stringify(first.json<JsonRecord>())).toBe(201);
+    const firstCommentId = stringField(first.json<JsonRecord>(), 'id');
+    const second = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-file-second-${randomUUID()}`, '"v2"'), payload: { body: 'second file reference', fileIds: [fileId] } });
+    expect(second.statusCode, JSON.stringify(second.json<JsonRecord>())).toBe(201);
+    const secondCommentId = stringField(second.json<JsonRecord>(), 'id');
+    expect(second.headers.etag).toBe('"v3"');
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(2);
+
+    const scopedSession = requireSession(scoped);
+    const visibleList = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(scopedSession) });
+    expect(visibleList.statusCode).toBe(200);
+    expect((visibleList.json<JsonRecord>().data as JsonRecord[]).map((comment) => comment.attachments)).toEqual([[taskCommentFileReference(fileId, 'AVAILABLE')], [taskCommentFileReference(fileId, 'AVAILABLE')]]);
+    const initialDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
+    expect(initialDownload.statusCode, JSON.stringify(initialDownload.json<JsonRecord>())).toBe(200);
+
+    try {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='FILE'`, [organizationId, scopedId]);
+      const fileScopeList = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(scopedSession) });
+      expect(fileScopeList.statusCode).toBe(200);
+      expect((fileScopeList.json<JsonRecord>().data as JsonRecord[]).map((comment) => comment.attachments)).toEqual([[], []]);
+      const fileScopeDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
+      expect(fileScopeDownload.statusCode).toBe(404);
+    } finally {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='FILE'`, [organizationId, scopedId]);
+    }
+
+    try {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
+      const taskScopeList = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(scopedSession) });
+      expect(taskScopeList.statusCode).toBe(404);
+      const taskScopeDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
+      expect(taskScopeDownload.statusCode).toBe(404);
+    } finally {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
+    }
+
+    const wrongTask = await createTask(client, requireSession(admin), groupA, 'wrong comment parent');
+    const wrongTaskId = stringField(wrongTask.json<JsonRecord>(), 'id');
+    const wrongParent = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${wrongTaskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-wrong-task-${randomUUID()}`, '"v1"'), payload: { reason: 'parent mismatch' } });
+    expect(wrongParent.statusCode).toBe(404);
+    const missingEtag = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-no-etag-${randomUUID()}`), payload: { reason: 'missing version' } });
+    expect(missingEtag.statusCode).toBe(428);
+    const missingCsrf = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': `task-comment-detach-no-csrf-${randomUUID()}`, 'if-match': '"v3"' }, payload: { reason: 'missing csrf' } });
+    expect(missingCsrf.statusCode).toBe(403);
+    const missingReason = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-no-reason-${randomUUID()}`, '"v3"'), payload: {} });
+    expect(missingReason.statusCode).toBe(400);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(2);
+
+    const detachKey = `task-comment-detach-first-${randomUUID()}`;
+    const detached = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, detachKey, '"v3"'), payload: { reason: 'remove only this comment link' } });
+    expect(detached.statusCode, JSON.stringify(detached.json<JsonRecord>())).toBe(200);
+    expect(detached.headers.etag).toBe('"v4"');
+    expect(detached.json<JsonRecord>()).toMatchObject({ id: firstCommentId, taskId, version: 4, attachments: [] });
+    const detachReplay = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, detachKey, '"v3"'), payload: { reason: 'remove only this comment link' } });
+    expect(detachReplay.statusCode).toBe(200);
+    expect(detachReplay.headers['idempotent-replay']).toBe('true');
+    expect(detachReplay.json<JsonRecord>()).toEqual(detached.json<JsonRecord>());
+    expect((await database.query<{ resource_id: string }>(`SELECT resource_id FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows).toEqual([{ resource_id: secondCommentId }]);
+    const remainingComments = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(scopedSession) });
+    expect(remainingComments.statusCode).toBe(200);
+    const remainingRows = remainingComments.json<JsonRecord>().data as JsonRecord[];
+    expect(remainingRows.find((comment) => comment.id === firstCommentId)?.attachments).toEqual([]);
+    expect(remainingRows.find((comment) => comment.id === secondCommentId)?.attachments).toEqual([taskCommentFileReference(fileId, 'AVAILABLE')]);
+
+    const detachedSecond = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${secondCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-second-${randomUUID()}`, '"v4"'), payload: { reason: 'remove remaining comment link' } });
+    expect(detachedSecond.statusCode).toBe(200);
+    expect(detachedSecond.headers.etag).toBe('"v5"');
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(0);
+    const detachedDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
+    expect(detachedDownload.statusCode).toBe(200);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_object WHERE organization_id=$1 AND id=$2`, [organizationId, fileId])).rows[0]?.count).toBe(1);
+  });
+
+  it.skipIf(databaseUrl === undefined)('rejects unavailable and cross-organization comment files without partial writes', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'comment attachment validation parent');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const unavailableFileId = await insertTestFile(database, organizationId, adminId, groupA, 'SCANNING');
+    const otherOrgFileId = await insertTestFile(database, otherOrganizationId, otherOrgUserId, otherGroup);
+
+    for (const [fileId, expectedStatus, expectedCode] of [[unavailableFileId, 409, 'FILE_NOT_READY'], [otherOrgFileId, 404, 'RESOURCE_NOT_FOUND']] as const) {
+      const before = await taskFacts(database, taskId);
+      const beforeVersion = await taskVersion(database, taskId);
+      const response = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-invalid-file-${randomUUID()}`, `"v${beforeVersion}"`), payload: { body: 'failed link must roll back', fileIds: [fileId] } });
+      expect(response.statusCode, JSON.stringify(response.json<JsonRecord>())).toBe(expectedStatus);
+      expect(response.json<JsonRecord>()).toMatchObject({ code: expectedCode });
+      expect(await taskFacts(database, taskId)).toEqual(before);
+      expect(await taskVersion(database, taskId)).toBe(beforeVersion);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(0);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(0);
     }
   });
 
@@ -1194,11 +1335,11 @@ async function seedIdentity(pool: pg.Pool): Promise<void> {
   const users = [[adminId, organizationId, 'lb01-admin-subject', 'lb01-admin@example.test', 'Admin'], [scopedId, organizationId, 'lb01-scoped-subject', 'lb01-scoped@example.test', 'Scoped'], [editorId, organizationId, 'lb01-editor-subject', 'lb01-editor@example.test', 'Editor'], [emptyScopeId, organizationId, 'lb01-empty-subject', 'lb01-empty@example.test', 'Empty'], [otherOrgUserId, otherOrganizationId, 'lb01-other-subject', 'lb01-other@example.test', 'Other'], [futureUserId, organizationId, 'lb01-future-subject', 'lb01-future@example.test', 'Future'], [expiredUserId, organizationId, 'lb01-expired-subject', 'lb01-expired@example.test', 'Expired'], [wrongGroupUserId, organizationId, 'lb01-wrong-group-subject', 'lb01-wrong-group@example.test', 'Wrong group'], [commentWriterId, organizationId, 'lb01-comment-writer-subject', 'lb01-comment-writer@example.test', 'Comment writer']] as const;
   for (const [id, org, subject, username, label] of users) await pool.query(`INSERT INTO iam.user_account (id, organization_id, provider, provider_subject, username_normalized, display_name) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5) ON CONFLICT (id) DO NOTHING`, [id, org, subject, username, label]);
   await pool.query(`INSERT INTO iam.role (id, organization_id, code, name, is_system) VALUES ($1,$2,'TASK_OPERATOR','Task operator',false),($3,$2,'TASK_EDITOR','Task editor',false),($4,$2,'TASK_EMPTY','Task empty scope',false),($5,$6,'TASK_OPERATOR_OTHER','Task operator other',false),($7,$2,'TASK_COMMENT_WRITER','Task comment writer',false) ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001720', organizationId, '00000000-0000-4000-8000-000000001721', '00000000-0000-4000-8000-000000001722', '00000000-0000-4000-8000-000000001723', otherOrganizationId, '00000000-0000-4000-8000-000000001724']);
-  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001720', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.dependency', 'task.comment', 'organization.tree.read', 'user.list']]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001720', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.dependency', 'task.comment', 'organization.tree.read', 'user.list', 'file.read']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001723', ['task.read', 'task.create', 'task.update', 'task.start', 'task.complete', 'task.cancel', 'task.reopen', 'task.reassign', 'task.dependency', 'task.comment', 'organization.tree.read']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001721', ['task.read', 'task.update']]);
   await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = 'task.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001722']);
-  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = 'task.comment' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001724']);
+  await pool.query(`INSERT INTO iam.role_permission (role_id, permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code = ANY($2::text[]) ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001724', ['task.comment', 'file.read']]);
   const bindings = [['00000000-0000-4000-8000-000000001730', adminId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001731', scopedId, '00000000-0000-4000-8000-000000001720'], ['00000000-0000-4000-8000-000000001732', editorId, '00000000-0000-4000-8000-000000001721'], ['00000000-0000-4000-8000-000000001733', emptyScopeId, '00000000-0000-4000-8000-000000001722'], ['00000000-0000-4000-8000-000000001734', otherOrgUserId, '00000000-0000-4000-8000-000000001723'], ['00000000-0000-4000-8000-000000001735', commentWriterId, '00000000-0000-4000-8000-000000001724']] as const;
   for (const [id, user, role] of bindings) await pool.query(`INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING`, [id, user === otherOrgUserId ? otherOrganizationId : organizationId, user, role]);
   await pool.query(`INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from,valid_to) VALUES ($1,$2,$3,$4,true,'ACTIVE',$20,NULL),($5,$2,$6,$4,true,'ACTIVE',$20,NULL),($7,$2,$8,$4,true,'ACTIVE',$20,NULL),($9,$2,$10,$4,true,'ACTIVE',$20,NULL),($11,$12,$13,$14,true,'ACTIVE',$20,NULL),($15,$2,$16,$4,true,'ACTIVE',$17,NULL),($18,$2,$19,$4,true,'ACTIVE','2026-11-20T00:00:00Z','2026-11-22T00:00:00Z') ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001740', organizationId, adminId, groupA, '00000000-0000-4000-8000-000000001741', scopedId, '00000000-0000-4000-8000-000000001742', editorId, '00000000-0000-4000-8000-000000001743', emptyScopeId, '00000000-0000-4000-8000-000000001744', otherOrganizationId, otherOrgUserId, otherGroup, '00000000-0000-4000-8000-000000001745', futureUserId, '2026-11-24T00:00:00Z', '00000000-0000-4000-8000-000000001746', expiredUserId, '2026-11-22T00:00:00Z']);
@@ -1206,7 +1347,7 @@ async function seedIdentity(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from) VALUES ($1,$2,$3,$4,true,'ACTIVE','2026-11-22T00:00:00Z') ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-000000001748', organizationId, commentWriterId, groupA]);
   await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'TASK','ALL_ORG'),($4,$2,$5,'TASK','GROUP_SET'),($6,$2,$7,'TASK','ALL_ORG'),($8,$2,$9,'TASK','GROUP_SET'),($10,$11,$12,'TASK','ALL_ORG'),($13,$2,$3,'USER','ALL_ORG'),($14,$2,$5,'USER','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001750', organizationId, adminId, '00000000-0000-4000-8000-000000001751', scopedId, '00000000-0000-4000-8000-000000001752', editorId, '00000000-0000-4000-8000-000000001753', emptyScopeId, '00000000-0000-4000-8000-000000001754', otherOrganizationId, otherOrgUserId, '00000000-0000-4000-8000-000000001755', '00000000-0000-4000-8000-000000001756']);
   await pool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) SELECT s.id,$1,$2 FROM iam.user_data_scope s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.resource_type='TASK' ON CONFLICT DO NOTHING`, [organizationId, groupA, scopedId]);
-  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'TASK','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001757', organizationId, commentWriterId]);
+  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'TASK','ALL_ORG'),($4,$2,$5,'FILE','ALL_ORG'),($6,$2,$7,'FILE','ALL_ORG'),($8,$2,$9,'FILE','OWN') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001757', organizationId, commentWriterId, '00000000-0000-4000-8000-000000001758', adminId, '00000000-0000-4000-8000-000000001759', scopedId, '00000000-0000-4000-8000-000000001760', commentWriterId]);
 }
 
 function createPayload(ownerGroupId: string, title: string, extra: JsonRecord = {}): JsonRecord { return { taskType: 'MANUAL_ACTION', title, priority: 'MEDIUM', ownerGroupId, completionMode: 'MANUAL_ACTION', ...extra }; }
@@ -1225,6 +1366,19 @@ function principalForAdmin(): AuthorizationPrincipal { return { userId: adminId,
 async function insertSystemTask(pool: pg.Pool, ownerGroupId: string, actorId: string): Promise<string> { const id = randomUUID(); await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,rule_key,source_type,source_id,occurrence_key,title,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by) VALUES ($1,$2,$3,'SYSTEM','SYSTEM_EVENT','LB01_SYSTEM_RULE','ORDER',$4,'LB01_SYSTEM_OCCURRENCE',$5,'Asia/Shanghai','MEDIUM','TODO',0,'SOURCE_EVENT',1,$6,$6)`, [id, organizationId, ownerGroupId, randomUUID(), 'system event task', actorId]); return id; }
 async function taskFacts(pool: pg.Pool, taskId: string): Promise<{ task: number; activity: number; audit: number; outbox: number }> { const result = await pool.query<{ task: number; activity: number; audit: number; outbox: number }>(`SELECT (SELECT count(*)::int FROM operations.task WHERE organization_id=$1 AND id=$2) task,(SELECT count(*)::int FROM operations.task_activity WHERE organization_id=$1 AND task_id=$2) activity,(SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1 AND resource_type='TASK' AND resource_id=$2) audit,(SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1 AND aggregate_type='TASK' AND aggregate_id=$2) outbox`, [organizationId, taskId]); return result.rows[0] as { task: number; activity: number; audit: number; outbox: number }; }
 async function taskVersion(pool: pg.Pool, taskId: string): Promise<number | undefined> { const result = await pool.query<{ version: string | number }>('SELECT version FROM operations.task WHERE organization_id=$1 AND id=$2', [organizationId, taskId]); const version = result.rows[0]?.version; return version === undefined ? undefined : Number(version); }
+async function insertTestFile(pool: pg.Pool, orgId: string, creatorId: string, businessGroupId: string | undefined, status: 'AVAILABLE' | 'SCANNING' = 'AVAILABLE'): Promise<string> {
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO files.file_object
+       (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,detected_content_type,declared_size_bytes,actual_size_bytes,status)
+     VALUES ($1,$2,$3,$4,$5,'task-attachment.pdf','application/pdf',$6,128,$7,$8)`,
+    [id, orgId, creatorId, businessGroupId ?? null, `private/${orgId}/${id}/synthetic-object`, status === 'AVAILABLE' ? 'application/pdf' : null, status === 'AVAILABLE' ? 128 : null, status],
+  );
+  return id;
+}
+function taskCommentFileReference(fileId: string, status: string): JsonRecord {
+  return { fileId, resourceType: 'TASK', purpose: 'COMMENT_ATTACHMENT', status, statusHref: `/api/v2/files/${fileId}`, downloadIntentHref: `/api/v2/files/${fileId}/download-intents`, authorizationMode: 'LIVE_RESOURCE_RESOLVER' };
+}
 async function reassignmentIdempotencyEvidence(pool: pg.Pool, actorId: string, key: string): Promise<Array<{ state: string; httpStatus: number | null; resourceType: string | null; resourceId: string | null; resourceVersion: number | null; resourceHref: string | null }>> {
   const result = await pool.query<{ state: string; httpStatus: number | null; resourceType: string | null; resourceId: string | null; resourceVersion: number | null; resourceHref: string | null }>(
     `SELECT state,http_status AS "httpStatus",resource_type AS "resourceType",resource_id AS "resourceId",resource_version AS "resourceVersion",resource_href AS "resourceHref"

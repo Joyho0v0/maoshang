@@ -369,7 +369,6 @@ export class PostgresTasksStore implements TaskStore {
     if (!isValidTaskCommentBody(body) || !Array.isArray(fileIds) || fileIds.length > 20 || fileIds.some((fileId) => typeof fileId !== 'string') || new Set(fileIds).size !== fileIds.length) {
       throw taskValidationError(taskId, 'body', 'INVALID_COMMENT_BODY');
     }
-    if (fileIds.length > 0) throw taskValidationError(taskId, 'fileIds', 'TASK_COMMENT_FILES_UNSUPPORTED');
     const commentId = randomUUID();
     const version = Number(parent.version) + 1;
     const inserted = await client.query<{ id: string; created_at: Date }>(`INSERT INTO operations.task_comment (id,organization_id,task_id,author_user_id,body) VALUES ($1,$2,$3,$4,$5) RETURNING id,created_at`, [commentId, principal.organizationId, taskId, principal.userId, body]);
@@ -379,6 +378,42 @@ export class PostgresTasksStore implements TaskStore {
     await appendOutbox(client, principal.organizationId, taskId, 'task.comment.created', { taskId, commentId, commandId, requestId, version });
     const row: TaskCommentRow = { id: commentId, task_id: taskId, body, author_user_id: principal.userId, author_label: null, created_at: inserted.rows[0]!.created_at, cursor_created_at_utc: '', task_version: version };
     return this.commentApi(principal, row);
+  }
+
+  async detachCommentAttachment(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, commentId: string, fileId: string, expectedVersion: number, reason: string, requestId: string, commandId: string, unlinkAttachment: () => Promise<void>): Promise<TaskCommentApi> {
+    const parent = await this.lockVisible(client, principal, taskId, expectedVersion, true);
+    if (typeof reason !== 'string' || reason.trim().length === 0 || Array.from(reason).length > 2048) throw taskValidationError(taskId, 'reason', 'INVALID_REASON');
+    const found = await client.query<Omit<TaskCommentRow, 'task_version' | 'cursor_created_at_utc'>>(
+      `SELECT c.id,c.task_id,c.body,c.author_user_id,u.display_name AS author_label,c.created_at
+         FROM operations.task_comment c
+         LEFT JOIN iam.user_account u ON u.organization_id=c.organization_id AND u.id=c.author_user_id
+        WHERE c.organization_id=$1 AND c.task_id=$2 AND c.id=$3
+        FOR UPDATE OF c`,
+      [principal.organizationId, taskId, commentId],
+    );
+    const row = found.rows[0];
+    if (row === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    await unlinkAttachment();
+    const version = Number(parent.version) + 1;
+    const updated = await client.query(
+      `UPDATE operations.task SET version=$3,updated_by=$4,updated_at=clock_timestamp()
+        WHERE organization_id=$1 AND id=$2 AND version=$5`,
+      [principal.organizationId, taskId, version, principal.userId, parent.version],
+    );
+    if (updated.rowCount !== 1) throw new DomainProblemError('PRECONDITION_FAILED', 412, { kind: 'VERSION_CONFLICT', resourceHref: `/api/v2/tasks/${taskId}` });
+    await appendActivity(client, principal, taskId, 'TASK_COMMENT_ATTACHMENT_DETACHED', reason, null, requestId);
+    await appendAudit(client, principal, 'task.comment.attachment.detached', taskId, requestId, { commandId, commentId, fileId, reason, version });
+    await appendOutbox(client, principal.organizationId, taskId, 'task.comment.attachment.detached', { taskId, commentId, fileId, commandId, requestId, reason, version });
+    return this.commentApi(principal, {
+      id: row.id,
+      task_id: row.task_id,
+      body: row.body,
+      author_user_id: row.author_user_id,
+      author_label: row.author_label,
+      created_at: row.created_at,
+      cursor_created_at_utc: '',
+      task_version: version,
+    });
   }
 
   async projectReplayComment(executor: Pool | PoolClient, principal: AuthorizationPrincipal, stored: TaskCommentApi): Promise<TaskCommentApi | undefined> {
@@ -596,7 +631,7 @@ function capabilities(principal: AuthorizationPrincipal, snapshot: TaskSnapshot,
   const result: string[] = [];
   const editable = editPolicy.editableFields(snapshot);
   if (principal.permissions.has('task.read')) result.push('task.readActivity');
-  if (principal.permissions.has('task.comment')) result.push('task.comment');
+  if (principal.permissions.has('task.comment')) result.push('task.comment', 'task.detachCommentAttachment');
   if (snapshot.status !== 'COMPLETED' && snapshot.status !== 'CANCELLED') {
     if (principal.permissions.has('task.update') && editable.size > 0) result.push('task.update');
     if (principal.permissions.has('task.reassign')) result.push('task.reassign');
