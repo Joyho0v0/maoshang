@@ -7,6 +7,9 @@ import { createV2RuntimeValidator, type RuntimeValidator } from '../../packages/
 import { GeneratedV2Client } from '../../packages/contracts/openapi/v2/review/2.2.5-review/client.js';
 import { validateV2Response, v2OperationForRequest } from '../../apps/api/src/modules/v2/v2-contract.js';
 import { createApp } from '../../apps/api/src/main.js';
+import { SessionService } from '../../apps/api/src/modules/identity/application/session.service.js';
+import { IDEMPOTENCY_REPOSITORY } from '../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
+import { TasksService } from '../../apps/api/src/modules/operations/tasks/application/tasks.service.js';
 import { parse } from 'yaml';
 
 const dir = resolve(fileURLToPath(new URL('../../packages/contracts/openapi/v2/review/2.2.5-review/', import.meta.url)));
@@ -88,7 +91,10 @@ describe('2.2.5 local review command status 409 union', () => {
     expect(current.validate('Problem409', local)).toBe(false);
     expect(current.validate('ProblemTerminal', generic)).toBe(true);
     expect(current.validate('ProblemTerminal', local)).toBe(true);
-    expect(current.validate('CommandStatusFailedV2', failedStatus(generic))).toBe(false);
+    expect(current.validate('CommandStatusFailedV2', failedStatus(generic, 'createSkuV2'))).toBe(true);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus(local, 'createSkuV2'))).toBe(false);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus(local, 'addTaskDependencyV2'))).toBe(true);
+    expect(current.validate('CommandStatusFailedV2', failedStatus(generic, 'addTaskDependencyV2'))).toBe(false);
     for (const malformed of [
       { ...fileNotReady(), meta: undefined },
       { ...fileNotReady(), meta: { kind: 'FILE_NOT_READY', fileId, state: 'SCANNING' } },
@@ -149,18 +155,38 @@ describe('2.2.5 local review command status 409 union', () => {
     expect(() => validateV2Response(operation!, 200, failedStatus(localTaskDependencyConflict()), headers, current)).not.toThrow();
   });
 
-  it('selects the local review profile through createApp and validates its real response chain', async () => {
+  it('serves local terminal receipts through createApp and hides the same task query in the formal profile', async () => {
     const config = { nodeEnv: 'test', databaseUrl: 'postgres://127.0.0.1:59999/unused', sessionSecret: 's'.repeat(32), v2CursorSecret: 'c'.repeat(32) } as const;
     const local = await createApp({ config, localBusinessContract: 'JOYHO40_LOCAL' });
     const formal = await createApp({ config });
     try {
       await Promise.all([local.init(), formal.init()]);
-      const headers = { 'x-request-id': requestId };
-      const localResponse = await local.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v2/tasks', headers });
-      const formalResponse = await formal.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v2/tasks', headers });
-      expect(localResponse.statusCode).toBe(401);
-      expect(localResponse.json()).toMatchObject({ code: 'AUTHENTICATION_REQUIRED', status: 401 });
-      expect(formalResponse.statusCode).toBe(404);
+      const session = local.get(SessionService);
+      const syntheticSession = async () => ({
+        user: { id: '18181818-1818-4181-8181-181818181818', version: 1, href: '/api/v2/users/18181818-1818-4181-8181-181818181818', data: { resourceType: 'USER', organizationId: '19191919-1919-4191-8191-191919191919', username: 'reviewer', displayName: 'Reviewer', role: 'ADMIN', status: 'ACTIVE' } },
+        organizationId: '19191919-1919-4191-8191-191919191919', capabilities: ['task.comment', 'task.read'], scopeSummary: { organizationId: '19191919-1919-4191-8191-191919191919', grants: [] }, csrfToken: 'synthetic-csrf', authzVersion: 1, sessionEpoch: 1,
+      } as const);
+      session.getCurrentSession = syntheticSession;
+      formal.get(SessionService).getCurrentSession = syntheticSession;
+      const repo = local.get(IDEMPOTENCY_REPOSITORY) as unknown as { withTransaction: (fn: (client: unknown) => unknown) => Promise<unknown>; statusByKeyV2ForAuthorization: () => unknown };
+      const statuses = [fileNotReady(), idempotencyReused()];
+      let activeProblem = statuses[0]!;
+      repo.withTransaction = async (work) => work({});
+      repo.statusByKeyV2ForAuthorization = async () => ({ status: failedStatus(activeProblem, 'createTaskCommentV2'), authorizationResource: { type: 'TASK', id: '20202020-2020-4020-8020-202020202020', version: 1, href: '/api/v2/tasks/20202020-2020-4020-8020-202020202020' } });
+      local.get(TasksService).authorizeCommandStatus = async () => undefined;
+      const headers = { 'x-request-id': requestId, 'idempotency-key': 'synthetic-key', 'x-command-operation': 'createTaskCommentV2', cookie: 'session_id=synthetic-session' };
+      for (const problem of statuses) {
+        activeProblem = problem;
+        const response = await local.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v2/commands/status', headers });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({ state: 'FAILED', operationId: 'createTaskCommentV2', httpStatus: 409, problem: { status: 409, code: problem.code, meta: problem.meta } });
+      }
+      const hidden = await formal.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v2/commands/status', headers });
+      expect(hidden.statusCode).toBe(400);
+      expect(hidden.json()).toMatchObject({ code: 'VALIDATION_FAILED' });
+
+      const old = await validators().then(({ old }) => old);
+      for (const problem of statuses) expect(old.validate('CommandStatus', failedStatus(problem, 'createTaskCommentV2'))).toBe(false);
     } finally {
       await Promise.all([local.close(), formal.close()]);
     }
