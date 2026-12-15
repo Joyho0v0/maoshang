@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
+import { appendFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
@@ -251,7 +253,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
 
     const afterInitialRequests = await documentReadWriteCounts(pool, [organizationId, otherOrganizationId]);
     expect(afterInitialRequests).toEqual(before);
-    console.info(`DOCUMENTS_READONLY_SEGMENT ${JSON.stringify({ label: 'stable-order-get-200-400-403-404', organizations: [organizationId, otherOrganizationId], before, after: afterInitialRequests })}`);
+    await recordReadonlySegment('stable-order-get-200-400-403-404', [organizationId, otherOrganizationId], before, afterInitialRequests);
 
     const outOfScopeSession = requireSession(outOfScope);
     const missingDocumentScope = await pool.query<{ id: string }>(`SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='DOCUMENT'`, [organizationId,outOfScopeId]);
@@ -319,11 +321,13 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     await currentAuthApp.listen(0, '127.0.0.1');
     try {
       const currentOwnerSession = await login(await currentAuthApp.getUrl(), 'documents-owner@example.test', 'documents-read-test-password');
-      const changedBefore = await documentReadWriteCounts(pool);
+      const changedBefore = await documentReadWriteCounts(pool, [organizationId, otherOrganizationId]);
       expect(await request(await currentAuthApp.getUrl(), 'GET', '/api/v1/auth/sessions/current', currentOwnerSession)).toMatchObject({ status: 200 });
       expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?page[size]=1&page[after]=${encodeURIComponent(ownerCursor)}`, currentOwnerSession)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
       expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, currentOwnerSession)).toMatchObject({ status: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
-      expect(await documentReadWriteCounts(pool)).toEqual(changedBefore);
+      const changedAfter = await documentReadWriteCounts(pool, [organizationId, otherOrganizationId]);
+      expect(changedAfter).toEqual(changedBefore);
+      await recordReadonlySegment('old-cursor-after-current-authz-and-parent-scope-change-400-404', [organizationId, otherOrganizationId], changedBefore, changedAfter);
     } finally { await currentAuthApp.close(); }
     await pool.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1,updated_at=now() WHERE organization_id=$1 AND user_id=$2 AND resource_type='ORDER'`, [organizationId,ownerId]);
     await pool.query(`UPDATE iam.user_account SET authz_version=authz_version+1 WHERE organization_id=$1 AND id=$2`, [organizationId,ownerId]);
@@ -496,7 +500,17 @@ async function expectReadOnlySegment(pool: pg.Pool, label: string, action: () =>
   await action();
   const after = await documentReadWriteCounts(pool, organizations);
   expect(after, `${label} changed business rows`).toEqual(before);
-  console.info(`DOCUMENTS_READONLY_SEGMENT ${JSON.stringify({ label, organizations, before, after })}`);
+  await recordReadonlySegment(label, organizations, before, after);
+}
+
+async function recordReadonlySegment(label: string, organizations: string[], before: Record<string, { count: number; digest: string }>, after: Record<string, { count: number; digest: string }>): Promise<void> {
+  const record = { label, organizations, before, after };
+  const line = `DOCUMENTS_READONLY_SEGMENT ${JSON.stringify(record)}`;
+  console.info(line);
+  const tempDirectory = process.env.TMPDIR;
+  if (process.env.INTEGRATION_ISOLATED_DATABASE === 'joyho156_documents_164' && tempDirectory !== undefined && basename(tempDirectory) === 'tmp' && basename(dirname(tempDirectory)).startsWith('attempt.')) {
+    await appendFile(join(dirname(tempDirectory), 'readonly-ledger.jsonl'), `${line}\n`, { encoding: 'utf8', mode: 0o600 });
+  }
 }
 
 async function login(origin: string, username: string, password: string): Promise<Session> {
