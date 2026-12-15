@@ -11,6 +11,7 @@ import type { AuthorizationPrincipal } from '../../modules/identity/domain/authz
 import { SECURITY_AUDIT_FAILURE_REPORTER, type AuthenticationAuditInput, type SecurityAuditFailureReporter } from '../../modules/identity/application/session.service.js';
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { isV2Request, requiredSafetyHeader, validateV2Request, v2OperationForRequest } from '../../modules/v2/v2-contract.js';
+import { localTaskOperationByRequest, type BusinessContractProfile } from '../../modules/v2/local-business-contract.js';
 
 interface PrincipalRequest extends FastifyRequest {
   user?: AuthorizationPrincipal;
@@ -24,6 +25,7 @@ export class RequestSafetyGuard implements CanActivate {
     @Optional() @Inject('IDENTITY_STORE') private readonly securityAudit?: { recordAuthenticationAudit?(input: AuthenticationAuditInput): Promise<void> },
     @Optional() @Inject(SECURITY_AUDIT_FAILURE_REPORTER) private readonly reportAuditFailure: SecurityAuditFailureReporter = () => undefined,
     @Optional() @Inject('V2_CONTRACT_VALIDATOR') private readonly v2Validator?: V2RuntimeValidator,
+    @Optional() @Inject('LOCAL_BUSINESS_CONTRACT') private readonly localBusinessContract?: BusinessContractProfile,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -102,10 +104,12 @@ export class RequestSafetyGuard implements CanActivate {
   }
 
   private async canActivateV2(request: PrincipalRequest): Promise<boolean> {
-    const operation = v2OperationForRequest(request);
+    const operation = v2OperationForRequest(request, this.localBusinessContract ?? 'FORMAL_V2');
     const unsafe = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method.toUpperCase());
     if (operation === undefined) {
-      if (unsafe) {
+      const route = (request.routeOptions.url ?? request.url.split('?')[0] ?? '').replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
+      const localOnlyRoute = localTaskOperationByRequest(request.method, route) !== undefined;
+      if (unsafe || localOnlyRoute) {
         await this.recordSafetyRejection(request, 'UNSAFE_ROUTE');
         throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Unsafe v2 route is absent from the contract.', requestId: normalizeRequestId(request.headers['x-request-id']), retryable: false }));
       }

@@ -21,6 +21,9 @@ const MIGRATION_FILES = [
   ['014', '014_inventory_lifecycle_observability_hardening.sql'],
   ['015', '015_inventory_lifecycle_observability_delivery_fencing.sql'],
   ['016', '016_inventory_lifecycle_observability_delivery_attempts.sql'],
+  ['017', '017_documents_operations_expand.sql'],
+  ['018', '018_documents_operations_integrity.sql'],
+  ['019', '019_tasks_comment_permission_and_length.sql'],
 ] as const;
 
 const FIXED_BOOTSTRAP_FILES = new Set([
@@ -32,13 +35,17 @@ const FIXED_BOOTSTRAP_FILES = new Set([
   'inventory-receivables-http-postgres.test.ts',
   'api.test.ts',
   'runtime-upgrade.test.ts',
+  'tasks-api.integration.test.ts',
+  'tasks-migrations-live-postgres.test.ts',
 ]);
 
 export function bootstrapForIntegrationFile(fileName: string): string[] {
   if (!FIXED_BOOTSTRAP_FILES.has(fileName)) return [];
+  if (fileName === 'tasks-migrations-live-postgres.test.ts') return [];
+  if (fileName === 'tasks-api.integration.test.ts') return MIGRATION_FILES.map(([number]) => number);
   return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts' || fileName === 'api.test.ts' || fileName === 'service-principal-worker-postgres.test.ts'
     ? MIGRATION_FILES.map(([number]) => number)
-    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010' && number !== '011' && number !== '012' && number !== '013' && number !== '014' && number !== '015' && number !== '016').map(([number]) => number);
+    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010' && number !== '011' && number !== '012' && number !== '013' && number !== '014' && number !== '015' && number !== '016' && number !== '017' && number !== '018' && number !== '019').map(([number]) => number);
 }
 
 export function databaseNameForIntegrationFile(fileName: string, index: number, pid: number, suffix: string): string {

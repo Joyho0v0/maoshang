@@ -2,6 +2,7 @@ import {
   CommandFailureError,
   IdempotencyConflictError,
   InMemoryIdempotencyStore,
+  requireResourceReference,
 } from '../../apps/api/src/modules/integration/idempotency/in-memory-idempotency-store.js';
 
 const customerResource = { type: 'CUSTOMER', id: 'f8b6e3a9-3a0a-4c1c-b3e3-5d65d08c17e2', href: '/api/v1/customers/f8b6e3a9-3a0a-4c1c-b3e3-5d65d08c17e2' };
@@ -144,6 +145,13 @@ describe('idempotency claim and replay foundation', () => {
     const claimed = store.claim({ actorId: 'actor-1', organizationId: 'org-1', operationId: 'createCustomer', idempotencyKey: 'invalid-resource-key', requestHash: 'request-a' });
 
     expect(() => store.complete(claimed.commandId, { status: 201, body: { id: 'customer-1' } })).toThrow(/ResourceReference/);
+  });
+
+  it('accepts a task comment command resource locator', () => {
+    const commentId = 'a973fa5d-6836-44b6-934b-78ad72a117ad';
+    const taskId = '218d3264-bfc6-4c54-9aae-4184a4b440ed';
+    const resource = { type: 'TASK_COMMENT', id: commentId, version: 2, href: `/api/v2/tasks/${taskId}/comments/${commentId}` };
+    expect(requireResourceReference({ status: 201, body: { id: commentId }, resource })).toEqual(resource);
   });
 
   it('keeps an accepted command in progress instead of terminalizing it without a resource', async () => {

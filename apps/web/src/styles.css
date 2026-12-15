@@ -95,6 +95,10 @@ h1 { margin: 0; color: var(--ink); font-size: clamp(2.1rem, 5vw, 4.5rem); letter
 .domain-page { max-width: 1160px; }
 .domain-page__intro { align-items: flex-end; margin-bottom: 2rem; }
 .domain-page__intro .button { margin-top: 0; white-space: nowrap; text-decoration: none; }
+.page-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.55rem; }
+.page-actions .button { margin-top: 0; }
+.filter-input { min-width: 12rem; min-height: 2.5rem; border: 1px solid #b7c8d6; background: var(--paper); color: var(--ink); padding: 0 0.7rem; }
+.success-notice { border-left: 3px solid var(--mint); background: #edf9f4; padding: 0.75rem 0.9rem; color: #236c5a; }
 .scope-notice { margin: 0 0 1rem; border-left: 3px solid var(--color-info); background: #f2f7fb; padding: 0.8rem 1rem; color: var(--ink-muted); line-height: 1.55; }
 .list-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1rem; }
 .list-toolbar label { color: var(--ink-muted); font-size: 0.86rem; font-weight: 750; }
