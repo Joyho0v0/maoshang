@@ -16,10 +16,16 @@ const noReadId = '00000000-0000-4000-8000-000000001811';
 const outOfScopeId = '00000000-0000-4000-8000-000000001812';
 const ownerId = '00000000-0000-4000-8000-000000001813';
 const otherOrgViewerId = '00000000-0000-4000-8000-000000001814';
+const orderContextViewerId = '00000000-0000-4000-8000-000000001815';
 const deliveryId = '0000000a-0000-4000-8000-00000000182a';
 const foreignDeliveryId = '00000000-0000-4000-8000-000000001821';
 const orderId = '00000000-0000-4000-8000-000000001830';
 const otherOrderId = '00000000-0000-4000-8000-000000001831';
+const orderWithoutDeliveryId = '00000000-0000-4000-8000-000000001836';
+const activityOrderId = '00000000-0000-4000-8000-000000001835';
+const activityDeliveryId = '0000000b-0000-4000-8000-00000000182b';
+const activityEventIds = ['00000001-0000-4000-8000-000000001901', '00000002-0000-4000-8000-000000001902'] as const;
+const activityRequestIds = ['00000003-0000-4000-8000-000000001903', '00000004-0000-4000-8000-000000001904'] as const;
 const customerId = '00000000-0000-4000-8000-000000001840';
 const otherCustomerId = '00000000-0000-4000-8000-000000001841';
 const pageDeliveryIds = [
@@ -41,6 +47,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
   let noRead: Session | undefined;
   let outOfScope: Session | undefined;
   let otherOrganization: Session | undefined;
+  let orderContextViewer: Session | undefined;
 
   beforeAll(async () => {
     if (databaseUrl === undefined) return;
@@ -53,6 +60,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         { username: 'delivery-no-read@example.test', subject: 'delivery-no-read', passwordHash: hashControlledPassword('pw') },
         { username: 'delivery-out-of-scope@example.test', subject: 'delivery-out-of-scope', passwordHash: hashControlledPassword('pw') },
         { username: 'delivery-other-org@example.test', subject: 'delivery-other-org', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-order-context@example.test', subject: 'delivery-order-context', passwordHash: hashControlledPassword('pw') },
       ]),
       localBusinessContract: 'JOYHO40_LOCAL',
     });
@@ -65,12 +73,137 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     noRead = await login(baseUrl, 'delivery-no-read@example.test');
     outOfScope = await login(baseUrl, 'delivery-out-of-scope@example.test');
     otherOrganization = await login(baseUrl, 'delivery-other-org@example.test');
+    orderContextViewer = await login(baseUrl, 'delivery-order-context@example.test');
   });
 
   afterAll(async () => {
     if (formalApp !== undefined) await formalApp.close();
     if (app !== undefined) await app.close();
     if (pool !== undefined) await pool.end();
+  });
+
+  it('returns order context only when both the order and its Delivery are currently visible', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const before = await deliveryFacts(testPool, deliveryId);
+    const requestId = '00000000-0000-4000-8000-000000001895';
+    const response = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(orderContextViewer), { 'x-request-id': requestId });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.get('etag')).toBe('"v1"');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-request-id')).toBe(requestId);
+    expect(response.body).toMatchObject({ id: deliveryId, order: { visibility: 'VISIBLE', id: orderId } });
+
+    const noOrderPermission = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(viewer));
+    const unknownOrderQuery = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery?unexpected=1`, requireSession(orderContextViewer));
+    const foreignOrder = await request(client, 'GET', `/api/v2/orders/${otherOrderId}/delivery`, requireSession(orderContextViewer));
+    const missingOrder = await request(client, 'GET', '/api/v2/orders/00000000-0000-4000-8000-000000001899/delivery', requireSession(orderContextViewer));
+    const noDelivery = await request(client, 'GET', `/api/v2/orders/${orderWithoutDeliveryId}/delivery`, requireSession(orderContextViewer));
+    const deliveryScopeId = '00000000-0000-4000-8000-000000001884';
+    const orderScopeId = '00000000-0000-4000-8000-000000001885';
+    await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [deliveryScopeId]);
+    let hiddenDelivery: HttpResult;
+    try {
+      hiddenDelivery = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(orderContextViewer));
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [deliveryScopeId]);
+    }
+    await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [orderScopeId]);
+    let hiddenOrder: HttpResult;
+    try {
+      hiddenOrder = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(orderContextViewer));
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [orderScopeId]);
+    }
+    expect([noOrderPermission.statusCode, unknownOrderQuery.statusCode, foreignOrder.statusCode, missingOrder.statusCode, noDelivery.statusCode, hiddenDelivery.statusCode, hiddenOrder.statusCode]).toEqual([404, 400, 404, 404, 404, 404, 404]);
+    expect(await deliveryFacts(testPool, deliveryId)).toEqual(before);
+  });
+
+  it('lists only request-correlated Delivery domain events with stable scoped cursors and no write side effects', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    await seedActivityDelivery(testPool);
+    const before = await deliveryFacts(testPool, activityDeliveryId);
+    const session = requireSession(viewer);
+    try {
+      const requestId = '00000000-0000-4000-8000-000000001896';
+      const first = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1`, session, { 'x-request-id': requestId });
+
+      expect(first.statusCode).toBe(200);
+      expect(first.headers.get('cache-control')).toBe('no-store');
+      expect(first.headers.get('x-request-id')).toBe(requestId);
+      expect(first.body).toMatchObject({
+        data: [{
+          id: activityEventIds[1], action: 'DELIVERY_MILESTONE_COMPLETED', actor: { visibility: 'REDACTED', id: null, label: null },
+          reason: null, note: null, occurredAt: '2026-12-04T00:06:00.000123Z', requestId: activityRequestIds[1],
+        }],
+        page: { hasNext: true },
+      });
+      const cursor = stringField(first.body.page as JsonRecord, 'nextCursor');
+      const second = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+      expect(second.statusCode).toBe(200);
+      expect(second.body).toMatchObject({
+        data: [{
+          id: activityEventIds[0], action: 'DELIVERY_STARTED', actor: { visibility: 'VISIBLE', id: viewerId.toLowerCase(), label: 'Delivery Viewer' },
+          reason: null, note: null, occurredAt: '2026-12-04T00:06:00.000123Z', requestId: activityRequestIds[0],
+        }],
+        page: { hasNext: false, nextCursor: null },
+      });
+      const ascending = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?sort=occurredAt%2Cid`, session);
+      expect(ascending.statusCode).toBe(200);
+      expect((ascending.body.data as JsonRecord[]).map((row) => row.id)).toEqual([activityEventIds[0], activityEventIds[1]]);
+
+      const changedSize = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=2&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+      const unknownQuery = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?filter%5Baction%5D=DELIVERY_STARTED`, session);
+      const unknownSort = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?sort=action,id`, session);
+      const invalidSize = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=0`, session);
+      const invalidCursor = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bafter%5D=invalid-cursor`, session);
+      expect([unknownQuery.statusCode, unknownSort.statusCode, invalidSize.statusCode]).toEqual([400, 400, 400]);
+      expectInvalidCursorProblem(changedSize, cursor);
+      expectInvalidCursorProblem(invalidCursor, 'invalid-cursor');
+
+      const groupScopeId = '00000000-0000-4000-8000-000000001880';
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [groupScopeId]);
+      await testPool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1,$2,$3)`, [groupScopeId, organizationId, groupId]);
+      try {
+        const changedScope = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+        const visibleGroup = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, session);
+        expectInvalidCursorProblem(changedScope, cursor);
+        expect(visibleGroup.statusCode).toBe(200);
+        await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id=$1::uuid`, [groupScopeId]);
+        const emptyGroup = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, session);
+        expect(emptyGroup.statusCode).toBe(404);
+      } finally {
+        await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id=$1::uuid`, [groupScopeId]);
+        await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [groupScopeId]);
+      }
+
+      const version = await testPool.query<{ authz_version: string }>(`SELECT authz_version::text AS authz_version FROM iam.user_account WHERE id=$1::uuid`, [viewerId]);
+      const oldAuthzVersion = Number(version.rows[0]?.authz_version);
+      await testPool.query(`UPDATE iam.user_account SET authz_version=$2 WHERE id=$1::uuid`, [viewerId, oldAuthzVersion + 1]);
+      await testPool.query(`UPDATE iam.session SET authz_version=$2 WHERE user_id=$1::uuid`, [viewerId, oldAuthzVersion + 1]);
+      try {
+        const changedAuthzVersion = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+        expectInvalidCursorProblem(changedAuthzVersion, cursor);
+      } finally {
+        await testPool.query(`UPDATE iam.user_account SET authz_version=$2 WHERE id=$1::uuid`, [viewerId, oldAuthzVersion]);
+        await testPool.query(`UPDATE iam.session SET authz_version=$2 WHERE user_id=$1::uuid`, [viewerId, oldAuthzVersion]);
+      }
+
+      const denied = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, requireSession(noRead));
+      const hiddenOwnScope = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, requireSession(outOfScope));
+      const hiddenCrossOrganization = await request(client, 'GET', `/api/v2/deliveries/${foreignDeliveryId}/activity`, session);
+      const missingDelivery = await request(client, 'GET', '/api/v2/deliveries/00000000-0000-4000-8000-000000001899/activity', session);
+      expect([denied.statusCode, hiddenOwnScope.statusCode, hiddenCrossOrganization.statusCode, missingDelivery.statusCode]).toEqual([403, 404, 404, 404]);
+      expect(await deliveryFacts(testPool, activityDeliveryId)).toEqual(before);
+    } finally {
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, activityOrderId]);
+    }
   });
 
   it('returns a closed DeliveryV2 projection with read-only capabilities and representation headers', async () => {
@@ -108,7 +241,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       currentMilestone: 'FOB_COMPLETED',
       openExceptions: [],
       evidence: [],
-      capabilities: [],
+      capabilities: ['delivery.readActivity'],
       allowedTransitions: [],
       version: 1,
       audit: {
@@ -147,7 +280,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       id: deliveryId,
       organizationId,
       evidence: [],
-      capabilities: [],
+      capabilities: ['delivery.readActivity'],
       allowedTransitions: [],
     })]);
     expect(response.body.page).toEqual({ hasNext: false, nextCursor: null });
@@ -542,6 +675,7 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
     [outOfScopeId, organizationId, 'delivery-out-of-scope', 'delivery-out-of-scope@example.test', 'Out of Scope'],
     [ownerId, organizationId, 'delivery-owner', 'delivery-owner@example.test', 'Delivery Owner'],
     [otherOrgViewerId, otherOrganizationId, 'delivery-other-org', 'delivery-other-org@example.test', 'Other Org Viewer'],
+    [orderContextViewerId, organizationId, 'delivery-order-context', 'delivery-order-context@example.test', 'Order Context Viewer'],
   ] as const;
   for (const [id, orgId, subject, username, label] of users) {
     await pool.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5)`, [id, orgId, subject, username, label]);
@@ -551,13 +685,16 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
   const roleRead = '00000000-0000-4000-8000-000000001860';
   const roleNoRead = '00000000-0000-4000-8000-000000001861';
   const roleOtherOrg = '00000000-0000-4000-8000-000000001862';
-  await pool.query(`INSERT INTO iam.role (id,organization_id,code,name,is_system) VALUES ($1,$4,'DELIVERY_READ_TEST','Delivery read test',false),($2,$4,'DELIVERY_NO_READ_TEST','Delivery no-read test',false),($3,$5,'DELIVERY_READ_OTHER_TEST','Delivery read other test',false)`, [roleRead, roleNoRead, roleOtherOrg, organizationId, otherOrganizationId]);
+  const roleOrderContext = '00000000-0000-4000-8000-000000001863';
+  await pool.query(`INSERT INTO iam.role (id,organization_id,code,name,is_system) VALUES ($1,$4,'DELIVERY_READ_TEST','Delivery read test',false),($2,$4,'DELIVERY_NO_READ_TEST','Delivery no-read test',false),($3,$5,'DELIVERY_READ_OTHER_TEST','Delivery read other test',false),($6,$4,'DELIVERY_ORDER_CONTEXT_TEST','Delivery order context test',false)`, [roleRead, roleNoRead, roleOtherOrg, organizationId, otherOrganizationId, roleOrderContext]);
   await pool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT r.id,p.id FROM iam.role r CROSS JOIN iam.permission p WHERE r.id=ANY($1::uuid[]) AND p.code='delivery.read' ON CONFLICT DO NOTHING`, [[roleRead, roleOtherOrg]]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code IN ('delivery.read','order.read') ON CONFLICT DO NOTHING`, [roleOrderContext]);
   const bindings = [
     ['00000000-0000-4000-8000-000000001870', organizationId, viewerId, roleRead],
     ['00000000-0000-4000-8000-000000001871', organizationId, noReadId, roleNoRead],
     ['00000000-0000-4000-8000-000000001872', organizationId, outOfScopeId, roleRead],
     ['00000000-0000-4000-8000-000000001873', otherOrganizationId, otherOrgViewerId, roleOtherOrg],
+    ['00000000-0000-4000-8000-000000001874', organizationId, orderContextViewerId, roleOrderContext],
   ] as const;
   for (const [id, orgId, userId, roleId] of bindings) await pool.query(`INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,$4)`, [id, orgId, userId, roleId]);
   await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'DELIVERY','ALL_ORG'),($4,$2,$5,'DELIVERY','ALL_ORG'),($6,$2,$7,'DELIVERY','OWN'),($8,$9,$10,'DELIVERY','ALL_ORG')`, [
@@ -566,10 +703,49 @@ async function seedFixture(pool: pg.Pool): Promise<void> {
     '00000000-0000-4000-8000-000000001882', outOfScopeId,
     '00000000-0000-4000-8000-000000001883', otherOrganizationId, otherOrgViewerId,
   ]);
+  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES
+    ('00000000-0000-4000-8000-000000001884',$1,$2,'DELIVERY','ALL_ORG'),
+    ('00000000-0000-4000-8000-000000001885',$1,$2,'ORDER','ALL_ORG')`, [organizationId, orderContextViewerId]);
   await pool.query(`INSERT INTO crm.customer (id,organization_id,name,owner_user_id,status) VALUES ($1,$3,'Delivery HTTP customer',$4,'APPROVED'),($2,$5,'Delivery HTTP other customer',$6,'APPROVED')`, [customerId, otherCustomerId, organizationId, ownerId, otherOrganizationId, otherOrgViewerId]);
   await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$3,$4,'DELIVERY-HTTP-01',$5,$6,'USD','FULFILLED','CLOSED',0,1),($2,$7,$8,'DELIVERY-HTTP-02',$9,$10,'USD','FULFILLED','CLOSED',0,1)`, [orderId, otherOrderId, organizationId, customerId, ownerId, groupId, otherOrganizationId, otherCustomerId, otherOrgViewerId, otherGroupId]);
+  await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,'DELIVERY-HTTP-NO-DELIVERY',$4,$5,'USD','FULFILLED','CLOSED',0,1)`, [orderWithoutDeliveryId, organizationId, customerId, ownerId, groupId]);
   await seedDelivery(pool, organizationId, deliveryId, orderId, ownerId, groupId, 'delivery-http-fixture');
   await seedDelivery(pool, otherOrganizationId, foreignDeliveryId, otherOrderId, otherOrgViewerId, otherGroupId, 'delivery-http-other-fixture');
+}
+
+async function seedActivityDelivery(pool: pg.Pool): Promise<void> {
+  await pool.query(
+    `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+     VALUES ($1,$2,$3,'DELIVERY-ACTIVITY-01',$4,$5,'USD','FULFILLED','CLOSED',0,1)`,
+    [activityOrderId, organizationId, customerId, ownerId, groupId],
+  );
+  await seedDelivery(pool, organizationId, activityDeliveryId, activityOrderId, ownerId, groupId, 'delivery-http-activity-fixture');
+  await pool.query(
+    `UPDATE operations.delivery SET status='IN_PROGRESS',current_milestone='SHIPPED',version=3,updated_at='2026-12-04T00:06:00.000123Z'
+      WHERE organization_id=$1::uuid AND id=$2::uuid`,
+    [organizationId, activityDeliveryId],
+  );
+  await pool.query(
+    `UPDATE operations.delivery_milestone SET status='COMPLETED',actual_at='2026-12-04T00:06:00.000123Z',completed_by=$3::uuid
+      WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND code='SHIPPED'`,
+    [organizationId, activityDeliveryId, ownerId],
+  );
+  const events = [
+    { id: activityEventIds[0], type: 'DELIVERY_STARTED', status: 'IN_PROGRESS', milestone: null, version: 2, actor: viewerId, requestId: activityRequestIds[0] },
+    { id: activityEventIds[1], type: 'DELIVERY_MILESTONE_COMPLETED', status: 'IN_PROGRESS', milestone: 'SHIPPED', version: 3, actor: ownerId, requestId: activityRequestIds[1] },
+  ] as const;
+  for (const event of events) {
+    const payload = {
+      profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'DOMAIN_EVENT', organizationId,
+      deliveryId: activityDeliveryId, orderId: activityOrderId,
+      event: { type: event.type, deliveryId: activityDeliveryId, status: event.status, milestone: event.milestone, actualAt: '2026-12-04T00:06:00.000123Z', version: event.version },
+    };
+    await pool.query(
+      `INSERT INTO operations.delivery_event (id,organization_id,delivery_id,event_type,payload,actor_user_id,request_id,created_at)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,'2026-12-04T00:06:00.000123Z')`,
+      [event.id, organizationId, activityDeliveryId, event.type, JSON.stringify(payload), event.actor, event.requestId],
+    );
+  }
 }
 
 async function seedPaginationDeliveries(pool: pg.Pool): Promise<void> {

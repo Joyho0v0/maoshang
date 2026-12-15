@@ -47,6 +47,14 @@ export class PostgresDeliveryListStore implements DeliveryReadStore {
     return this.detail.getDelivery(principal, deliveryId);
   }
 
+  getOrderDelivery(principal: AuthorizationPrincipal, orderId: string) {
+    return this.detail.getOrderDelivery(principal, orderId);
+  }
+
+  listDeliveryActivity(principal: AuthorizationPrincipal, deliveryId: string, query: { readonly after?: string; readonly size?: number; readonly sort?: string }) {
+    return this.detail.listDeliveryActivity(principal, deliveryId, query);
+  }
+
   async listDeliveries(principal: AuthorizationPrincipal, query: DeliveryListQuery): Promise<DeliveryPageApi> {
     const size = query.size ?? 20;
     const sort = query.sort ?? DEFAULT_SORT;
@@ -193,7 +201,7 @@ function project(row: ListRow, milestones: readonly MilestoneRow[], exceptions: 
     status: row.status, currentMilestone: row.current_milestone,
     milestones: milestones.map((item) => ({ code: item.code, status: item.status, plannedAt: item.planned_at, actualAt: item.actual_at, location: item.location, note: item.note })),
     openExceptions: exceptions.map((item) => ({ id: item.id, category: item.category, severity: item.severity, summary: item.summary, details: item.details, status: 'OPEN', resolution: item.resolution, openedAt: item.opened_at, resolvedAt: item.resolved_at })),
-    evidence, capabilities: [], allowedTransitions: [],
+    evidence, capabilities: ['delivery.readActivity'], allowedTransitions: [],
     audit: { createdBy: scopedPrincipal(row.created_by, row.created_by_label, visibleUsers), createdAt: row.created_at, updatedBy: scopedPrincipal(row.updated_by, row.updated_by_label, visibleUsers), updatedAt: row.updated_at },
     version: Number(row.version),
   };

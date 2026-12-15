@@ -3,6 +3,13 @@ import type { DeliverySnapshot } from '../domain/delivery.js';
 import type { components } from '../../../../../../../packages/contracts/openapi/v2/review/2.2.3-review/types.js';
 
 export type DeliveryPageApi = components['schemas']['DeliveryPageV2'];
+export type DeliveryActivityPageApi = components['schemas']['ActivityPageV2'];
+
+export interface DeliveryActivityQuery {
+  readonly after?: string;
+  readonly size?: number;
+  readonly sort?: string;
+}
 
 export interface DeliveryListQuery {
   readonly after?: string;
@@ -55,7 +62,7 @@ export interface DeliveryDetailApi {
   readonly milestones: readonly DeliveryMilestoneApi[];
   readonly openExceptions: readonly DeliveryOpenExceptionApi[];
   readonly evidence: readonly never[];
-  readonly capabilities: readonly never[];
+  readonly capabilities: readonly components['schemas']['DeliveryCapabilityV2'][];
   readonly allowedTransitions: readonly never[];
   readonly audit: {
     readonly createdBy: ScopedPrincipalReferenceApi;
@@ -69,5 +76,7 @@ export interface DeliveryDetailApi {
 export interface DeliveryReadStore {
   /** Returns only a same-organization Delivery inside the principal's live DELIVERY scope. */
   getDelivery(principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined>;
+  getOrderDelivery?(principal: AuthorizationPrincipal, orderId: string): Promise<DeliveryDetailApi | undefined>;
+  listDeliveryActivity?(principal: AuthorizationPrincipal, deliveryId: string, query: DeliveryActivityQuery): Promise<DeliveryActivityPageApi | undefined>;
   listDeliveries?(principal: AuthorizationPrincipal, query: DeliveryListQuery): Promise<DeliveryPageApi>;
 }

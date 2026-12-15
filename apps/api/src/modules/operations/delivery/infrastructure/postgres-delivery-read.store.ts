@@ -1,9 +1,10 @@
+import { createHash, createHmac } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { authorize, buildScopePredicate, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import { PostgresDeliverySnapshotReader } from './postgres-delivery-snapshot.reader.js';
 import type { DeliverySnapshot } from '../domain/delivery.js';
-import type { DeliveryDetailApi, DeliveryMilestoneApi, DeliveryOpenExceptionApi, DeliveryReadStore, ScopedPrincipalReferenceApi } from '../application/delivery-read.ports.js';
+import type { DeliveryActivityPageApi, DeliveryActivityQuery, DeliveryDetailApi, DeliveryMilestoneApi, DeliveryOpenExceptionApi, DeliveryReadStore, ScopedPrincipalReferenceApi } from '../application/delivery-read.ports.js';
 
 interface ScopedDeliveryRow extends QueryResultRow {
   readonly id: string;
@@ -49,8 +50,22 @@ interface VisibleUserRow extends QueryResultRow {
   readonly id: string;
 }
 
+interface DeliveryActivityRow extends QueryResultRow {
+  readonly id: string;
+  readonly event_type: string;
+  readonly actor_user_id: string | null;
+  readonly actor_label: string | null;
+  readonly request_id: string;
+  readonly occurred_at: string;
+}
+
+interface ActivityCursor { readonly occurredAt: string; readonly id: string; }
+
 const EXCEPTION_CATEGORIES = new Set(['DELAY', 'DAMAGE', 'CUSTOMS', 'DOCUMENTATION', 'CARRIER', 'OTHER']);
 const UTC_TEXT = `YYYY-MM-DD"T"HH24:MI:SS.US"Z"`;
+const ACTIVITY_TYPES = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'] as const;
+const ACTIVITY_SORTS = new Set(['-occurredAt,-id', 'occurredAt,id']);
+const DEFAULT_ACTIVITY_SORT = '-occurredAt,-id';
 
 export class PostgresDeliveryReadStore implements DeliveryReadStore {
   constructor(private readonly pool: Pool) {
@@ -58,6 +73,14 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
   }
 
   async getDelivery(principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
+    return this.readDelivery(principal, { deliveryId });
+  }
+
+  async getOrderDelivery(principal: AuthorizationPrincipal, orderId: string): Promise<DeliveryDetailApi | undefined> {
+    return this.readDelivery(principal, { orderId });
+  }
+
+  private async readDelivery(principal: AuthorizationPrincipal, selector: { readonly deliveryId?: string; readonly orderId?: string }): Promise<DeliveryDetailApi | undefined> {
     const scope = buildScopePredicate(principal, {
       organizationColumn: 'd.organization_id',
       ownerColumn: 'd.owner_user_id',
@@ -72,13 +95,16 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       transactionOpen = true;
       await client.query("SET LOCAL statement_timeout = '5s'");
 
+      const selectorValue = selector.deliveryId ?? selector.orderId;
+      if (selectorValue === undefined) throw internalError();
+      const selectorColumn = selector.deliveryId === undefined ? 'd.order_id' : 'd.id';
       const scoped = await client.query<ScopedDeliveryRow>(
         `SELECT d.id::text AS id,d.organization_id::text AS organization_id,
                 d.owner_user_id::text AS owner_user_id,d.owner_group_id::text AS owner_group_id
            FROM operations.delivery d
-          WHERE ${scope.sql} AND d.id=$${scope.params.length + 1}::uuid
+          WHERE ${scope.sql} AND ${selectorColumn}=$${scope.params.length + 1}::uuid
           LIMIT 1`,
-        [...scope.params, deliveryId],
+        [...scope.params, selectorValue],
       );
       const scopedRow = scoped.rows[0];
       if (scopedRow === undefined) return await finish(client, () => { transactionOpen = false; });
@@ -86,6 +112,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       // The protected reader owns the canonical aggregate decoding and locks the
       // parent row. All remaining response facts stay on this client and inside
       // the same short transaction until the projection is complete.
+      const deliveryId = scopedRow.id;
       const snapshot = await new PostgresDeliverySnapshotReader(client).load(principal.organizationId, deliveryId);
       if (snapshot === undefined) return await finish(client, () => { transactionOpen = false; });
       if (!authorize(principal, 'delivery.read', deliveryResource(snapshot))) {
@@ -154,6 +181,9 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       const order = orderVisible
         ? { visibility: 'VISIBLE' as const, type: 'ORDER' as const, id: row.order_id, label: boundedText(row.order_no, 256), href: `/api/v2/orders/${row.order_id}` }
         : { visibility: 'REDACTED' as const, type: 'ORDER' as const, id: null, label: null, href: null };
+      if (selector.orderId !== undefined && (!orderVisible || row.order_id !== selector.orderId)) {
+        return await finish(client, () => { transactionOpen = false; });
+      }
 
       const body: DeliveryDetailApi = {
         id: snapshot.id,
@@ -166,9 +196,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         milestones: projectMilestones(snapshot),
         openExceptions,
         evidence: [],
-        // This slice installs only the read route. No Delivery mutation route is
-        // registered here, so advertising mutation capabilities would be false.
-        capabilities: [],
+        capabilities: ['delivery.readActivity'],
         allowedTransitions: [],
         audit: {
           createdBy: principalReference(row.created_by, row.created_by_label, visibleUsers),
@@ -184,6 +212,82 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
     } catch (error) {
       if (transactionOpen) await client.query('ROLLBACK').catch(() => undefined);
       throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listDeliveryActivity(principal: AuthorizationPrincipal, deliveryId: string, query: DeliveryActivityQuery): Promise<DeliveryActivityPageApi | undefined> {
+    const size = query.size ?? 20;
+    const sort = query.sort ?? DEFAULT_ACTIVITY_SORT;
+    if (!Number.isInteger(size) || size < 1 || size > 100 || !ACTIVITY_SORTS.has(sort)) throw new DomainProblemError('VALIDATION_FAILED', 400);
+    const scope = buildScopePredicate(principal, {
+      organizationColumn: 'd.organization_id', ownerColumn: 'd.owner_user_id', groupColumn: 'd.owner_group_id',
+    }, 'DELIVERY');
+    if (scope.sql === '1 = 0' || scope.sql === '1=0') return undefined;
+
+    const client = await this.pool.connect();
+    let transactionOpen = false;
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      transactionOpen = true;
+      await client.query("SET LOCAL statement_timeout = '5s'");
+      const resourceResult = await client.query<ScopedDeliveryRow>(
+        `SELECT d.id::text AS id,d.organization_id::text AS organization_id,
+                d.owner_user_id::text AS owner_user_id,d.owner_group_id::text AS owner_group_id
+           FROM operations.delivery d
+          WHERE ${scope.sql} AND d.id=$${scope.params.length + 1}::uuid
+          LIMIT 1`,
+        [...scope.params, deliveryId],
+      );
+      const resource = resourceResult.rows[0];
+      if (resource === undefined || resource.organization_id !== principal.organizationId) {
+        return await finish(client, () => { transactionOpen = false; });
+      }
+      if (!authorize(principal, 'delivery.read', {
+        organizationId: resource.organization_id,
+        resourceType: 'DELIVERY',
+        ...(resource.owner_user_id === null ? {} : { ownerUserId: resource.owner_user_id }),
+        ...(resource.owner_group_id === null ? {} : { businessGroupId: resource.owner_group_id }),
+      })) return await finish(client, () => { transactionOpen = false; });
+
+      const binding = activityCursorBinding(principal, deliveryId, sort, size);
+      const cursor = query.after === undefined ? undefined : decodeActivityCursor(query.after, binding, sort);
+      const values: unknown[] = [principal.organizationId, deliveryId, [...ACTIVITY_TYPES]];
+      const conditions = ['e.organization_id=$1::uuid', 'e.delivery_id=$2::uuid', 'e.request_id IS NOT NULL', 'e.event_type=ANY($3::text[])'];
+      if (cursor !== undefined) {
+        const operator = sort === DEFAULT_ACTIVITY_SORT ? '<' : '>';
+        values.push(cursor.occurredAt, cursor.id);
+        const occurredAtParam = values.length - 1;
+        const idParam = values.length;
+        conditions.push(`(e.created_at ${operator} $${occurredAtParam}::timestamptz OR (e.created_at=$${occurredAtParam}::timestamptz AND e.id ${operator} $${idParam}::uuid))`);
+      }
+      values.push(size + 1);
+      const result = await client.query<DeliveryActivityRow>(
+        `SELECT e.id::text AS id,e.event_type,e.actor_user_id::text AS actor_user_id,
+                u.display_name AS actor_label,e.request_id::text AS request_id,
+                to_char(e.created_at AT TIME ZONE 'UTC','${UTC_TEXT}') AS occurred_at
+           FROM operations.delivery_event e
+           LEFT JOIN iam.user_account u ON u.organization_id=e.organization_id AND u.id=e.actor_user_id
+          WHERE ${conditions.join(' AND ')}
+          ORDER BY e.created_at ${sort === DEFAULT_ACTIVITY_SORT ? 'DESC' : 'ASC'},e.id ${sort === DEFAULT_ACTIVITY_SORT ? 'DESC' : 'ASC'}
+          LIMIT $${values.length}`,
+        values,
+      );
+      const rows = result.rows.slice(0, size);
+      const actorIds = rows.map(({ actor_user_id }) => actor_user_id).filter((id): id is string => id !== null);
+      const visibleUsers = await visibleUserIds(client, principal, actorIds);
+      const data = rows.map((row) => projectActivity(row, visibleUsers));
+      const hasNext = result.rows.length > size;
+      const last = rows.at(-1);
+      const nextCursor = hasNext && last !== undefined ? encodeActivityCursor(binding, sort, last.occurred_at, last.id) : null;
+      await client.query('COMMIT');
+      transactionOpen = false;
+      return { data, page: { hasNext, nextCursor } };
+    } catch (error) {
+      if (transactionOpen) await client.query('ROLLBACK').catch(() => undefined);
+      if (error instanceof DomainProblemError) throw error;
+      throw internalError();
     } finally {
       client.release();
     }
@@ -269,6 +373,80 @@ async function visibleUserIds(client: PoolClient, principal: AuthorizationPrinci
   );
   return new Set(result.rows.map((row) => row.id));
 }
+
+function projectActivity(row: DeliveryActivityRow, visibleUsers: ReadonlySet<string>): DeliveryActivityPageApi['data'][number] {
+  if (!ACTIVITY_TYPES.includes(row.event_type as typeof ACTIVITY_TYPES[number])
+    || !isUuid(row.id) || !isUuid(row.request_id) || !isDatabaseTimestamp(row.occurred_at)
+    || (row.actor_user_id !== null && !isUuid(row.actor_user_id))) throw internalError();
+  const actorVisible = row.actor_user_id !== null && visibleUsers.has(row.actor_user_id);
+  return {
+    id: row.id,
+    action: row.event_type,
+    actor: actorVisible
+      ? { visibility: 'VISIBLE', id: row.actor_user_id!, label: row.actor_label === null ? row.actor_user_id! : boundedText(row.actor_label, 256) }
+      : { visibility: 'REDACTED', id: null, label: null },
+    reason: null,
+    note: null,
+    occurredAt: row.occurred_at,
+    requestId: row.request_id,
+  };
+}
+
+function activityCursorBinding(principal: AuthorizationPrincipal, deliveryId: string, sort: string, pageSize: number): Record<string, unknown> {
+  const normalizedScopes = [...principal.scopes.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, scope]) => [key, scope.resourceType, scope.scopeType, [...scope.groupIds].map(canonicalUuid).sort()]);
+  return {
+    version: 2,
+    operation: 'listDeliveryActivityV2',
+    resource: 'DELIVERIES',
+    organization: canonicalUuid(principal.organizationId),
+    actor: canonicalUuid(principal.userId),
+    scopeFingerprint: createHash('sha256').update(JSON.stringify(normalizedScopes)).digest('hex'),
+    authzVersion: principal.authzVersion,
+    sort,
+    filters: { deliveryId: canonicalUuid(deliveryId) },
+    pageSize,
+  };
+}
+
+function encodeActivityCursor(binding: Record<string, unknown>, sort: string, occurredAt: string, id: string): string {
+  const payload = JSON.stringify({ ...binding, sort, lastTuple: { occurredAt, id: canonicalUuid(id) } });
+  const encoded = Buffer.from(payload, 'utf8').toString('base64url');
+  const signature = createHmac('sha256', cursorSecret()).update(encoded).digest('base64url');
+  return `v2.${encoded}.${signature}`;
+}
+
+function decodeActivityCursor(cursor: string, binding: Record<string, unknown>, sort: string): ActivityCursor {
+  const match = /^v2\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(cursor);
+  if (match === null || createHmac('sha256', cursorSecret()).update(match[1]!).digest('base64url') !== match[2]) throw invalidActivityCursor();
+  try {
+    const parsed = JSON.parse(Buffer.from(match[1]!, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (!Object.entries(binding).every(([key, value]) => JSON.stringify(parsed[key]) === JSON.stringify(value)) || parsed.sort !== sort) throw invalidActivityCursor();
+    const tuple = parsed.lastTuple;
+    if (tuple === null || typeof tuple !== 'object' || Array.isArray(tuple)) throw invalidActivityCursor();
+    const lastTuple = tuple as Record<string, unknown>;
+    if (typeof lastTuple.occurredAt !== 'string' || !isDatabaseTimestamp(lastTuple.occurredAt)
+      || typeof lastTuple.id !== 'string' || !isUuid(lastTuple.id)) throw invalidActivityCursor();
+    return { occurredAt: lastTuple.occurredAt, id: canonicalUuid(lastTuple.id) };
+  } catch (error) {
+    if (error instanceof DomainProblemError) throw error;
+    throw invalidActivityCursor();
+  }
+}
+
+function invalidActivityCursor(): DomainProblemError {
+  const message = 'The page cursor is invalid.';
+  return new DomainProblemError('VALIDATION_FAILED', 400, {
+    kind: 'VALIDATION',
+    violations: [{ field: 'page[after]', code: 'INVALID_CURSOR', message }],
+  }, message);
+}
+
+function cursorSecret(): string { return process.env.V2_CURSOR_SECRET ?? 'local-v2-cursor-secret'; }
+function canonicalUuid(value: string): string { return value.toLowerCase(); }
+function isUuid(value: string): boolean { return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value); }
+function isDatabaseTimestamp(value: string): boolean { return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value) && !Number.isNaN(Date.parse(value)); }
 
 function canReadGroup(principal: AuthorizationPrincipal, groupId: string | null, groupStatus: string | null): boolean {
   if (groupId === null || groupStatus !== 'ACTIVE' || !principal.permissions.has('organization.tree.read')) return false;
