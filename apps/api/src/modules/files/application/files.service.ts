@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { authorize, type AuthorizationPrincipal } from '../../identity/domain/authz.js';
+import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { authorize, type AuthorizationPrincipal, type DataScopeGrant } from '../../identity/domain/authz.js';
 import { CommandFailureError, type CommandResult } from '../../integration/idempotency/in-memory-idempotency-store.js';
 import type { PostgresClaim } from '../../integration/idempotency/postgres-idempotency-repository.js';
 import { buildProblem, type ProblemDocument } from '../../../common/http/problem.js';
@@ -52,11 +54,76 @@ export class FileIntentExpiredError extends Error {
 }
 
 export class FilesService {
+  private readonly logger = new Logger(FilesService.name);
+
   constructor(
     private readonly store: PostgresFilesStore,
     private readonly objectStorage: ObjectStorageAdapter,
     private readonly orderResolver?: OrderFileAuthorizationResolver,
   ) {}
+
+  async listDeliveryEvidence(
+    client: PoolClient,
+    principal: AuthorizationPrincipal,
+    deliveries: readonly { readonly id: string; readonly ownerUserId: string | null; readonly ownerGroupId: string | null }[],
+  ): Promise<ReadonlyMap<string, readonly Record<string, unknown>[]>> {
+    const result = new Map<string, Record<string, unknown>[]>();
+    for (const delivery of deliveries) result.set(delivery.id, []);
+    const fileScope = principal.scopes.get('FILE');
+    const deliveryScope = principal.scopes.get('DELIVERY');
+    if (deliveries.length === 0 || !principal.permissions.has('file.read') || fileScope?.resourceType !== 'FILE'
+      || deliveryScope?.resourceType !== 'DELIVERY' || (fileScope.scopeType === 'GROUP_SET' && fileScope.groupIds.length === 0)) return result;
+
+    const rows = await this.store.findDeliveryEvidence(client, principal.organizationId, deliveries.map(({ id }) => id));
+    for (const row of rows) {
+      if (!matchesScope(fileScope, principal.userId, row.createdBy, row.fileBusinessGroupId)) continue;
+      const legacyAuthorized = row.legacyDeliveryId !== null
+        && this.canReadDeliveryEvidenceParent(principal, deliveryScope, row.legacyDeliveryOwnerId, row.legacyDeliveryGroupId);
+      if (legacyAuthorized) {
+        this.logger.error('Ambiguous legacy Delivery file link encountered in authorized evidence projection.');
+        throw new DomainProblemError('INTERNAL_ERROR', 500);
+      }
+      if (row.legacyDeliveryId !== null || row.targetDeliveryId === null) continue;
+
+      const delivery = deliveries.find((candidate) => candidate.id === row.targetDeliveryId);
+      if (delivery === undefined
+        || !this.canReadDeliveryEvidenceParent(principal, deliveryScope, delivery.ownerUserId, delivery.ownerGroupId)) continue;
+
+      const purpose = row.targetType === 'MILESTONE' ? 'MILESTONE_EVIDENCE' : 'EXCEPTION_EVIDENCE';
+      const evidence = {
+        id: row.linkId,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        file: {
+          fileId: row.fileId,
+          resourceType: 'DELIVERY',
+          purpose,
+          status: row.status,
+          statusHref: `/api/v2/files/${row.fileId}`,
+          downloadIntentHref: `/api/v2/files/${row.fileId}/download-intents`,
+          authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+        },
+      };
+      result.get(delivery.id)?.push(evidence);
+    }
+    for (const evidence of result.values()) {
+      if (evidence.length > 100) throw new FileDependencyUnavailableError();
+    }
+    return result;
+  }
+
+  private canReadDeliveryEvidenceParent(
+    principal: AuthorizationPrincipal,
+    scope: DataScopeGrant,
+    ownerUserId: string | null,
+    ownerGroupId: string | null,
+  ): boolean {
+    return authorize(principal, 'delivery.read', {
+      organizationId: principal.organizationId, resourceType: 'DELIVERY',
+      ...(ownerUserId === null ? {} : { ownerUserId }),
+      ...(ownerGroupId === null ? {} : { businessGroupId: ownerGroupId }),
+    }) && matchesScope(scope, principal.userId, ownerUserId, ownerGroupId);
+  }
 
   async createUploadIntent(principal: AuthorizationPrincipal, input: FileCreateRequest, requestId: string, client: PoolClient): Promise<{ file: FileRecord; href: string; transfer: UploadTransfer }> {
     if (principal.status !== 'ACTIVE') throw new FileCommandFailureError(permissionDenied(requestId));

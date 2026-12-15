@@ -1,0 +1,1410 @@
+{
+  "phase": "ACTUAL_2_2_3_STATUS_GREEN",
+  "result": "PASS",
+  "node": "v22.22.3",
+  "execArgv": [],
+  "checks": 91,
+  "fetchCount": 91,
+  "counts": {
+    "CORE_POSITIVE": 8,
+    "CORE_NEGATIVE": 31,
+    "ERROR_POSITIVE": 8,
+    "ERROR_NEGATIVE": 44
+  },
+  "results": [
+    {
+      "name": "create-IN_PROGRESS",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 200,
+      "actual": 200,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "create-RECOVERY_REQUIRED",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 200,
+      "actual": 200,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "chief-SUCCEEDED-201",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 200,
+      "actual": 200,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "FE-FAILED-404",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 200,
+      "actual": 200,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "RESOURCE_NOT_FOUND",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 404,
+      "actual": 404,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem404",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "COMMAND_NOT_FOUND",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 404,
+      "actual": 404,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem404",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "FAILED-original-problem-request-id",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 200,
+      "actual": 200,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "existing-createProduct-SUCCEEDED",
+      "category": "CORE_POSITIVE",
+      "passed": true,
+      "expected": 200,
+      "actual": 200,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "wrong-operation",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "CommandStatus operationId must match X-Command-Operation",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "unknown-state",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "success-wrong-httpStatus",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "success-null-locator",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "success-wrong-resource-type",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "success-wrong-resource-href",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "success-wrong-result-href",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "success-unexpected-problem",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "failed-success-resource",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "failed-problem-httpStatus",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "failed-problem-code",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "failed-invalid-original-request-id",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "terminal-retry-after",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "terminal command status forbids Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "nonterminal-missing-retry-after",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "IN_PROGRESS command status requires Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "nonterminal-completed-at",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema CommandStatus",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "missing-content-location",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "wrong-content-location",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "200-success-location",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "undeclared403",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Undeclared HTTP status 403",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "404-invalid-code",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem404",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem404",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "404-invalid-meta",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem404",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem404",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "404-retryable",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem404",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem404",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "404-body-status",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Problem status must match HTTP status",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "404-request-id-mismatch",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Problem requestId must match X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "404-missing-request-id",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "404-cache-public",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Cache-Control",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "404-forbidden-Location",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "404-forbidden-ETag",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header ETag",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "404-forbidden-Content-Location",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "404-forbidden-Retry-After",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "404-forbidden-Idempotent-Replay",
+      "category": "CORE_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Idempotent-Replay",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-400",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 400,
+      "actual": 400,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem400",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-401",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 401,
+      "actual": 401,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem401",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-429",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 429,
+      "actual": 429,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem429",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-500",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 500,
+      "actual": 500,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem500",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-502",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 502,
+      "actual": 502,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem502",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-503",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 503,
+      "actual": 503,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem503",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-401-session-expired",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 401,
+      "actual": 401,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem401",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-500-retryable",
+      "category": "ERROR_POSITIVE",
+      "passed": true,
+      "expected": 500,
+      "actual": 500,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem500",
+        "body-validator.return:true"
+      ]
+    },
+    {
+      "name": "status-400-wrong-code",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem400",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem400",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-400-wrong-retryable",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem400",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem400",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-400-request-id-mismatch",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Problem requestId must match X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-400-missing-request-id",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "status-400-public-cache",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Cache-Control",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-400-success-locator",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-400-retry-header",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-401-wrong-code",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem401",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem401",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-401-wrong-retryable",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem401",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem401",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-401-request-id-mismatch",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Problem requestId must match X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-401-missing-request-id",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "status-401-public-cache",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Cache-Control",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-401-success-locator",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-401-retry-header",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-429-wrong-code",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem429",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem429",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-429-wrong-retryable",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem429",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem429",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-429-request-id-mismatch",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Problem requestId must match X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-429-missing-request-id",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "status-429-public-cache",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Cache-Control",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-429-success-locator",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-429-retry-header",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-500-wrong-code",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem500",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem500",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-500-wrong-retryable",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem500",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem500",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-500-request-id-mismatch",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Problem requestId must match X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-500-missing-request-id",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "status-500-public-cache",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Cache-Control",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-500-success-locator",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-500-retry-header",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-502-wrong-code",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem502",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem502",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-502-wrong-retryable",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem502",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem502",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-502-request-id-mismatch",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Problem requestId must match X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-502-missing-request-id",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "status-502-public-cache",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Cache-Control",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-502-success-locator",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-502-retry-header",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-503-wrong-code",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem503",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem503",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-503-wrong-retryable",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem503",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem503",
+        "body-validator.return:false"
+      ]
+    },
+    {
+      "name": "status-503-request-id-mismatch",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Problem requestId must match X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-503-missing-request-id",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Missing required response header X-Request-ID",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch"
+      ]
+    },
+    {
+      "name": "status-503-public-cache",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Cache-Control",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-503-success-locator",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Content-Location",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-503-retry-header",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Forbidden response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-429-invalid-retry-after",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response header Retry-After",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ]
+    },
+    {
+      "name": "status-400-missing-meta",
+      "category": "ERROR_NEGATIVE",
+      "passed": true,
+      "message": "Invalid response schema Problem400",
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:Problem400",
+        "body-validator.return:false"
+      ]
+    }
+  ],
+  "evidence": "ACTUAL_GENERATED_CLIENT_VALIDATOR_CONTROLLED_FETCH_NO_HTTP_NO_PG"
+}
