@@ -6,6 +6,7 @@ import { createV2RuntimeValidator as createSignedValidator } from '../../package
 import { createV2RuntimeValidator, type RuntimeValidator } from '../../packages/contracts/openapi/v2/review/2.2.5-review/runtime-validator.js';
 import { GeneratedV2Client } from '../../packages/contracts/openapi/v2/review/2.2.5-review/client.js';
 import { validateV2Response, v2OperationForRequest } from '../../apps/api/src/modules/v2/v2-contract.js';
+import { createApp } from '../../apps/api/src/main.js';
 import { parse } from 'yaml';
 
 const dir = resolve(fileURLToPath(new URL('../../packages/contracts/openapi/v2/review/2.2.5-review/', import.meta.url)));
@@ -24,6 +25,16 @@ function fileNotReady() {
 function idempotencyReused() {
   return { type: 'urn:autoflow:problem:idempotency-key-reused', title: 'Idempotency key reused', status: 409, code: 'IDEMPOTENCY_KEY_REUSED', requestId, retryable: false,
     meta: { kind: 'IDEMPOTENCY', operationId: 'createOrderDocumentV2', commandStatusHref: '/api/v2/commands/status' } };
+}
+
+function genericSkuConflict() {
+  return { ...fileNotReady(), code: 'STATE_CONFLICT', type: 'urn:autoflow:problem:state-conflict', title: 'SKU is unclassified', retryable: false,
+    meta: { kind: 'STATE_CONFLICT', resourceType: 'SKU', resourceId: '16161616-1616-4161-8161-161616161616', currentState: 'UNCLASSIFIED' } };
+}
+
+function localTaskDependencyConflict() {
+  return { ...fileNotReady(), code: 'DEPENDENCY_CONFLICT', type: 'urn:autoflow:problem:dependency-conflict', title: 'Task dependency conflict', retryable: false,
+    meta: { kind: 'STATE_CONFLICT', resourceType: 'TASK', resourceId: '17171717-1717-4171-8171-171717171717', reasonCode: 'DEPENDENT_CONSUMED', currentState: 'COMPLETED' } };
 }
 
 function failedStatus(problem: Record<string, unknown>, operationId = 'createOrderDocumentV2') {
@@ -69,10 +80,15 @@ describe('2.2.5 local review command status 409 union', () => {
 
   it('keeps each existing 409 schema valid on its own and rejects malformed union members', async () => {
     const { current } = await validators();
-    const generic = { ...fileNotReady(), code: 'STATE_CONFLICT', type: 'urn:autoflow:problem:state-conflict', title: 'SKU is unclassified', retryable: false,
-      meta: { kind: 'STATE_CONFLICT', resourceType: 'SKU', resourceId: '16161616-1616-4161-8161-161616161616', currentState: 'UNCLASSIFIED' } };
+    const generic = genericSkuConflict();
+    const local = localTaskDependencyConflict();
     expect(current.validate('Problem409', generic)).toBe(true);
-    expect(current.validate('Problem409Joyho40V2', fileNotReady())).toBe(true);
+    expect(current.validate('Problem409Joyho40V2', generic)).toBe(false);
+    expect(current.validate('Problem409Joyho40V2', local)).toBe(true);
+    expect(current.validate('Problem409', local)).toBe(false);
+    expect(current.validate('ProblemTerminal', generic)).toBe(true);
+    expect(current.validate('ProblemTerminal', local)).toBe(true);
+    expect(current.validate('CommandStatusFailedV2', failedStatus(generic))).toBe(false);
     for (const malformed of [
       { ...fileNotReady(), meta: undefined },
       { ...fileNotReady(), meta: { kind: 'FILE_NOT_READY', fileId, state: 'SCANNING' } },
@@ -82,6 +98,12 @@ describe('2.2.5 local review command status 409 union', () => {
     const mismatched = { ...failedStatus(fileNotReady()), httpStatus: 400 };
     expect(current.validate('CommandStatusFailedJoyho40V2', mismatched)).toBe(false);
     expect(current.validate('CommandStatusFailedV2', failedStatus(fileNotReady()))).toBe(false);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus({ ...idempotencyReused(), meta: undefined }))).toBe(false);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus({ ...idempotencyReused(), meta: { kind: 'IDEMPOTENCY', operationId: 'createOrderDocumentV2' } }))).toBe(false);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus({ ...fileNotReady(), status: 400 }))).toBe(false);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus({ ...idempotencyReused(), status: 400 }))).toBe(false);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus(fileNotReady(), 'createPaymentV2'))).toBe(false);
+    expect(current.validate('CommandStatusFailedJoyho40V2', failedStatus(idempotencyReused(), 'createPaymentV2'))).toBe(false);
   });
 
   it('validates the same responses through the generated getCommandStatusV2 client', async () => {
@@ -110,15 +132,37 @@ describe('2.2.5 local review command status 409 union', () => {
 
   it('validates the selected local server response contract for getCommandStatusV2', async () => {
     const { current } = await validators();
+    const headers = { get: (name: string) => ({
+      'x-request-id': requestId, 'content-location': '/api/v2/commands/status', 'cache-control': 'no-store',
+    }[name.toLowerCase()] ?? null) };
     const request = { method: 'GET', url: '/api/v2/commands/status', routeOptions: { url: '/api/v2/commands/status' } };
     const operation = v2OperationForRequest(request as never, 'JOYHO40_LOCAL');
     expect(operation?.operationId).toBe('getCommandStatusV2');
     for (const problem of [fileNotReady(), idempotencyReused()]) {
-      expect(() => validateV2Response(operation!, 200, failedStatus(problem), { get: (name) => ({
-        'x-request-id': requestId, 'content-location': '/api/v2/commands/status', 'cache-control': 'no-store',
-      }[name.toLowerCase()] ?? null) }, current)).not.toThrow();
+      expect(() => validateV2Response(operation!, 200, failedStatus(problem), headers, current)).not.toThrow();
     }
-    expect(() => validateV2Response(operation!, 200, failedStatus({ ...fileNotReady(), meta: undefined }), { get: () => null }, current)).toThrow();
-    expect(() => validateV2Response(operation!, 200, failedStatus(fileNotReady(), 'createTaskCommentV2'), { get: () => null }, current)).toThrow();
+    expect(() => validateV2Response(operation!, 200, failedStatus({ ...fileNotReady(), meta: undefined }), headers, current)).toThrow(/Invalid v2 response schema/);
+    expect(() => validateV2Response(operation!, 200, failedStatus({ ...fileNotReady(), meta: { kind: 'FILE_NOT_READY', fileId, state: 'SCANNING' } }), headers, current)).toThrow(/Invalid v2 response schema/);
+    expect(() => validateV2Response(operation!, 200, { ...failedStatus(fileNotReady()), httpStatus: 400 }, headers, current)).toThrow(/Invalid v2 response schema/);
+    expect(() => validateV2Response(operation!, 200, failedStatus({ ...fileNotReady(), status: 400 }), headers, current)).toThrow(/Invalid v2 response schema/);
+    expect(() => validateV2Response(operation!, 200, failedStatus(genericSkuConflict()), headers, current)).toThrow(/Invalid v2 response schema/);
+    expect(() => validateV2Response(operation!, 200, failedStatus(localTaskDependencyConflict()), headers, current)).not.toThrow();
+  });
+
+  it('selects the local review profile through createApp and validates its real response chain', async () => {
+    const config = { nodeEnv: 'test', databaseUrl: 'postgres://127.0.0.1:59999/unused', sessionSecret: 's'.repeat(32), v2CursorSecret: 'c'.repeat(32) } as const;
+    const local = await createApp({ config, localBusinessContract: 'JOYHO40_LOCAL' });
+    const formal = await createApp({ config });
+    try {
+      await Promise.all([local.init(), formal.init()]);
+      const headers = { 'x-request-id': requestId };
+      const localResponse = await local.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v2/tasks', headers });
+      const formalResponse = await formal.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v2/tasks', headers });
+      expect(localResponse.statusCode).toBe(401);
+      expect(localResponse.json()).toMatchObject({ code: 'AUTHENTICATION_REQUIRED', status: 401 });
+      expect(formalResponse.statusCode).toBe(404);
+    } finally {
+      await Promise.all([local.close(), formal.close()]);
+    }
   });
 });
