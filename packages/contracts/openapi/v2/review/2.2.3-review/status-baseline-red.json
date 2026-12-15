@@ -1,0 +1,178 @@
+{
+  "phase": "TARGET_RED_UNMODIFIED_2_2_2",
+  "node": "v22.22.3",
+  "execArgv": [],
+  "fetchCount": 8,
+  "positive": {
+    "passed": 0,
+    "total": 8
+  },
+  "negative": "NOT_RUN_POSITIVE_GATE_FAILED",
+  "results": [
+    {
+      "name": "create-IN_PROGRESS",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 200,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.throw:RangeError"
+      ],
+      "errorType": "RangeError",
+      "message": "Maximum call stack size exceeded",
+      "stack": "RangeError: Maximum call stack size exceeded\n    at validate28 (eval at compileSchema (/home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/node_modules/ajv/dist/compile/index.js:89:30), <anonymous>:3:802)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/runtime-validator.mjs:63:245)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:29:35)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33697:58)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    },
+    {
+      "name": "create-RECOVERY_REQUIRED",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 200,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.throw:RangeError"
+      ],
+      "errorType": "RangeError",
+      "message": "Maximum call stack size exceeded",
+      "stack": "RangeError: Maximum call stack size exceeded\n    at validate28 (eval at compileSchema (/home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/node_modules/ajv/dist/compile/index.js:89:30), <anonymous>:3:802)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/runtime-validator.mjs:63:245)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:29:35)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33697:58)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    },
+    {
+      "name": "chief-SUCCEEDED-201",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 200,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.throw:RangeError"
+      ],
+      "errorType": "RangeError",
+      "message": "Maximum call stack size exceeded",
+      "stack": "RangeError: Maximum call stack size exceeded\n    at validate28 (eval at compileSchema (/home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/node_modules/ajv/dist/compile/index.js:89:30), <anonymous>:3:802)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/runtime-validator.mjs:63:245)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:29:35)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33697:58)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    },
+    {
+      "name": "FE-FAILED-404",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 200,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.throw:RangeError"
+      ],
+      "errorType": "RangeError",
+      "message": "Maximum call stack size exceeded",
+      "stack": "RangeError: Maximum call stack size exceeded\n    at validate28 (eval at compileSchema (/home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/node_modules/ajv/dist/compile/index.js:89:30), <anonymous>:3:802)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/runtime-validator.mjs:63:245)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:29:35)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33697:58)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    },
+    {
+      "name": "RESOURCE_NOT_FOUND",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 404,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ],
+      "errorType": "Error",
+      "message": "CommandStatus operationId must match X-Command-Operation",
+      "stack": "Error: CommandStatus operationId must match X-Command-Operation\n    at validateResponseSemantics (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33754:220)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33696:5)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    },
+    {
+      "name": "COMMAND_NOT_FOUND",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 404,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema"
+      ],
+      "errorType": "Error",
+      "message": "CommandStatus operationId must match X-Command-Operation",
+      "stack": "Error: CommandStatus operationId must match X-Command-Operation\n    at validateResponseSemantics (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33754:220)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33696:5)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    },
+    {
+      "name": "FAILED-original-problem-request-id",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 200,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.throw:RangeError"
+      ],
+      "errorType": "RangeError",
+      "message": "Maximum call stack size exceeded",
+      "stack": "RangeError: Maximum call stack size exceeded\n    at validate28 (eval at compileSchema (/home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/node_modules/ajv/dist/compile/index.js:89:30), <anonymous>:3:802)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/runtime-validator.mjs:63:245)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:29:35)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33697:58)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    },
+    {
+      "name": "existing-createProduct-SUCCEEDED",
+      "category": "CORE_POSITIVE",
+      "passed": false,
+      "expected": 200,
+      "actual": null,
+      "stages": [
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "fetch",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "header-or-request-schema",
+        "body-validator.enter:CommandStatus",
+        "body-validator.throw:RangeError"
+      ],
+      "errorType": "RangeError",
+      "message": "Maximum call stack size exceeded",
+      "stack": "RangeError: Maximum call stack size exceeded\n    at validate28 (eval at compileSchema (/home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/node_modules/ajv/dist/compile/index.js:89:30), <anonymous>:3:802)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/runtime-validator.mjs:63:245)\n    at Object.validate (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:29:35)\n    at GeneratedV2Client.call (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.2-review/client.mjs:33697:58)\n    at async invoke (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:42:17)\n    at async positive (file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:48:18)\n    at async file:///home/dongli911/multica_workspaces/joyho-1a39017bf06f/joyho-40-e9ef3ac42fa1/worktree/packages/contracts/openapi/v2/review/2.2.3-review/diagnose-status.mjs:58:46"
+    }
+  ],
+  "evidence": "ACTUAL_GENERATED_CLIENT_VALIDATOR_NO_PRIVATE_PATCH_NO_HTTP_NO_PG"
+}

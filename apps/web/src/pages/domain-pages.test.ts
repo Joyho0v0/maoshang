@@ -12,6 +12,7 @@ import CustomerFormPage from './CustomerFormPage.vue';
 import CatalogFormPage from './CatalogFormPage.vue';
 import OrdersPage from './OrdersPage.vue';
 import OrderFormPage from './OrderFormPage.vue';
+import OrderDetailPage from './OrderDetailPage.vue';
 
 function withoutEtag<T>(result: ResourceResult<T>): Omit<ResourceResult<T>, 'etag'> {
   const resultWithoutEtag = { ...result };
@@ -36,6 +37,7 @@ async function mountPage(component: Component, path: string, api: DomainApi = cr
       { path: '/orders/new', component },
       { path: '/orders/:id', component },
       { path: '/orders/:id/edit', component },
+      { path: '/orders/:orderId/delivery', name: 'order-delivery', component },
       { path: '/:pathMatch(.*)*', component },
     ],
   });
@@ -74,6 +76,18 @@ describe('domain vertical-slice pages', () => {
     expect(wrapper.get('[data-testid="order-total"]').text()).toContain('2,220.000');
     expect(wrapper.find('[data-testid="order-transition-CONFIRM"]').exists()).toBe(false);
     expect(wrapper.findAll('[data-testid="order-transition-FULFILL"]')).toHaveLength(0);
+  });
+
+  it('offers the local Delivery context from an order detail when its route is registered', async () => {
+    const fixtureApi = createFixtureDomainApi();
+    const api: DomainApi = {
+      ...fixtureApi,
+      capabilities: [...(fixtureApi.capabilities ?? []), 'delivery.read'],
+    };
+    const wrapper = await mountPage(OrderDetailPage, '/orders/00000000-0000-4000-8000-000000000401', api);
+
+    expect(wrapper.text()).toContain('SO-20261030-001');
+    expect(wrapper.get('a[href="/orders/00000000-0000-4000-8000-000000000401/delivery"]').text()).toContain('查看交付');
   });
 
   it('does not ship fixture identifiers as production form defaults', async () => {

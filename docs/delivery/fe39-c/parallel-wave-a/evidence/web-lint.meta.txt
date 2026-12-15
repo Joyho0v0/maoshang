@@ -1,0 +1,7 @@
+start_utc=2026-12-10T17:11:45Z
+end_utc=2026-12-10T17:11:48Z
+argv=taskset -c 0,1 npm --prefix apps/web run lint
+cwd=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-fbc607e9cbe2/worktree
+node=v22.22.3
+npm=11.6.2
+exit=1

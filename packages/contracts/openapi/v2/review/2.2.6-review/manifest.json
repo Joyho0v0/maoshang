@@ -1,0 +1,34 @@
+{
+  "status": "LOCAL_REVIEW_DRAFT",
+  "candidateVersion": "2.2.6-review",
+  "baseVersion": "2.2.5-review",
+  "basePath": "/api/v2",
+  "scope": {
+    "component": "DocumentUpdateRequestV2",
+    "change": "Close PATCH body to title and nullable ownerUserId; require at least one field and reject overrides and unknown properties."
+  },
+  "runtimeConsumer": {
+    "operationId": "updateDocumentDraftV2",
+    "requestSchema": "DocumentUpdateRequestV2",
+    "localProfileOnly": true
+  },
+  "files": {
+    "README.md": "c430cfa76f50692d1574f4f5dbb5155f47c3a1c79b82d95fac03e8fd0f620bca",
+    "client.mjs": "2aeddf77f55f5d41f7e3546a6bcf8183250281cf0c7a9b86a023f37f95e9df00",
+    "client.ts": "e19ba6ce81aa3c14c7b2b0c315d9f3de592d2da7f383b27bd700aff861554e5f",
+    "consumer-fixtures.json": "607c09ec4eb7462b0f7413757e66d751cc5fd3cc06913e156c52f1d5dc875a06",
+    "document.json": "a1af99e5099008abb9d5cbcfbbe95d06d4f2b2425672cf6646ed4d879134845c",
+    "generate.mjs": "139ea4a2966eae901149550cf8c9bd1ae4cceb741ad6f0d86ed8983ab78f7e92",
+    "openapi.yaml": "500b032cfa915e8c3fd1e54dfd4cd7f519fa1cea069872d42120074cc31d0e41",
+    "runtime-document.json": "a1af99e5099008abb9d5cbcfbbe95d06d4f2b2425672cf6646ed4d879134845c",
+    "runtime-validator.mjs": "d44c5c8b145b9bfc3b351c4c7a2399b2f6cf1b05d2e0d1b1351626c6db565292",
+    "runtime-validator.ts": "5de58d122c4a8bfdc9bb76f11c2be3407bd6f4c8c32a638cc80976c98c429443",
+    "types.ts": "14adec46d0d4529f815c504f34f11a2952c612c66320b69c40e18dc8d4d91ca0"
+  },
+  "contentBinding": {
+    "algorithm": "sha256",
+    "bundleSha256": "18a22715d34b49c2093016a6cb97e09c7fcba941af15efc6403b39d2c75043e2",
+    "manifestExcludedFromBundle": true,
+    "recordEncoding": "sorted UTF-8 records: filename, NUL, lowercase file SHA-256, LF"
+  }
+}

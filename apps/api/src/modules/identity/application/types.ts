@@ -1,4 +1,50 @@
-import type { DataScopeGrant } from '../domain/authz.js';
+import type { AuthorizationPrincipal, DataScopeGrant } from '../domain/authz.js';
+
+declare const documentDraftAuthorizationBindingBrand: unique symbol;
+
+/** Opaque proof created by AuthenticationGuard for one Documents draft request. */
+export type DocumentDraftAuthorizationBinding = {
+  readonly [documentDraftAuthorizationBindingBrand]: true;
+};
+
+export interface DocumentDraftAuthorizationRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string | string[] | undefined>;
+  cookies?: { session_id?: unknown };
+  user?: AuthorizationPrincipal;
+  session?: SessionDocument;
+}
+
+export interface DocumentDraftAuthorizationQuery {
+  sessionTokenHash: string;
+  actorUserId: string;
+  organizationId: string;
+  authzVersion: number;
+  sessionEpoch: number;
+}
+
+export interface CurrentDocumentDraftAuthorization {
+  user: IdentityUser;
+  session: StoredSession;
+  sessionRevoked: boolean;
+  sessionExpired: boolean;
+}
+
+export interface DocumentDraftSessionExpiryQuery {
+  sessionId: string;
+  sessionTokenHash: string;
+  actorUserId: string;
+  organizationId: string;
+}
+
+export interface ProtectedDocumentDraftAuthorization {
+  actorUserId: string;
+  organizationId: string;
+  documentScope: DataScopeGrant;
+  /** Rechecks expiry on the original transaction client after the resource lock. */
+  recheckSessionExpiry(): Promise<void>;
+}
 
 export type SessionProvider = 'LOCAL_PASSWORD' | 'OIDC_SSO';
 

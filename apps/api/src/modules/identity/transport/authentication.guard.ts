@@ -1,13 +1,14 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { buildProblem, normalizeRequestId, ProblemError } from '../../../common/http/problem.js';
-import { SessionExpiredError, SessionService } from '../application/session.service.js';
-import type { SessionDocument } from '../application/types.js';
+import { isDocumentDraftAuthorizationRequest, SessionExpiredError, SessionService } from '../application/session.service.js';
+import type { DocumentDraftAuthorizationBinding, SessionDocument } from '../application/types.js';
 import type { AuthorizationPrincipal } from '../domain/authz.js';
 
 export interface AuthenticatedRequest extends FastifyRequest {
   user?: AuthorizationPrincipal;
   session?: SessionDocument;
+  documentDraftAuthorizationBinding?: DocumentDraftAuthorizationBinding;
 }
 
 @Injectable()
@@ -25,9 +26,18 @@ export class AuthenticationGuard implements CanActivate {
       throw this.authenticationProblem(request);
     }
     try {
-      const session = await this.sessions.getCurrentSession(sessionToken, normalizeRequestId(request.headers['x-request-id']));
+      const requestId = normalizeRequestId(request.headers['x-request-id']);
+      if (isDocumentDraftAuthorizationRequest(request)) {
+        // Keep the server-normalized ID visible to requestIdOf and every
+        // consumer of this exact request, including when the header is absent.
+        request.headers['x-request-id'] = requestId;
+      }
+      const session = await this.sessions.getCurrentSession(sessionToken, requestId);
       request.session = session;
       request.user = toPrincipal(session);
+      if (isDocumentDraftAuthorizationRequest(request)) {
+        request.documentDraftAuthorizationBinding = this.sessions.bindDocumentDraftAuthorizationRequest(request, requestId);
+      }
       return true;
     } catch (error) {
       if (error instanceof ProblemError) throw error;

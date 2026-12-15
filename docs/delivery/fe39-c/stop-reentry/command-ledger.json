@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "fe39-c-stop-reentry-command-ledger-v1",
+  "issueId": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "runId": "01a2568d-7059-72fc-85cc-2575d7675609",
+  "actorRole": "frontend developer / self-test",
+  "applicationFinal": "a0835711f03fe06c026f1753b2f675e2b46c0d92",
+  "applicationFinalTree": "cbea5c6950a6648f24e1ab26f58d4037503c0a85",
+  "collectorInputRevision": "f4ff3e6a8b1fccc22829494b6c4c7dfe1fa98a74",
+  "collectorInputParent": "a0835711f03fe06c026f1753b2f675e2b46c0d92",
+  "collectorInputTree": "e89f2ee4a2f355e4c4273784f17f484b37a9cc4e",
+  "toolchain": {"node": "v22.22.3", "npm": "11.6.2", "python": "3.10.12", "workerPolicy": "single worker", "cpuPolicy": "maximum two CPUs", "rssPolicy": "process-group /proc sample, 4GiB requested bound; not a kernel hard limit"},
+  "commands": [
+    {"label": "collector-pass-skip", "metadata": "evidence/capture-demo/collector-pass-skip.json", "raw": "evidence/capture-demo/collector-pass-skip.log", "statistics": "evidence/capture-demo/collector-pass-skip-results.json", "childExit": 0, "wrapperExit": 0, "result": "PASS: 1 file / 2 cases / 1 pass / 1 skip / 0 fail / 0 todo", "collectionErrors": []},
+    {"label": "collector-child-exit-7", "metadata": "evidence/capture-demo/collector-child-exit-7.json", "raw": "evidence/capture-demo/collector-child-exit-7.log", "statistics": null, "childExit": 7, "wrapperExit": 7, "result": "PASS: predeclared child exit 7 is transparently propagated; non-test statistics null", "collectionErrors": []},
+    {"label": "author-toolchain-resource", "metadata": "evidence/preflight/author-toolchain-resource.json", "raw": "evidence/preflight/author-toolchain-resource.log", "statistics": null, "childExit": 0, "wrapperExit": 0, "result": "PASS: Node/npm path and digest, lock/package identity, free bytes and CPU affinity captured", "collectionErrors": []},
+    {"label": "web-dependency-prepare", "metadata": "evidence/preflight/web-dependency-prepare.json", "raw": "evidence/preflight/web-dependency-prepare.log", "statistics": null, "childExit": 0, "wrapperExit": 0, "result": "PASS: self-owned apps/web lock preparation; no lock/package change", "collectionErrors": []},
+    {"label": "root-dependency-prepare", "metadata": "evidence/preflight/root-dependency-prepare.json", "raw": "evidence/preflight/root-dependency-prepare.log", "statistics": null, "childExit": 0, "wrapperExit": 0, "result": "PASS: self-owned root lock preparation; no lock/package change", "collectionErrors": []},
+    {"label": "stage9-l1-r1-single-file", "metadata": "evidence/vitest/stage9-l1-r1-single-file.json", "raw": "evidence/vitest/stage9-l1-r1-single-file.log", "statistics": null, "childExit": 127, "wrapperExit": 127, "result": "FAIL/HOLD observation: vitest executable absent before dependency preparation", "collectionErrors": ["statistics unavailable: result JSON was not produced"]},
+    {"label": "stage9-l1-r1-single-file-after-deps", "metadata": "evidence/vitest/stage9-l1-r1-single-file-after-deps.json", "raw": "evidence/vitest/stage9-l1-r1-single-file-after-deps.log", "statistics": "evidence/vitest/stage9-l1-r1-results-after-deps.json", "childExit": 1, "wrapperExit": 1, "result": "FAIL/HOLD observation: 1 file / 12 cases / 11 pass / 1 fail; root ajv resolution missing", "collectionErrors": []},
+    {"label": "stage9-l1-r1-single-file-final", "metadata": "evidence/vitest/stage9-l1-r1-single-file-final.json", "raw": "evidence/vitest/stage9-l1-r1-single-file-final.log", "statistics": "evidence/vitest/stage9-l1-r1-results-final.json", "childExit": 0, "wrapperExit": 0, "result": "PASS: 1 file / 12 cases / 12 pass / 0 fail / 0 skip / 0 todo", "collectionErrors": []}
+  ],
+  "applicationScope": "Only one unchanged existing Vitest file was run; no full Web, build, real API, PG, browser, deployment or QA command was run.",
+  "evidenceCompleteness": "Each command metadata binds UTC, argv, cwd, exit/signal, source/tree, input digests, raw digest, CPU affinity and process-group RSS samples. Historical values not emitted by this run remain unknown and are not backfilled."
+}

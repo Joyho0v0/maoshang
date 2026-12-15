@@ -1,0 +1,29 @@
+{
+  "kind": "maoshang-dependency-preflight-v1",
+  "at": "2026-12-12T02:29:28.244557+00:00",
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree",
+  "ready": true,
+  "tools": {
+    "vitest": {
+      "version": "4.1.12",
+      "package": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/node_modules/vitest/package.json",
+      "executables": [
+        "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/node_modules/vitest/vitest.mjs"
+      ]
+    },
+    "tsx": {
+      "version": "4.23.15",
+      "package": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/node_modules/tsx/package.json",
+      "executables": [
+        "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/node_modules/tsx/dist/cli.mjs"
+      ]
+    }
+  },
+  "errors": [],
+  "lock": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/package-lock.json",
+  "lock_sha256": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c",
+  "expected_lock_sha256": "c3272301cf1fbfc17af23b63a15d239e9256aead9a3f202cbf8af5e1b2e1a79c",
+  "node": "v22.22.3",
+  "npm": "11.6.2",
+  "package_cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree"
+}

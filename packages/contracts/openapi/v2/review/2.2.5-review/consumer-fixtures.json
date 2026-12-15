@@ -1,0 +1,92 @@
+{
+  "fixtureKind": "SYNTHETIC_CONTRACT_VALIDATION_ONLY",
+  "trustedEmailSource": false,
+  "pages": [
+    {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000811",
+          "organizationId": "00000000-0000-4000-8000-000000000801",
+          "email": null,
+          "displayName": "Compatibility User A",
+          "status": "ACTIVE",
+          "roles": [],
+          "groups": [],
+          "dataScopes": [],
+          "capabilities": [],
+          "updatedAt": "2026-12-13T00:00:00Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000812",
+          "organizationId": "00000000-0000-4000-8000-000000000801",
+          "email": "synthetic.trusted@example.test",
+          "displayName": "Compatibility User B",
+          "status": "ACTIVE",
+          "roles": [],
+          "groups": [],
+          "dataScopes": [],
+          "capabilities": [],
+          "updatedAt": "2026-12-13T00:00:00Z"
+        }
+      ],
+      "page": { "hasNext": true, "nextCursor": "v2.abcdefghijklmnop.abcdefghijklmnop" }
+    },
+    {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000813",
+          "organizationId": "00000000-0000-4000-8000-000000000801",
+          "email": null,
+          "displayName": "Compatibility User C",
+          "status": "ACTIVE",
+          "roles": [],
+          "groups": [],
+          "dataScopes": [],
+          "capabilities": [],
+          "updatedAt": "2026-12-13T00:00:00Z"
+        }
+      ],
+      "page": { "hasNext": false, "nextCursor": null }
+    }
+  ],
+  "invalidPages": [
+    {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000814",
+          "organizationId": "00000000-0000-4000-8000-000000000801",
+          "displayName": "Missing Email",
+          "status": "ACTIVE",
+          "roles": [],
+          "groups": [],
+          "dataScopes": [],
+          "capabilities": [],
+          "updatedAt": "2026-12-13T00:00:00Z"
+        }
+      ],
+      "page": { "hasNext": false, "nextCursor": null }
+    },
+    {
+      "data": [
+        {
+          "id": "00000000-0000-4000-8000-000000000815",
+          "organizationId": "00000000-0000-4000-8000-000000000801",
+          "email": "not-an-email",
+          "displayName": "Malformed Email",
+          "status": "ACTIVE",
+          "roles": [],
+          "groups": [],
+          "dataScopes": [],
+          "capabilities": [],
+          "updatedAt": "2026-12-13T00:00:00Z"
+        }
+      ],
+      "page": { "hasNext": false, "nextCursor": null }
+    }
+  ],
+  "expectedVisibleIds": [
+    "00000000-0000-4000-8000-000000000811",
+    "00000000-0000-4000-8000-000000000812",
+    "00000000-0000-4000-8000-000000000813"
+  ]
+}
