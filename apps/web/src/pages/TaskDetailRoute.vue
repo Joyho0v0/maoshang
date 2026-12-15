@@ -313,6 +313,7 @@ const commentAttachmentProjectionRefreshPending = shallowRef(false);
 const hiddenCommentAttachmentFileIds = shallowRef<ReadonlySet<string>>(new Set());
 const commentCursorResetPending = shallowRef(false);
 const commentRouteGeneration = shallowRef(0);
+const commentProjectionGeneration = shallowRef(0);
 const commentRefreshVersion = shallowRef(0);
 const commentRefreshReadState = shallowRef<{
   readonly taskId: string;
@@ -518,6 +519,7 @@ const taskCommentsQuery = useInfiniteQuery({
     const requestedContext = sessionContext.value;
     const generation = commentGeneration;
     const routeGeneration = commentRouteGeneration.value;
+    const projectionGeneration = commentProjectionGeneration.value;
     if (commentApi === undefined || !taskListReadPermission.value || requestedContext === undefined
       || !isCurrentSession(requestedContext) || commentDetailUnreadable.value) {
       throw new SessionEpochChangedError();
@@ -525,10 +527,18 @@ const taskCommentsQuery = useInfiniteQuery({
     const data = await commentApi.listTaskComments(requestedTaskId, {
       ...(pageParam === null ? {} : { cursor: pageParam }),
     });
-    if (!isCurrentComment(requestedContext, requestedTaskId, generation) || commentDetailUnreadable.value) {
+    if (!isCurrentComment(requestedContext, requestedTaskId, generation)
+      || commentDetailUnreadable.value
+      || projectionGeneration !== commentProjectionGeneration.value) {
       throw new SessionEpochChangedError();
     }
-    return { taskId: requestedTaskId, generation: routeGeneration, data, ...requestedContext };
+    return {
+      taskId: requestedTaskId,
+      generation: routeGeneration,
+      projectionGeneration,
+      data,
+      ...requestedContext,
+    };
   },
   getNextPageParam: (lastPage) => lastPage.data.page.hasNext
     ? lastPage.data.page.nextCursor ?? undefined
@@ -547,9 +557,11 @@ function acceptCurrentTaskCommentRead(
     || !isCurrentComment(expectedContext, currentTaskId, generation)
     || currentTaskId !== taskId.value
     || routeGeneration !== commentRouteGeneration.value
+    || awaitingFreshCommentDetail.value
     || !sameReadContext(expectedContext, currentContext)
     || pages.some((page) => page.taskId !== currentTaskId
       || page.generation !== routeGeneration
+      || page.projectionGeneration !== commentProjectionGeneration.value
       || page.sessionEpoch !== expectedContext.sessionEpoch
       || page.scopeFingerprint !== expectedContext.scopeFingerprint
       || page.authzVersion !== expectedContext.authzVersion)) return false;
@@ -625,6 +637,7 @@ const taskComments = computed<TaskCommentV2[]>(() => {
   const pages = taskCommentsQuery.data.value.pages;
   if (pages.some((page) => page.taskId !== taskId.value
     || page.generation !== commentRouteGeneration.value
+    || page.projectionGeneration !== commentProjectionGeneration.value
     || page.sessionEpoch !== context.sessionEpoch
     || page.scopeFingerprint !== context.scopeFingerprint
     || page.authzVersion !== context.authzVersion)) return [];
@@ -2975,6 +2988,7 @@ async function handleTaskCommentDetachFailure(
   const problem = error instanceof PendingCommandFailedError ? error.problem : toDomainApiError(error).problem;
   commentAttachmentProblem.value = problem;
   if (problem.status === 409 || problem.status === 412) {
+    commentProjectionGeneration.value += 1;
     confirmDetachCommentAttachment.value = false;
     detachCommentAttachmentConfirmationContext.value = undefined;
     commentAttachmentNotice.value = '任务版本已变化；正在刷新详情。检查后请显式重新确认原附件和原因。';
@@ -3485,6 +3499,7 @@ function allowFreshCommentDetail(): void {
   if (latestDetail === undefined || taskQuery.error.value !== null) return;
   const wasWaiting = awaitingFreshCommentDetail.value || commentDetailUnreadable.value;
   if (!wasWaiting) return;
+  if (commentAttachmentProjectionRefreshPending.value) commentProjectionGeneration.value += 1;
   const nextCommentQueryKey = [...taskCommentQueryKey.value.slice(0, -1), commentRefreshVersion.value + 1];
   const nextActivityQueryKey = [
     ...taskReadQueryKey('tasks:activity', latestDetail.taskId, queryContext.value),
