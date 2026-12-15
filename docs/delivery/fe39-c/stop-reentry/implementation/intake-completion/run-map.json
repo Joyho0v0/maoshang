@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "fe39-c-stop-reentry-intake-completion-run-map-v1",
+  "issue": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "branch": "agent/web/joyho-114",
+  "captureLabel": "joyho-114-implementation-r1",
+  "platformRun": {
+    "id": "01a2569f-4b7b-7ee3-900e-4eecc04192d4",
+    "kind": "comment",
+    "agentId": "b25cd2e2-f4f4-4b34-a1ea-78cd8bdc3f2e",
+    "triggerCommentId": "01a2569f-4b63-7b7d-b9f6-e54f8184ba9b",
+    "status": "completed",
+    "error": null,
+    "startedAt": "2026-12-08T17:07:15Z",
+    "completedAt": "2026-12-08T17:30:22Z",
+    "source": "multica issue runs 01a25590-4ed6-7299-ab66-ed055e6de2c7 --output json; matching task.completed fact in the intake trigger",
+    "sessionId": "01a25590-5b4e-7d73-b485-7f6fd81dfdb6"
+  },
+  "labelUse": {
+    "meaning": "The capture script's runId is a local evidence label, not a platform task UUID.",
+    "mappedPlatformRunId": "01a2569f-4b7b-7ee3-900e-4eecc04192d4",
+    "metadataFiles": [
+      "evidence/red/red-focused.json",
+      "evidence/green/green-focused.json",
+      "evidence/final/focused-final.json",
+      "evidence/final/web-full.json",
+      "evidence/final/typecheck.json",
+      "evidence/final/lint.json",
+      "evidence/final/production-build.json",
+      "evidence/final/production-boundary.json",
+      "evidence/final/production-modules-final.json",
+      "evidence/final/observer-boundary-final.json"
+    ],
+    "originalMetadataPreserved": true
+  },
+  "intakeCompletionRun": {
+    "id": "01a256b5-08e5-7641-b7be-91f9860dbd64",
+    "kind": "comment",
+    "agentId": "b25cd2e2-f4f4-4b34-a1ea-78cd8bdc3f2e",
+    "triggerCommentId": "01a256bb-8297-73db-9b02-dbfabf767e0a",
+    "statusAtObservation": "running",
+    "errorAtObservation": null,
+    "observedFrom": "multica issue runs 01a25590-4ed6-7299-ab66-ed055e6de2c7 --output json"
+  },
+  "provenanceRule": "The previous evidence metadata keeps runId=joyho-114-implementation-r1 byte-for-byte; this append-only mapping supplies the real platform UUID and does not rewrite historical metadata."
+}

@@ -1,0 +1,216 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run src/core/session-runtime.test.ts src/core/v2-session-runtime.test.ts src/core/stage9-cache.test.ts src/core/stage9-l1-r1.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/red/red-focused-results.json
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/apps/web
+
+ ❯ src/core/session-runtime.test.ts (38 tests | 4 failed) 69ms
+     ✓ cancels in-flight work and clears sensitive runtime state on epoch change 4ms
+     ✓ does not allow a response from an old epoch to refill the query cache 1ms
+     ✓ keeps csrf and pending command data in memory while supporting rotation 1ms
+     ✓ keeps identity context in the authenticated snapshot and does not clear on the same identity 1ms
+     ✓ publishes session transitions to the Pinia-facing provider seam 0ms
+     ✓ advances identity epoch and isolates in-flight work when server identity changes 1ms
+     ✓ advances one epoch and isolates old state when only organizationId changes 1ms
+     ✓ advances one epoch and isolates old state when only authzVersion increases changes 1ms
+     ✓ advances one epoch and isolates old state when only authzVersion decreases changes 1ms
+     ✓ advances one epoch and isolates old state when only serverSessionEpoch increases changes 1ms
+     ✓ advances one epoch and isolates old state when only serverSessionEpoch decreases changes 0ms
+     ✓ clears an authenticated session exactly once when an API request reports session expiry 1ms
+     ✓ aborts concurrent requests and rejects a late response after one request expires the session 1ms
+     ✓ does not treat login credentials failure as a session epoch change 0ms
+     ✓ ignores a stale login response that arrives after logout changed the epoch 0ms
+     ✓ fails closed for default and explicit csrf-required mutations but allows explicit opt-out 1ms
+     ✓ refreshes csrf once and replays the same command identity and canonical body 1ms
+     ✓ bounds the shared timeout across a stalled csrf refresh without replaying the business request 11ms
+     ✓ tracks a 202 command and recovers a terminal result with the same idempotency key 1ms
+     ✓ preserves the pending snapshot after a status 500 and recovers on a later legal status 1ms
+     ✓ preserves the pending snapshot after a status 403 and recovers on a later legal status 0ms
+     ✓ preserves the pending snapshot after a validator range error and recovers on a later legal status 1ms
+     ✓ preserves the pending snapshot after a invalid status payload and recovers on a later legal status 1ms
+     ✓ records stable replay failures as terminal failed commands 1ms
+     ✓ replays a command-not-found result with the exact original identity 0ms
+     × does not grant command-not-found replay to a plain problem-shaped error 4ms
+     × does not dispatch another status read after an in-progress sleep crosses the original deadline 3ms
+     × stops before hydration when a terminal status arrives after the original deadline 3ms
+     × keeps a newer successful reconciliation from being downgraded by an older status rejection 1ms
+     ✓ records a terminal recovery-window expiry without replaying a command 0ms
+     ✓ preserves the recovery-window terminal problem after actual in-progress polling expires 3ms
+     ✓ keeps an unavailable replay result recoverable while making a command failure terminal 1ms
+     ✓ keeps a connection reset result unknown until the command is reconciled 0ms
+     ✓ records idempotency key reuse as a stable replay failure without changing identity 0ms
+     ✓ requires an explicit operation identity for commands and bounds a stalled request 21ms
+     ✓ ignores a stale login rejection after logout changed the epoch 0ms
+     ✓ ignores a stale bootstrap rejection after logout changed the epoch 0ms
+     ✓ bounds a stalled bootstrap with the request timeout and publishes a recoverable error 1ms
+ ✓ src/core/v2-session-runtime.test.ts (8 tests) 10ms
+ ❯ src/core/stage9-cache.test.ts (12 tests | 3 failed) 51ms
+     ✓ matches the accepted catalog inventory for every mutation 4ms
+     ✓ keeps resource, filter, cursor, scope, as-of and timezone identity in distinct namespaces 5ms
+     ✓ invalidates the actual affected task detail query without touching another task, scope, or domain 2ms
+     ✓ falls back to all current-scope task details when dependent IDs are unknown without clearing the cache 1ms
+     × treats an omitted dependent ID field as unknown for operations with dependent effects 4ms
+     ✓ keeps a known-empty dependent set limited to the main task detail 1ms
+     ✓ does not broaden a task detail mutation when it has no dependent relationship effect 1ms
+     ✓ keeps related families distinct while invalidating the real source-related query 1ms
+     × uses the canonical sourceType filter array to prevent cross-source-family invalidation 1ms
+     ✓ cancels registered Files work synchronously and blocks late intent writes on authorization effects 1ms
+     × synchronously invalidates old Files handles when the subscribed live epoch changes 1ms
+     ✓ drives every catalog operation effect to an actual current-scope QueryClient query 29ms
+ ✓ src/core/stage9-l1-r1.test.ts (12 tests) 260ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > does not grant command-not-found replay to a plain problem-shaped error
+AssertionError: expected "vi.fn()" to be called 2 times, but got 3 times
+ ❯ src/core/session-runtime.test.ts:617:21
+    615|
+    616|     await expect(runtime.recoverPendingCommand(commandId)).rejects.toB…
+    617|     expect(request).toHaveBeenCalledTimes(2);
+       |                     ^
+    618|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+    619|       status: 'in-flight',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > does not dispatch another status read after an in-progress sleep crosses the original deadline
+AssertionError: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ src/core/session-runtime.test.ts:652:25
+    650|
+    651|     await expect(runtime.recoverPendingCommand(commandId)).rejects.toT…
+    652|     expect(statusReads).toBe(1);
+       |                         ^
+    653|     expect(request).toHaveBeenCalledTimes(2);
+    654|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({ sta…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > stops before hydration when a terminal status arrives after the original deadline
+AssertionError: promise resolved "{ status: 200, data: { …(11) }, …(1) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "data": {
++     "commandId": "command-deadline-terminal",
++     "completedAt": "2030-01-01T00:00:01.000Z",
++     "expiresAt": "2030-01-01T00:05:00.000Z",
++     "httpStatus": 201,
++     "operationId": "createOrder",
++     "problem": null,
++     "resource": {
++       "href": "/api/v1/orders/order-1",
++       "resourceId": "order-1",
++       "resourceType": "ORDER",
++     },
++     "resultHref": null,
++     "retryAfterMs": 0,
++     "startedAt": "2030-01-01T00:00:00.000Z",
++     "state": "SUCCEEDED",
++   },
++   "headers": {},
++   "status": 200,
+  }
+
+ ❯ src/core/session-runtime.test.ts:678:58
+    676|     const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    677|
+    678|     await expect(runtime.recoverPendingCommand(commandId)).rejects.toT…
+       |                                                          ^
+    679|     expect(request).toHaveBeenCalledTimes(2);
+    680|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({ sta…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > keeps a newer successful reconciliation from being downgraded by an older status rejection
+AssertionError: expected { …(11) } to match object { status: 'succeeded', …(1) }
+(9 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "state": "succeeded",
+-   "status": "succeeded",
++   "state": "result-unknown",
++   "status": "in-flight",
+  }
+
+ ❯ src/core/session-runtime.test.ts:716:52
+    714|     await expect(olderRecovery).rejects.toThrow('late status read fail…
+    715|
+    716|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({ sta…
+       |                                                    ^
+    717|   });
+    718|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  src/core/stage9-cache.test.ts > Stage 9 query keys and mutation effects > treats an omitted dependent ID field as unknown for operations with dependent effects
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/core/stage9-cache.test.ts:133:59
+    131|     expect(result.fallbackDomains).toContain('tasks:detail');
+    132|     expect(queryState(queryClient, taskA)?.isInvalidated).toBe(true);
+    133|     expect(queryState(queryClient, taskB)?.isInvalidated).toBe(true);
+       |                                                           ^
+    134|   });
+    135|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  src/core/stage9-cache.test.ts > Stage 9 query keys and mutation effects > uses the canonical sourceType filter array to prevent cross-source-family invalidation
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/core/stage9-cache.test.ts:211:68
+    209|
+    210|     expect(queryState(queryClient, documentSource)?.isInvalidated).toB…
+    211|     expect(queryState(queryClient, deliverySource)?.isInvalidated).toB…
+       |                                                                    ^
+    212|     expect(queryState(queryClient, mixedSource)?.isInvalidated).toBe(t…
+    213|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  src/core/stage9-cache.test.ts > Stage 9 query keys and mutation effects > synchronously invalidates old Files handles when the subscribed live epoch changes
+AssertionError: expected "vi.fn()" to be called once, but got 0 times
+ ❯ src/core/stage9-cache.test.ts:264:25
+    262|     epochListener?.(4);
+    263|
+    264|     expect(clearIntent).toHaveBeenCalledOnce();
+       |                         ^
+    265|     expect(controller.signal.aborted).toBe(true);
+    266|     expect(panel.isCurrent()).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  2 failed | 2 passed (4)
+      Tests  7 failed | 63 passed (70)
+   Start at  01:15:06
+   Duration  3.13s (transform 699ms, setup 29ms, import 1.62s, tests 390ms, environment 812ms)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/red/red-focused-results.json

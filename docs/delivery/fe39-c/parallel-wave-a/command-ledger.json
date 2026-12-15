@@ -1,0 +1,109 @@
+{
+  "testedSource": {
+    "branch": "agent/web/joyho-114",
+    "commit": "ba3284973d6927cca8aa6af0edd7b055fed94fbe",
+    "tree": "f14bae3fe952f305d1cd600376b70eb18d41c3ec",
+    "reviewedG4": "aca7347173bffe4bec931b3944b93b83c742ada9"
+  },
+  "environment": {
+    "node": "v22.22.3",
+    "npm": "11.6.2",
+    "cpuAffinity": "taskset -c 0,1",
+    "workerPolicy": "single worker; serial heavy commands",
+    "npmCache": "temporary worktree-local .task-cache/npm (removed after verification)"
+  },
+  "runs": [
+    {
+      "id": "web-dependencies",
+      "startUtc": "2026-12-10T17:04:23Z",
+      "endUtc": "2026-12-10T17:05:34Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+      "exit": 0,
+      "summary": "348 packages installed from apps/web/package-lock.json",
+      "cpuSeconds": {"user": 2.9, "system": 0.62},
+      "wallSeconds": 70.73,
+      "maxRssKiB": 170900,
+      "rawLog": "evidence/web-npm-ci.log",
+      "resourceLog": "evidence/web-npm-ci.time.txt",
+      "metadata": "evidence/web-npm-ci.meta.txt"
+    },
+    {
+      "id": "first-web-full-suite",
+      "startUtc": "2026-12-10T17:06:03Z",
+      "endUtc": "2026-12-10T17:06:28Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "test", "--", "--maxWorkers=1", "--no-file-parallelism"],
+      "exit": 1,
+      "classification": "environment/dependency closure failure; shared AJV import unresolved because root dependencies were not installed",
+      "summary": "2 files failed, 44 passed (46); 1 test failed, 346 passed (347)",
+      "cpuSeconds": {"user": 30.97, "system": 3.89},
+      "wallSeconds": 25.73,
+      "maxRssKiB": 600140,
+      "rawLog": "evidence/web-full.log.gz",
+      "resourceLog": "evidence/web-full.time.txt",
+      "metadata": "evidence/web-full.meta.txt"
+    },
+    {
+      "id": "root-dependencies",
+      "startUtc": "2026-12-10T17:07:52Z",
+      "endUtc": "2026-12-10T17:09:45Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+      "exit": 0,
+      "summary": "285 packages installed from root package-lock.json; resolved shared contract AJV dependency",
+      "cpuSeconds": {"user": 3.31, "system": 0.97},
+      "wallSeconds": 113.3,
+      "maxRssKiB": 207068,
+      "rawLog": "evidence/root-npm-ci.log",
+      "resourceLog": "evidence/root-npm-ci.time.txt",
+      "metadata": "evidence/root-npm-ci.meta.txt"
+    },
+    {
+      "id": "web-full-suite-dependency-closed",
+      "startUtc": "2026-12-10T17:10:17Z",
+      "endUtc": "2026-12-10T17:10:43Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "test", "--", "--maxWorkers=1", "--no-file-parallelism"],
+      "exit": 0,
+      "summary": "46 test files passed; 349 tests passed; no skips reported; Vitest duration 25.85s",
+      "cpuSeconds": {"user": 30.45, "system": 3.94},
+      "wallSeconds": 26.17,
+      "maxRssKiB": 567348,
+      "rawLog": "evidence/web-full-dependency-closed.log.gz",
+      "resourceLog": "evidence/web-full-dependency-closed.time.txt",
+      "metadata": "evidence/web-full-dependency-closed.meta.txt"
+    },
+    {
+      "id": "web-typecheck",
+      "startUtc": "2026-12-10T17:11:05Z",
+      "endUtc": "2026-12-10T17:11:33Z",
+      "cwd": ".",
+      "argv": ["NODE_OPTIONS=--max-old-space-size=3072", "taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "run", "typecheck"],
+      "exit": 0,
+      "summary": "vue-tsc --noEmit passed",
+      "cpuSeconds": {"user": 35.83, "system": 1.27},
+      "wallSeconds": 27.34,
+      "maxRssKiB": 3075972,
+      "rawLog": "evidence/web-typecheck.log.gz",
+      "resourceLog": "evidence/web-typecheck.time.txt",
+      "metadata": "evidence/web-typecheck.meta.txt"
+    },
+    {
+      "id": "web-lint",
+      "startUtc": "2026-12-10T17:11:45Z",
+      "endUtc": "2026-12-10T17:11:48Z",
+      "cwd": ".",
+      "argv": ["taskset", "-c", "0,1", "npm", "--prefix", "apps/web", "run", "lint"],
+      "exit": 1,
+      "classification": "static lint failure; no product behavior counterexample",
+      "summary": "1 error: src/core/session-runtime.test.ts:1546 prefer-const",
+      "cpuSeconds": {"user": 5.01, "system": 0.26},
+      "wallSeconds": 3.72,
+      "maxRssKiB": 531604,
+      "rawLog": "evidence/web-lint.log.gz",
+      "resourceLog": "evidence/web-lint.time.txt",
+      "metadata": "evidence/web-lint.meta.txt"
+    }
+  ]
+}

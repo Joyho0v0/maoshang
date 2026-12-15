@@ -1,0 +1,934 @@
+import 'reflect-metadata';
+import { createHmac, randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../apps/api/src/main.js';
+import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+const organizationId = '00000000-0000-4000-8000-000000001801';
+const otherOrganizationId = '00000000-0000-4000-8000-000000001802';
+const groupId = '00000000-0000-4000-8000-00000000180A';
+const otherGroupId = '00000000-0000-4000-8000-000000001804';
+const staleGroupId = '00000000-0000-4000-8000-000000001805';
+const viewerId = '00000000-0000-4000-8000-00000000181A';
+const noReadId = '00000000-0000-4000-8000-000000001811';
+const outOfScopeId = '00000000-0000-4000-8000-000000001812';
+const ownerId = '00000000-0000-4000-8000-000000001813';
+const otherOrgViewerId = '00000000-0000-4000-8000-000000001814';
+const orderContextViewerId = '00000000-0000-4000-8000-000000001815';
+const deliveryId = '0000000a-0000-4000-8000-00000000182a';
+const foreignDeliveryId = '00000000-0000-4000-8000-000000001821';
+const orderId = '00000000-0000-4000-8000-000000001830';
+const otherOrderId = '00000000-0000-4000-8000-000000001831';
+const orderWithoutDeliveryId = '00000000-0000-4000-8000-000000001836';
+const activityOrderId = '00000000-0000-4000-8000-000000001835';
+const activityDeliveryId = '0000000b-0000-4000-8000-00000000182b';
+const activityEventIds = ['00000001-0000-4000-8000-000000001901', '00000002-0000-4000-8000-000000001902'] as const;
+const activityRequestIds = ['00000003-0000-4000-8000-000000001903', '00000004-0000-4000-8000-000000001904'] as const;
+const activityUncorrelatedEventId = '00000005-0000-4000-8000-000000001905';
+const customerId = '00000000-0000-4000-8000-000000001840';
+const otherCustomerId = '00000000-0000-4000-8000-000000001841';
+const pageDeliveryIds = [
+  '00000009-0000-4000-8000-000000001822',
+  '00000008-0000-4000-8000-000000001823',
+  '00000007-0000-4000-8000-000000001824',
+] as const;
+type Session = { cookie: string; csrf: string };
+type JsonRecord = Record<string, unknown>;
+type HttpResult = { statusCode: number; headers: Headers; body: JsonRecord };
+
+describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', () => {
+  let pool: pg.Pool | undefined;
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let formalApp: Awaited<ReturnType<typeof createApp>> | undefined;
+  let baseUrl: string | undefined;
+  let formalBaseUrl: string | undefined;
+  let viewer: Session | undefined;
+  let noRead: Session | undefined;
+  let outOfScope: Session | undefined;
+  let otherOrganization: Session | undefined;
+  let orderContextViewer: Session | undefined;
+
+  beforeAll(async () => {
+    if (databaseUrl === undefined) return;
+    pool = new pg.Pool({ connectionString: databaseUrl, max: 8 });
+    await seedFixture(pool);
+    app = await createApp({
+      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'd'.repeat(32) },
+      authenticationProvider: new ControlledAuthenticationProvider([
+        { username: 'delivery-viewer@example.test', subject: 'delivery-viewer', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-no-read@example.test', subject: 'delivery-no-read', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-out-of-scope@example.test', subject: 'delivery-out-of-scope', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-other-org@example.test', subject: 'delivery-other-org', passwordHash: hashControlledPassword('pw') },
+        { username: 'delivery-order-context@example.test', subject: 'delivery-order-context', passwordHash: hashControlledPassword('pw') },
+      ]),
+      localBusinessContract: 'JOYHO40_LOCAL',
+    });
+    await app.listen(0, '127.0.0.1');
+    baseUrl = await app.getUrl();
+    formalApp = await createApp({ config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'f'.repeat(32) } });
+    await formalApp.listen(0, '127.0.0.1');
+    formalBaseUrl = await formalApp.getUrl();
+    viewer = await login(baseUrl, 'delivery-viewer@example.test');
+    noRead = await login(baseUrl, 'delivery-no-read@example.test');
+    outOfScope = await login(baseUrl, 'delivery-out-of-scope@example.test');
+    otherOrganization = await login(baseUrl, 'delivery-other-org@example.test');
+    orderContextViewer = await login(baseUrl, 'delivery-order-context@example.test');
+  });
+
+  afterAll(async () => {
+    if (formalApp !== undefined) await formalApp.close();
+    if (app !== undefined) await app.close();
+    if (pool !== undefined) await pool.end();
+  });
+
+  it('returns order context only when both the order and its Delivery are currently visible', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const before = await deliveryFacts(testPool, deliveryId);
+    const requestId = '00000000-0000-4000-8000-000000001895';
+    const response = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(orderContextViewer), { 'x-request-id': requestId });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.get('etag')).toBe('"v1"');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-request-id')).toBe(requestId);
+    expect(response.body).toMatchObject({ id: deliveryId, order: { visibility: 'VISIBLE', id: orderId } });
+
+    const noOrderPermission = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(viewer));
+    const unknownOrderQuery = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery?unexpected=1`, requireSession(orderContextViewer));
+    const foreignOrder = await request(client, 'GET', `/api/v2/orders/${otherOrderId}/delivery`, requireSession(orderContextViewer));
+    const missingOrder = await request(client, 'GET', '/api/v2/orders/00000000-0000-4000-8000-000000001899/delivery', requireSession(orderContextViewer));
+    const noDelivery = await request(client, 'GET', `/api/v2/orders/${orderWithoutDeliveryId}/delivery`, requireSession(orderContextViewer));
+    const deliveryScopeId = '00000000-0000-4000-8000-000000001884';
+    const orderScopeId = '00000000-0000-4000-8000-000000001885';
+    await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [deliveryScopeId]);
+    let hiddenDelivery: HttpResult;
+    try {
+      hiddenDelivery = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(orderContextViewer));
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [deliveryScopeId]);
+    }
+    await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [orderScopeId]);
+    let hiddenOrder: HttpResult;
+    const evidenceFileId = randomUUID();
+    const evidenceLinkId = randomUUID();
+    try {
+      await testPool.query(
+        'INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [evidenceFileId, organizationId, viewerId, groupId, `private/hidden-order-evidence-${randomUUID()}`, 'proof.pdf', 'application/pdf', 32, 'AVAILABLE'],
+      );
+      await testPool.query(
+        'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [evidenceLinkId, organizationId, evidenceFileId, 'DELIVERY', deliveryId, 'MILESTONE_EVIDENCE', viewerId, ownerId, groupId],
+      );
+      hiddenOrder = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(orderContextViewer));
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [orderScopeId]);
+      await testPool.query(`DELETE FROM files.file_link WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, evidenceLinkId]);
+      await testPool.query(`DELETE FROM files.file_object WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, evidenceFileId]);
+    }
+    expect([noOrderPermission.statusCode, unknownOrderQuery.statusCode, foreignOrder.statusCode, missingOrder.statusCode, noDelivery.statusCode, hiddenDelivery.statusCode, hiddenOrder.statusCode]).toEqual([404, 400, 404, 404, 404, 404, 404]);
+    expect(noDelivery.body).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(missingOrder.body).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(hiddenOrder.body).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(hiddenOrder.body.code).toBe(noDelivery.body.code);
+    expect(await deliveryFacts(testPool, deliveryId)).toEqual(before);
+  });
+
+  it('lists only request-correlated Delivery domain events with stable scoped cursors and no write side effects', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    await seedActivityDelivery(testPool);
+    const before = await deliveryFacts(testPool, activityDeliveryId);
+    const session = requireSession(viewer);
+    const originalCursorSecret = process.env.V2_CURSOR_SECRET;
+    delete process.env.V2_CURSOR_SECRET;
+    try {
+      const allCorrelatedEvents = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, session);
+      expect(allCorrelatedEvents.statusCode).toBe(200);
+      expect((allCorrelatedEvents.body.data as JsonRecord[]).map((row) => row.id)).toEqual([activityEventIds[1], activityEventIds[0]]);
+
+      const requestId = '00000000-0000-4000-8000-000000001896';
+      const first = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1`, session, { 'x-request-id': requestId });
+
+      expect(first.statusCode).toBe(200);
+      expect(first.headers.get('cache-control')).toBe('no-store');
+      expect(first.headers.get('x-request-id')).toBe(requestId);
+      expect(first.body).toMatchObject({
+        data: [{
+          id: activityEventIds[1], action: 'DELIVERY_MILESTONE_COMPLETED', actor: { visibility: 'REDACTED', id: null, label: null },
+          reason: null, note: null, occurredAt: '2026-12-04T00:06:00.000123Z', requestId: activityRequestIds[1],
+        }],
+        page: { hasNext: true },
+      });
+      const cursor = stringField(first.body.page as JsonRecord, 'nextCursor');
+      const second = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+      expect(second.statusCode).toBe(200);
+      expect(second.body).toMatchObject({
+        data: [{
+          id: activityEventIds[0], action: 'DELIVERY_STARTED', actor: { visibility: 'VISIBLE', id: viewerId.toLowerCase(), label: 'Delivery Viewer' },
+          reason: null, note: null, occurredAt: '2026-12-04T00:06:00.000123Z', requestId: activityRequestIds[0],
+        }],
+        page: { hasNext: false, nextCursor: null },
+      });
+      const ascending = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?sort=occurredAt%2Cid`, session);
+      expect(ascending.statusCode).toBe(200);
+      expect((ascending.body.data as JsonRecord[]).map((row) => row.id)).toEqual([activityEventIds[0], activityEventIds[1]]);
+
+      const changedSize = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=2&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+      const unknownQuery = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?filter%5Baction%5D=DELIVERY_STARTED`, session);
+      const unknownSort = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?sort=action,id`, session);
+      const invalidSize = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=0`, session);
+      const invalidCursor = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bafter%5D=invalid-cursor`, session);
+      expect([unknownQuery.statusCode, unknownSort.statusCode, invalidSize.statusCode]).toEqual([400, 400, 400]);
+      expectInvalidCursorProblem(changedSize, cursor);
+      expectInvalidCursorFormatProblem(invalidCursor);
+
+      const [, cursorPayload, cursorSignature] = cursor.split('.');
+      expect(cursorPayload).toBeDefined();
+      expect(cursorSignature).toBeDefined();
+      const tamperedSignature = `${cursorSignature?.[0] === 'A' ? 'B' : 'A'}${cursorSignature?.slice(1) ?? ''}`;
+      const badSignatureCursor = `v2.${cursorPayload}.${tamperedSignature}`;
+      const badSignature = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bafter%5D=${encodeURIComponent(badSignatureCursor)}`, session);
+      expectInvalidCursorProblem(badSignature, badSignatureCursor);
+
+      const parsedCursor = JSON.parse(Buffer.from(cursorPayload as string, 'base64url').toString('utf8')) as JsonRecord;
+      const lastTuple = parsedCursor.lastTuple as JsonRecord;
+      const forgedPayload = Buffer.from(JSON.stringify({ ...parsedCursor, lastTuple: { ...lastTuple, id: activityEventIds[0] } }), 'utf8').toString('base64url');
+      const knownKeySignature = createHmac('sha256', 'local-v2-cursor-secret').update(forgedPayload).digest('base64url');
+      const knownKeyCursor = `v2.${forgedPayload}.${knownKeySignature}`;
+      const knownKeyForgery = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bafter%5D=${encodeURIComponent(knownKeyCursor)}`, session);
+      expectInvalidCursorProblem(knownKeyForgery, knownKeyCursor);
+
+      const crossDeliveryCursor = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}/activity?page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+      expectInvalidCursorProblem(crossDeliveryCursor, cursor);
+
+      const groupScopeId = '00000000-0000-4000-8000-000000001880';
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [groupScopeId]);
+      await testPool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1,$2,$3)`, [groupScopeId, organizationId, groupId]);
+      try {
+        const changedScope = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+        const visibleGroup = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, session);
+        expectInvalidCursorProblem(changedScope, cursor);
+        expect(visibleGroup.statusCode).toBe(200);
+        await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id=$1::uuid`, [groupScopeId]);
+        const emptyGroup = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, session);
+        expect(emptyGroup.statusCode).toBe(404);
+      } finally {
+        await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id=$1::uuid`, [groupScopeId]);
+        await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [groupScopeId]);
+      }
+
+      const version = await testPool.query<{ authz_version: string }>(`SELECT authz_version::text AS authz_version FROM iam.user_account WHERE id=$1::uuid`, [viewerId]);
+      const oldAuthzVersion = Number(version.rows[0]?.authz_version);
+      await testPool.query(`UPDATE iam.user_account SET authz_version=$2 WHERE id=$1::uuid`, [viewerId, oldAuthzVersion + 1]);
+      await testPool.query(`UPDATE iam.session SET authz_version=$2 WHERE user_id=$1::uuid`, [viewerId, oldAuthzVersion + 1]);
+      try {
+        const changedAuthzVersion = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+        expectInvalidCursorProblem(changedAuthzVersion, cursor);
+      } finally {
+        await testPool.query(`UPDATE iam.user_account SET authz_version=$2 WHERE id=$1::uuid`, [viewerId, oldAuthzVersion]);
+        await testPool.query(`UPDATE iam.session SET authz_version=$2 WHERE user_id=$1::uuid`, [viewerId, oldAuthzVersion]);
+      }
+
+      const denied = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, requireSession(noRead));
+      const hiddenOwnScope = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, requireSession(outOfScope));
+      const hiddenCrossOrganization = await request(client, 'GET', `/api/v2/deliveries/${foreignDeliveryId}/activity`, session);
+      const missingDelivery = await request(client, 'GET', '/api/v2/deliveries/00000000-0000-4000-8000-000000001899/activity', session);
+      expect([denied.statusCode, hiddenOwnScope.statusCode, hiddenCrossOrganization.statusCode, missingDelivery.statusCode]).toEqual([403, 404, 404, 404]);
+      expect(await deliveryFacts(testPool, activityDeliveryId)).toEqual(before);
+    } finally {
+      if (originalCursorSecret === undefined) delete process.env.V2_CURSOR_SECRET;
+      else process.env.V2_CURSOR_SECRET = originalCursorSecret;
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, activityDeliveryId]);
+      await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, activityOrderId]);
+    }
+  });
+
+  it('returns a closed DeliveryV2 projection with read-only capabilities and representation headers', async () => {
+    const client = requireState(baseUrl, viewer, pool);
+    const before = await deliveryFacts(requirePool(pool), deliveryId);
+    const requestId = '00000000-0000-4000-8000-000000001890';
+
+    const uppercaseResponse = await request(client, 'GET', `/api/v2/deliveries/${deliveryId.toUpperCase()}`, requireSession(viewer), { 'x-request-id': requestId });
+    const response = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(viewer), { 'x-request-id': requestId });
+
+    expect(uppercaseResponse.statusCode).toBe(200);
+    expect(uppercaseResponse.body).toEqual(response.body);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.get('etag')).toBe('"v1"');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-request-id')).toBe(requestId);
+    const body = response.body;
+    expect(Object.keys(body).sort()).toEqual([
+      'allowedTransitions', 'audit', 'capabilities', 'currentMilestone', 'evidence', 'id', 'milestones',
+      'openExceptions', 'order', 'organizationId', 'owner', 'ownerGroup', 'status', 'version',
+    ].sort());
+    expect(Object.keys(body.order as JsonRecord).sort()).toEqual(['href', 'id', 'label', 'type', 'visibility']);
+    expect(Object.keys(body.ownerGroup as JsonRecord).sort()).toEqual(['id', 'label', 'visibility']);
+    expect(Object.keys(body.audit as JsonRecord).sort()).toEqual(['createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
+    const audit = body.audit as JsonRecord;
+    expect(Object.keys(audit.createdBy as JsonRecord).sort()).toEqual(['id', 'label', 'visibility']);
+    expect(Object.keys(audit.updatedBy as JsonRecord).sort()).toEqual(['id', 'label', 'visibility']);
+    expect(body).toMatchObject({
+      id: deliveryId,
+      organizationId,
+      order: { visibility: 'REDACTED', type: 'ORDER', id: null, label: null, href: null },
+      owner: { visibility: 'REDACTED', id: null, label: null },
+      ownerGroup: { visibility: 'REDACTED', id: null, label: null },
+      status: 'PLANNED',
+      currentMilestone: 'FOB_COMPLETED',
+      openExceptions: [],
+      evidence: [],
+      capabilities: ['delivery.readActivity'],
+      allowedTransitions: [],
+      version: 1,
+      audit: {
+        createdBy: { visibility: 'REDACTED', id: null, label: null },
+        updatedBy: { visibility: 'REDACTED', id: null, label: null },
+      },
+    });
+    const milestones = body.milestones as JsonRecord[];
+    expect(milestones).toHaveLength(4);
+    expect(milestones.map((milestone) => milestone.code)).toEqual(['FOB_COMPLETED', 'SHIPPED', 'ARRIVED_PORT', 'RECEIVED']);
+    for (const milestone of milestones) {
+      expect(Object.keys(milestone).sort()).toEqual(['actualAt', 'code', 'location', 'note', 'plannedAt', 'status']);
+    }
+    expect(body.milestones).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'FOB_COMPLETED', status: 'COMPLETED', actualAt: '2026-12-04T00:00:00.123456Z' }),
+    ]));
+    expect(await deliveryFacts(requirePool(pool), deliveryId)).toEqual(before);
+    const grants = await requirePool(pool).query<{ code: string }>(
+      `SELECT p.code FROM iam.user_role_binding b JOIN iam.role_permission rp ON rp.role_id=b.role_id JOIN iam.permission p ON p.id=rp.permission_id WHERE b.organization_id=$1 AND b.user_id=$2 ORDER BY p.code`,
+      [organizationId, viewerId],
+    );
+    expect(grants.rows.map((row) => row.code)).toEqual(['delivery.read']);
+  });
+
+  it('lists the scoped Delivery projection with bounded pagination headers and no Files disclosure without file.read', async () => {
+    const client = requireState(baseUrl, viewer, pool);
+    const requestId = '00000000-0000-4000-8000-000000001891';
+    const response = await request(client, 'GET', '/api/v2/deliveries?page[size]=1&sort=-updatedAt%2C-id', requireSession(viewer), { 'x-request-id': requestId });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-request-id')).toBe(requestId);
+    expect(Object.keys(response.body).sort()).toEqual(['data', 'page']);
+    expect(response.body.data).toHaveLength(1);
+    expect(response.body.data).toEqual([expect.objectContaining({
+      id: deliveryId,
+      organizationId,
+      evidence: [],
+      capabilities: ['delivery.readActivity'],
+      allowedTransitions: [],
+    })]);
+    expect(response.body.page).toEqual({ hasNext: false, nextCursor: null });
+
+    const hidden = await request(client, 'GET', '/api/v2/deliveries?filter[ownerId]=00000000-0000-4000-8000-000000001813', requireSession(outOfScope), {});
+    expect(hidden.statusCode).toBe(200);
+    expect(hidden.body).toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
+  });
+
+  it('continues all supported tuple pages at microsecond precision and binds cursors to filters and current scope', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(viewer);
+    await seedPaginationDeliveries(testPool);
+    const listPath = (params: Record<string, string>) => `/api/v2/deliveries?${new URLSearchParams(params).toString()}`;
+    const collect = async (sort?: string): Promise<string[]> => {
+      const ids: string[] = [];
+      let after: string | undefined;
+      for (let pageIndex = 0; pageIndex < 5; pageIndex += 1) {
+        const response = await request(client, 'GET', listPath({ 'page[size]': '1', ...(sort === undefined ? {} : { sort }), ...(after === undefined ? {} : { 'page[after]': after }) }), session);
+        expect(response.statusCode).toBe(200);
+        const rows = response.body.data as JsonRecord[];
+        ids.push(...rows.map((row) => stringField(row, 'id')));
+        const page = response.body.page as JsonRecord;
+        if (page.hasNext === false) {
+          expect(page.nextCursor).toBeNull();
+          return ids;
+        }
+        expect(typeof page.nextCursor).toBe('string');
+        after = page.nextCursor as string;
+      }
+      throw new Error(`Delivery pagination did not terminate for ${sort}.`);
+    };
+
+    expect(await collect('updatedAt,id')).toEqual([pageDeliveryIds[2], pageDeliveryIds[1], pageDeliveryIds[0], deliveryId]);
+    expect(await collect('status,id')).toEqual([pageDeliveryIds[2], pageDeliveryIds[1], pageDeliveryIds[0], deliveryId]);
+    expect(await collect('plannedAt,id')).toEqual([pageDeliveryIds[0], pageDeliveryIds[1], pageDeliveryIds[2], deliveryId]);
+    expect(await collect('-plannedAt,-id')).toEqual([pageDeliveryIds[1], pageDeliveryIds[0], deliveryId, pageDeliveryIds[2]]);
+    expect(await collect()).toEqual([deliveryId, ...pageDeliveryIds]);
+
+    const microsecondRange = await request(client, 'GET', listPath({
+      'filter[plannedFrom]': '2026-12-04T00:00:00Z',
+      'filter[plannedTo]': '2026-12-04T00:00:00.000001Z',
+      sort: 'plannedAt,id',
+    }), session);
+    expect(microsecondRange.statusCode).toBe(200);
+    expect((microsecondRange.body.data as JsonRecord[]).map((row) => row.id)).toEqual([pageDeliveryIds[0]]);
+
+    const cursorQuery = { 'page[size]': '1', sort: 'updatedAt,id' };
+    const firstPage = await request(client, 'GET', listPath(cursorQuery), session);
+    const cursor = stringField(firstPage.body.page as JsonRecord, 'nextCursor');
+    const validContinuation = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), session);
+    const wrongSort = await request(client, 'GET', listPath({ 'page[size]': '1', sort: 'plannedAt,id', 'page[after]': cursor }), session);
+    const wrongSize = await request(client, 'GET', listPath({ 'page[size]': '2', sort: 'updatedAt,id', 'page[after]': cursor }), session);
+    const wrongFilter = await request(client, 'GET', listPath({ ...cursorQuery, 'filter[status]': 'PLANNED', 'page[after]': cursor }), session);
+    const invalidSignatureCursor = 'v2.invalid.invalid';
+    const invalidSignature = await request(client, 'GET', listPath({ 'page[after]': invalidSignatureCursor }), session);
+    expect(validContinuation.statusCode).toBe(200);
+    expect((validContinuation.body.data as JsonRecord[])).toHaveLength(1);
+    const invalidCursorMessages = [
+      [wrongSort, cursor], [wrongSize, cursor], [wrongFilter, cursor],
+      [invalidSignature, invalidSignatureCursor],
+    ] as const;
+    const errorMessages = invalidCursorMessages.map(([response, cursorValue]) => expectInvalidCursorProblem(response, cursorValue));
+    for (const message of errorMessages) expect(message).toBe(errorMessages[0]);
+
+    const deliveryScope = await testPool.query<{ id: string }>(
+      `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='DELIVERY'`,
+      [organizationId, viewerId],
+    );
+    const scopeId = deliveryScope.rows[0]?.id;
+    expect(scopeId).toBeDefined();
+    try {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [scopeId]);
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, scopeId]);
+      const staleScopeCursor = await request(client, 'GET', listPath({ ...cursorQuery, 'page[after]': cursor }), session);
+      const emptyFirstPage = await request(client, 'GET', '/api/v2/deliveries', session);
+      expect(expectInvalidCursorProblem(staleScopeCursor, cursor)).toBe(errorMessages[0]);
+      expect(emptyFirstPage.statusCode).toBe(200);
+      expect(emptyFirstPage.body).toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [scopeId]);
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, scopeId]);
+    }
+
+    await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'organization.tree.read','Read organization tree',true) ON CONFLICT (code) DO NOTHING`, ['00000000-0000-4000-8000-000000001896']);
+    await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='organization.tree.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001860']);
+    await testPool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'ORGANIZATION','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001897', organizationId, viewerId]);
+    const upperOwner = await request(client, 'GET', listPath({ 'filter[ownerId]': viewerId.toUpperCase() }), session);
+    const lowerOwner = await request(client, 'GET', listPath({ 'filter[ownerId]': viewerId.toLowerCase() }), session);
+    const upperGroup = await request(client, 'GET', listPath({ 'filter[groupId]': groupId.toUpperCase() }), session);
+    expect(upperOwner.statusCode).toBe(200);
+    expect(upperOwner.body).toEqual(lowerOwner.body);
+    expect((upperOwner.body.data as JsonRecord[]).map((row) => row.id)).toEqual([...pageDeliveryIds]);
+    expect(upperGroup.statusCode).toBe(200);
+    expect((upperGroup.body.data as JsonRecord[]).map((row) => row.id)).toEqual([deliveryId, ...pageDeliveryIds]);
+  });
+
+  it('uses the same transaction-time membership validity for owner filtering and owner projection on an existing session', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(viewer);
+    const userListPermissionId = '00000000-0000-4000-8000-0000000018A5';
+    const userScopeId = '00000000-0000-4000-8000-0000000018A6';
+    const membershipId = '00000000-0000-4000-8000-0000000018A7';
+    await testPool.query(
+      `INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'user.list','List organization users',true) ON CONFLICT (code) DO NOTHING`,
+      [userListPermissionId],
+    );
+    await testPool.query(
+      `INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='user.list' ON CONFLICT DO NOTHING`,
+      ['00000000-0000-4000-8000-000000001860'],
+    );
+    await testPool.query(
+      `INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type)
+       VALUES ($1,$2,$3,'USER','GROUP_SET') ON CONFLICT (organization_id,user_id,resource_type) DO UPDATE SET scope_type='GROUP_SET'`,
+      [userScopeId, organizationId, viewerId],
+    );
+    await testPool.query(
+      `INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+      [userScopeId, organizationId, groupId],
+    );
+    await testPool.query(
+      `INSERT INTO org.membership (id,organization_id,user_id,business_group_id,is_primary,status,valid_from,valid_to)
+       VALUES ($1,$2,$3,$4,false,'ACTIVE',CURRENT_TIMESTAMP-INTERVAL '1 day',CURRENT_TIMESTAMP+INTERVAL '1 day')`,
+      [membershipId, organizationId, ownerId, groupId],
+    );
+
+    try {
+      const activeOwnerFilter = await request(client, 'GET', `/api/v2/deliveries?filter[ownerId]=${ownerId}`, session);
+      expect(activeOwnerFilter.statusCode).toBe(200);
+      expect((activeOwnerFilter.body.data as JsonRecord[]).map((row) => row.id)).toEqual([deliveryId]);
+      expect((activeOwnerFilter.body.data as JsonRecord[])[0]).toMatchObject({ owner: { visibility: 'VISIBLE', id: ownerId } });
+
+      await testPool.query(`UPDATE org.membership SET valid_to=CURRENT_TIMESTAMP-INTERVAL '1 minute' WHERE id=$1::uuid`, [membershipId]);
+      const expiredOwnerFilter = await request(client, 'GET', `/api/v2/deliveries?filter[ownerId]=${ownerId}`, session);
+      const expiredOwnerProjection = await request(client, 'GET', '/api/v2/deliveries', session);
+      expect(expiredOwnerFilter.statusCode).toBe(200);
+      expect(expiredOwnerFilter.body.data).toEqual([]);
+      expect((expiredOwnerProjection.body.data as JsonRecord[]).find((row) => row.id === deliveryId)).toMatchObject({
+        owner: { visibility: 'REDACTED', id: null },
+      });
+    } finally {
+      await testPool.query(`DELETE FROM org.membership WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, membershipId]);
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, userScopeId]);
+      await testPool.query(`DELETE FROM iam.user_data_scope WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, userScopeId]);
+    }
+  });
+
+  it('validates GET query and headers against the local operation and keeps the route out of the formal profile', async () => {
+    const client = requireHttp(baseUrl);
+    const session = requireSession(viewer);
+    const before = await deliveryFacts(requirePool(pool), deliveryId);
+
+    const unknownQuery = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}?unexpected=value`, session);
+    expect(unknownQuery.statusCode).toBe(400);
+    expect(unknownQuery.headers.get('content-type')).toMatch(/^application\/problem\+json(?:;|$)/);
+    expect(unknownQuery.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(unknownQuery.body.retryable).toBe(false);
+    expect(unknownQuery.body.meta).toMatchObject({ kind: 'VALIDATION' });
+    expect(unknownQuery.body).not.toHaveProperty('violations');
+    expect((unknownQuery.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER', message: expect.any(String) }),
+    ]);
+
+    const orderUnknownHeader = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, session, { 'x-undeclared-test': 'unexpected' });
+    expect(orderUnknownHeader.statusCode).toBe(400);
+    expect(orderUnknownHeader.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect((orderUnknownHeader.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+    ]);
+
+    const activityUnknownQuery = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}/activity?filter%5Baction%5D=DELIVERY_STARTED`, session);
+    expect(activityUnknownQuery.statusCode).toBe(400);
+    expect((activityUnknownQuery.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'filter[action]', code: 'UNKNOWN_QUERY_PARAMETER' }),
+    ]);
+
+    const activityUnknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}/activity`, session, { 'x-undeclared-test': 'unexpected' });
+    expect(activityUnknownHeader.statusCode).toBe(400);
+    expect((activityUnknownHeader.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+    ]);
+
+    const unknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session, { 'x-undeclared-test': 'unexpected' });
+    expect(unknownHeader.statusCode).toBe(400);
+    expect(unknownHeader.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(unknownHeader.body.meta).toMatchObject({
+      violations: expect.arrayContaining([
+        expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+      ]),
+    });
+
+    const formalRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/deliveries/${deliveryId}`);
+    const formalOrderRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/orders/${orderId}/delivery`);
+    const formalActivityRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/deliveries/${deliveryId}/activity`);
+    expect([formalRoute.statusCode, formalOrderRoute.statusCode, formalActivityRoute.statusCode]).toEqual([404, 404, 404]);
+    expect(await deliveryFacts(requirePool(pool), deliveryId)).toEqual(before);
+  });
+
+  it('returns 403 without delivery.read and hidden 404 for out-of-scope, cross-organization, and absent ids', async () => {
+    const client = requireHttp(baseUrl);
+    const before = {
+      local: await deliveryFacts(requirePool(pool), deliveryId),
+      foreign: await deliveryFacts(requirePool(pool), foreignDeliveryId),
+    };
+    const noPermission = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(noRead));
+    expect(noPermission.statusCode).toBe(403);
+    expect(noPermission.body).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+
+    const hidden = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(outOfScope));
+    const crossOrganization = await request(client, 'GET', `/api/v2/deliveries/${foreignDeliveryId}`, requireSession(viewer));
+    const absent = await request(client, 'GET', '/api/v2/deliveries/00000000-0000-4000-8000-000000001899', requireSession(viewer));
+    const otherOrgPrincipal = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, requireSession(otherOrganization));
+    for (const response of [hidden, crossOrganization, absent, otherOrgPrincipal]) {
+      expect(response.statusCode).toBe(404);
+      expect(response.body).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+    }
+    expect(hidden.body).toMatchObject({ code: crossOrganization.body.code, status: crossOrganization.body.status });
+    expect(crossOrganization.body).toMatchObject({ code: absent.body.code, status: absent.body.status });
+    expect({
+      local: await deliveryFacts(requirePool(pool), deliveryId),
+      foreign: await deliveryFacts(requirePool(pool), foreignDeliveryId),
+    }).toEqual(before);
+  });
+
+  it('resolves list evidence through the real target and current file scope, ignoring cached link ownership', async () => {
+    const testPool = requirePool(pool);
+    const targetResult = await testPool.query<{ id: string }>(
+      'SELECT id::text AS id FROM operations.delivery_milestone WHERE organization_id=$1 AND delivery_id=$2 ORDER BY sequence_no LIMIT 1',
+      [organizationId, deliveryId],
+    );
+    const targetId = targetResult.rows[0]?.id;
+    expect(targetId).toBeDefined();
+    const fileIdForEvidence = '00000000-0000-4000-8000-000000001892';
+    const linkId = '00000000-0000-4000-8000-000000001893';
+    const hiddenFileId = '00000000-0000-4000-8000-000000001898';
+    const hiddenLinkId = '00000000-0000-4000-8000-000000001899';
+    const exceptionId = '00000000-0000-4000-8000-0000000018a2';
+    const exceptionFileId = '00000000-0000-4000-8000-0000000018a3';
+    const exceptionLinkId = '00000000-0000-4000-8000-0000000018a4';
+    await testPool.query(
+      `INSERT INTO operations.delivery_exception (id,organization_id,delivery_id,category,severity,summary,reported_by)
+       VALUES ($1,$2,$3,'DOCUMENTATION','LOW','List evidence exception',$4)`,
+      [exceptionId, organizationId, deliveryId, ownerId],
+    );
+    await testPool.query('INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code=$2 ON CONFLICT DO NOTHING', ['00000000-0000-4000-8000-000000001860', 'file.read']);
+    await testPool.query('INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,$4,$5)', ['00000000-0000-4000-8000-000000001894', organizationId, viewerId, 'FILE', 'OWN']);
+    await testPool.query(
+      'INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [fileIdForEvidence, organizationId, viewerId, groupId, 'private/delivery-evidence-test-object-key', 'proof.pdf', 'application/pdf', 32, 'AVAILABLE'],
+    );
+    await testPool.query(
+      'INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [hiddenFileId, organizationId, ownerId, groupId, 'private/delivery-evidence-hidden-object-key', 'hidden-proof.pdf', 'application/pdf', 32, 'AVAILABLE'],
+    );
+    await testPool.query(
+      'INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [exceptionFileId, organizationId, viewerId, groupId, 'private/delivery-exception-evidence-object-key', 'exception-proof.pdf', 'application/pdf', 32, 'AVAILABLE'],
+    );
+    await testPool.query(
+      'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [linkId, organizationId, fileIdForEvidence, 'DELIVERY', targetId, 'MILESTONE_EVIDENCE', viewerId, ownerId, staleGroupId],
+    );
+    await testPool.query(
+      'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [hiddenLinkId, organizationId, hiddenFileId, 'DELIVERY', targetId, 'MILESTONE_EVIDENCE', viewerId, viewerId, groupId],
+    );
+    await testPool.query(
+      'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [exceptionLinkId, organizationId, exceptionFileId, 'DELIVERY', exceptionId, 'EXCEPTION_EVIDENCE', viewerId, ownerId, staleGroupId],
+    );
+    const localBaseUrl = requireState(baseUrl, viewer, pool);
+    const visible = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer), {});
+
+    expect(visible.statusCode).toBe(200);
+    const visibleDelivery = (visible.body.data as JsonRecord[]).find((row) => row.id === deliveryId);
+    expect(visibleDelivery).toEqual(expect.objectContaining({
+      evidence: expect.arrayContaining([expect.objectContaining({
+        id: linkId,
+        targetType: 'MILESTONE',
+        targetId,
+        file: expect.objectContaining({
+          fileId: fileIdForEvidence,
+          purpose: 'MILESTONE_EVIDENCE',
+          status: 'AVAILABLE',
+          authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+        }),
+      }), expect.objectContaining({
+        id: exceptionLinkId,
+        targetType: 'EXCEPTION',
+        targetId: exceptionId,
+        file: expect.objectContaining({ fileId: exceptionFileId, purpose: 'EXCEPTION_EVIDENCE', status: 'AVAILABLE' }),
+      })]),
+    }));
+    expect(JSON.stringify(visibleDelivery)).not.toContain(hiddenFileId);
+    await testPool.query(`UPDATE files.file_object SET status='QUARANTINED',version=version+1 WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, fileIdForEvidence]);
+    const changedStatus = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer), {});
+    const changedDelivery = (changedStatus.body.data as JsonRecord[]).find((row) => row.id === deliveryId);
+    expect(changedStatus.statusCode).toBe(200);
+    expect(changedDelivery).toEqual(expect.objectContaining({
+      evidence: expect.arrayContaining([
+        expect.objectContaining({ id: linkId, targetId, file: expect.objectContaining({ fileId: fileIdForEvidence, status: 'QUARANTINED' }) }),
+        expect.objectContaining({ id: exceptionLinkId, targetId: exceptionId, file: expect.objectContaining({ fileId: exceptionFileId, status: 'AVAILABLE' }) }),
+      ]),
+    }));
+
+    const collisionTargetResult = await testPool.query<{ id: string }>(
+      `SELECT id::text AS id FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND code='SHIPPED'`,
+      [organizationId, pageDeliveryIds[0]],
+    );
+    const originalCollisionTargetId = collisionTargetResult.rows[0]?.id;
+    expect(originalCollisionTargetId).toBeDefined();
+    const collisionFileId = '00000000-0000-4000-8000-0000000018a8';
+    const collisionLinkId = '00000000-0000-4000-8000-0000000018a9';
+    const deliveryScopeResult = await testPool.query<{ id: string }>(
+      `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='DELIVERY'`,
+      [organizationId, viewerId],
+    );
+    const deliveryScopeId = deliveryScopeResult.rows[0]?.id;
+    expect(deliveryScopeId).toBeDefined();
+    try {
+      await testPool.query(
+        `INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status)
+         VALUES ($1,$2,$3,$4,'private/delivery-collision-object-key','collision-proof.pdf','application/pdf',32,'AVAILABLE')`,
+        [collisionFileId, organizationId, viewerId, groupId],
+      );
+      await testPool.query(`UPDATE operations.delivery_milestone SET id=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, originalCollisionTargetId, deliveryId]);
+      await testPool.query(
+        `INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id)
+         VALUES ($1,$2,$3,'DELIVERY',$4,'MILESTONE_EVIDENCE',$5,$6,$7)`,
+        [collisionLinkId, organizationId, collisionFileId, deliveryId, viewerId, ownerId, staleGroupId],
+      );
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
+      const childOnlyList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer));
+      expect(childOnlyList.statusCode).toBe(200);
+      const childOnlyDelivery = (childOnlyList.body.data as JsonRecord[]).find((row) => row.id === pageDeliveryIds[0]);
+      expect(JSON.stringify(childOnlyDelivery)).not.toContain(collisionFileId);
+
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
+      const ambiguousList = await request(localBaseUrl, 'GET', '/api/v2/deliveries', requireSession(viewer));
+      expect(ambiguousList.statusCode).toBe(500);
+      expect(ambiguousList.body).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+      expect(JSON.stringify(ambiguousList.body)).not.toContain(collisionFileId);
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryScopeId]);
+      await testPool.query(`UPDATE operations.delivery_milestone SET id=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryId, originalCollisionTargetId]);
+      await testPool.query(`DELETE FROM files.file_link WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, collisionLinkId]);
+      await testPool.query(`DELETE FROM files.file_object WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, collisionFileId]);
+    }
+  });
+
+  it('fails closed on an authorized legacy parent link and keeps it hidden without intersecting FILE authority', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const fileIdForLegacy = '00000000-0000-4000-8000-0000000018a0';
+    const legacyLinkId = '00000000-0000-4000-8000-0000000018a1';
+    const fileScope = await testPool.query<{ id: string }>(
+      `SELECT id::text AS id FROM iam.user_data_scope WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='FILE'`,
+      [organizationId, viewerId],
+    );
+    const fileScopeId = fileScope.rows[0]?.id ?? '00000000-0000-4000-8000-000000001894';
+    await testPool.query(
+      `INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'FILE','OWN')
+       ON CONFLICT (organization_id,user_id,resource_type) DO UPDATE SET scope_type='OWN'`,
+      [fileScopeId, organizationId, viewerId],
+    );
+    await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='file.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001860']);
+    await testPool.query(
+      `INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status)
+       VALUES ($1,$2,$3,$4,'private/delivery-legacy-link-object-key','legacy-proof.pdf','application/pdf',32,'AVAILABLE')`,
+      [fileIdForLegacy, organizationId, viewerId, groupId],
+    );
+    await testPool.query(
+      `INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id)
+       VALUES ($1,$2,$3,'DELIVERY',$4,'MILESTONE_EVIDENCE',$5,$5,$6)`,
+      [legacyLinkId, organizationId, fileIdForLegacy, deliveryId, viewerId, groupId],
+    );
+
+    try {
+      const authorized = requireSession(viewer);
+      const ambiguous = await request(client, 'GET', '/api/v2/deliveries', authorized);
+      expect(ambiguous.statusCode).toBe(500);
+      expect(ambiguous.body).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+      expect(JSON.stringify(ambiguous.body)).not.toContain(fileIdForLegacy);
+      expect(JSON.stringify(ambiguous.body)).not.toContain(legacyLinkId);
+
+      await testPool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=$1::uuid AND rp.permission_id=p.id AND p.code='file.read'`, ['00000000-0000-4000-8000-000000001860']);
+      const hiddenByPermission = await request(client, 'GET', '/api/v2/deliveries', authorized);
+      expect(hiddenByPermission.statusCode).toBe(200);
+      expect((hiddenByPermission.body.data as JsonRecord[]).find((row) => row.id === deliveryId)).toEqual(expect.objectContaining({ evidence: [] }));
+
+      await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='file.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001860']);
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [fileScopeId]);
+      const hiddenByScope = await request(client, 'GET', '/api/v2/deliveries', authorized);
+      expect(hiddenByScope.statusCode).toBe(200);
+      expect((hiddenByScope.body.data as JsonRecord[]).find((row) => row.id === deliveryId)).toEqual(expect.objectContaining({ evidence: [] }));
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [fileScopeId]);
+      await testPool.query(`DELETE FROM files.file_link WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, legacyLinkId]);
+      await testPool.query(`DELETE FROM files.file_object WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, fileIdForLegacy]);
+      await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,id FROM iam.permission WHERE code='file.read' ON CONFLICT DO NOTHING`, ['00000000-0000-4000-8000-000000001860']);
+    }
+  });
+});
+
+async function seedFixture(pool: pg.Pool): Promise<void> {
+  await pool.query(`INSERT INTO org.organization (id,code,name) VALUES ($1,'delivery-http','Delivery HTTP'),($2,'delivery-http-other','Delivery HTTP other')`, [organizationId, otherOrganizationId]);
+  await pool.query(`INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$3,'delivery-http-group','Delivery HTTP group'),($2,$4,'delivery-http-other-group','Delivery HTTP other group'),($5,$3,'delivery-http-stale-group','Delivery HTTP stale link group')`, [groupId, otherGroupId, organizationId, otherOrganizationId, staleGroupId]);
+  const users = [
+    [viewerId, organizationId, 'delivery-viewer', 'delivery-viewer@example.test', 'Delivery Viewer'],
+    [noReadId, organizationId, 'delivery-no-read', 'delivery-no-read@example.test', 'No Delivery Read'],
+    [outOfScopeId, organizationId, 'delivery-out-of-scope', 'delivery-out-of-scope@example.test', 'Out of Scope'],
+    [ownerId, organizationId, 'delivery-owner', 'delivery-owner@example.test', 'Delivery Owner'],
+    [otherOrgViewerId, otherOrganizationId, 'delivery-other-org', 'delivery-other-org@example.test', 'Other Org Viewer'],
+    [orderContextViewerId, organizationId, 'delivery-order-context', 'delivery-order-context@example.test', 'Order Context Viewer'],
+  ] as const;
+  for (const [id, orgId, subject, username, label] of users) {
+    await pool.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD',$3,$4,$5)`, [id, orgId, subject, username, label]);
+  }
+  const readPermissionId = '00000000-0000-4000-8000-000000001899';
+  await pool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.read','Read delivery details',true) ON CONFLICT (code) DO NOTHING`, [readPermissionId]);
+  const roleRead = '00000000-0000-4000-8000-000000001860';
+  const roleNoRead = '00000000-0000-4000-8000-000000001861';
+  const roleOtherOrg = '00000000-0000-4000-8000-000000001862';
+  const roleOrderContext = '00000000-0000-4000-8000-000000001863';
+  await pool.query(`INSERT INTO iam.role (id,organization_id,code,name,is_system) VALUES ($1,$4,'DELIVERY_READ_TEST','Delivery read test',false),($2,$4,'DELIVERY_NO_READ_TEST','Delivery no-read test',false),($3,$5,'DELIVERY_READ_OTHER_TEST','Delivery read other test',false),($6,$4,'DELIVERY_ORDER_CONTEXT_TEST','Delivery order context test',false)`, [roleRead, roleNoRead, roleOtherOrg, organizationId, otherOrganizationId, roleOrderContext]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT r.id,p.id FROM iam.role r CROSS JOIN iam.permission p WHERE r.id=ANY($1::uuid[]) AND p.code='delivery.read' ON CONFLICT DO NOTHING`, [[roleRead, roleOtherOrg]]);
+  await pool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1,p.id FROM iam.permission p WHERE p.code IN ('delivery.read','order.read') ON CONFLICT DO NOTHING`, [roleOrderContext]);
+  const bindings = [
+    ['00000000-0000-4000-8000-000000001870', organizationId, viewerId, roleRead],
+    ['00000000-0000-4000-8000-000000001871', organizationId, noReadId, roleNoRead],
+    ['00000000-0000-4000-8000-000000001872', organizationId, outOfScopeId, roleRead],
+    ['00000000-0000-4000-8000-000000001873', otherOrganizationId, otherOrgViewerId, roleOtherOrg],
+    ['00000000-0000-4000-8000-000000001874', organizationId, orderContextViewerId, roleOrderContext],
+  ] as const;
+  for (const [id, orgId, userId, roleId] of bindings) await pool.query(`INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,$4)`, [id, orgId, userId, roleId]);
+  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'DELIVERY','ALL_ORG'),($4,$2,$5,'DELIVERY','ALL_ORG'),($6,$2,$7,'DELIVERY','OWN'),($8,$9,$10,'DELIVERY','ALL_ORG')`, [
+    '00000000-0000-4000-8000-000000001880', organizationId, viewerId,
+    '00000000-0000-4000-8000-000000001881', noReadId,
+    '00000000-0000-4000-8000-000000001882', outOfScopeId,
+    '00000000-0000-4000-8000-000000001883', otherOrganizationId, otherOrgViewerId,
+  ]);
+  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES
+    ('00000000-0000-4000-8000-000000001884',$1,$2,'DELIVERY','ALL_ORG'),
+    ('00000000-0000-4000-8000-000000001885',$1,$2,'ORDER','ALL_ORG')`, [organizationId, orderContextViewerId]);
+  await pool.query(`INSERT INTO crm.customer (id,organization_id,name,owner_user_id,status) VALUES ($1,$3,'Delivery HTTP customer',$4,'APPROVED'),($2,$5,'Delivery HTTP other customer',$6,'APPROVED')`, [customerId, otherCustomerId, organizationId, ownerId, otherOrganizationId, otherOrgViewerId]);
+  await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$3,$4,'DELIVERY-HTTP-01',$5,$6,'USD','FULFILLED','CLOSED',0,1),($2,$7,$8,'DELIVERY-HTTP-02',$9,$10,'USD','FULFILLED','CLOSED',0,1)`, [orderId, otherOrderId, organizationId, customerId, ownerId, groupId, otherOrganizationId, otherCustomerId, otherOrgViewerId, otherGroupId]);
+  await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,'DELIVERY-HTTP-NO-DELIVERY',$4,$5,'USD','FULFILLED','CLOSED',0,1)`, [orderWithoutDeliveryId, organizationId, customerId, ownerId, groupId]);
+  await seedDelivery(pool, organizationId, deliveryId, orderId, ownerId, groupId, 'delivery-http-fixture');
+  await seedDelivery(pool, otherOrganizationId, foreignDeliveryId, otherOrderId, otherOrgViewerId, otherGroupId, 'delivery-http-other-fixture');
+}
+
+async function seedActivityDelivery(pool: pg.Pool): Promise<void> {
+  await pool.query(
+    `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+     VALUES ($1,$2,$3,'DELIVERY-ACTIVITY-01',$4,$5,'USD','FULFILLED','CLOSED',0,1)`,
+    [activityOrderId, organizationId, customerId, ownerId, groupId],
+  );
+  await seedDelivery(pool, organizationId, activityDeliveryId, activityOrderId, ownerId, groupId, 'delivery-http-activity-fixture');
+  await pool.query(
+    `UPDATE operations.delivery SET status='IN_PROGRESS',current_milestone='SHIPPED',version=3,updated_at='2026-12-04T00:06:00.000123Z'
+      WHERE organization_id=$1::uuid AND id=$2::uuid`,
+    [organizationId, activityDeliveryId],
+  );
+  await pool.query(
+    `UPDATE operations.delivery_milestone SET status='COMPLETED',actual_at='2026-12-04T00:06:00.000123Z',completed_by=$3::uuid
+      WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND code='SHIPPED'`,
+    [organizationId, activityDeliveryId, ownerId],
+  );
+  const events = [
+    { id: activityEventIds[0], type: 'DELIVERY_STARTED', status: 'IN_PROGRESS', milestone: null, version: 2, actor: viewerId, requestId: activityRequestIds[0] },
+    { id: activityEventIds[1], type: 'DELIVERY_MILESTONE_COMPLETED', status: 'IN_PROGRESS', milestone: 'SHIPPED', version: 3, actor: ownerId, requestId: activityRequestIds[1] },
+    { id: activityUncorrelatedEventId, type: 'DELIVERY_STARTED', status: 'IN_PROGRESS', milestone: null, version: 2, actor: viewerId, requestId: null },
+  ] as const;
+  for (const event of events) {
+    const payload = {
+      profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'DOMAIN_EVENT', organizationId,
+      deliveryId: activityDeliveryId, orderId: activityOrderId,
+      event: { type: event.type, deliveryId: activityDeliveryId, status: event.status, milestone: event.milestone, actualAt: '2026-12-04T00:06:00.000123Z', version: event.version },
+    };
+    await pool.query(
+      `INSERT INTO operations.delivery_event (id,organization_id,delivery_id,event_type,payload,actor_user_id,request_id,created_at)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,'2026-12-04T00:06:00.000123Z')`,
+      [event.id, organizationId, activityDeliveryId, event.type, JSON.stringify(payload), event.actor, event.requestId],
+    );
+  }
+}
+
+async function seedPaginationDeliveries(pool: pg.Pool): Promise<void> {
+  const plannedAt = ['2026-12-04T00:00:00.000000Z', '2026-12-04T00:00:00.000001Z', null] as const;
+  for (const [index, pageDeliveryId] of pageDeliveryIds.entries()) {
+    const pageOrderId = `00000000-0000-4000-8000-00000000183${index + 2}`;
+    await pool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+      [pageOrderId, organizationId, customerId, `DELIVERY-HTTP-PAGE-${index + 1}`, viewerId, groupId],
+    );
+    await seedDelivery(pool, organizationId, pageDeliveryId, pageOrderId, viewerId, groupId, `delivery-http-page-${index + 1}`);
+    if (plannedAt[index] !== null) {
+      await pool.query(
+        `UPDATE operations.delivery_milestone SET planned_at=$3::timestamptz
+          WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND code='SHIPPED'`,
+        [organizationId, pageDeliveryId, plannedAt[index]],
+      );
+    }
+  }
+}
+
+async function seedDelivery(pool: pg.Pool, orgId: string, id: string, order: string, owner: string, group: string, profileSuffix: string): Promise<void> {
+  await pool.query(`INSERT INTO operations.delivery (id,organization_id,order_id,owner_user_id,owner_group_id,status,current_milestone,version,created_by,updated_by,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,'PLANNED','FOB_COMPLETED',1,$4,$4,'2026-12-04T00:00:00Z','2026-12-04T00:00:00Z')`, [id, orgId, order, owner, group]);
+  const milestoneIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()] as const;
+  await pool.query(`INSERT INTO operations.delivery_milestone (id,organization_id,delivery_id,code,sequence_no,status,planned_at,actual_at,location,note,completed_by) VALUES ($1,$5,$6,'FOB_COMPLETED',1,'COMPLETED',NULL,'2026-12-04T00:00:00.123456Z',NULL,NULL,$7),($2,$5,$6,'SHIPPED',2,'PENDING',NULL,NULL,NULL,NULL,NULL),($3,$5,$6,'ARRIVED_PORT',3,'PENDING',NULL,NULL,NULL,NULL,NULL),($4,$5,$6,'RECEIVED',4,'PENDING',NULL,NULL,NULL,NULL,NULL)`, [...milestoneIds, orgId, id, owner]);
+  const capture = {
+    profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'FOB_CAPTURE', organizationId: orgId, deliveryId: id, orderId: order,
+    fob: { sourceId: `${profileSuffix}:proof`, completedAt: '2026-12-04T00:00:00.123456Z', status: 'COMPLETED' },
+    source: { owner: 'Orders', sourceKind: 'FOB_COMPLETION', sourceId: `${profileSuffix}:proof`, sourceVersion: '1', sourceEventId: null },
+  };
+  await pool.query(`INSERT INTO operations.delivery_event (id,organization_id,delivery_id,event_type,source_event_id,created_at,payload) VALUES ($1,$2,$3,'DELIVERY_FOB_CAPTURED',NULL,'2026-12-04T00:05:00.000001Z',$4::jsonb)`, [randomUUID(), orgId, id, JSON.stringify(capture)]);
+}
+
+async function deliveryFacts(pool: pg.Pool, id: string): Promise<unknown> {
+  const result = await pool.query(`SELECT jsonb_build_object(
+      'delivery',to_jsonb(d),
+      'milestones',COALESCE((SELECT jsonb_agg(to_jsonb(m) ORDER BY m.sequence_no,m.id) FROM operations.delivery_milestone m WHERE m.organization_id=d.organization_id AND m.delivery_id=d.id),'[]'::jsonb),
+      'exceptions',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.reported_at,e.id) FROM operations.delivery_exception e WHERE e.organization_id=d.organization_id AND e.delivery_id=d.id),'[]'::jsonb),
+      'events',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.created_at,e.id) FROM operations.delivery_event e WHERE e.organization_id=d.organization_id AND e.delivery_id=d.id),'[]'::jsonb),
+      'audit',COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.created_at,a.id) FROM audit.audit_event a WHERE a.organization_id=d.organization_id AND a.resource_type='DELIVERY' AND a.resource_id=d.id),'[]'::jsonb),
+      'fileLinks',COALESCE((SELECT jsonb_agg(to_jsonb(f) ORDER BY f.linked_at,f.id) FROM files.file_link f WHERE f.organization_id=d.organization_id AND f.resource_type='DELIVERY' AND f.resource_id=d.id),'[]'::jsonb)
+    ) AS facts
+      FROM operations.delivery d WHERE d.id=$1`, [id]);
+  return result.rows[0]?.facts;
+}
+
+async function login(baseUrl: string, username: string): Promise<Session> {
+  const csrf = await request(baseUrl, 'GET', '/api/v1/auth/csrf');
+  const bootstrapCookie = cookieFrom(csrf.headers);
+  const response = await request(baseUrl, 'POST', '/api/v1/auth/sessions', undefined, {
+    cookie: bootstrapCookie,
+    'x-csrf-token': stringField(csrf.body, 'csrfToken'),
+  }, { provider: 'LOCAL_PASSWORD', username, password: 'pw' });
+  expect(response.statusCode).toBe(201);
+  return { cookie: cookieFrom(response.headers), csrf: stringField(response.body, 'csrfToken') };
+}
+
+function expectInvalidCursorProblem(response: HttpResult, cursor: string): string {
+  expect(response.statusCode).toBe(400);
+  expect(response.headers.get('content-type')).toMatch(/^application\/problem\+json(?:;|$)/);
+  expect(response.body).toMatchObject({
+    code: 'VALIDATION_FAILED', status: 400, retryable: false,
+    meta: { kind: 'VALIDATION' },
+  });
+  expect(response.body).not.toHaveProperty('violations');
+  const violations = (response.body.meta as JsonRecord).violations as JsonRecord[];
+  expect(violations).toHaveLength(1);
+  expect(violations[0]).toMatchObject({ field: 'page[after]', code: 'INVALID_CURSOR' });
+  const message = violations[0]?.message;
+  expect(typeof message).toBe('string');
+  expect((message as string).trim().length).toBeGreaterThan(0);
+  expect(message).not.toContain(cursor);
+  expect(JSON.stringify(response.body)).not.toContain(cursor);
+  return message as string;
+}
+
+function expectInvalidCursorFormatProblem(response: HttpResult): void {
+  expect(response.statusCode).toBe(400);
+  expect(response.headers.get('content-type')).toMatch(/^application\/problem\+json(?:;|$)/);
+  expect(response.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400, retryable: false, meta: { kind: 'VALIDATION' } });
+  expect((response.body.meta as JsonRecord).violations).toEqual([
+    expect.objectContaining({ field: 'page[after]', code: 'INVALID_PARAMETER', message: expect.any(String) }),
+  ]);
+}
+
+async function request(
+  baseUrl: string,
+  method: string,
+  path: string,
+  session?: Session,
+  extraHeaders: Record<string, string> = {},
+  payload?: JsonRecord,
+): Promise<HttpResult> {
+  const isV2Get = method.toUpperCase() === 'GET' && path.startsWith('/api/v2/');
+  const headers: Record<string, string> = isV2Get ? { ...extraHeaders } : { accept: 'application/json', origin: baseUrl, ...extraHeaders };
+  if (session !== undefined) {
+    headers.cookie = session.cookie;
+    if (!isV2Get) headers['x-csrf-token'] = session.csrf;
+  }
+  const body = payload === undefined ? undefined : JSON.stringify(payload);
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(new URL(path, baseUrl), { method, headers, ...(body === undefined ? {} : { body }), redirect: 'manual' });
+  const responseText = await response.text();
+  const parsed: unknown = responseText.length === 0 ? {} : JSON.parse(responseText);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected a JSON object response.');
+  return { statusCode: response.status, headers: response.headers, body: parsed as JsonRecord };
+}
+
+function requireSession(session: Session | undefined): Session { if (session === undefined) throw new Error('Integration session was not created.'); return session; }
+function requirePool(pool: pg.Pool | undefined): pg.Pool { if (pool === undefined) throw new Error('Integration pool was not created.'); return pool; }
+function requireHttp(baseUrl: string | undefined): string { if (baseUrl === undefined) throw new Error('Loopback API was not started.'); return baseUrl; }
+function requireState(baseUrl: string | undefined, session: Session | undefined, pool: pg.Pool | undefined): string { if (session === undefined || pool === undefined) throw new Error('Integration state was not created.'); return requireHttp(baseUrl); }
+function cookieFrom(headers: Headers): string {
+  const multi = headers as Headers & { getSetCookie?: () => string[] };
+  const raw = multi.getSetCookie?.()[0] ?? headers.get('set-cookie') ?? undefined;
+  if (raw === undefined) throw new Error('Expected Set-Cookie.');
+  return raw.split(';', 1)[0] as string;
+}
+function stringField(value: JsonRecord, key: string): string { const field = value[key]; if (typeof field !== 'string') throw new Error(`Expected ${key} string.`); return field; }

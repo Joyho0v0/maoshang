@@ -1,0 +1,64 @@
+{
+  "schema": "fe39-c-f4-i1-attempt-ledger-v1",
+  "executionContext": "../execution-context.json",
+  "attempts": [
+    {
+      "id": "collector-unittest-discovery",
+      "command": "python3 -m unittest discover -s docs/delivery/fe39-c/stop-reentry/probes -p test_capture.py -v",
+      "cwd": "worktree root",
+      "result": "FAIL",
+      "exitCode": 1,
+      "observed": "ImportError: Start directory is not importable",
+      "utc": null,
+      "utcBoundary": "The initial attempt was not captured by the collector; no UTC timestamp is inferred."
+    },
+    {
+      "id": "collector-unittest-direct",
+      "command": "python3 docs/delivery/fe39-c/stop-reentry/probes/test_capture.py -v",
+      "cwd": "worktree root",
+      "result": "PASS",
+      "tests": 7,
+      "failed": 0,
+      "evidence": "../../collector-unittest.log",
+      "utc": null,
+      "utcBoundary": "Direct invocation output was captured; exact command start/end UTC was not recorded by a collector."
+    },
+    {
+      "id": "subject-red-first",
+      "result": "HARNESS_FAILURE_NO_CASES",
+      "exitCode": 1,
+      "collector": "i1-red-33fd-20261210.json",
+      "raw": "i1-red-33fd-20261210.log",
+      "statistics": "i1-red-33fd-20261210-results.json",
+      "observed": "The diagnostic app copy lacked the exact root tsconfig.base.json required by apps/web/tsconfig.json; Vitest reported one failed suite and zero cases."
+    },
+    {
+      "id": "subject-red-config-retry1",
+      "result": "HARNESS_FAILURE_NO_CASES",
+      "exitCode": 1,
+      "collector": "i1-red-33fd-20261210-retry1.json",
+      "raw": "i1-red-33fd-20261210-retry1.log",
+      "statistics": "i1-red-33fd-20261210-retry1-results.json",
+      "observed": "After adding the root config and explicit app vite config, esbuild reported unexpected EOF in the appended diagnostic test block: the outer describe closure was missing. No test cases executed."
+    },
+    {
+      "id": "subject-red-r2-helper-import-failure",
+      "result": "HARNESS_FAILURE_BEFORE_EVIDENCE",
+      "exitCode": 1,
+      "collector": "i1-red-33fd-r2-20261210.json",
+      "raw": "i1-red-33fd-r2-20261210.log",
+      "statistics": "i1-red-33fd-r2-20261210-results.json",
+      "observed": "All four selected tests stopped before trace emission because the injected overlay omitted the createHash and isDeepStrictEqual imports from the source file."
+    },
+    {
+      "id": "subject-red-r3-url-classification-failure",
+      "result": "HARNESS_FAILURE_BEFORE_EVIDENCE",
+      "exitCode": 1,
+      "collector": "i1-red-33fd-r3-20261210.json",
+      "raw": "i1-red-33fd-r3-20261210.log",
+      "statistics": "i1-red-33fd-r3-20261210-results.json",
+      "observed": "All four selected tests reached an actual POST but the test classifier compared href to a relative path while runtime prepareRequest supplies an absolute safe URL. No F4 evidence line was emitted."
+    }
+  ],
+  "interpretation": "Neither subject attempt is behavior RED. Both harness failures remain separate and preserved."
+}
