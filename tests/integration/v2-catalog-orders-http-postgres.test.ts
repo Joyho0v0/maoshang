@@ -250,6 +250,24 @@ describe('Catalog + Orders v2 HTTP PostgreSQL runtime', () => {
     expect(csrfFailure.headers['cache-control']).toBe('no-store');
     expect(csrfFailure.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/i);
 
+    const missingProductKey = await http.inject({
+      method: 'POST',
+      url: '/api/v2/products',
+      headers: { ...mutationHeaders },
+      payload: { productCode: 'V2-P-MISSING-KEY', name: 'Missing idempotency key', unit: 'PCS' },
+    });
+    expect(missingProductKey.statusCode).toBe(400);
+    expect(missingProductKey.json()).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+
+    const missingReceiptKey = await http.inject({
+      method: 'POST',
+      url: '/api/v2/inventory/receipts',
+      headers: { ...mutationHeaders },
+      payload: { action: 'RECEIPT', lines: [{ skuId: actorId, locationId: groupId, quantity: '1.000000' }] },
+    });
+    expect(missingReceiptKey.statusCode).toBe(400);
+    expect(missingReceiptKey.json()).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+
     const productRequest = {
       method: 'POST' as const,
       url: '/api/v2/products',

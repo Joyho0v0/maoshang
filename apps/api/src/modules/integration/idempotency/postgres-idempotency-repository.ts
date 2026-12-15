@@ -17,8 +17,8 @@ export { IdempotencyConflictError } from './in-memory-idempotency-store.js';
 export const IDEMPOTENCY_CLAIM_SQL = `
 INSERT INTO integration.idempotency_record
   (id, organization_id, actor_user_id, operation_id, key_hash, request_hash,
-   state, owner_token, lease_expires_at, attempt_count, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, 'IN_PROGRESS', $7, clock_timestamp() + ($8::double precision * interval '1 millisecond'), 1, clock_timestamp() + interval '24 hours')
+   state, owner_token, lease_expires_at, attempt_count, expires_at, resource_type, resource_id, resource_href)
+VALUES ($1, $2, $3, $4, $5, $6, 'IN_PROGRESS', $7, clock_timestamp() + ($8::double precision * interval '1 millisecond'), 1, clock_timestamp() + interval '24 hours', $9, $10, $11)
 ON CONFLICT (organization_id, actor_user_id, operation_id, key_hash)
 DO NOTHING
 RETURNING id, state, attempt_count, lease_expires_at;
@@ -87,6 +87,12 @@ export interface PostgresIdempotencyInput {
   operationId: string;
   idempotencyKey: string;
   requestHash: string;
+  authorizationResource?: ResourceReference;
+}
+
+export interface V2CommandStatusAuthorization {
+  status: CommandStatus;
+  authorizationResource: ResourceReference | null;
 }
 export interface PostgresClaim extends InternalCommandStatus {
   ownerToken?: Buffer;
@@ -131,6 +137,7 @@ const DEFAULT_LEASE_DURATION_MS = 30_000;
 const DEFAULT_LOCK_TIMEOUT_MS = 1_000;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 5_000;
 const MAX_DEADLOCK_RETRIES = 2;
+const TASK_SCOPED_COMMANDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
 
 export class PostgresIdempotencyRepository {
   private readonly options: Required<PostgresIdempotencyOptions>;
@@ -170,8 +177,9 @@ export class PostgresIdempotencyRepository {
     const requestHash = hashBuffer(input.requestHash);
     const existing = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_READ_SQL, [input.organizationId, input.actorId, input.operationId, keyHash]);
     if (existing.rows[0] !== undefined) {
-      const row = existing.rows[0];
+      let row = existing.rows[0];
       if (!row.request_hash.equals(requestHash)) throw new IdempotencyConflictError();
+      row = await this.bindAuthorizationResource(client, row, input.authorizationResource);
       if (row.state === 'IN_PROGRESS' && row.lease_expired) {
         const ownerToken = randomBytes(32);
         const takeover = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_TAKEOVER_SQL, [row.id, ownerToken, row.owner_token, this.options.leaseDurationMs]);
@@ -187,15 +195,16 @@ export class PostgresIdempotencyRepository {
     }
 
     const ownerToken = randomBytes(32);
-    const inserted = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_CLAIM_SQL, [randomUUID(), input.organizationId, input.actorId, input.operationId, keyHash, requestHash, ownerToken, this.options.leaseDurationMs]);
+    const inserted = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_CLAIM_SQL, [randomUUID(), input.organizationId, input.actorId, input.operationId, keyHash, requestHash, ownerToken, this.options.leaseDurationMs, input.authorizationResource?.type ?? null, input.authorizationResource?.id ?? null, input.authorizationResource?.href ?? null]);
     if (inserted.rows[0] !== undefined) {
       const row = await this.readById(client, inserted.rows[0].id);
       return { ...toStatus(row), ownerToken, claimRole: 'OWNER' as const };
     }
     const raced = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_READ_SQL, [input.organizationId, input.actorId, input.operationId, keyHash]);
-    const row = raced.rows[0];
+    let row = raced.rows[0];
     if (row === undefined) throw new Error('Idempotency claim lost its concurrent row.');
     if (!row.request_hash.equals(requestHash)) throw new IdempotencyConflictError();
+    row = await this.bindAuthorizationResource(client, row, input.authorizationResource);
     return { ...toStatus(row), claimRole: row.state === 'IN_PROGRESS' ? 'OBSERVER' as const : 'TERMINAL' as const };
   }
 
@@ -338,6 +347,13 @@ export class PostgresIdempotencyRepository {
     return row.rows[0] === undefined ? undefined : publicStatus(toStatus(row.rows[0]), true);
   }
 
+  async statusByKeyV2ForAuthorization(client: PoolClient, input: Omit<PostgresIdempotencyInput, 'requestHash'>): Promise<V2CommandStatusAuthorization | undefined> {
+    const row = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_READ_SQL, [input.organizationId, input.actorId, input.operationId, hashBuffer(input.idempotencyKey)]);
+    if (row.rows[0] === undefined) return undefined;
+    const status = toStatus(row.rows[0]);
+    return { status: publicStatus(status, true), authorizationResource: status.authorizationResource ?? null };
+  }
+
   async statusById(client: PoolClient, commandId: string): Promise<CommandStatus | undefined> {
     const row = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_SNAPSHOT_BY_ID_SQL, [commandId]);
     return row.rows[0] === undefined ? undefined : publicStatus(toStatus(row.rows[0]));
@@ -357,6 +373,16 @@ export class PostgresIdempotencyRepository {
     return row;
   }
 
+  private async bindAuthorizationResource(client: PoolClient, row: StoredIdempotencyRow, resource: ResourceReference | undefined): Promise<StoredIdempotencyRow> {
+    if (row.state !== 'IN_PROGRESS' || resource === undefined || row.resource_type !== null || row.resource_id !== null || row.resource_href !== null) return row;
+    await client.query(
+      `UPDATE integration.idempotency_record SET resource_type=$2,resource_id=$3,resource_href=$4
+        WHERE id=$1 AND state='IN_PROGRESS' AND resource_type IS NULL AND resource_id IS NULL AND resource_href IS NULL`,
+      [row.id, resource.type, resource.id, resource.href],
+    );
+    return this.readSnapshotById(client, row.id);
+  }
+
   private async readCurrentOutcome<T>(input: PostgresIdempotencyInput, replay?: (stored: CommandResult<unknown>) => Promise<CommandResult<T> | undefined>): Promise<CommandResult<T> | InternalCommandStatus> {
     const row = await this.withTransaction(async (client) => {
       const result = await client.query<StoredIdempotencyRow>(IDEMPOTENCY_READ_SQL, [
@@ -367,6 +393,7 @@ export class PostgresIdempotencyRepository {
       ]);
       const current = result.rows[0];
       if (current === undefined) throw new Error('Idempotency row disappeared after a bounded lock wait.');
+      if (!current.request_hash.equals(hashBuffer(input.requestHash))) throw new IdempotencyConflictError();
       return current;
     });
     const status = toStatus(row);
@@ -443,10 +470,12 @@ function positiveIntegerOption(value: number | undefined, fallback: number, name
 
 function toStatus(row: StoredIdempotencyRow): InternalCommandStatus {
   const recovery = row.state === 'IN_PROGRESS' && row.lease_expired;
-  const resource = toResourceReference(row);
+  const storedResource = toResourceReference(row);
+  const resource = row.state === 'SUCCEEDED' ? storedResource : null;
+  const authorizationResource = taskCommandAuthorizationResource(row, storedResource);
   if (row.state === 'SUCCEEDED' && (row.completed_at === null || row.http_status === null || row.http_status < 200 || row.http_status >= 300 || resource === null || row.problem_body !== null)) throw new Error('Persisted SUCCEEDED command has an invalid ResourceReference or terminal shape.');
-  if (row.state === 'FAILED' && (row.completed_at === null || row.http_status === null || row.http_status < 400 || row.problem_body === null || resource !== null || row.resource_href !== null)) throw new Error('Persisted FAILED command has an invalid terminal shape.');
-  if (row.state === 'IN_PROGRESS' && (row.completed_at !== null || row.http_status !== null || resource !== null || row.resource_href !== null || row.problem_body !== null)) throw new Error('Persisted IN_PROGRESS command has an invalid terminal shape.');
+  if (row.state === 'FAILED' && (row.completed_at === null || row.http_status === null || row.http_status < 400 || row.problem_body === null)) throw new Error('Persisted FAILED command has an invalid terminal shape.');
+  if (row.state === 'IN_PROGRESS' && (row.completed_at !== null || row.http_status !== null || row.problem_body !== null)) throw new Error('Persisted IN_PROGRESS command has an invalid terminal shape.');
   return {
     commandId: row.id,
     operationId: row.operation_id,
@@ -457,10 +486,29 @@ function toStatus(row: StoredIdempotencyRow): InternalCommandStatus {
     retryAfterMs: recovery ? 0 : row.state === 'IN_PROGRESS' ? Math.max(1, row.lease_remaining_ms) : 0,
     httpStatus: row.http_status,
     resource,
+    authorizationResource,
     resultHref: row.state === 'SUCCEEDED' ? resultHrefFor(row) : null,
     problem: row.problem_body,
     attemptCount: row.attempt_count,
   };
+}
+
+function taskCommandAuthorizationResource(row: StoredIdempotencyRow, storedResource: ResourceReference | null): ResourceReference | null {
+  if (!TASK_SCOPED_COMMANDS.has(row.operation_id)) return null;
+  if (storedResource?.type === 'TASK' && isUuid(storedResource.id)) return storedResource;
+  if (row.state === 'SUCCEEDED' && storedResource?.type === 'TASK_COMMENT' && isRecord(row.response_body) && typeof row.response_body.taskId === 'string' && isUuid(row.response_body.taskId)) {
+    const id = row.response_body.taskId;
+    return { type: 'TASK', id, href: `/api/v2/tasks/${id}` };
+  }
+  return null;
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function publicStatus(status: InternalCommandStatus, v2 = false): CommandStatus {
