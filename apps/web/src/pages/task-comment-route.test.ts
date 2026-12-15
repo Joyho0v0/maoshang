@@ -288,6 +288,70 @@ describe('TaskDetailRoute task comments', () => {
     });
   });
 
+  it.each(['task navigation', 'session rotation'] as const)(
+    'drops a completed attachment blob after %s before creating a download',
+    async (transition) => {
+      const requests: ApiRequest[] = [];
+      const blobRead = deferred<Blob>();
+      const transferResponse = new Response('file-bytes', { status: 200 });
+      const blobSpy = vi.spyOn(transferResponse, 'blob').mockReturnValue(blobRead.promise);
+      const transferFetch = vi.fn(async () => transferResponse);
+      const createObjectUrl = vi.spyOn(window.URL, 'createObjectURL').mockReturnValue('blob:stale-task-comment');
+      const click = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const projected = commentWithAttachments(secondCommentId, '切换前的附件评论', [
+        { fileId: firstFileId, status: 'AVAILABLE' },
+      ]);
+      let commentReads = 0;
+      const { wrapper, router, runtime } = await mountTaskRoute(async (request) => {
+        requests.push(request);
+        if (request.operationId === 'getTaskV2') {
+          return { status: 200, data: taskWithCommentCapability(), headers: { ETag: '"v1"' } };
+        }
+        if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+        if (request.operationId === 'listTaskCommentsV2') {
+          commentReads += 1;
+          return {
+            status: 200,
+            data: { data: commentReads === 1 ? [projected] : [], page: { nextCursor: null, hasNext: false } },
+            headers: {},
+          };
+        }
+        if (request.operationId === 'createFileDownloadIntentV2') return {
+          status: 200,
+          data: {
+            file: { id: firstFileId, version: 1, status: 'AVAILABLE', updatedAt: '2026-12-15T00:00:00.000Z' },
+            href: `/api/v2/files/${firstFileId}`,
+            transfer: {
+              kind: 'HTTP_GET', method: 'GET', locator: 'https://files.example.test/signed/task-comment',
+              expiresAt: '2099-01-01T00:00:00.000Z', headers: { 'X-Provider-Signature': 'signed' },
+            },
+          },
+          headers: {},
+        };
+        throw new Error(`Unexpected operation ${request.operationId}`);
+      }, ['task.read', 'task.comment'], transferFetch as typeof fetch);
+
+      await vi.waitFor(() => expect(wrapper.text()).toContain('切换前的附件评论'));
+      await button(wrapper, '下载附件').trigger('click');
+      await vi.waitFor(() => expect(blobSpy).toHaveBeenCalledOnce());
+
+      if (transition === 'task navigation') {
+        await router.push(`/tasks/${otherTaskId}`);
+        await vi.waitFor(() => expect(router.currentRoute.value.params.taskId).toBe(otherTaskId));
+      } else {
+        await runtime.logout();
+        await runtime.login({ email: 'comment-user@example.test', password: 'synthetic-password' });
+      }
+      blobRead.resolve(new Blob(['file-bytes']));
+      await flushPromises();
+
+      expect(createObjectUrl).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      expect(wrapper.text()).not.toContain('附件下载已开始。');
+      expect(requests.filter((request) => request.operationId === 'createFileDownloadIntentV2')).toHaveLength(1);
+    },
+  );
+
   it('reconfirms an attachment detach after 412 with the same target and reason and the new task ETag', async () => {
     const requests: ApiRequest[] = [];
     const detachWrites: ApiRequest[] = [];
@@ -347,6 +411,7 @@ describe('TaskDetailRoute task comments', () => {
 
     await submitDetach();
     expect(detachWrites).toHaveLength(1);
+    await vi.waitFor(() => expect(commentReads).toBe(2));
     await submitDetach();
     await vi.waitFor(() => expect(detachWrites).toHaveLength(2));
     expect(detachWrites[1]?.method).toBe('DELETE');
@@ -357,11 +422,67 @@ describe('TaskDetailRoute task comments', () => {
     expect(typeof detachWrites[1]?.body === 'string' ? JSON.parse(detachWrites[1].body) : detachWrites[1]?.body)
       .toEqual({ reason: '确认解除原因' });
     expect(detachWrites[1]?.idempotencyKey).not.toBe(detachWrites[0]?.idempotencyKey);
-    await vi.waitFor(() => expect(commentReads).toBe(2));
-    await vi.waitFor(() => expect(activityReads).toBe(2));
+    await vi.waitFor(() => expect(commentReads).toBe(3));
+    await vi.waitFor(() => expect(activityReads).toBe(3));
     await vi.waitFor(() => expect(wrapper.text()).toContain('附件关联已解除，任务详情、评论和活动已重新读取'));
     expect(wrapper.text()).not.toContain(firstFileId);
     expect(wrapper.text()).not.toContain('解除关联');
+  });
+
+  it.each([409, 412])('clears a detach draft when the fresh comment projection removes its target (%i)', async (status) => {
+    const requests: ApiRequest[] = [];
+    const writes: ApiRequest[] = [];
+    let detailReads = 0;
+    let commentReads = 0;
+    const visibleComment = commentWithAttachments(secondCommentId, '冲突前的评论', [
+      { fileId: firstFileId, status: 'AVAILABLE' },
+    ]);
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: taskWithCommentCapability(['task.comment', 'task.detachCommentAttachment'], taskId),
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        return {
+          status: 200,
+          data: { data: commentReads === 1 ? [visibleComment] : [], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'detachTaskCommentAttachmentV2') {
+        writes.push(request);
+        throw apiProblem(status, status === 409 ? 'CONFLICT' : 'PRECONDITION_FAILED');
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('冲突前的评论'));
+    await button(wrapper, '解除关联').trigger('click');
+    await wrapper.get('[aria-label="解除附件关联原因"]').setValue('冲突后的原因不得复用');
+    const confirmDetach = async () => {
+      const form = wrapper.findAll('form').find((candidate) => candidate.find('[aria-label="解除附件关联原因"]').exists());
+      if (form === undefined) throw new Error('Missing attachment detach confirmation form.');
+      await form.trigger('submit');
+      await flushPromises();
+    };
+    await confirmDetach();
+    await confirmDetach();
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    await vi.waitFor(() => expect(commentReads).toBe(2));
+
+    expect(detailReads).toBeGreaterThan(1);
+    expect(wrapper.find('[aria-label="解除附件关联原因"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain(firstFileId);
+    expect(wrapper.text()).toContain('已清除解绑草稿');
+    expect(writes).toHaveLength(1);
+    expect(requests.filter((request) => request.method === 'DELETE')).toHaveLength(1);
   });
 
   it('uses the original detach key and hides cached attachments after a hidden status 404', async () => {
@@ -427,6 +548,163 @@ describe('TaskDetailRoute task comments', () => {
     expect(wrapper.text()).not.toContain(firstFileId);
     expect(wrapper.find('[aria-label="解除附件关联原因"]').exists()).toBe(false);
     expect(requests.filter((request) => request.operationId === 'detachTaskCommentAttachmentV2')).toHaveLength(1);
+  });
+
+  it('keeps a hidden Files 404 attachment isolated through a failed comments read and restores only a fresh projection', async () => {
+    const requests: ApiRequest[] = [];
+    const createObjectUrl = vi.spyOn(window.URL, 'createObjectURL').mockReturnValue('blob:should-not-exist');
+    const click = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const projected = commentWithAttachments(secondCommentId, '附件仍在评论里', [
+      { fileId: firstFileId, status: 'AVAILABLE' },
+    ]);
+    let commentReads = 0;
+    let intentReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') return { status: 200, data: taskWithCommentCapability(), headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        if (commentReads === 2) throw apiProblem(503, 'SERVICE_UNAVAILABLE');
+        return { status: 200, data: { data: [projected], page: { nextCursor: null, hasNext: false } }, headers: {} };
+      }
+      if (request.operationId === 'createFileDownloadIntentV2') {
+        intentReads += 1;
+        throw apiProblem(404, 'RESOURCE_NOT_FOUND');
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('附件仍在评论里'));
+    await button(wrapper, '下载附件').trigger('click');
+    await vi.waitFor(() => expect(commentReads).toBe(2));
+    await vi.waitFor(() => expect(button(wrapper, '重试读取评论').exists()).toBe(true));
+    expect(wrapper.text()).not.toContain(firstFileId);
+    expect(wrapper.findAll('button').filter((candidate) => candidate.text().trim() === '下载附件')).toHaveLength(0);
+    expect(wrapper.text()).toContain('Service unavailable');
+
+    await button(wrapper, '重试读取评论').trigger('click');
+    await vi.waitFor(() => expect(commentReads).toBe(3));
+    await vi.waitFor(() => expect(wrapper.text()).toContain(`${firstFileId} · AVAILABLE`));
+    expect(wrapper.findAll('button').filter((candidate) => candidate.text().trim() === '下载附件')).toHaveLength(1);
+    expect(intentReads).toBe(1);
+    expect(createObjectUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(0);
+  });
+
+  it('does not let a comments read already in flight before Files 404 restore the hidden attachment', async () => {
+    const requests: ApiRequest[] = [];
+    const staleRead = deferred<{ data: { data: ReturnType<typeof commentWithAttachments>[]; page: { nextCursor: null; hasNext: false } }; headers: Record<string, string>; status: number }>();
+    const currentRead = deferred<{ data: { data: ReturnType<typeof commentWithAttachments>[]; page: { nextCursor: null; hasNext: false } }; headers: Record<string, string>; status: number }>();
+    const projected = commentWithAttachments(secondCommentId, '等待新授权投影的附件', [
+      { fileId: firstFileId, status: 'AVAILABLE' },
+    ]);
+    let commentReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') return { status: 200, data: taskWithCommentCapability(), headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        if (commentReads === 1) return { status: 200, data: { data: [projected], page: { nextCursor: null, hasNext: false } }, headers: {} };
+        if (commentReads === 2) return staleRead.promise;
+        if (commentReads === 3) return currentRead.promise;
+      }
+      if (request.operationId === 'createFileDownloadIntentV2') throw apiProblem(404, 'RESOURCE_NOT_FOUND');
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('等待新授权投影的附件'));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(commentReads).toBe(2));
+    await button(wrapper, '下载附件').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('附件当前不可见'));
+    await vi.waitFor(() => expect(wrapper.text()).not.toContain(firstFileId));
+
+    staleRead.resolve({ status: 200, data: { data: [projected], page: { nextCursor: null, hasNext: false } }, headers: {} });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain(firstFileId);
+    expect(wrapper.findAll('button').filter((candidate) => candidate.text().trim() === '下载附件')).toHaveLength(0);
+
+    await vi.waitFor(() => expect(commentReads).toBe(3));
+    currentRead.resolve({ status: 200, data: { data: [projected], page: { nextCursor: null, hasNext: false } }, headers: {} });
+    await vi.waitFor(() => expect(wrapper.text()).toContain(`${firstFileId} · AVAILABLE`));
+    expect(wrapper.findAll('button').filter((candidate) => candidate.text().trim() === '下载附件')).toHaveLength(1);
+    expect(requests.filter((request) => request.operationId === 'detachTaskCommentAttachmentV2')).toHaveLength(0);
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(0);
+  });
+
+  it('binds the post-detach refresh completion to the next text-only comment publish', async () => {
+    const requests: ApiRequest[] = [];
+    const writes: ApiRequest[] = [];
+    const initialComment = commentWithAttachments(secondCommentId, '先解除附件', [
+      { fileId: firstFileId, status: 'AVAILABLE' },
+    ]);
+    const detachedComment = commentWithAttachments(secondCommentId, '先解除附件', []);
+    const published = comment(firstCommentId, '随后发布的纯文本评论');
+    let detailReads = 0;
+    let commentReads = 0;
+    let activityReads = 0;
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: taskWithCommentCapability(['task.comment', 'task.detachCommentAttachment'], taskId),
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        return {
+          status: 200,
+          data: { data: commentReads === 1 ? [initialComment] : commentReads === 2 ? [detachedComment] : [detachedComment, published], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+      }
+      if (request.operationId === 'listTaskActivityV2') {
+        activityReads += 1;
+        return { status: 200, data: taskActivityFixture, headers: {} };
+      }
+      if (request.operationId === 'detachTaskCommentAttachmentV2') {
+        writes.push(request);
+        return { status: 200, data: detachedComment, headers: { ETag: '"v2"' } };
+      }
+      if (request.operationId === 'createTaskCommentV2') {
+        writes.push(request);
+        return { status: 201, data: published, headers: { ETag: '"v3"' } };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('先解除附件'));
+    await button(wrapper, '解除关联').trigger('click');
+    await wrapper.get('[aria-label="解除附件关联原因"]').setValue('只解除本条关联');
+    const detach = async () => {
+      const form = wrapper.findAll('form').find((candidate) => candidate.find('[aria-label="解除附件关联原因"]').exists());
+      if (form === undefined) throw new Error('Missing attachment detach form.');
+      await form.trigger('submit');
+      await flushPromises();
+    };
+    await detach();
+    await detach();
+    await vi.waitFor(() => expect(wrapper.text()).toContain('附件关联已解除，任务详情、评论和活动已重新读取'));
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true));
+
+    await wrapper.get('[aria-label="评论正文"]').setValue('随后发布的纯文本评论');
+    await submitComment(wrapper);
+    await submitComment(wrapper);
+    await vi.waitFor(() => expect(wrapper.text()).toContain('评论发布已确认，任务详情、评论和活动已重新读取'));
+
+    expect(wrapper.text()).toContain('随后发布的纯文本评论');
+    expect(commentReads).toBe(3);
+    expect(activityReads).toBe(3);
+    expect(writes.filter((request) => request.operationId === 'detachTaskCommentAttachmentV2')).toHaveLength(1);
+    expect(writes.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(1);
+    expect(requests.filter((request) => request.method === 'POST' && request.operationId === 'createTaskCommentV2')).toHaveLength(1);
   });
 
   it('preserves the draft after 412 and requires a fresh explicit confirmation with the new ETag', async () => {

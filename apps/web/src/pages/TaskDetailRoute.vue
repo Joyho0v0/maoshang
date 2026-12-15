@@ -309,6 +309,8 @@ const commentResultUnknown = shallowRef(false);
 const commentReceiptConfirmed = shallowRef(false);
 const commentDetachReceiptConfirmed = shallowRef(false);
 const commentListUnreadable = shallowRef(false);
+const commentAttachmentProjectionRefreshPending = shallowRef(false);
+const hiddenCommentAttachmentFileIds = shallowRef<ReadonlySet<string>>(new Set());
 const commentCursorResetPending = shallowRef(false);
 const commentRouteGeneration = shallowRef(0);
 const commentRefreshVersion = shallowRef(0);
@@ -552,9 +554,34 @@ function acceptCurrentTaskCommentRead(
       || page.scopeFingerprint !== expectedContext.scopeFingerprint
       || page.authzVersion !== expectedContext.authzVersion)) return false;
 
+  const projectedAttachmentIds = new Set(pages.flatMap((page) => page.data.data.flatMap((comment) =>
+    comment.attachments.map((attachment) => attachment.fileId))));
+  if (hiddenCommentAttachmentFileIds.value.size > 0) {
+    hiddenCommentAttachmentFileIds.value = new Set([...hiddenCommentAttachmentFileIds.value]
+      .filter((fileId) => !projectedAttachmentIds.has(fileId)));
+  }
+
   if (commentListUnreadable.value) {
     commentListUnreadable.value = false;
     saveCommentSessionRouteState(currentTaskId, expectedContext, { commentsIsolated: false });
+  }
+  if (commentAttachmentProjectionRefreshPending.value) {
+    commentAttachmentProjectionRefreshPending.value = false;
+    const target = detachCommentAttachmentTarget.value;
+    const targetIsProjected = target !== undefined && pages.some((page) => page.data.data.some((comment) =>
+      comment.id === target.commentId
+        && comment.attachments.some((attachment) => attachment.fileId === target.fileId)));
+    const detachCapabilityAvailable = taskForCurrentSession.value?.data.task.capabilities
+      .includes('task.detachCommentAttachment') === true;
+    if (!targetIsProjected || !detachCapabilityAvailable) {
+      detachCommentAttachmentTarget.value = undefined;
+      detachCommentAttachmentReason.value = '';
+      confirmDetachCommentAttachment.value = false;
+      detachCommentAttachmentConfirmationContext.value = undefined;
+      commentAttachmentNotice.value = !detachCapabilityAvailable
+        ? '任务已撤销附件解绑权限，已清除解绑草稿。'
+        : '附件已不在当前评论投影中，已清除解绑草稿。';
+    }
   }
   return true;
 }
@@ -603,7 +630,10 @@ const taskComments = computed<TaskCommentV2[]>(() => {
     || page.authzVersion !== context.authzVersion)) return [];
   const unique = new Map<string, TaskCommentV2>();
   for (const page of pages) for (const item of page.data.data) unique.set(item.id, item);
-  return [...unique.values()];
+  return [...unique.values()].map((comment) => {
+    const attachments = comment.attachments.filter((attachment) => !hiddenCommentAttachmentFileIds.value.has(attachment.fileId));
+    return attachments.length === comment.attachments.length ? comment : { ...comment, attachments };
+  });
 });
 const taskCommentsHasNextPage = computed(() => taskCommentsQuery.hasNextPage.value);
 const taskCommentsLoading = computed(() => taskCommentsQuery.isPending.value || taskCommentsQuery.isFetching.value);
@@ -639,6 +669,8 @@ const canDetachTaskCommentAttachments = computed(() => state.value === 'ready'
   && taskCommentDetachTaskCapability.value
   && isStrongTaskEtag(taskEtag.value)
   && !commentDetailUnreadable.value
+  && !awaitingFreshCommentDetail.value
+  && !commentAttachmentProjectionRefreshPending.value
   && pendingCommentDetach.value === undefined
   && !detachingCommentAttachment.value);
 const canRecoverTaskCommentAttachmentDetach = computed(() => pendingCommentDetach.value !== undefined
@@ -1521,6 +1553,8 @@ function resetCommentState(): void {
   commentReceiptConfirmed.value = false;
   commentDetachReceiptConfirmed.value = false;
   commentListUnreadable.value = false;
+  commentAttachmentProjectionRefreshPending.value = false;
+  hiddenCommentAttachmentFileIds.value = new Set();
   commentCursorResetPending.value = false;
   commentRefreshReadState.value = undefined;
   refreshingTaskActivity.value = false;
@@ -2815,6 +2849,10 @@ async function detachTaskCommentAttachment(): Promise<void> {
 
   const generation = commentGeneration;
   detachingCommentAttachment.value = true;
+  commentRefreshReadState.value = undefined;
+  commentReceiptConfirmed.value = false;
+  commentDetachReceiptConfirmed.value = false;
+  saveCommentSessionRouteState(currentTaskId, expected, { receiptConfirmed: false, detachReceiptConfirmed: false });
   confirmDetachCommentAttachment.value = false;
   detachCommentAttachmentConfirmationContext.value = undefined;
   commentAttachmentProblem.value = undefined;
@@ -2876,6 +2914,7 @@ async function applyTaskCommentDetachResult(
   }
 
   pendingCommentDetach.value = undefined;
+  commentReceiptConfirmed.value = false;
   commentDetachReceiptConfirmed.value = true;
   commentDetailUnreadable.value = true;
   awaitingFreshCommentDetail.value = true;
@@ -2886,6 +2925,7 @@ async function applyTaskCommentDetachResult(
   commentAttachmentNotice.value = '附件关联已解除，正在刷新任务详情、评论和活动。';
   saveCommentSessionRouteState(currentTaskId, expected, {
     detailIsolated: true,
+    receiptConfirmed: false,
     detachReceiptConfirmed: true,
   });
   if (result.kind === 'resource' && isStrongTaskEtag(result.etag)) {
@@ -2938,14 +2978,10 @@ async function handleTaskCommentDetachFailure(
     confirmDetachCommentAttachment.value = false;
     detachCommentAttachmentConfirmationContext.value = undefined;
     commentAttachmentNotice.value = '任务版本已变化；正在刷新详情。检查后请显式重新确认原附件和原因。';
+    commentAttachmentProjectionRefreshPending.value = true;
+    commentListUnreadable.value = true;
+    awaitingFreshCommentDetail.value = true;
     await refreshCommentDetail(expected, currentTaskId, generation);
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
-    const target = detachCommentAttachmentTarget.value;
-    if (target !== undefined && !isVisibleCommentAttachment(target.commentId, target.fileId)) {
-      detachCommentAttachmentTarget.value = undefined;
-      detachCommentAttachmentReason.value = '';
-      commentAttachmentNotice.value = '附件已不在当前评论投影中，已清除解绑草稿。';
-    }
     return;
   }
   if (problem.status === 404) {
@@ -2982,23 +3018,50 @@ async function downloadTaskCommentAttachment(fileId: string): Promise<void> {
   commentAttachmentNotice.value = '';
   try {
     const response = await apiClient.downloadTaskCommentAttachment(fileId);
-    if (!isCurrentComment(expected, currentTaskId, generation) || !commentsReadable.value
-      || !taskComments.value.some((comment) => comment.attachments.some((attachment) => attachment.fileId === fileId
-        && attachment.status === 'AVAILABLE'))) return;
-    const url = globalThis.URL.createObjectURL(await response.blob());
+    if (!isCurrentAvailableCommentAttachment(expected, currentTaskId, generation, fileId)) return;
+    const blob = await response.blob();
+    if (!isCurrentAvailableCommentAttachment(expected, currentTaskId, generation, fileId)) return;
+    const url = globalThis.URL.createObjectURL(blob);
+    if (!isCurrentAvailableCommentAttachment(expected, currentTaskId, generation, fileId)) {
+      globalThis.URL.revokeObjectURL(url);
+      return;
+    }
     const link = globalThis.document.createElement('a');
     link.href = url;
     link.download = `task-comment-${fileId}`;
     link.click();
     globalThis.window.setTimeout(() => globalThis.URL.revokeObjectURL(url), 0);
-    commentAttachmentNotice.value = '附件下载已开始。';
+    if (isCurrentAvailableCommentAttachment(expected, currentTaskId, generation, fileId)) {
+      commentAttachmentNotice.value = '附件下载已开始。';
+    }
   } catch (error) {
     if (!isCurrentComment(expected, currentTaskId, generation)) return;
-    commentAttachmentProblem.value = toDomainApiError(error).problem;
-    commentAttachmentNotice.value = '附件下载失败；请刷新评论后重试。';
+    const problem = toDomainApiError(error).problem;
+    commentAttachmentProblem.value = problem;
+    if (problem.status === 404 && problem.code === 'RESOURCE_NOT_FOUND') {
+      hiddenCommentAttachmentFileIds.value = new Set([...hiddenCommentAttachmentFileIds.value, fileId]);
+      commentAttachmentNotice.value = '附件当前不可见，已隐藏旧附件并重新读取评论。';
+      commentReadProblem.value = undefined;
+      commentRefreshVersion.value += 1;
+    } else {
+      commentAttachmentNotice.value = '附件下载失败；请刷新评论后重试。';
+    }
   } finally {
     if (isCurrentComment(expected, currentTaskId, generation)) downloadingCommentAttachmentFileId.value = '';
   }
+}
+
+function isCurrentAvailableCommentAttachment(
+  expected: TaskReadSessionContext,
+  currentTaskId: string,
+  generation: number,
+  fileId: string,
+): boolean {
+  return isCurrentComment(expected, currentTaskId, generation)
+    && commentsReadable.value
+    && !hiddenCommentAttachmentFileIds.value.has(fileId)
+    && taskComments.value.some((comment) => comment.attachments.some((attachment) => attachment.fileId === fileId
+      && attachment.status === 'AVAILABLE'));
 }
 
 function loadMoreTaskComments(): void {
@@ -3259,6 +3322,10 @@ async function publishTaskComment(): Promise<void> {
 
   const generation = commentGeneration;
   publishingComment.value = true;
+  commentRefreshReadState.value = undefined;
+  commentReceiptConfirmed.value = false;
+  commentDetachReceiptConfirmed.value = false;
+  saveCommentSessionRouteState(currentTaskId, expected, { receiptConfirmed: false, detachReceiptConfirmed: false });
   commentProblem.value = undefined;
   commentNotice.value = '';
   commentNeedsConfirmation.value = false;
@@ -3344,6 +3411,7 @@ async function applyTaskCommentResult(
   pendingComment.value = undefined;
   commentResultUnknown.value = false;
   commentReceiptConfirmed.value = true;
+  commentDetachReceiptConfirmed.value = false;
   commentDraft.value = '';
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
@@ -3356,6 +3424,7 @@ async function applyTaskCommentResult(
     detailIsolated: true,
     resultUnknown: false,
     receiptConfirmed: true,
+    detachReceiptConfirmed: false,
   });
 
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
