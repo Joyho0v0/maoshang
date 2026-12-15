@@ -216,6 +216,8 @@ describe('DeliveryListRoute', () => {
     const requests: Array<Parameters<DeliveryReadApi['listDeliveries']>[0]> = [];
     const api: DeliveryReadApi = {
       getDelivery: vi.fn(),
+      getOrderDelivery: vi.fn(),
+      listDeliveryActivity: vi.fn(),
       listDeliveries: vi.fn(async (query = {}) => {
         requests.push(query);
         if (requests.length === 2) throw problem(503, 'UPSTREAM_UNAVAILABLE');
@@ -257,6 +259,8 @@ describe('DeliveryListRoute', () => {
     const api: DeliveryReadApi = {
       listDeliveries: vi.fn().mockResolvedValue(deliveryPage([listItem])),
       getDelivery: vi.fn().mockResolvedValue(deliveryDetailFixture),
+      getOrderDelivery: vi.fn(),
+      listDeliveryActivity: vi.fn(),
     };
     const mounted = setup(api);
     const wrapper = await mounted.wrapperPromise;
@@ -283,6 +287,8 @@ describe('DeliveryListRoute', () => {
     const requests: Array<Parameters<DeliveryReadApi['listDeliveries']>[0]> = [];
     const api: DeliveryReadApi = {
       getDelivery: vi.fn(),
+      getOrderDelivery: vi.fn(),
+      listDeliveryActivity: vi.fn(),
       listDeliveries: vi.fn(async (query = {}) => {
         requests.push(query);
         if (query['page[after]'] === 'opaque-next') return deliveryPage([]);
@@ -312,6 +318,8 @@ describe('DeliveryListRoute', () => {
   it('clears the prior rows when a capable session receives a permission 403', async () => {
     const api: DeliveryReadApi = {
       getDelivery: vi.fn(),
+      getOrderDelivery: vi.fn(),
+      listDeliveryActivity: vi.fn(),
       listDeliveries: vi.fn()
         .mockResolvedValueOnce(deliveryPage([deliveryDetailFixture]))
         .mockRejectedValueOnce(problem(403, 'PERMISSION_DENIED')),
@@ -331,6 +339,8 @@ describe('DeliveryListRoute', () => {
   it('offers a retry after a service error and renders the recovered list', async () => {
     const api: DeliveryReadApi = {
       getDelivery: vi.fn(),
+      getOrderDelivery: vi.fn(),
+      listDeliveryActivity: vi.fn(),
       listDeliveries: vi.fn()
         .mockRejectedValueOnce(problem(503, 'UPSTREAM_UNAVAILABLE'))
         .mockResolvedValueOnce(deliveryPage([deliveryDetailFixture])),
@@ -350,6 +360,8 @@ describe('DeliveryListRoute', () => {
     const second = deferred<DeliveryPageV2>();
     const api: DeliveryReadApi = {
       getDelivery: vi.fn(),
+      getOrderDelivery: vi.fn(),
+      listDeliveryActivity: vi.fn(),
       listDeliveries: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
     };
     const mounted = setup(api);
@@ -383,7 +395,7 @@ describe('DeliveryListRoute', () => {
   });
 
   it('does not request the list after a direct navigation without delivery.read', async () => {
-    const api: DeliveryReadApi = { getDelivery: vi.fn(), listDeliveries: vi.fn() };
+    const api: DeliveryReadApi = { getDelivery: vi.fn(), getOrderDelivery: vi.fn(), listDeliveries: vi.fn(), listDeliveryActivity: vi.fn() };
     const mounted = setup(api, []);
     const wrapper = await mounted.wrapperPromise;
     await flushPromises();

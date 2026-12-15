@@ -236,6 +236,58 @@ describe('application router', () => {
     expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
   });
 
+  it.each(['fixture', 'api'] as const)('exposes the order Delivery context route in explicit %s mode and guards it with delivery.read', async (mode) => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', mode);
+    const allowed = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 6,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['delivery.read'],
+          scopeSummary: {},
+          authzVersion: 3,
+          serverSessionEpoch: 6,
+        },
+      },
+    });
+    await allowed.push('/orders/00000000-0000-4000-8000-000000000952/delivery');
+    await allowed.isReady();
+    expect(allowed.currentRoute.value.name).toBe('order-delivery');
+    expect(allowed.currentRoute.value.meta.requiredCapability).toBe('delivery.read');
+
+    const denied = createAppRouter(createMemoryHistory(), {
+      snapshot: {
+        status: 'authenticated',
+        epoch: 6,
+        identity: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          capabilities: ['customer.read'],
+          scopeSummary: {},
+          authzVersion: 3,
+          serverSessionEpoch: 6,
+        },
+      },
+    });
+    await denied.push('/orders/00000000-0000-4000-8000-000000000952/delivery');
+    await denied.isReady();
+    expect(denied.currentRoute.value.fullPath).toBe('/workspace?forbidden=1');
+  });
+
+  it('does not register the order Delivery context route without an explicit Stage 9 mode', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_STAGE9_MODE', '');
+    const router = createAppRouter(createMemoryHistory());
+
+    await router.push('/orders/00000000-0000-4000-8000-000000000952/delivery');
+    await router.isReady();
+
+    expect(router.currentRoute.value.name).toBe('workspace');
+  });
+
   it('does not register the Delivery detail route without an explicit Stage 9 mode', async () => {
     vi.stubEnv('DEV', true);
     vi.stubEnv('VITE_STAGE9_MODE', '');

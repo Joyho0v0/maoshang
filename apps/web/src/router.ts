@@ -196,6 +196,11 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
         meta: { requiredCapability: 'task.read' },
         component: () => import('./pages/TaskDetailRoute.vue'),
       }, {
+        path: '/orders/:orderId/delivery',
+        name: 'order-delivery',
+        meta: { requiredCapability: 'delivery.read' },
+        component: () => import('./pages/DeliveryDetailRoute.vue'),
+      }, {
         path: '/deliveries',
         name: 'deliveries',
         meta: { requiredCapability: 'delivery.read' },

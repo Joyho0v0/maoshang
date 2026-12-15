@@ -74,6 +74,19 @@ describe('Delivery read API', () => {
     }))).rejects.toMatchObject({ status: 404, problem: { code: 'RESOURCE_NOT_FOUND' } });
   });
 
+  it('resolves the order detail fixture to its associated local Delivery', async () => {
+    const adapter = createStage9FixtureAdapter({ mode: 'fixture', responses: DELIVERY_READ_FIXTURE_RESPONSES });
+    const orderId = '00000000-0000-4000-8000-000000000401';
+
+    const response = await adapter.request(createStage9Request('getOrderDeliveryV2', { pathParams: { orderId } }));
+
+    expect(response.data).toMatchObject({
+      id: '00000000-0000-4000-8000-000000000981',
+      organizationId: '00000000-0000-4000-8000-000000000001',
+      order: { id: orderId, label: 'SO-20261030-001', visibility: 'VISIBLE' },
+    });
+  });
+
   it('sends only the frozen delivery detail GET request', async () => {
     const requests: ApiRequest[] = [];
     const runtime: Pick<SessionRuntime, 'snapshot' | 'request'> = {
@@ -97,6 +110,69 @@ describe('Delivery read API', () => {
       operationId: 'getDeliveryV2',
       requiresCsrf: false,
     }]);
+  });
+
+  it('reads the signed order delivery context and cursor activity operations', async () => {
+    const requests: ApiRequest[] = [];
+    const activityPage = { data: [], page: { nextCursor: null, hasNext: false } };
+    const runtime: Pick<SessionRuntime, 'snapshot' | 'request'> = {
+      get snapshot() {
+        return { status: 'authenticated' as const, epoch: 1, user: sessionUser, identity: sessionIdentity };
+      },
+      async request<T>(request: ApiRequest): Promise<HttpResponse<T>> {
+        requests.push(request);
+        return {
+          status: 200,
+          data: (request.operationId === 'getOrderDeliveryV2' ? deliveryDetailFixture : activityPage) as T,
+          headers: {},
+        };
+      },
+    };
+    const api = createDeliveryReadApi(runtime);
+    const orderId = '00000000-0000-4000-8000-000000000952';
+    const activityDelivery = { ...deliveryDetailFixture, capabilities: ['delivery.readActivity'] as DeliveryV2['capabilities'] };
+    const activityQuery = {
+      'page[size]': 20,
+      'page[after]': 'activity-next-page',
+      sort: '-occurredAt,-id' as const,
+    };
+
+    await expect(api.getOrderDelivery(orderId)).resolves.toEqual(deliveryDetailFixture);
+    await expect(api.listDeliveryActivity(activityDelivery, activityQuery)).resolves.toEqual(activityPage);
+
+    expect(requests).toEqual([
+      {
+        apiVersion: 'v2',
+        method: 'GET',
+        href: `/api/v2/orders/${orderId}/delivery`,
+        operationId: 'getOrderDeliveryV2',
+        requiresCsrf: false,
+      },
+      {
+        apiVersion: 'v2',
+        method: 'GET',
+        href: `/api/v2/deliveries/${deliveryDetailFixture.id}/activity?page%5Bafter%5D=activity-next-page&page%5Bsize%5D=20&sort=-occurredAt%2C-id`,
+        operationId: 'listDeliveryActivityV2',
+        requiresCsrf: false,
+      },
+    ]);
+  });
+
+  it('does not dispatch delivery activity without its current resource capability', async () => {
+    const requests: ApiRequest[] = [];
+    const runtime: Pick<SessionRuntime, 'snapshot' | 'request'> = {
+      get snapshot() {
+        return { status: 'authenticated' as const, epoch: 1, user: sessionUser, identity: sessionIdentity };
+      },
+      async request<T>(request: ApiRequest): Promise<HttpResponse<T>> {
+        requests.push(request);
+        return { status: 200, data: {} as T, headers: {} };
+      },
+    };
+
+    await expect(createDeliveryReadApi(runtime).listDeliveryActivity(deliveryDetailFixture, {}))
+      .rejects.toMatchObject({ name: 'SessionEpochChangedError' });
+    expect(requests).toHaveLength(0);
   });
 
   it('sends the signed Delivery list filters, cursor and sort as one read request', async () => {

@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { computed, inject, onUnmounted, shallowRef } from 'vue';
+import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
-import { useRoute } from 'vue-router';
+import { RouterLink, useRoute } from 'vue-router';
 
 import { toDomainApiError, type DomainPageState } from '../core/domain-api';
 import {
   DELIVERY_READ_API_KEY,
+  deliveryActivityQueryKey,
+  deliveryActivityReadContext,
   deliveryPageStateForError,
   deliveryReadQueryKey,
   deliveryReadSessionContext,
+  orderDeliveryQueryKey,
+  type DeliveryActivityPageV2,
+  type DeliveryActivityQuery,
   type DeliveryReadApi,
   type DeliveryReadSessionContext,
   type DeliveryV2,
@@ -25,7 +30,11 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
 });
 onUnmounted(unsubscribeSession);
 
-const deliveryId = computed(() => typeof route.params.deliveryId === 'string' ? route.params.deliveryId : '');
+const lookupKind = computed(() => typeof route.params.orderId === 'string' ? 'order' as const : 'delivery' as const);
+const lookupId = computed(() => {
+  const param = lookupKind.value === 'order' ? route.params.orderId : route.params.deliveryId;
+  return typeof param === 'string' ? param : '';
+});
 const sessionContext = computed(() => deliveryReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<DeliveryReadSessionContext>(() => sessionContext.value ?? {
   sessionEpoch: sessionSnapshot.value.epoch,
@@ -33,59 +42,159 @@ const queryContext = computed<DeliveryReadSessionContext>(() => sessionContext.v
   authzVersion: 0,
 });
 
+interface ScopedDelivery extends DeliveryReadSessionContext {
+  readonly lookupKind: 'order' | 'delivery';
+  readonly lookupId: string;
+  readonly data: DeliveryV2;
+}
+
 const deliveryQuery = useQuery({
-  queryKey: computed(() => deliveryReadQueryKey(deliveryId.value, queryContext.value)),
-  queryFn: ({ queryKey }) => readForQueryKey(queryKey, api.getDelivery),
-  enabled: computed(() => deliveryId.value.length > 0 && sessionContext.value !== undefined),
+  queryKey: computed(() => lookupKind.value === 'order'
+    ? orderDeliveryQueryKey(lookupId.value, queryContext.value)
+    : deliveryReadQueryKey(lookupId.value, queryContext.value)),
+  queryFn: ({ queryKey }) => readForQueryKey(queryKey),
+  enabled: computed(() => lookupId.value.length > 0 && sessionContext.value !== undefined),
+  retry: false,
 });
 
 const deliveryForCurrentSession = computed(() => currentSessionData(deliveryQuery.data.value));
 const state = computed<DomainPageState>(() => {
-  if (deliveryId.value.length === 0) return 'empty';
+  if (lookupId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
   if (deliveryQuery.isPending.value) return 'loading';
   if (deliveryQuery.error.value !== null) return deliveryPageStateForError(deliveryQuery.error.value);
   return deliveryForCurrentSession.value === undefined ? 'empty' : 'ready';
 });
 const delivery = computed(() => state.value === 'ready' ? deliveryForCurrentSession.value?.data ?? null : null);
+const activityContext = computed(() => delivery.value === null
+  ? undefined
+  : deliveryActivityReadContext(sessionSnapshot.value, delivery.value));
+const activityCursors = shallowRef<(string | undefined)[]>([undefined]);
+const activityPages = shallowRef<ReadonlyMap<string, DeliveryActivityPageV2>>(new Map());
+const activityCursor = computed(() => activityCursors.value.at(-1));
+const activityRequest = computed<DeliveryActivityQuery>(() => ({
+  'page[size]': 20,
+  ...(activityCursor.value === undefined ? {} : { 'page[after]': activityCursor.value }),
+  sort: '-occurredAt,-id',
+}));
+
+interface ScopedActivityPage extends DeliveryReadSessionContext {
+  readonly deliveryId: string;
+  readonly cursor: string | undefined;
+  readonly data: DeliveryActivityPageV2;
+}
+
+const activityQuery = useQuery({
+  queryKey: computed(() => deliveryActivityQueryKey(delivery.value?.id ?? '', activityRequest.value, queryContext.value)),
+  enabled: computed(() => delivery.value !== null && activityContext.value !== undefined),
+  retry: false,
+  queryFn: ({ queryKey }) => readActivityForQueryKey(queryKey),
+});
+
+watch(() => activityQuery.data.value, (page) => {
+  if (page === undefined || !isCurrentActivityPage(page)) return;
+  const pages = new Map(activityPages.value);
+  pages.set(cursorKey(page.cursor), page.data);
+  activityPages.value = pages;
+}, { immediate: true });
+
+const currentActivityPage = computed(() => {
+  const page = activityQuery.data.value;
+  return page !== undefined && isCurrentActivityPage(page) ? page : undefined;
+});
+const activities = computed(() => activityContext.value === undefined
+  ? []
+  : activityCursors.value.flatMap((cursor) => activityPages.value.get(cursorKey(cursor))?.data ?? []));
+const nextActivityCursor = computed(() => currentActivityPage.value?.data.page.hasNext === true
+  ? currentActivityPage.value.data.page.nextCursor ?? ''
+  : '');
+const activityError = computed(() => activityQuery.error.value === null
+  ? null
+  : toDomainApiError(activityQuery.error.value));
+
+watch(() => activityError.value?.problem.status, (status) => {
+  if (status === 403 || status === 404) activityPages.value = new Map();
+}, { flush: 'sync' });
+
+watch([
+  () => lookupKind.value,
+  () => lookupId.value,
+  () => sessionContext.value?.sessionEpoch,
+  () => sessionContext.value?.scopeFingerprint,
+  () => sessionContext.value?.authzVersion,
+  () => activityContext.value !== undefined,
+], () => {
+  activityCursors.value = [undefined];
+  activityPages.value = new Map();
+}, { flush: 'sync' });
+
 const requestId = computed(() => deliveryQuery.error.value === null
   ? ''
   : toDomainApiError(deliveryQuery.error.value).problem.requestId ?? '');
 
-interface ScopedDelivery extends DeliveryReadSessionContext {
-  readonly deliveryId: string;
-  readonly data: DeliveryV2;
-}
-
-async function readForQueryKey(
-  queryKey: readonly unknown[],
-  read: (id: string) => Promise<DeliveryV2>,
-): Promise<ScopedDelivery> {
-  const identity = queryKey[4];
-  const requestedDeliveryId = queryKey[3];
+async function readForQueryKey(queryKey: readonly unknown[]): Promise<ScopedDelivery> {
+  const isOrderLookup = queryKey[2] === 'delivery';
+  const identity = isOrderLookup ? queryKey[3] : queryKey[4];
+  const requestedId = isOrderLookup && isRecord(identity) ? identity.orderId : isOrderLookup ? undefined : queryKey[3];
+  const epochIndex = isOrderLookup ? 4 : 5;
   const requestedContext = isRecord(identity)
     && typeof identity.scopeFingerprint === 'string'
     && typeof identity.authzVersion === 'number'
-    && typeof queryKey[5] === 'number'
+    && typeof queryKey[epochIndex] === 'number'
     ? {
       scopeFingerprint: identity.scopeFingerprint,
       authzVersion: identity.authzVersion,
-      sessionEpoch: queryKey[5] as number,
+      sessionEpoch: queryKey[epochIndex] as number,
     }
     : undefined;
-  if (typeof requestedDeliveryId !== 'string' || requestedContext === undefined || !isCurrentSession(requestedContext)) {
+  const requestedKind = isOrderLookup ? 'order' : 'delivery';
+  if (typeof requestedId !== 'string' || requestedContext === undefined
+    || !isCurrentSession(requestedContext) || lookupKind.value !== requestedKind || lookupId.value !== requestedId) {
     throw new SessionEpochChangedError();
   }
-  const data = await read(requestedDeliveryId);
-  if (!isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
-  return { deliveryId: requestedDeliveryId, data, ...requestedContext };
+  const data = requestedKind === 'order' ? await api.getOrderDelivery(requestedId) : await api.getDelivery(requestedId);
+  if (!isCurrentSession(requestedContext) || lookupKind.value !== requestedKind || lookupId.value !== requestedId) {
+    throw new SessionEpochChangedError();
+  }
+  return { lookupKind: requestedKind, lookupId: requestedId, data, ...requestedContext };
+}
+
+async function readActivityForQueryKey(queryKey: readonly unknown[]): Promise<ScopedActivityPage> {
+  const identity = isRecord(queryKey[3]) ? queryKey[3] : undefined;
+  const requestedId = identity?.resourceId;
+  const requestedCursor = identity !== undefined && typeof identity.cursor === 'string' ? identity.cursor : undefined;
+  const requestedContext = identity !== undefined
+    && typeof identity.scopeFingerprint === 'string'
+    && typeof identity.authzVersion === 'number'
+    && typeof queryKey[4] === 'number'
+    ? {
+      scopeFingerprint: identity.scopeFingerprint,
+      authzVersion: identity.authzVersion,
+      sessionEpoch: queryKey[4] as number,
+    }
+    : undefined;
+  const resource = delivery.value;
+  if (typeof requestedId !== 'string' || requestedContext === undefined || resource === null
+    || resource.id !== requestedId || activityCursor.value !== requestedCursor
+    || !isCurrentActivitySession(requestedContext, requestedId)) throw new SessionEpochChangedError();
+  const query: DeliveryActivityQuery = {
+    'page[size]': typeof identity?.pageSize === 'number' ? identity.pageSize : 20,
+    ...(requestedCursor === undefined ? {} : { 'page[after]': requestedCursor }),
+    sort: typeof identity?.sort === 'string' ? identity.sort as NonNullable<DeliveryActivityQuery['sort']> : '-occurredAt,-id',
+  };
+  const data = await api.listDeliveryActivity(resource, query);
+  if (activityCursor.value !== requestedCursor || !isCurrentActivitySession(requestedContext, requestedId)) {
+    throw new SessionEpochChangedError();
+  }
+  return { deliveryId: requestedId, cursor: requestedCursor, data, ...requestedContext };
 }
 
 function currentSessionData(value: ScopedDelivery | undefined): ScopedDelivery | undefined {
   const context = sessionContext.value;
   return value !== undefined
     && context !== undefined
-    && value.deliveryId === deliveryId.value
+    && value.lookupKind === lookupKind.value
+    && value.lookupId === lookupId.value
     && value.sessionEpoch === context.sessionEpoch
     && value.scopeFingerprint === context.scopeFingerprint
     && value.authzVersion === context.authzVersion
@@ -99,6 +208,40 @@ function isCurrentSession(context: DeliveryReadSessionContext): boolean {
     && current.sessionEpoch === context.sessionEpoch
     && current.scopeFingerprint === context.scopeFingerprint
     && current.authzVersion === context.authzVersion;
+}
+
+function isCurrentActivitySession(context: DeliveryReadSessionContext, requestedDeliveryId: string): boolean {
+  const scopedDelivery = deliveryForCurrentSession.value;
+  if (scopedDelivery === undefined || scopedDelivery.data.id !== requestedDeliveryId
+    || scopedDelivery.sessionEpoch !== context.sessionEpoch
+    || scopedDelivery.scopeFingerprint !== context.scopeFingerprint
+    || scopedDelivery.authzVersion !== context.authzVersion) return false;
+  const current = deliveryActivityReadContext(sessionRuntime.snapshot, scopedDelivery.data);
+  return current !== undefined && current.sessionEpoch === context.sessionEpoch
+    && current.scopeFingerprint === context.scopeFingerprint && current.authzVersion === context.authzVersion;
+}
+
+function isCurrentActivityPage(value: ScopedActivityPage): boolean {
+  const context = activityContext.value;
+  return context !== undefined && value.deliveryId === delivery.value?.id && value.cursor === activityCursor.value
+    && value.sessionEpoch === context.sessionEpoch && value.scopeFingerprint === context.scopeFingerprint
+    && value.authzVersion === context.authzVersion;
+}
+
+function nextActivities(): void {
+  if (nextActivityCursor.value.length > 0) activityCursors.value = [...activityCursors.value, nextActivityCursor.value];
+}
+
+function previousActivities(): void {
+  if (activityCursors.value.length > 1) activityCursors.value = activityCursors.value.slice(0, -1);
+}
+
+function retryActivities(): void {
+  void activityQuery.refetch();
+}
+
+function cursorKey(cursor: string | undefined): string {
+  return cursor ?? '__first__';
 }
 
 function pageStateKind(value: DomainPageState): PageStateKind {
@@ -193,6 +336,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
           </p>
           <h1>{{ delivery.order.visibility === 'VISIBLE' ? delivery.order.label : '交付计划' }}</h1>
         </div>
+        <RouterLink
+          v-if="lookupKind === 'order' && delivery.order.visibility === 'VISIBLE'"
+          class="button button--quiet"
+          :to="`/orders/${lookupId}`"
+        >
+          返回订单详情
+        </RouterLink>
       </header>
 
       <section
@@ -285,6 +435,87 @@ function isRecord(value: unknown): value is Record<string, unknown> {
         </h2>
         <p>{{ delivery.evidence.length === 0 ? '暂无附件。' : `已关联 ${delivery.evidence.length} 项附件引用。` }}</p>
       </section>
+
+      <section
+        v-if="activityContext !== undefined"
+        class="detail-card"
+        aria-labelledby="delivery-activity-heading"
+      >
+        <h2 id="delivery-activity-heading">
+          交付活动
+        </h2>
+        <div
+          v-if="activityError"
+          class="inline-error"
+          role="alert"
+        >
+          <strong>交付活动读取失败</strong>
+          <p>
+            {{ activityError.problem.title }}
+          </p>
+          <p v-if="activityError.problem.requestId">
+            请求编号：{{ activityError.problem.requestId }}
+          </p>
+          <button
+            class="button button--quiet"
+            type="button"
+            aria-label="重试读取交付活动"
+            @click="retryActivities"
+          >
+            重试读取交付活动
+          </button>
+        </div>
+        <p
+          v-else-if="activityQuery.isPending.value && currentActivityPage === undefined"
+          aria-live="polite"
+        >
+          正在读取交付活动…
+        </p>
+        <p v-else-if="activities.length === 0">
+          暂无交付活动。
+        </p>
+        <ol
+          v-else
+          class="delivery-activity-list"
+        >
+          <li
+            v-for="activity in activities"
+            :key="activity.id"
+          >
+            <p>
+              <strong>{{ activity.action }}</strong> · {{ activity.actor.visibility === 'VISIBLE' ? activity.actor.label ?? '未命名' : '已隐藏' }}
+            </p>
+            <p v-if="activity.note">
+              {{ activity.note }}
+            </p>
+            <p v-if="activity.reason">
+              原因：{{ activity.reason }}
+            </p>
+            <time :datetime="activity.occurredAt">{{ timestamp(activity.occurredAt) }}</time>
+          </li>
+        </ol>
+        <nav
+          class="delivery-activity-pager"
+          aria-label="交付活动分页"
+        >
+          <button
+            type="button"
+            aria-label="上一页交付活动"
+            :disabled="activityCursors.length <= 1 || activityQuery.isFetching.value"
+            @click="previousActivities"
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            aria-label="下一页交付活动"
+            :disabled="nextActivityCursor.length === 0 || activityQuery.isFetching.value"
+            @click="nextActivities"
+          >
+            下一页
+          </button>
+        </nav>
+      </section>
     </template>
   </div>
 </template>
@@ -300,6 +531,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   display: grid;
   gap: 1rem;
   padding-inline-start: 1.25rem;
+}
+
+.delivery-activity-list {
+  display: grid;
+  gap: 0.75rem;
+  padding-inline-start: 1.25rem;
+}
+
+.delivery-activity-pager {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
 }
 
 .delivery-milestones li {

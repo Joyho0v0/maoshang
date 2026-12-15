@@ -38,6 +38,19 @@ export const deliveryDetailFixture: components['schemas']['DeliveryV2'] = {
   version: 1,
 };
 
+const orderDetailDeliveryFixture: DeliveryV2 = {
+  ...deliveryDetailFixture,
+  id: fixtureUuid(981),
+  organizationId: fixtureUuid(1),
+  order: {
+    visibility: 'VISIBLE',
+    type: 'ORDER',
+    id: fixtureUuid(401),
+    label: 'SO-20261030-001',
+    href: `/api/v2/orders/${fixtureUuid(401)}`,
+  },
+};
+
 const deliveryEvidenceFixture: DeliveryV2['evidence'][number] = {
   id: '00000000-0000-4000-8000-000010971000',
   targetType: 'MILESTONE',
@@ -84,11 +97,13 @@ export const deliveryListFixtures: readonly DeliveryV2[] = Object.freeze(
 
 export const DELIVERY_READ_FIXTURE_RESPONSES = {
   getDeliveryV2: (request: ApiRequest) => deliveryReadFixtureResponse(request),
+  getOrderDeliveryV2: (request: ApiRequest) => orderDeliveryFixtureResponse(request),
   listDeliveriesV2: (request: ApiRequest) => deliveryListFixtureResponse(request),
 } satisfies Stage9FixtureResponses;
 
 const deliveryFixturesById = new Map([
   [deliveryDetailFixture.id, deliveryDetailFixture],
+  [orderDetailDeliveryFixture.id, orderDetailDeliveryFixture],
   ...deliveryListFixtures.map((delivery) => [delivery.id, delivery] as const),
 ]);
 
@@ -115,6 +130,31 @@ function deliveryReadFixtureResponse(request: ApiRequest): HttpResponse<unknown>
     });
   }
 
+  return { status: 200, data: delivery, headers: {} };
+}
+
+function orderDeliveryFixtureResponse(request: ApiRequest): HttpResponse<unknown> {
+  const pathname = new URL(request.href, 'http://localhost').pathname;
+  const match = pathname.match(/^\/api\/v2\/orders\/([^/]+)\/delivery$/);
+  let orderId: string | undefined;
+  try {
+    orderId = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+  } catch {
+    orderId = undefined;
+  }
+  const delivery = [deliveryDetailFixture, orderDetailDeliveryFixture, ...deliveryListFixtures].find((candidate) =>
+    candidate.order.visibility === 'VISIBLE' && candidate.order.id === orderId);
+  if (delivery === undefined) {
+    throw new DomainApiError({
+      problem: {
+        type: 'urn:autoflow:problem:resource-not-found',
+        title: 'Resource not found',
+        status: 404,
+        code: 'RESOURCE_NOT_FOUND',
+        retryable: false,
+      },
+    });
+  }
   return { status: 200, data: delivery, headers: {} };
 }
 

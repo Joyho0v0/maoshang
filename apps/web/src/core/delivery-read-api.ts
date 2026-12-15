@@ -9,11 +9,16 @@ import type { SessionIdentity, SessionSnapshot } from './types';
 
 export type DeliveryV2 = components['schemas']['DeliveryV2'];
 export type DeliveryPageV2 = components['schemas']['DeliveryPageV2'];
+export type DeliveryActivityPageV2 = components['schemas']['ActivityPageV2'];
 export type DeliveryListQuery = NonNullable<ReadInput<'listDeliveriesV2'>['query']>;
+export type DeliveryActivityQuery = NonNullable<ReadInput<'listDeliveryActivityV2'>['query']>;
+export type DeliveryActivityAccess = Pick<DeliveryV2, 'id' | 'capabilities'>;
 
 export interface DeliveryReadApi {
   getDelivery(deliveryId: string): Promise<DeliveryV2>;
+  getOrderDelivery(orderId: string): Promise<DeliveryV2>;
   listDeliveries(query?: DeliveryListQuery): Promise<DeliveryPageV2>;
+  listDeliveryActivity(delivery: DeliveryActivityAccess, query?: DeliveryActivityQuery): Promise<DeliveryActivityPageV2>;
 }
 
 export interface DeliveryReadSessionContext {
@@ -46,6 +51,45 @@ export function deliveryReadQueryKey(deliveryId: string, context: DeliveryReadSe
     ...stage9QueryKey('deliveries:detail', {
       operation: 'getDeliveryV2',
       resourceId: deliveryId,
+      scopeFingerprint: context.scopeFingerprint,
+      authzVersion: context.authzVersion,
+    }),
+    context.sessionEpoch,
+  ];
+}
+
+export function orderDeliveryQueryKey(orderId: string, context: DeliveryReadSessionContext): readonly unknown[] {
+  return [
+    ...stage9QueryKey('orders:delivery', {
+      operation: 'getOrderDeliveryV2',
+      orderId,
+      scopeFingerprint: context.scopeFingerprint,
+      authzVersion: context.authzVersion,
+    }),
+    context.sessionEpoch,
+  ];
+}
+
+export function deliveryActivityReadContext(
+  snapshot: SessionSnapshot,
+  delivery: DeliveryActivityAccess,
+): DeliveryReadSessionContext | undefined {
+  const context = deliveryReadSessionContext(snapshot);
+  return context !== undefined && delivery.capabilities.includes('delivery.readActivity') ? context : undefined;
+}
+
+export function deliveryActivityQueryKey(
+  deliveryId: string,
+  query: DeliveryActivityQuery,
+  context: DeliveryReadSessionContext,
+): readonly unknown[] {
+  return [
+    ...stage9QueryKey('deliveries:activity', {
+      operation: 'listDeliveryActivityV2',
+      resourceId: deliveryId,
+      ...(query['page[after]'] === undefined ? {} : { cursor: query['page[after]'] }),
+      ...(query['page[size]'] === undefined ? {} : { pageSize: query['page[size]'] }),
+      ...(query.sort === undefined ? {} : { sort: query.sort }),
       scopeFingerprint: context.scopeFingerprint,
       authzVersion: context.authzVersion,
     }),
@@ -97,12 +141,38 @@ export function createDeliveryReadApi(runtime: Pick<SessionRuntime, 'request' | 
       assertCurrentAccess();
       return response.data;
     },
+    async getOrderDelivery(orderId): Promise<DeliveryV2> {
+      const context = deliveryReadSessionContext(runtime.snapshot);
+      if (context === undefined) throw new SessionEpochChangedError();
+      const assertCurrentAccess = () => assertCurrentDeliveryAccess(runtime, context);
+      assertCurrentAccess();
+      const response = await runtime.request<DeliveryV2>(createStage9Request('getOrderDeliveryV2', {
+        pathParams: { orderId },
+      }), assertCurrentAccess);
+      assertCurrentAccess();
+      return response.data;
+    },
     async listDeliveries(query = {}): Promise<DeliveryPageV2> {
       const context = deliveryReadSessionContext(runtime.snapshot);
       if (context === undefined) throw new SessionEpochChangedError();
       const assertCurrentAccess = () => assertCurrentDeliveryAccess(runtime, context);
       assertCurrentAccess();
       const response = await runtime.request<DeliveryPageV2>(createStage9Request('listDeliveriesV2', { query }), assertCurrentAccess);
+      assertCurrentAccess();
+      return response.data;
+    },
+    async listDeliveryActivity(delivery, query = {}): Promise<DeliveryActivityPageV2> {
+      const context = deliveryActivityReadContext(runtime.snapshot, delivery);
+      if (context === undefined) throw new SessionEpochChangedError();
+      const assertCurrentAccess = () => {
+        assertCurrentDeliveryAccess(runtime, context);
+        if (!delivery.capabilities.includes('delivery.readActivity')) throw new SessionEpochChangedError();
+      };
+      assertCurrentAccess();
+      const response = await runtime.request<DeliveryActivityPageV2>(createStage9Request('listDeliveryActivityV2', {
+        pathParams: { deliveryId: delivery.id },
+        query,
+      }), assertCurrentAccess);
       assertCurrentAccess();
       return response.data;
     },
