@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requireSessionRuntime, requireAdminApi } from './route-providers';
 import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 
@@ -17,7 +18,8 @@ import {
 import { toDomainApiError, type DomainPageState } from '../core/domain-api';
 import { SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import DataTable, { type TableColumn } from '../ui/DataTable.vue';
-import PageState, { type PageStateKind } from '../ui/PageState.vue';
+import { emptyWhenReady } from './domain-page-helpers';
+import PageState from '../ui/PageState.vue';
 
 const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>('session-runtime', undefined));
 const api = requireAdminApi(inject<AdminApi | undefined>(ADMIN_API_KEY, undefined));
@@ -161,9 +163,6 @@ function catalogItemCount(value: GrantableAccessCatalogV2 | undefined): number |
   return value === undefined ? undefined : value.roles.length + value.groups.length + value.dataScopes.length;
 }
 
-function pageStateKind(value: DomainPageState): PageStateKind {
-  return value === 'ready' ? 'empty' : value;
-}
 
 function stateCopy(value: DomainPageState, subject: 'users' | 'catalog'): { heading: string; message: string } {
   const copy: Record<DomainPageState, { heading: string; message: string }> = subject === 'users' ? {
@@ -214,15 +213,7 @@ function retryCatalog(): void {
   void catalogQuery.refetch();
 }
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireAdminApi(value: AdminApi | undefined): AdminApi {
-  if (value === undefined) throw new Error('Admin read API provider is missing.');
-  return value;
-}
 </script>
 
 <template>
@@ -265,7 +256,7 @@ function requireAdminApi(value: AdminApi | undefined): AdminApi {
 
       <PageState
         v-if="usersState !== 'ready'"
-        :state="pageStateKind(usersState)"
+        :state="emptyWhenReady(usersState)"
         :heading="stateCopy(usersState, 'users').heading"
         :message="stateCopy(usersState, 'users').message"
         :request-id="usersRequestId"
@@ -331,7 +322,7 @@ function requireAdminApi(value: AdminApi | undefined): AdminApi {
       </p>
       <PageState
         v-else-if="catalogState !== 'ready'"
-        :state="pageStateKind(catalogState)"
+        :state="emptyWhenReady(catalogState)"
         :heading="stateCopy(catalogState, 'catalog').heading"
         :message="stateCopy(catalogState, 'catalog').message"
         :request-id="catalogRequestId"

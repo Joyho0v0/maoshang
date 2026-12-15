@@ -1,75 +1,10 @@
-<script lang="ts">
-interface ReassignSessionRouteState {
-  readonly commandDenied: boolean;
-  readonly resultUnknown: boolean;
-  readonly detailIsolated: boolean;
-}
-
-interface ReassignSessionRouteStateEntry {
-  readonly sessionEpoch: number;
-  readonly state: ReassignSessionRouteState;
-}
-
-const reassignSessionRouteStates = new WeakMap<object, Map<string, ReassignSessionRouteStateEntry>>();
-
-interface UpdateSessionRouteState {
-  readonly commandDenied: boolean;
-  readonly detailIsolated: boolean;
-}
-
-interface UpdateSessionRouteStateEntry {
-  readonly sessionEpoch: number;
-  readonly state: UpdateSessionRouteState;
-}
-
-const updateSessionRouteStates = new WeakMap<object, Map<string, UpdateSessionRouteStateEntry>>();
-
-interface DependencySessionRouteState {
-  readonly commandDenied: boolean;
-  readonly resultUnknown: boolean;
-  readonly detailIsolated: boolean;
-  readonly candidateGeneration: number;
-  readonly visibleDependencyIds: readonly string[];
-}
-
-interface DependencySessionRouteStateEntry {
-  readonly sessionEpoch: number;
-  readonly state: DependencySessionRouteState;
-}
-
-const dependencySessionRouteStates = new WeakMap<object, Map<string, DependencySessionRouteStateEntry>>();
-
-interface CommentSessionRouteState {
-  readonly commandDenied: boolean;
-  readonly resultUnknown: boolean;
-  readonly detailIsolated: boolean;
-  readonly receiptConfirmed: boolean;
-  readonly commentsIsolated: boolean;
-  readonly lateResult?: unknown;
-  readonly lateDetachResult?: unknown;
-  readonly detachReceiptConfirmed?: boolean;
-}
-
-interface CommentSessionRouteStateEntry {
-  readonly sessionEpoch: number;
-  readonly scopeFingerprint: string;
-  readonly authzVersion: number;
-  readonly state: CommentSessionRouteState;
-}
-
-const commentSessionRouteStates = new WeakMap<object, Map<string, CommentSessionRouteStateEntry>>();
-
-function commentLateResultSignalKey(
-  taskId: string,
-  sessionEpoch: number,
-  scopeFingerprint: string,
-  authzVersion: number,
-): readonly unknown[] {
-  return ['tasks:comment-late-result', taskId, sessionEpoch, scopeFingerprint, authzVersion];
-}
-</script>
-
 <script setup lang="ts">
+import { requireSessionRuntime, requireTaskReadApi } from './route-providers';
+import { isRecord } from '../core/is-record';
+import { createIdempotencyKey } from '../core/security';
+import { headerValue } from '../core/http-values';
+import { taskRouteState, commentLateResultSignalKey } from './task-route-state';
+import { taskUpdatePatchFor, taskUpdateDraftFromTask, updateFieldsFor, isUpdateDraftFieldChanged, type TaskUpdateDraft } from './task-update-draft';
 import { computed, inject, nextTick, onUnmounted, shallowRef, watch } from 'vue';
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query';
 import { useRoute } from 'vue-router';
@@ -93,7 +28,6 @@ import {
   type TaskV2,
 } from '../core/task-read-api';
 import {
-  pendingTaskStartFromRuntime,
   TASK_START_API_KEY,
   type TaskStartApi,
   type TaskStartPendingResult,
@@ -101,35 +35,30 @@ import {
 } from '../core/task-start-api';
 import {
   isStrongTaskEtag,
-  pendingTaskCompleteFromRuntime,
   TASK_COMPLETE_API_KEY,
   type TaskCompleteApi,
   type TaskCompletePendingResult,
   type TaskCompleteResult,
 } from '../core/task-complete-api';
 import {
-  pendingTaskCancelFromRuntime,
   TASK_CANCEL_API_KEY,
   type TaskCancelApi,
   type TaskCancelPendingResult,
   type TaskCancelResult,
 } from '../core/task-cancel-api';
 import {
-  pendingTaskReopenFromRuntime,
   TASK_REOPEN_API_KEY,
   type TaskReopenApi,
   type TaskReopenPendingResult,
   type TaskReopenResult,
 } from '../core/task-reopen-api';
 import {
-  pendingTaskReassignFromRuntime,
   TASK_REASSIGN_API_KEY,
   type TaskReassignApi,
   type TaskReassignPendingResult,
   type TaskReassignResult,
 } from '../core/task-reassign-api';
 import {
-  pendingTaskUpdateFromRuntime,
   TASK_UPDATE_API_KEY,
   type TaskUpdateApi,
   type TaskUpdatePendingResult,
@@ -137,15 +66,12 @@ import {
   type TaskUpdateResult,
 } from '../core/task-update-api';
 import {
-  pendingTaskDependencyFromRuntime,
   TASK_DEPENDENCY_API_KEY,
   type TaskDependencyApi,
   type TaskDependencyPendingResult,
   type TaskDependencyResult,
 } from '../core/task-dependency-api';
 import {
-  pendingTaskCommentFromRuntime,
-  pendingTaskCommentDetachFromRuntime,
   TASK_COMMENT_API_KEY,
   type TaskCommentApi,
   type TaskCommentDetachPendingResult,
@@ -157,6 +83,8 @@ import {
 } from '../core/task-comment-api';
 import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
 import type { ProblemDetails } from '../core/types';
+import { createTaskLifetime, sameReadContext } from './task-detail-lifetime';
+import { createPendingTaskLookup } from './task-pending-commands';
 import TaskDetailPage from './TaskDetailPage.vue';
 
 const route = useRoute();
@@ -174,15 +102,10 @@ const dependencyApi = inject<TaskDependencyApi | undefined>(TASK_DEPENDENCY_API_
 const commentApi = inject<TaskCommentApi | undefined>(TASK_COMMENT_API_KEY);
 const adminApi = inject<AdminApi | undefined>(ADMIN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
-let active = true;
-let startGeneration = 0;
-let completeGeneration = 0;
-let cancelGeneration = 0;
-let reopenGeneration = 0;
-let reassignGeneration = 0;
-let updateGeneration = 0;
-let dependencyGeneration = 0;
-let commentGeneration = 0;
+const lifetime = createTaskLifetime(() => taskId.value, () => taskReadSessionContext(sessionRuntime.snapshot));
+const { isCurrentSession } = lifetime;
+const routeState = taskRouteState(sessionRuntime.queryClient, isCurrentSession);
+const pending = createPendingTaskLookup(sessionRuntime);
 let observedSessionContext = taskReadSessionContext(sessionSnapshot.value);
 const starting = shallowRef(false);
 const pendingStart = shallowRef<TaskStartPendingResult | undefined>();
@@ -288,6 +211,8 @@ const dependencyResultUnknown = shallowRef(false);
 const pendingComment = shallowRef<TaskCommentPendingResult | undefined>();
 const pendingCommentDetach = shallowRef<TaskCommentDetachPendingResult | undefined>();
 const commentDraft = shallowRef('');
+const commentDraftVersion = shallowRef(0);
+const pendingCommentDraftVersion = shallowRef<number | undefined>();
 const commentAttachmentFileIdsDraft = shallowRef('');
 const commentProblem = shallowRef<ProblemDetails>();
 const commentNotice = shallowRef('');
@@ -355,13 +280,6 @@ const updateDetailUnreadable = shallowRef(false);
 const updateCommandDenied = shallowRef(false);
 const activityRefreshVersion = shallowRef(0);
 
-type TaskUpdateDraft = {
-  title: string;
-  description: string;
-  priority: NonNullable<TaskUpdateRequest['priority']> | '';
-  dueAt: string;
-  progress: string;
-};
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   const nextContext = taskReadSessionContext(snapshot);
   sessionSnapshot.value = snapshot;
@@ -377,14 +295,7 @@ const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   resetCommentState();
 });
 onUnmounted(() => {
-  active = false;
-  startGeneration += 1;
-  completeGeneration += 1;
-  cancelGeneration += 1;
-  reopenGeneration += 1;
-  reassignGeneration += 1;
-  updateGeneration += 1;
-  commentGeneration += 1;
+  lifetime.dispose();
   cancelCommentReadWaiters();
   unsubscribeReassignDetailSuccess();
   unsubscribeUpdateDetailSuccess();
@@ -395,10 +306,10 @@ onUnmounted(() => {
   unsubscribeSession();
 });
 
-pendingStart.value = findPendingStart(taskId.value);
-pendingComplete.value = findPendingComplete(taskId.value);
-pendingCancel.value = findPendingCancel(taskId.value);
-pendingReopen.value = findPendingReopen(taskId.value);
+pendingStart.value = pending.start(taskId.value);
+pendingComplete.value = pending.complete(taskId.value);
+pendingCancel.value = pending.cancel(taskId.value);
+pendingReopen.value = pending.reopen(taskId.value);
 resetReassignState();
 resetUpdateState();
 resetDependencyState();
@@ -519,7 +430,7 @@ const taskCommentsQuery = useInfiniteQuery({
   queryFn: async ({ pageParam }) => {
     const requestedTaskId = taskId.value;
     const requestedContext = sessionContext.value;
-    const generation = commentGeneration;
+    const generation = lifetime.comment.generation;
     const routeGeneration = commentRouteGeneration.value;
     const projectionGeneration = commentProjectionGeneration.value;
     if (commentApi === undefined || !taskListReadPermission.value || requestedContext === undefined
@@ -532,7 +443,7 @@ const taskCommentsQuery = useInfiniteQuery({
         ...(pageParam === null ? {} : { cursor: pageParam }),
       });
     } catch (error) {
-      if (!isCurrentComment(requestedContext, requestedTaskId, generation)
+      if (!lifetime.comment.accepts(requestedContext, requestedTaskId, generation)
         || routeGeneration !== commentRouteGeneration.value
         || awaitingFreshCommentDetail.value
         || commentDetailUnreadable.value
@@ -541,7 +452,7 @@ const taskCommentsQuery = useInfiniteQuery({
       }
       throw error;
     }
-    if (!isCurrentComment(requestedContext, requestedTaskId, generation)
+    if (!lifetime.comment.accepts(requestedContext, requestedTaskId, generation)
       || awaitingFreshCommentDetail.value
       || commentDetailUnreadable.value
       || projectionGeneration !== commentProjectionGeneration.value) {
@@ -569,7 +480,7 @@ function acceptCurrentTaskCommentRead(
 ): boolean {
   const currentContext = sessionContext.value;
   if (pages === undefined || pages.length === 0
-    || !isCurrentComment(expectedContext, currentTaskId, generation)
+    || !lifetime.comment.accepts(expectedContext, currentTaskId, generation)
     || currentTaskId !== taskId.value
     || routeGeneration !== commentRouteGeneration.value
     || awaitingFreshCommentDetail.value
@@ -590,7 +501,7 @@ function acceptCurrentTaskCommentRead(
 
   if (commentListUnreadable.value) {
     commentListUnreadable.value = false;
-    saveCommentSessionRouteState(currentTaskId, expectedContext, { commentsIsolated: false });
+    routeState.comment.save(currentTaskId, expectedContext, { commentsIsolated: false });
   }
   if (commentAttachmentProjectionRefreshPending.value) {
     commentAttachmentProjectionRefreshPending.value = false;
@@ -624,7 +535,7 @@ const unsubscribeCurrentTaskCommentsSuccess = sessionRuntime.queryClient.getQuer
   const accepted = acceptCurrentTaskCommentRead(
     taskId.value,
     expectedContext,
-    commentGeneration,
+    lifetime.comment.generation,
     commentRouteGeneration.value,
     data.pages,
   );
@@ -678,7 +589,6 @@ const showCommentComposer = computed(() => commentsReadable.value
   && taskCommentTaskCapability.value
   && !commentCommandDenied.value
   && !commentResultUnknown.value
-  && pendingComment.value === undefined
   && !commentDetailUnreadable.value);
 const canPublishTaskComment = computed(() => showCommentComposer.value
   && commentApi !== undefined
@@ -686,6 +596,7 @@ const canPublishTaskComment = computed(() => showCommentComposer.value
   && commentDraft.value.trim().length > 0
   && [...commentDraft.value].length <= 10_000
   && commentAttachmentFileIdsValid.value
+  && pendingComment.value === undefined
   && !awaitingFreshCommentDetail.value
   && !publishingComment.value);
 const canRecoverTaskComment = computed(() => pendingComment.value !== undefined
@@ -730,14 +641,17 @@ watch(() => [taskCommentsQuery.error.value, taskCommentsQuery.isFetchNextPageErr
     detachCommentAttachmentReason.value = '';
     confirmDetachCommentAttachment.value = false;
     detachCommentAttachmentConfirmationContext.value = undefined;
-    saveCommentSessionRouteState(taskId.value, queryContext.value, { commentsIsolated: true });
+    routeState.comment.save(taskId.value, queryContext.value, { commentsIsolated: true });
   }
 }, { flush: 'sync' });
 watch(() => [taskCommentPermission.value, taskCommentTaskCapability.value], ([sessionAllowed, taskAllowed]) => {
   if (sessionAllowed && taskAllowed) return;
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
-  if (!taskAllowed && taskForCurrentSession.value !== undefined) commentDraft.value = '';
+  if (!taskAllowed && taskForCurrentSession.value !== undefined) {
+    bumpCommentDraftRevision();
+    commentDraft.value = '';
+  }
 }, { flush: 'sync' });
 watch(() => [taskCommentPermission.value, taskCommentDetachTaskCapability.value, taskForCurrentSession.value?.data.etag] as const,
   ([sessionAllowed, detachAllowed, etag], previous) => {
@@ -845,7 +759,7 @@ watch(() => taskQuery.error.value, (error) => {
     || reassignResultUnknown.value) {
     reassignDetailUnreadable.value = true;
     const context = sessionContext.value;
-    if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: true });
+    if (context !== undefined) routeState.reassign.save(taskId.value, context, { detailIsolated: true });
   }
   if (updating.value || pendingUpdate.value !== undefined || awaitingFreshUpdateDetail.value || updateReceiptConfirmed.value) {
     updateDetailUnreadable.value = true;
@@ -857,7 +771,7 @@ watch(() => taskQuery.error.value, (error) => {
     dependencyDetailUnreadable.value = true;
     awaitingFreshDependencyDetail.value = true;
     const context = sessionContext.value;
-    if (context !== undefined) saveDependencySessionRouteState(taskId.value, context, { detailIsolated: true });
+    if (context !== undefined) routeState.dependency.save(taskId.value, context, { detailIsolated: true });
     if (!wasDependencyUnreadable) activityRefreshVersion.value += 1;
   }
   if (!wasUnreadable) activityRefreshVersion.value += 1;
@@ -1369,30 +1283,10 @@ function currentSessionData<T>(value: ScopedRead<T> | undefined): ScopedRead<T> 
     : undefined;
 }
 
-function isCurrentSession(context: TaskReadSessionContext): boolean {
-  const current = taskReadSessionContext(sessionRuntime.snapshot);
-  return current !== undefined
-    && current.sessionEpoch === context.sessionEpoch
-    && current.scopeFingerprint === context.scopeFingerprint
-    && current.authzVersion === context.authzVersion;
-}
-
-function sameReadContext(
-  left: TaskReadSessionContext | undefined,
-  right: TaskReadSessionContext | undefined,
-): boolean {
-  return left === undefined
-    ? right === undefined
-    : right !== undefined
-      && left.sessionEpoch === right.sessionEpoch
-      && left.scopeFingerprint === right.scopeFingerprint
-      && left.authzVersion === right.authzVersion;
-}
-
 function resetStartState(): void {
-  startGeneration += 1;
+  lifetime.start.invalidate();
   starting.value = false;
-  pendingStart.value = findPendingStart(taskId.value);
+  pendingStart.value = pending.start(taskId.value);
   startNote.value = '';
   startProblem.value = undefined;
   startNotice.value = '';
@@ -1403,9 +1297,9 @@ function resetStartState(): void {
 }
 
 function resetCompleteState(): void {
-  completeGeneration += 1;
+  lifetime.complete.invalidate();
   completing.value = false;
-  pendingComplete.value = findPendingComplete(taskId.value);
+  pendingComplete.value = pending.complete(taskId.value);
   completeNote.value = '';
   completeProblem.value = undefined;
   completeNotice.value = '';
@@ -1417,9 +1311,9 @@ function resetCompleteState(): void {
 }
 
 function resetCancelState(): void {
-  cancelGeneration += 1;
+  lifetime.cancel.invalidate();
   cancelling.value = false;
-  pendingCancel.value = findPendingCancel(taskId.value);
+  pendingCancel.value = pending.cancel(taskId.value);
   cancelReason.value = '';
   cancelProblem.value = undefined;
   cancelNotice.value = '';
@@ -1433,9 +1327,9 @@ function resetCancelState(): void {
 }
 
 function resetReopenState(): void {
-  reopenGeneration += 1;
+  lifetime.reopen.invalidate();
   reopening.value = false;
-  pendingReopen.value = findPendingReopen(taskId.value);
+  pendingReopen.value = pending.reopen(taskId.value);
   reopenReason.value = '';
   reopenProblem.value = undefined;
   reopenNotice.value = '';
@@ -1450,9 +1344,9 @@ function resetReopenState(): void {
 }
 
 function resetReassignState(): void {
-  reassignGeneration += 1;
+  lifetime.reassign.invalidate();
   reassigning.value = false;
-  pendingReassign.value = findPendingReassign(taskId.value);
+  pendingReassign.value = pending.reassign(taskId.value);
   reassignAssignee.value = '';
   reassignReason.value = '';
   reassignProblem.value = undefined;
@@ -1466,15 +1360,15 @@ function resetReassignState(): void {
   reassignCommandDenied.value = false;
   reassignResultUnknown.value = false;
   const context = taskReadSessionContext(sessionRuntime.snapshot);
-  pendingReassign.value = findPendingReassign(taskId.value);
+  pendingReassign.value = pending.reassign(taskId.value);
   if (context === undefined) return;
-  const saved = reassignSessionRouteState(taskId.value, context);
+  const saved = routeState.reassign.read(taskId.value, context);
   reassignCommandDenied.value = saved.commandDenied;
   reassignResultUnknown.value = saved.resultUnknown || pendingReassign.value?.state === 'RESULT_UNKNOWN';
   reassignDetailUnreadable.value = saved.detailIsolated;
   awaitingFreshReassignDetail.value = saved.detailIsolated;
   if (reassignResultUnknown.value) {
-    saveReassignSessionRouteState(taskId.value, context, { resultUnknown: true });
+    routeState.reassign.save(taskId.value, context, { resultUnknown: true });
     reassignNotice.value = '无法确认改派结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
   } else if (reassignCommandDenied.value) {
     reassignNotice.value = '改派操作被拒绝；改派操作不可用，已停用本会话中的改派入口。';
@@ -1482,9 +1376,9 @@ function resetReassignState(): void {
 }
 
 function resetUpdateState(): void {
-  updateGeneration += 1;
+  lifetime.update.invalidate();
   updating.value = false;
-  pendingUpdate.value = findPendingUpdate(taskId.value);
+  pendingUpdate.value = pending.update(taskId.value);
   updateEditing.value = false;
   updateTitle.value = '';
   updateDescription.value = '';
@@ -1505,7 +1399,7 @@ function resetUpdateState(): void {
 
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (context !== undefined) {
-    const saved = updateSessionRouteState(taskId.value, context);
+    const saved = routeState.update.read(taskId.value, context);
     updateCommandDenied.value = saved.commandDenied;
     updateDetailUnreadable.value = saved.detailIsolated;
     awaitingFreshUpdateDetail.value = saved.detailIsolated;
@@ -1518,9 +1412,9 @@ function resetUpdateState(): void {
 }
 
 function resetDependencyState(): void {
-  dependencyGeneration += 1;
+  lifetime.dependency.invalidate();
   changingDependency.value = false;
-  pendingDependency.value = findPendingDependency(taskId.value);
+  pendingDependency.value = pending.dependency(taskId.value);
   dependencyAddTarget.value = pendingDependency.value?.operationId === 'addTaskDependencyV2'
     ? pendingDependency.value.dependsOnTaskId
     : '';
@@ -1542,14 +1436,14 @@ function resetDependencyState(): void {
 
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (context === undefined) return;
-  const saved = dependencySessionRouteState(taskId.value, context);
+  const saved = routeState.dependency.read(taskId.value, context);
   dependencyCandidateGeneration.value = saved.candidateGeneration;
   dependencyCommandDenied.value = saved.commandDenied;
   dependencyResultUnknown.value = saved.resultUnknown || pendingDependency.value?.state === 'RESULT_UNKNOWN';
   dependencyDetailUnreadable.value = saved.detailIsolated;
   awaitingFreshDependencyDetail.value = saved.detailIsolated;
   if (dependencyResultUnknown.value) {
-    saveDependencySessionRouteState(taskId.value, context, { resultUnknown: true });
+    routeState.dependency.save(taskId.value, context, { resultUnknown: true });
     dependencyNotice.value = '无法确认依赖变更结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
   } else if (pendingDependency.value !== undefined) {
     dependencyNotice.value = '依赖变更命令已受理，请查询原命令状态。';
@@ -1560,13 +1454,19 @@ function resetDependencyState(): void {
 
 function resetCommentState(): void {
   cancelCommentReadWaiters();
-  commentGeneration += 1;
+  lifetime.comment.invalidate();
   commentRouteGeneration.value += 1;
   commentReadAttemptVersions.comments += 1;
   commentReadAttemptVersions.activity += 1;
   publishingComment.value = false;
-  pendingComment.value = findPendingComment(taskId.value);
-  pendingCommentDetach.value = findPendingCommentDetach(taskId.value);
+  pendingComment.value = pending.comment(taskId.value);
+  pendingCommentDetach.value = pending.commentDetach(taskId.value);
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  const saved = context === undefined ? undefined : routeState.comment.read(taskId.value, context);
+  commentDraftVersion.value = saved?.draftRevision ?? 0;
+  pendingCommentDraftVersion.value = pendingComment.value === undefined
+    ? undefined
+    : saved?.commandDraftRevisions[pendingComment.value.idempotencyKey];
   commentDraft.value = '';
   commentAttachmentFileIdsDraft.value = '';
   commentProblem.value = undefined;
@@ -1597,16 +1497,15 @@ function resetCommentState(): void {
   commentAttachmentNotice.value = '';
   downloadingCommentAttachmentFileId.value = '';
 
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (context === undefined) return;
-  const saved = commentSessionRouteState(taskId.value, context);
-  commentCommandDenied.value = saved.commandDenied;
-  commentResultUnknown.value = saved.resultUnknown || pendingComment.value?.state === 'RESULT_UNKNOWN';
-  commentDetailUnreadable.value = saved.detailIsolated;
-  awaitingFreshCommentDetail.value = saved.detailIsolated;
-  commentReceiptConfirmed.value = saved.receiptConfirmed;
-  commentDetachReceiptConfirmed.value = saved.detachReceiptConfirmed === true;
-  commentListUnreadable.value = saved.commentsIsolated;
+  const commentState = routeState.comment.read(taskId.value, context);
+  commentCommandDenied.value = commentState.commandDenied;
+  commentResultUnknown.value = commentState.resultUnknown || pendingComment.value?.state === 'RESULT_UNKNOWN';
+  commentDetailUnreadable.value = commentState.detailIsolated;
+  awaitingFreshCommentDetail.value = commentState.detailIsolated;
+  commentReceiptConfirmed.value = commentState.receiptConfirmed;
+  commentDetachReceiptConfirmed.value = commentState.detachReceiptConfirmed === true;
+  commentListUnreadable.value = commentState.commentsIsolated;
   if (commentResultUnknown.value) {
     commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新提交。';
   } else if (pendingComment.value !== undefined) {
@@ -1619,55 +1518,19 @@ function resetCommentState(): void {
   if (commentDetachReceiptConfirmed.value) commentAttachmentNotice.value = '附件关联已解除，正在刷新当前任务与评论。';
 }
 
-function commentSessionRouteStateKey(currentTaskId: string): string {
-  return JSON.stringify(['tasks:comment-route-state', currentTaskId]);
-}
-
-function commentSessionRouteState(currentTaskId: string, context: TaskReadSessionContext): CommentSessionRouteState {
-  const states = commentSessionRouteStateStore();
-  for (const [key, entry] of states) {
-    if (entry.sessionEpoch !== context.sessionEpoch
-      || entry.scopeFingerprint !== context.scopeFingerprint
-      || entry.authzVersion !== context.authzVersion) states.delete(key);
-  }
-  const entry = states.get(commentSessionRouteStateKey(currentTaskId));
-  return entry?.sessionEpoch === context.sessionEpoch
-    && entry.scopeFingerprint === context.scopeFingerprint
-    && entry.authzVersion === context.authzVersion
-    ? entry.state
-    : {
-        commandDenied: false,
-        resultUnknown: false,
-        detailIsolated: false,
-        receiptConfirmed: false,
-        commentsIsolated: false,
-        detachReceiptConfirmed: false,
-      };
-}
-
-function saveCommentSessionRouteState(
-  currentTaskId: string,
-  context: TaskReadSessionContext,
-  patch: Partial<CommentSessionRouteState>,
-): void {
-  if (!isCurrentSession(context)) return;
-  const states = commentSessionRouteStateStore();
-  const key = commentSessionRouteStateKey(currentTaskId);
-  states.set(key, {
-    sessionEpoch: context.sessionEpoch,
-    scopeFingerprint: context.scopeFingerprint,
-    authzVersion: context.authzVersion,
-    state: { ...commentSessionRouteState(currentTaskId, context), ...patch },
-  });
-}
-
 function retainLateCommentResult(
   result: TaskCommentResult,
   currentTaskId: string,
   context: TaskReadSessionContext,
+  commandKey: string,
+  draftVersion: number,
 ): void {
   if (result.kind === 'pending' || !isCurrentSession(context)) return;
-  saveCommentSessionRouteState(currentTaskId, context, { lateResult: result });
+  routeState.comment.save(currentTaskId, context, {
+    lateResult: result,
+    lateResultCommandKey: commandKey,
+    lateResultDraftRevision: draftVersion,
+  });
   sessionRuntime.queryClient.setQueryData(
     commentLateResultSignalKey(currentTaskId, context.sessionEpoch, context.scopeFingerprint, context.authzVersion),
     { emittedAt: Date.now() },
@@ -1680,7 +1543,7 @@ function retainLateCommentDetachResult(
   context: TaskReadSessionContext,
 ): void {
   if (result.kind === 'pending' || !isCurrentSession(context)) return;
-  saveCommentSessionRouteState(currentTaskId, context, { lateDetachResult: result });
+  routeState.comment.save(currentTaskId, context, { lateDetachResult: result });
   sessionRuntime.queryClient.setQueryData(
     commentLateResultSignalKey(currentTaskId, context.sessionEpoch, context.scopeFingerprint, context.authzVersion),
     { emittedAt: Date.now() },
@@ -1690,63 +1553,24 @@ function retainLateCommentDetachResult(
 function consumeLateCommentResult(): void {
   const context = sessionContext.value;
   const currentTaskId = taskId.value;
-  if (!active || context === undefined || !isCurrentSession(context)) return;
-  const saved = commentSessionRouteState(currentTaskId, context);
+  if (!lifetime.active || context === undefined || !isCurrentSession(context)) return;
+  const saved = routeState.comment.read(currentTaskId, context);
   const result = saved.lateResult as TaskCommentResult | undefined;
+  const resultCommandKey = saved.lateResultCommandKey;
+  const resultDraftRevision = saved.lateResultDraftRevision;
   const detachResult = saved.lateDetachResult as TaskCommentDetachResult | undefined;
   if (result === undefined && detachResult === undefined) return;
-  saveCommentSessionRouteState(currentTaskId, context, { lateResult: undefined, lateDetachResult: undefined });
+  routeState.comment.save(currentTaskId, context, {
+    lateResult: undefined, lateResultCommandKey: undefined, lateResultDraftRevision: undefined, lateDetachResult: undefined,
+  });
   sessionRuntime.queryClient.removeQueries({
     queryKey: commentLateResultSignalKey(currentTaskId, context.sessionEpoch, context.scopeFingerprint, context.authzVersion),
     exact: true,
   });
-  if (result !== undefined) void applyTaskCommentResult(result, context, currentTaskId, commentGeneration);
-  if (detachResult !== undefined) void applyTaskCommentDetachResult(detachResult, context, currentTaskId, commentGeneration);
-}
-
-function commentSessionRouteStateStore(): Map<string, CommentSessionRouteStateEntry> {
-  let states = commentSessionRouteStates.get(sessionRuntime.queryClient);
-  if (states === undefined) {
-    states = new Map();
-    commentSessionRouteStates.set(sessionRuntime.queryClient, states);
+  if (result !== undefined && resultCommandKey !== undefined) {
+    void applyTaskCommentResult(result, context, currentTaskId, lifetime.comment.generation, resultCommandKey, resultDraftRevision);
   }
-  return states;
-}
-
-function dependencySessionRouteStateKey(currentTaskId: string): string {
-  return JSON.stringify(['tasks:dependency-route-state', currentTaskId]);
-}
-
-function dependencySessionRouteState(
-  currentTaskId: string,
-  context: TaskReadSessionContext,
-): DependencySessionRouteState {
-  const states = dependencySessionRouteStateStore();
-  for (const [key, entry] of states) {
-    if (entry.sessionEpoch !== context.sessionEpoch) states.delete(key);
-  }
-  const entry = states.get(dependencySessionRouteStateKey(currentTaskId));
-  return entry?.sessionEpoch === context.sessionEpoch
-    ? entry.state
-    : {
-      commandDenied: false,
-      resultUnknown: false,
-      detailIsolated: false,
-      candidateGeneration: 0,
-      visibleDependencyIds: [],
-    };
-}
-
-function saveDependencySessionRouteState(
-  currentTaskId: string,
-  context: TaskReadSessionContext,
-  patch: Partial<DependencySessionRouteState>,
-): void {
-  if (!isCurrentSession(context)) return;
-  const states = dependencySessionRouteStateStore();
-  const key = dependencySessionRouteStateKey(currentTaskId);
-  const previous = dependencySessionRouteState(currentTaskId, context);
-  states.set(key, { sessionEpoch: context.sessionEpoch, state: { ...previous, ...patch } });
+  if (detachResult !== undefined) void applyTaskCommentDetachResult(detachResult, context, currentTaskId, lifetime.comment.generation);
 }
 
 function observeDependencyDetailProjection(
@@ -1754,14 +1578,14 @@ function observeDependencyDetailProjection(
   context: TaskReadSessionContext,
   currentTask: TaskV2,
 ): void {
-  const saved = dependencySessionRouteState(currentTaskId, context);
+  const saved = routeState.dependency.read(currentTaskId, context);
   const visibleDependencyIds = currentTask.dependencies
     .filter((dependency): dependency is Extract<typeof dependency, { visibility: 'VISIBLE' }> => dependency.visibility === 'VISIBLE')
     .map((dependency) => dependency.taskId);
   const currentVisibleIds = new Set(visibleDependencyIds);
   const lostVisibleDependency = saved.visibleDependencyIds.some((dependencyId) => !currentVisibleIds.has(dependencyId));
   const candidateGeneration = saved.candidateGeneration + (lostVisibleDependency ? 1 : 0);
-  saveDependencySessionRouteState(currentTaskId, context, {
+  routeState.dependency.save(currentTaskId, context, {
     candidateGeneration,
     visibleDependencyIds,
   });
@@ -1775,299 +1599,12 @@ function observeDependencyDetailProjection(
   }
 }
 
-function dependencySessionRouteStateStore(): Map<string, DependencySessionRouteStateEntry> {
-  let states = dependencySessionRouteStates.get(sessionRuntime.queryClient);
-  if (states === undefined) {
-    states = new Map();
-    dependencySessionRouteStates.set(sessionRuntime.queryClient, states);
-  }
-  return states;
-}
-
-function updateSessionRouteStateKey(currentTaskId: string): string {
-  return JSON.stringify(['tasks:update-route-state', currentTaskId]);
-}
-
-function updateSessionRouteState(
-  currentTaskId: string,
-  context: TaskReadSessionContext,
-): UpdateSessionRouteState {
-  const states = updateSessionRouteStateStore();
-  for (const [key, entry] of states) {
-    if (entry.sessionEpoch !== context.sessionEpoch) states.delete(key);
-  }
-  const entry = states.get(updateSessionRouteStateKey(currentTaskId));
-  return entry?.sessionEpoch === context.sessionEpoch
-    ? entry.state
-    : { commandDenied: false, detailIsolated: false };
-}
-
-function saveUpdateSessionRouteState(
-  currentTaskId: string,
-  context: TaskReadSessionContext,
-  patch: Partial<UpdateSessionRouteState>,
-): void {
-  if (!isCurrentSession(context)) return;
-  const states = updateSessionRouteStateStore();
-  const key = updateSessionRouteStateKey(currentTaskId);
-  const previous = updateSessionRouteState(currentTaskId, context);
-  states.set(key, { sessionEpoch: context.sessionEpoch, state: { ...previous, ...patch } });
-}
-
-function updateSessionRouteStateStore(): Map<string, UpdateSessionRouteStateEntry> {
-  let states = updateSessionRouteStates.get(sessionRuntime.queryClient);
-  if (states === undefined) {
-    states = new Map();
-    updateSessionRouteStates.set(sessionRuntime.queryClient, states);
-  }
-  return states;
-}
-
-function reassignSessionRouteStateKey(currentTaskId: string): string {
-  return JSON.stringify(['tasks:reassign-route-state', currentTaskId]);
-}
-
-function reassignSessionRouteState(
-  currentTaskId: string,
-  context: TaskReadSessionContext,
-): ReassignSessionRouteState {
-  const states = reassignSessionRouteStateStore();
-  for (const [key, entry] of states) {
-    if (entry.sessionEpoch !== context.sessionEpoch) states.delete(key);
-  }
-  const entry = states.get(reassignSessionRouteStateKey(currentTaskId));
-  return entry?.sessionEpoch === context.sessionEpoch
-    ? entry.state
-    : { commandDenied: false, resultUnknown: false, detailIsolated: false };
-}
-
-function saveReassignSessionRouteState(
-  currentTaskId: string,
-  context: TaskReadSessionContext,
-  patch: Partial<ReassignSessionRouteState>,
-): void {
-  if (!isCurrentSession(context)) return;
-  const states = reassignSessionRouteStateStore();
-  const key = reassignSessionRouteStateKey(currentTaskId);
-  const previous = reassignSessionRouteState(currentTaskId, context);
-  states.set(key, { sessionEpoch: context.sessionEpoch, state: { ...previous, ...patch } });
-}
-
-function reassignSessionRouteStateStore(): Map<string, ReassignSessionRouteStateEntry> {
-  let states = reassignSessionRouteStates.get(sessionRuntime.queryClient);
-  if (states === undefined) {
-    states = new Map();
-    reassignSessionRouteStates.set(sessionRuntime.queryClient, states);
-  }
-  return states;
-}
-
-function findPendingStart(currentTaskId: string): TaskStartPendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'startTaskV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/start`)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  return command === undefined ? undefined : pendingTaskStartFromRuntime(command, sessionRuntime, currentTaskId);
-}
-
-function findPendingComplete(currentTaskId: string): TaskCompletePendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'completeTaskV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/complete`)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  return command === undefined ? undefined : pendingTaskCompleteFromRuntime(command, sessionRuntime, currentTaskId);
-}
-
-function findPendingCancel(currentTaskId: string): TaskCancelPendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'cancelTaskV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/cancel`)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  return command === undefined ? undefined : pendingTaskCancelFromRuntime(command, sessionRuntime, currentTaskId);
-}
-
-function findPendingReopen(currentTaskId: string): TaskReopenPendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'reopenTaskV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/reopen`)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  return command === undefined ? undefined : pendingTaskReopenFromRuntime(command, sessionRuntime, currentTaskId);
-}
-
-function findPendingReassign(currentTaskId: string): TaskReassignPendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'reassignTaskV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/reassign`)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  return command === undefined ? undefined : pendingTaskReassignFromRuntime(command, sessionRuntime, currentTaskId);
-}
-
-function findPendingUpdate(currentTaskId: string): TaskUpdatePendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'updateTaskV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.href === `/api/v2/tasks/${encodeURIComponent(currentTaskId)}`)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  return command === undefined ? undefined : pendingTaskUpdateFromRuntime(command, sessionRuntime, currentTaskId);
-}
-
-function findPendingDependency(currentTaskId: string): TaskDependencyPendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const baseHref = `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/dependencies`;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.status === 'in-flight'
-      && item.sessionEpoch === context.sessionEpoch
-      && (item.operationId === 'addTaskDependencyV2' && item.href === baseHref
-        || item.operationId === 'removeTaskDependencyV2' && item.href?.startsWith(`${baseHref}/`) === true))
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  if (command === undefined || command.operationId === undefined || command.href === undefined) return undefined;
-  let dependsOnTaskId: string | undefined;
-  if (command.operationId === 'addTaskDependencyV2') {
-    try {
-      const body: unknown = command.canonicalBody === undefined ? undefined : JSON.parse(command.canonicalBody);
-      if (isRecord(body) && typeof body.dependsOnTaskId === 'string') dependsOnTaskId = body.dependsOnTaskId;
-    } catch {
-      return undefined;
-    }
-  } else {
-    try {
-      dependsOnTaskId = decodeURIComponent(command.href.slice(`${baseHref}/`.length));
-    } catch {
-      return undefined;
-    }
-  }
-  if (dependsOnTaskId === undefined) return undefined;
-  return pendingTaskDependencyFromRuntime(command, sessionRuntime, currentTaskId, dependsOnTaskId);
-}
-
-function findPendingComment(currentTaskId: string): TaskCommentPendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const href = `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/comments`;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'createTaskCommentV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.href === href)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  return command === undefined ? undefined : pendingTaskCommentFromRuntime(command, sessionRuntime, currentTaskId);
-}
-
-function findPendingCommentDetach(currentTaskId: string): TaskCommentDetachPendingResult | undefined {
-  const context = taskReadSessionContext(sessionRuntime.snapshot);
-  if (currentTaskId.length === 0 || context === undefined) return undefined;
-  const prefix = `/api/v2/tasks/${encodeURIComponent(currentTaskId)}/comments/`;
-  const command = sessionRuntime.pendingCommands.list()
-    .filter((item) => item.operationId === 'detachTaskCommentAttachmentV2'
-      && item.sessionEpoch === context.sessionEpoch
-      && item.status === 'in-flight'
-      && item.method === 'DELETE'
-      && item.href?.startsWith(prefix) === true)
-    .sort((left, right) => right.createdAt - left.createdAt)[0];
-  if (command === undefined) return undefined;
-  const href = command.href;
-  if (href === undefined) return undefined;
-  const match = href.match(/^\/api\/v2\/tasks\/[^/]+\/comments\/([^/]+)\/attachments\/([^/]+)$/);
-  if (match === null) return undefined;
-  try {
-    return pendingTaskCommentDetachFromRuntime(
-      command,
-      sessionRuntime,
-      currentTaskId,
-      decodeURIComponent(match[1] ?? ''),
-      decodeURIComponent(match[2] ?? ''),
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-function isCurrentStart(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === startGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
-function isCurrentComplete(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === completeGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
-function isCurrentCancel(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === cancelGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
-function isCurrentReopen(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === reopenGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
-function isCurrentReassign(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === reassignGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
-function isCurrentUpdate(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === updateGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
-function isCurrentDependency(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === dependencyGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
-function isCurrentComment(expected: TaskReadSessionContext, expectedTaskId: string, generation: number): boolean {
-  return active
-    && generation === commentGeneration
-    && expectedTaskId === taskId.value
-    && isCurrentSession(expected);
-}
-
 async function startTask(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   const currentEtag = taskEtag.value;
   if (!canStart.value || startApi === undefined || expected === undefined || currentEtag === undefined) return;
-  const generation = startGeneration;
+  const generation = lifetime.start.generation;
   starting.value = true;
   startProblem.value = undefined;
   startNotice.value = '';
@@ -2079,10 +1616,10 @@ async function startTask(): Promise<void> {
     const result = await startApi.startTask(currentTaskId, currentEtag, note.length > 0 ? note : undefined);
     await applyStartResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
     await handleStartFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentStart(expected, currentTaskId, generation)) starting.value = false;
+    if (lifetime.start.accepts(expected, currentTaskId, generation)) starting.value = false;
   }
 }
 
@@ -2091,7 +1628,7 @@ async function completeTask(): Promise<void> {
   const currentTaskId = taskId.value;
   const currentEtag = taskEtag.value;
   if (!canComplete.value || completeApi === undefined || expected === undefined || !isStrongTaskEtag(currentEtag)) return;
-  const generation = completeGeneration;
+  const generation = lifetime.complete.generation;
   completing.value = true;
   completeProblem.value = undefined;
   completeNotice.value = '';
@@ -2103,10 +1640,10 @@ async function completeTask(): Promise<void> {
     const result = await completeApi.completeTask(currentTaskId, currentEtag, note.length > 0 ? { note } : {});
     await applyCompleteResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
     await handleCompleteFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentComplete(expected, currentTaskId, generation)) completing.value = false;
+    if (lifetime.complete.accepts(expected, currentTaskId, generation)) completing.value = false;
   }
 }
 
@@ -2137,7 +1674,7 @@ async function cancelTask(): Promise<void> {
     return;
   }
 
-  const generation = cancelGeneration;
+  const generation = lifetime.cancel.generation;
   cancelling.value = true;
   cancelProblem.value = undefined;
   cancelNotice.value = '';
@@ -2149,10 +1686,10 @@ async function cancelTask(): Promise<void> {
     const result = await cancelApi.cancelTask(currentTaskId, confirmation.etag, { reason: cancelReason.value.trim() });
     await applyCancelResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
     await handleCancelFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentCancel(expected, currentTaskId, generation)) cancelling.value = false;
+    if (lifetime.cancel.accepts(expected, currentTaskId, generation)) cancelling.value = false;
   }
 }
 
@@ -2247,65 +1784,13 @@ function invalidateUpdateConfirmation(): void {
 }
 
 function buildTaskUpdatePatch(): TaskUpdateRequest | undefined {
-  const currentTask = task.value;
-  if (currentTask === null || updateFieldsFor(currentTask).length === 0) return undefined;
-  const editable = new Set(updateFieldsFor(currentTask));
-  const edited = editedUpdateFields.value;
-  const patch: Partial<TaskUpdateRequest> = {};
-
-  if (editable.has('title') && edited.has('title')) {
-    const title = updateTitle.value.trim();
-    if (title.length === 0 || title.length > 256) return undefined;
-    if (title !== currentTask.title) patch.title = title;
-  }
-  if (editable.has('description') && edited.has('description')) {
-    const description = updateDescription.value.trim();
-    if (description.length > 4096) return undefined;
-    const nextDescription = description.length === 0 ? null : description;
-    if (nextDescription !== currentTask.description) patch.description = nextDescription;
-  }
-  if (editable.has('priority') && edited.has('priority')) {
-    const priority = updatePriority.value;
-    if (priority !== 'LOW' && priority !== 'MEDIUM' && priority !== 'HIGH' && priority !== 'URGENT') return undefined;
-    if (priority !== currentTask.priority) patch.priority = priority;
-  }
-  if (editable.has('dueAt') && edited.has('dueAt')) {
-    const dueAt = updateDueAt.value.trim().length === 0 ? null : parseLocalDateTime(updateDueAt.value);
-    if (dueAt === undefined) return undefined;
-    if (!sameOptionalInstant(dueAt, currentTask.dueAt)) patch.dueAt = dueAt;
-  }
-  if (editable.has('progress') && edited.has('progress')) {
-    if (!/^(0|[1-9]\d?)$/.test(updateProgress.value)) return undefined;
-    const progress = Number(updateProgress.value);
-    if (!Number.isInteger(progress) || progress < 0 || progress > 99) return undefined;
-    if (progress !== currentTask.progress) patch.progress = progress;
-  }
-  return Object.keys(patch).length === 0 ? undefined : patch as TaskUpdateRequest;
-}
-
-function updateFieldsFor(currentTask: TaskV2): (keyof TaskUpdateRequest)[] {
-  const readonlyFields = new Set(currentTask.readonlyFields);
-  return (['title', 'description', 'priority', 'dueAt', 'progress'] as const)
-    .filter((field) => !readonlyFields.has(field));
-}
-
-function formatLocalDateTime(value: string | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '';
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-function parseLocalDateTime(value: string): string | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return undefined;
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
-}
-
-function sameOptionalInstant(left: string | null, right: string | null | undefined): boolean {
-  if (left === null || right === null || right === undefined) return left === (right ?? null);
-  return Date.parse(left) === Date.parse(right);
+  return taskUpdatePatchFor(task.value, editedUpdateFields.value, {
+    title: updateTitle.value,
+    description: updateDescription.value,
+    priority: updatePriority.value,
+    dueAt: updateDueAt.value,
+    progress: updateProgress.value,
+  });
 }
 
 function rebaseTaskUpdateDraft(currentTask: TaskV2): void {
@@ -2341,34 +1826,6 @@ function rebaseTaskUpdateDraft(currentTask: TaskV2): void {
   editedUpdateFields.value = edited;
 }
 
-function taskUpdateDraftFromTask(currentTask: TaskV2): TaskUpdateDraft {
-  return {
-    title: currentTask.title,
-    description: currentTask.description ?? '',
-    priority: currentTask.priority,
-    dueAt: formatLocalDateTime(currentTask.dueAt),
-    progress: String(currentTask.progress),
-  };
-}
-
-function normalizeTaskDescriptionDraft(value: string): string {
-  return value.replace(/\r\n?/g, '\n');
-}
-
-function isUpdateDraftFieldChanged(
-  field: keyof TaskUpdateRequest,
-  value: string,
-  baseline: TaskUpdateDraft,
-): boolean {
-  switch (field) {
-    case 'title': return value.trim() !== baseline.title.trim();
-    case 'description': return normalizeTaskDescriptionDraft(value) !== normalizeTaskDescriptionDraft(baseline.description);
-    case 'priority': return value !== baseline.priority;
-    case 'dueAt': return value !== baseline.dueAt;
-    case 'progress': return value !== baseline.progress;
-  }
-}
-
 async function updateTask(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
@@ -2394,7 +1851,7 @@ async function updateTask(): Promise<void> {
     return;
   }
 
-  const generation = updateGeneration;
+  const generation = lifetime.update.generation;
   updating.value = true;
   updateReceiptConfirmed.value = false;
   updateProblem.value = undefined;
@@ -2405,10 +1862,10 @@ async function updateTask(): Promise<void> {
     const result = await updateApi.updateTask(currentTaskId, confirmation.etag, confirmation.patch);
     await applyTaskUpdateResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     await handleTaskUpdateFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentUpdate(expected, currentTaskId, generation)) updating.value = false;
+    if (lifetime.update.accepts(expected, currentTaskId, generation)) updating.value = false;
   }
 }
 
@@ -2442,7 +1899,7 @@ async function reassignTask(): Promise<void> {
     return;
   }
 
-  const generation = reassignGeneration;
+  const generation = lifetime.reassign.generation;
   reassigning.value = true;
   reassignProblem.value = undefined;
   reassignNotice.value = '';
@@ -2455,10 +1912,10 @@ async function reassignTask(): Promise<void> {
     });
     await applyReassignResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     await handleReassignFailure(error, expected, currentTaskId, generation, 'submit');
   } finally {
-    if (isCurrentReassign(expected, currentTaskId, generation)) reassigning.value = false;
+    if (lifetime.reassign.accepts(expected, currentTaskId, generation)) reassigning.value = false;
   }
 }
 
@@ -2483,7 +1940,7 @@ async function reopenTask(): Promise<void> {
     return;
   }
 
-  const generation = reopenGeneration;
+  const generation = lifetime.reopen.generation;
   reopening.value = true;
   reopenProblem.value = undefined;
   reopenNotice.value = '';
@@ -2494,10 +1951,10 @@ async function reopenTask(): Promise<void> {
     const result = await reopenApi.reopenTask(currentTaskId, confirmation.etag, { reason: reopenReason.value.trim() });
     await applyReopenResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
     await handleReopenFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentReopen(expected, currentTaskId, generation)) reopening.value = false;
+    if (lifetime.reopen.accepts(expected, currentTaskId, generation)) reopening.value = false;
   }
 }
 
@@ -2506,7 +1963,7 @@ async function recoverStart(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || starting.value) return;
-  const generation = startGeneration;
+  const generation = lifetime.start.generation;
   starting.value = true;
   startProblem.value = undefined;
   startNotice.value = '';
@@ -2514,11 +1971,11 @@ async function recoverStart(): Promise<void> {
     const result = await pending.recover();
     await applyStartResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) pendingStart.value = undefined;
     await handleStartFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentStart(expected, currentTaskId, generation)) starting.value = false;
+    if (lifetime.start.accepts(expected, currentTaskId, generation)) starting.value = false;
   }
 }
 
@@ -2527,7 +1984,7 @@ async function recoverComplete(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || completing.value) return;
-  const generation = completeGeneration;
+  const generation = lifetime.complete.generation;
   completing.value = true;
   completeProblem.value = undefined;
   completeNotice.value = '';
@@ -2535,11 +1992,11 @@ async function recoverComplete(): Promise<void> {
     const result = await pending.recover();
     await applyCompleteResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) pendingComplete.value = undefined;
     await handleCompleteFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentComplete(expected, currentTaskId, generation)) completing.value = false;
+    if (lifetime.complete.accepts(expected, currentTaskId, generation)) completing.value = false;
   }
 }
 
@@ -2548,7 +2005,7 @@ async function recoverCancel(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || cancelling.value) return;
-  const generation = cancelGeneration;
+  const generation = lifetime.cancel.generation;
   cancelling.value = true;
   cancelProblem.value = undefined;
   cancelNotice.value = '';
@@ -2556,11 +2013,11 @@ async function recoverCancel(): Promise<void> {
     const result = await pending.recover();
     await applyCancelResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) pendingCancel.value = undefined;
     await handleCancelFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentCancel(expected, currentTaskId, generation)) cancelling.value = false;
+    if (lifetime.cancel.accepts(expected, currentTaskId, generation)) cancelling.value = false;
   }
 }
 
@@ -2569,7 +2026,7 @@ async function recoverReopen(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || reopening.value) return;
-  const generation = reopenGeneration;
+  const generation = lifetime.reopen.generation;
   reopening.value = true;
   reopenProblem.value = undefined;
   reopenNotice.value = '';
@@ -2577,11 +2034,11 @@ async function recoverReopen(): Promise<void> {
     const result = await pending.recover();
     await applyReopenResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) pendingReopen.value = undefined;
     await handleReopenFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentReopen(expected, currentTaskId, generation)) reopening.value = false;
+    if (lifetime.reopen.accepts(expected, currentTaskId, generation)) reopening.value = false;
   }
 }
 
@@ -2590,7 +2047,7 @@ async function recoverReassign(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || reassigning.value) return;
-  const generation = reassignGeneration;
+  const generation = lifetime.reassign.generation;
   reassigning.value = true;
   reassignProblem.value = undefined;
   reassignNotice.value = '';
@@ -2598,15 +2055,15 @@ async function recoverReassign(): Promise<void> {
     const result = await pending.recover();
     await applyReassignResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) {
       pendingReassign.value = undefined;
       reassignResultUnknown.value = false;
-      saveReassignSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+      routeState.reassign.save(currentTaskId, expected, { resultUnknown: false });
     }
     await handleReassignFailure(error, expected, currentTaskId, generation, 'recovery');
   } finally {
-    if (isCurrentReassign(expected, currentTaskId, generation)) reassigning.value = false;
+    if (lifetime.reassign.accepts(expected, currentTaskId, generation)) reassigning.value = false;
   }
 }
 
@@ -2615,7 +2072,7 @@ async function recoverUpdate(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || updating.value) return;
-  const generation = updateGeneration;
+  const generation = lifetime.update.generation;
   updating.value = true;
   updateProblem.value = undefined;
   updateNotice.value = '';
@@ -2623,11 +2080,11 @@ async function recoverUpdate(): Promise<void> {
     const result = await pending.recover();
     await applyTaskUpdateResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) pendingUpdate.value = undefined;
     await handleTaskUpdateFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentUpdate(expected, currentTaskId, generation)) updating.value = false;
+    if (lifetime.update.accepts(expected, currentTaskId, generation)) updating.value = false;
   }
 }
 
@@ -2724,7 +2181,7 @@ async function changeTaskDependency(operationId: 'addTaskDependencyV2' | 'remove
     return;
   }
 
-  const generation = dependencyGeneration;
+  const generation = lifetime.dependency.generation;
   changingDependency.value = true;
   dependencyProblem.value = undefined;
   dependencyNotice.value = '';
@@ -2736,10 +2193,10 @@ async function changeTaskDependency(operationId: 'addTaskDependencyV2' | 'remove
       : await apiClient.removeTaskDependency(currentTaskId, targetTaskId, etag, { reason });
     await applyDependencyResult(result, operationId, targetTaskId, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     await handleDependencyFailure(error, operationId, expected, currentTaskId, generation, 'submit');
   } finally {
-    if (isCurrentDependency(expected, currentTaskId, generation)) changingDependency.value = false;
+    if (lifetime.dependency.accepts(expected, currentTaskId, generation)) changingDependency.value = false;
   }
 }
 
@@ -2748,7 +2205,7 @@ async function recoverDependency(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || changingDependency.value) return;
-  const generation = dependencyGeneration;
+  const generation = lifetime.dependency.generation;
   changingDependency.value = true;
   dependencyProblem.value = undefined;
   dependencyNotice.value = dependencyResultUnknown.value
@@ -2758,15 +2215,15 @@ async function recoverDependency(): Promise<void> {
     const result = await pending.recover();
     await applyDependencyResult(result, pending.operationId, pending.dependsOnTaskId, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) {
       pendingDependency.value = undefined;
       dependencyResultUnknown.value = false;
-      saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: false });
+      routeState.dependency.save(currentTaskId, expected, { resultUnknown: false });
     }
     await handleDependencyFailure(error, pending.operationId, expected, currentTaskId, generation, 'recovery');
   } finally {
-    if (isCurrentDependency(expected, currentTaskId, generation)) changingDependency.value = false;
+    if (lifetime.dependency.accepts(expected, currentTaskId, generation)) changingDependency.value = false;
   }
 }
 
@@ -2775,11 +2232,11 @@ async function retryDependencyDetail(): Promise<void> {
   const currentTaskId = taskId.value;
   if (expected === undefined || !awaitingFreshDependencyDetail.value
     || refreshingDependencyDetail.value || taskQuery.isFetching.value) return;
-  const generation = dependencyGeneration;
+  const generation = lifetime.dependency.generation;
   refreshingDependencyDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleDependencyDetailReadFailure(refreshed.error, expected, currentTaskId);
       dependencyProblem.value = toDomainApiError(refreshed.error).problem;
@@ -2792,7 +2249,7 @@ async function retryDependencyDetail(): Promise<void> {
     }
     allowFreshDependencyDetail(dependencyRefreshNeedsConfirmation.value);
   } catch (error) {
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     handleDependencyDetailReadFailure(error, expected, currentTaskId);
     dependencyProblem.value = toDomainApiError(error).problem;
     dependencyNotice.value = dependencyResultUnknown.value
@@ -2801,11 +2258,12 @@ async function retryDependencyDetail(): Promise<void> {
         ? '依赖变更已确认，详情读取失败；成功重试前保留成功回执。'
         : '最新任务详情读取失败；成功重试前不会提交依赖变更。';
   } finally {
-    if (isCurrentDependency(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
+    if (lifetime.dependency.accepts(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
   }
 }
 
 function updateCommentDraft(value: string): void {
+  bumpCommentDraftRevision();
   commentDraft.value = value;
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
@@ -2815,7 +2273,21 @@ function updateCommentDraft(value: string): void {
   }
 }
 
+function bumpCommentDraftRevision(): number {
+  const context = taskReadSessionContext(sessionRuntime.snapshot);
+  if (context === undefined) {
+    commentDraftVersion.value += 1;
+    return commentDraftVersion.value;
+  }
+  const saved = routeState.comment.read(taskId.value, context);
+  const revision = Math.max(commentDraftVersion.value, saved.draftRevision) + 1;
+  commentDraftVersion.value = revision;
+  routeState.comment.save(taskId.value, context, { draftRevision: revision });
+  return revision;
+}
+
 function updateCommentAttachmentFileIds(value: string): void {
+  bumpCommentDraftRevision();
   commentAttachmentFileIdsDraft.value = value;
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
@@ -2877,28 +2349,28 @@ async function detachTaskCommentAttachment(): Promise<void> {
     return;
   }
 
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   detachingCommentAttachment.value = true;
   commentRefreshReadState.value = undefined;
   commentReceiptConfirmed.value = false;
   commentDetachReceiptConfirmed.value = false;
-  saveCommentSessionRouteState(currentTaskId, expected, { receiptConfirmed: false, detachReceiptConfirmed: false });
+  routeState.comment.save(currentTaskId, expected, { receiptConfirmed: false, detachReceiptConfirmed: false });
   confirmDetachCommentAttachment.value = false;
   detachCommentAttachmentConfirmationContext.value = undefined;
   commentAttachmentProblem.value = undefined;
   commentAttachmentNotice.value = '';
   try {
     const result = await apiClient.detachTaskCommentAttachment(currentTaskId, target.commentId, target.fileId, etag, reason);
-    if (!isCurrentComment(expected, currentTaskId, generation)) {
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) {
       retainLateCommentDetachResult(result, currentTaskId, expected);
       return;
     }
     await applyTaskCommentDetachResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     await handleTaskCommentDetachFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentComment(expected, currentTaskId, generation)) detachingCommentAttachment.value = false;
+    if (lifetime.comment.accepts(expected, currentTaskId, generation)) detachingCommentAttachment.value = false;
   }
 }
 
@@ -2908,23 +2380,23 @@ async function recoverTaskCommentAttachmentDetach(): Promise<void> {
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || detachingCommentAttachment.value
     || !taskCommentPermission.value) return;
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   detachingCommentAttachment.value = true;
   commentAttachmentProblem.value = undefined;
   commentAttachmentNotice.value = '正在用原命令键查询附件解绑结果。';
   try {
     const result = await pending.recover();
-    if (!isCurrentComment(expected, currentTaskId, generation)) {
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) {
       retainLateCommentDetachResult(result, currentTaskId, expected);
       return;
     }
     await applyTaskCommentDetachResult(result, expected, currentTaskId, generation);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) pendingCommentDetach.value = undefined;
     await handleTaskCommentDetachFailure(error, expected, currentTaskId, generation);
   } finally {
-    if (isCurrentComment(expected, currentTaskId, generation)) detachingCommentAttachment.value = false;
+    if (lifetime.comment.accepts(expected, currentTaskId, generation)) detachingCommentAttachment.value = false;
   }
 }
 
@@ -2934,7 +2406,7 @@ async function applyTaskCommentDetachResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   if (result.kind === 'pending') {
     pendingCommentDetach.value = result;
     commentAttachmentNotice.value = result.state === 'RESULT_UNKNOWN'
@@ -2953,7 +2425,7 @@ async function applyTaskCommentDetachResult(
   confirmDetachCommentAttachment.value = false;
   detachCommentAttachmentConfirmationContext.value = undefined;
   commentAttachmentNotice.value = '附件关联已解除，正在刷新任务详情、评论和活动。';
-  saveCommentSessionRouteState(currentTaskId, expected, {
+  routeState.comment.save(currentTaskId, expected, {
     detailIsolated: true,
     receiptConfirmed: false,
     detachReceiptConfirmed: true,
@@ -2969,9 +2441,9 @@ async function applyTaskCommentDetachResult(
     authzVersion: expected.authzVersion,
     resourceId: currentTaskId,
   });
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   await refreshCommentDetail(expected, currentTaskId, generation);
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   if (taskQuery.error.value !== null) {
     commentAttachmentNotice.value = '附件关联已解除；任务详情读取失败，成功重试后继续刷新评论与活动。';
   }
@@ -3001,7 +2473,7 @@ async function handleTaskCommentDetachFailure(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   const problem = error instanceof PendingCommandFailedError ? error.problem : toDomainApiError(error).problem;
   commentAttachmentProblem.value = problem;
   if (problem.status === 409 || problem.status === 412) {
@@ -3043,7 +2515,7 @@ async function downloadTaskCommentAttachment(fileId: string): Promise<void> {
     || !taskComments.value.some((comment) => comment.attachments.some((attachment) => attachment.fileId === fileId
       && attachment.status === 'AVAILABLE'))
     || downloadingCommentAttachmentFileId.value !== '') return;
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   downloadingCommentAttachmentFileId.value = fileId;
   commentAttachmentProblem.value = undefined;
   commentAttachmentNotice.value = '';
@@ -3066,7 +2538,7 @@ async function downloadTaskCommentAttachment(fileId: string): Promise<void> {
       commentAttachmentNotice.value = '附件下载已开始。';
     }
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     const problem = toDomainApiError(error).problem;
     commentAttachmentProblem.value = problem;
     if (problem.status === 404 && problem.code === 'RESOURCE_NOT_FOUND') {
@@ -3078,7 +2550,7 @@ async function downloadTaskCommentAttachment(fileId: string): Promise<void> {
       commentAttachmentNotice.value = '附件下载失败；请刷新评论后重试。';
     }
   } finally {
-    if (isCurrentComment(expected, currentTaskId, generation)) downloadingCommentAttachmentFileId.value = '';
+    if (lifetime.comment.accepts(expected, currentTaskId, generation)) downloadingCommentAttachmentFileId.value = '';
   }
 }
 
@@ -3088,7 +2560,7 @@ function isCurrentAvailableCommentAttachment(
   generation: number,
   fileId: string,
 ): boolean {
-  return isCurrentComment(expected, currentTaskId, generation)
+  return lifetime.comment.accepts(expected, currentTaskId, generation)
     && commentsReadable.value
     && !hiddenCommentAttachmentFileIds.value.has(fileId)
     && taskComments.value.some((comment) => comment.attachments.some((attachment) => attachment.fileId === fileId
@@ -3115,7 +2587,7 @@ async function retryTaskComments(): Promise<void> {
   if (!commentsReadable.value || awaitingFreshCommentDetail.value || taskCommentsQuery.isFetching.value) return;
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   const routeGeneration = commentRouteGeneration.value;
   const projectionGeneration = commentProjectionGeneration.value;
   if (expected === undefined) return;
@@ -3124,7 +2596,7 @@ async function retryTaskComments(): Promise<void> {
   commentReadNotice.value = '';
   try {
     const result = await taskCommentsQuery.refetch();
-    if (!isCurrentComment(expected, currentTaskId, generation)
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)
       || routeGeneration !== commentRouteGeneration.value
       || projectionGeneration !== commentProjectionGeneration.value
       || awaitingFreshCommentDetail.value
@@ -3141,7 +2613,7 @@ async function retryTaskComments(): Promise<void> {
       && acceptCurrentTaskCommentRead(currentTaskId, expected, generation, routeGeneration, currentPages);
     recordCommentRefreshRead('comments', result.isSuccess && !result.isError && currentReadAccepted, readAttempt);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)
       || routeGeneration !== commentRouteGeneration.value
       || projectionGeneration !== commentProjectionGeneration.value
       || awaitingFreshCommentDetail.value
@@ -3155,7 +2627,7 @@ async function resetTaskCommentsCursor(): Promise<void> {
   if (awaitingFreshCommentDetail.value || taskCommentsQuery.isFetching.value) return;
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   const routeGeneration = commentRouteGeneration.value;
   const projectionGeneration = commentProjectionGeneration.value;
   if (expected === undefined) return;
@@ -3167,7 +2639,7 @@ async function resetTaskCommentsCursor(): Promise<void> {
       { queryKey: taskCommentQueryKey.value, exact: true },
       { throwOnError: true },
     );
-    if (!isCurrentComment(expected, currentTaskId, generation)
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)
       || routeGeneration !== commentRouteGeneration.value
       || projectionGeneration !== commentProjectionGeneration.value
       || awaitingFreshCommentDetail.value
@@ -3189,7 +2661,7 @@ async function resetTaskCommentsCursor(): Promise<void> {
     commentReadNotice.value = '已从最新评论重新读取。';
     recordCommentRefreshRead('comments', true, readAttempt);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)
       || routeGeneration !== commentRouteGeneration.value
       || projectionGeneration !== commentProjectionGeneration.value
       || awaitingFreshCommentDetail.value
@@ -3205,20 +2677,20 @@ async function retryTaskActivity(): Promise<void> {
   if (activityQuery.isFetching.value) return;
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   if (expected === undefined) return;
   const readAttempt = beginCommentRead('activity');
   refreshingTaskActivity.value = true;
   try {
     const result = await activityQuery.refetch();
-    if (!isCurrentComment(expected, currentTaskId, generation) || !isLatestCommentRead('activity', readAttempt)) return;
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation) || !isLatestCommentRead('activity', readAttempt)) return;
     recordCommentRefreshRead('activity', result.isSuccess && !result.isError, readAttempt);
   } catch {
-    if (isCurrentComment(expected, currentTaskId, generation) && isLatestCommentRead('activity', readAttempt)) {
+    if (lifetime.comment.accepts(expected, currentTaskId, generation) && isLatestCommentRead('activity', readAttempt)) {
       recordCommentRefreshRead('activity', false, readAttempt);
     }
   } finally {
-    if (isCurrentComment(expected, currentTaskId, generation) && isLatestCommentRead('activity', readAttempt)) {
+    if (lifetime.comment.accepts(expected, currentTaskId, generation) && isLatestCommentRead('activity', readAttempt)) {
       refreshingTaskActivity.value = false;
     }
   }
@@ -3314,13 +2786,13 @@ async function refreshCommentReadsAfterDetail(
   activityReadAttempt: number,
 ): Promise<void> {
   await nextTick();
-  if (!isCurrentComment(expected, currentTaskId, generation)) {
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) {
     commentsRead.cancel();
     activityRead.cancel();
     return;
   }
   const [commentsResult, activityResult] = await Promise.all([commentsRead.promise, activityRead.promise]);
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   if (isLatestCommentRead('comments', commentsReadAttempt)) {
     if (commentsResult.isError) {
       commentReadProblem.value = toDomainApiError(commentsResult.error).problem;
@@ -3344,6 +2816,8 @@ async function publishTaskComment(): Promise<void> {
   const etag = taskEtag.value;
   const body = commentDraft.value;
   const fileIds = [...commentAttachmentFileIds.value];
+  const submittedDraftVersion = commentDraftVersion.value;
+  const commandKey = createIdempotencyKey();
   if (!canPublishTaskComment.value || apiClient === undefined || expected === undefined || !isStrongTaskEtag(etag)) return;
 
   if (!commentNeedsConfirmation.value) {
@@ -3369,33 +2843,42 @@ async function publishTaskComment(): Promise<void> {
     return;
   }
 
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   publishingComment.value = true;
   commentRefreshReadState.value = undefined;
   commentReceiptConfirmed.value = false;
   commentDetachReceiptConfirmed.value = false;
-  saveCommentSessionRouteState(currentTaskId, expected, { receiptConfirmed: false, detachReceiptConfirmed: false });
+  routeState.comment.save(currentTaskId, expected, { receiptConfirmed: false, detachReceiptConfirmed: false });
+  const savedCommentState = routeState.comment.read(currentTaskId, expected);
+  routeState.comment.save(currentTaskId, expected, {
+    activeCommandKey: commandKey,
+    commandDraftRevisions: { ...savedCommentState.commandDraftRevisions, [commandKey]: submittedDraftVersion },
+  });
   commentProblem.value = undefined;
   commentNotice.value = '';
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
   try {
-    const result = await apiClient.createTaskComment(currentTaskId, etag, body, fileIds);
-    if (!isCurrentComment(expected, currentTaskId, generation)) {
-      retainLateCommentResult(result, currentTaskId, expected);
+    const result = await apiClient.createTaskComment(currentTaskId, etag, body, fileIds, commandKey);
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) {
+      retainLateCommentResult(result, currentTaskId, expected, commandKey, submittedDraftVersion);
       return;
     }
-    await applyTaskCommentResult(result, expected, currentTaskId, generation);
+    await applyTaskCommentResult(result, expected, currentTaskId, generation, commandKey, submittedDraftVersion);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) {
-      pendingComment.value = undefined;
-      commentResultUnknown.value = false;
-      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+      const state = routeState.comment.read(currentTaskId, expected);
+      if (state.activeCommandKey === commandKey) {
+        pendingComment.value = undefined;
+        pendingCommentDraftVersion.value = undefined;
+        commentResultUnknown.value = false;
+        routeState.comment.save(currentTaskId, expected, { resultUnknown: false, activeCommandKey: undefined });
+      }
     }
     await handleTaskCommentFailure(error, expected, currentTaskId, generation, 'submit');
   } finally {
-    if (isCurrentComment(expected, currentTaskId, generation)) publishingComment.value = false;
+    if (lifetime.comment.accepts(expected, currentTaskId, generation)) publishingComment.value = false;
   }
 }
 
@@ -3404,27 +2887,34 @@ async function recoverTaskComment(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (pending === undefined || expected === undefined || publishingComment.value || !taskCommentPermission.value) return;
-  const generation = commentGeneration;
+  const commandKey = pending.idempotencyKey;
+  const savedState = routeState.comment.read(currentTaskId, expected);
+  const submittedDraftVersion = savedState.commandDraftRevisions[commandKey] ?? pendingCommentDraftVersion.value;
+  const generation = lifetime.comment.generation;
   publishingComment.value = true;
   commentProblem.value = undefined;
   commentNotice.value = '正在用原命令键查询评论发布结果。';
   try {
     const result = await pending.recover();
-    if (!isCurrentComment(expected, currentTaskId, generation)) {
-      retainLateCommentResult(result, currentTaskId, expected);
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) {
+      retainLateCommentResult(result, currentTaskId, expected, commandKey, submittedDraftVersion ?? commentDraftVersion.value);
       return;
     }
-    await applyTaskCommentResult(result, expected, currentTaskId, generation);
+    await applyTaskCommentResult(result, expected, currentTaskId, generation, commandKey, submittedDraftVersion);
   } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     if (error instanceof PendingCommandFailedError) {
-      pendingComment.value = undefined;
-      commentResultUnknown.value = false;
-      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+      const state = routeState.comment.read(currentTaskId, expected);
+      if (state.activeCommandKey === commandKey) {
+        pendingComment.value = undefined;
+        pendingCommentDraftVersion.value = undefined;
+        commentResultUnknown.value = false;
+        routeState.comment.save(currentTaskId, expected, { resultUnknown: false, activeCommandKey: undefined });
+      }
     }
     await handleTaskCommentFailure(error, expected, currentTaskId, generation, 'recovery');
   } finally {
-    if (isCurrentComment(expected, currentTaskId, generation)) publishingComment.value = false;
+    if (lifetime.comment.accepts(expected, currentTaskId, generation)) publishingComment.value = false;
   }
 }
 
@@ -3433,7 +2923,7 @@ async function retryCommentDetail(): Promise<void> {
   const currentTaskId = taskId.value;
   if (expected === undefined || !awaitingFreshCommentDetail.value
     || refreshingCommentDetail.value || taskQuery.isFetching.value) return;
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   await refreshCommentDetail(expected, currentTaskId, generation);
 }
 
@@ -3442,14 +2932,20 @@ async function applyTaskCommentResult(
   expected: TaskReadSessionContext,
   currentTaskId: string,
   generation: number,
+  commandKey: string,
+  submittedDraftVersion?: number,
 ): Promise<void> {
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
-  commentProblem.value = undefined;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   if (result.kind === 'pending') {
+    const state = routeState.comment.read(currentTaskId, expected);
+    if (state.activeCommandKey !== undefined && state.activeCommandKey !== commandKey) return;
+    commentProblem.value = undefined;
     pendingComment.value = result;
+    pendingCommentDraftVersion.value = submittedDraftVersion;
+    routeState.comment.save(currentTaskId, expected, { activeCommandKey: commandKey });
     commentResultUnknown.value = result.state === 'RESULT_UNKNOWN';
     if (commentResultUnknown.value) {
-      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: true });
+      routeState.comment.save(currentTaskId, expected, { resultUnknown: true });
       commentNotice.value = '无法确认评论发布结果。原命令键已保留，请查询原命令状态；请勿再次发布。';
     } else {
       commentNotice.value = '评论发布命令已受理，请查询原命令状态。';
@@ -3457,31 +2953,42 @@ async function applyTaskCommentResult(
     return;
   }
 
-  pendingComment.value = undefined;
-  commentResultUnknown.value = false;
-  commentReceiptConfirmed.value = true;
-  commentDetachReceiptConfirmed.value = false;
-  commentDraft.value = '';
-  commentNeedsConfirmation.value = false;
-  commentConfirmationContext.value = undefined;
-  commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
-  commentAttachmentFileIdsDraft.value = '';
-  commentDetailUnreadable.value = true;
-  awaitingFreshCommentDetail.value = true;
-  commentReceiptConfirmed.value = true;
-  saveCommentSessionRouteState(currentTaskId, expected, {
-    detailIsolated: true,
-    resultUnknown: false,
-    receiptConfirmed: true,
-    detachReceiptConfirmed: false,
-  });
+  const state = routeState.comment.read(currentTaskId, expected);
+  const ownsCurrentCommand = state.activeCommandKey === commandKey;
+  const ownsCurrentDraft = submittedDraftVersion !== undefined && state.draftRevision === submittedDraftVersion;
+  if (ownsCurrentCommand) {
+    commentProblem.value = undefined;
+    pendingComment.value = undefined;
+    pendingCommentDraftVersion.value = undefined;
+    commentResultUnknown.value = false;
+    commentReceiptConfirmed.value = true;
+    commentDetachReceiptConfirmed.value = false;
+    routeState.comment.save(currentTaskId, expected, { activeCommandKey: undefined });
+  }
+  if (ownsCurrentCommand && ownsCurrentDraft && commentDraftVersion.value === submittedDraftVersion) {
+    commentDraft.value = '';
+    commentNeedsConfirmation.value = false;
+    commentConfirmationContext.value = undefined;
+    commentAttachmentFileIdsDraft.value = '';
+  }
+  if (ownsCurrentCommand) {
+    commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
+    commentDetailUnreadable.value = true;
+    awaitingFreshCommentDetail.value = true;
+    routeState.comment.save(currentTaskId, expected, {
+      detailIsolated: true,
+      resultUnknown: false,
+      receiptConfirmed: true,
+      detachReceiptConfirmed: false,
+    });
+  }
 
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const activityKey = [...taskReadQueryKey('tasks:activity', currentTaskId, expected), activityRefreshVersion.value];
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: activityKey, exact: true }, { revert: false });
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   await applyStage9MutationEffects(sessionRuntime.queryClient, {
     operationId: 'createTaskCommentV2',
     sessionEpoch: expected.sessionEpoch,
@@ -3490,46 +2997,51 @@ async function applyTaskCommentResult(
     authzVersion: expected.authzVersion,
     resourceId: currentTaskId,
   });
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
-  await refreshCommentDetail(expected, currentTaskId, generation);
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
+  await refreshCommentDetail(expected, currentTaskId, generation, ownsCurrentCommand);
 }
 
 async function refreshCommentDetail(
   expected: TaskReadSessionContext,
   currentTaskId: string,
   generation: number,
+  writeCommandFeedback = true,
 ): Promise<void> {
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   refreshingCommentDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleCommentDetailReadFailure(refreshed.error, expected, currentTaskId);
-      commentProblem.value = toDomainApiError(refreshed.error).problem;
+      if (writeCommandFeedback) {
+        commentProblem.value = toDomainApiError(refreshed.error).problem;
+        commentNotice.value = commentReceiptConfirmed.value
+          ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
+          : commentResultUnknown.value
+            ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+            : '最新任务详情读取失败；成功重试前不会提交评论。';
+      }
+      return;
+    }
+    allowFreshCommentDetail(writeCommandFeedback);
+  } catch (error) {
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
+    handleCommentDetailReadFailure(error, expected, currentTaskId);
+    if (writeCommandFeedback) {
+      commentProblem.value = toDomainApiError(error).problem;
       commentNotice.value = commentReceiptConfirmed.value
         ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
         : commentResultUnknown.value
           ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
           : '最新任务详情读取失败；成功重试前不会提交评论。';
-      return;
     }
-    allowFreshCommentDetail();
-  } catch (error) {
-    if (!isCurrentComment(expected, currentTaskId, generation)) return;
-    handleCommentDetailReadFailure(error, expected, currentTaskId);
-    commentProblem.value = toDomainApiError(error).problem;
-    commentNotice.value = commentReceiptConfirmed.value
-      ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
-      : commentResultUnknown.value
-        ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
-        : '最新任务详情读取失败；成功重试前不会提交评论。';
   } finally {
-    if (isCurrentComment(expected, currentTaskId, generation)) refreshingCommentDetail.value = false;
+    if (lifetime.comment.accepts(expected, currentTaskId, generation)) refreshingCommentDetail.value = false;
   }
 }
 
-function allowFreshCommentDetail(): void {
+function allowFreshCommentDetail(writeCommandFeedback = true): void {
   const latestDetail = currentSessionData(taskQuery.data.value);
   if (latestDetail === undefined || taskQuery.error.value !== null) return;
   const wasWaiting = awaitingFreshCommentDetail.value || commentDetailUnreadable.value;
@@ -3551,22 +3063,24 @@ function allowFreshCommentDetail(): void {
     context: queryContext.value,
     purpose: commentDetachReceiptConfirmed.value ? 'detach' : 'publish',
   };
-  saveCommentSessionRouteState(latestDetail.taskId, queryContext.value, { detailIsolated: false });
-  commentProblem.value = undefined;
+  routeState.comment.save(latestDetail.taskId, queryContext.value, { detailIsolated: false });
+  if (writeCommandFeedback && pendingComment.value === undefined) commentProblem.value = undefined;
   commentReadProblem.value = undefined;
   commentRefreshVersion.value += 1;
   activityRefreshVersion.value += 1;
-  if (commentResultUnknown.value) {
-    commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新发布。';
-  } else if (commentReceiptConfirmed.value) {
-    commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
-  } else {
-    commentNotice.value = '任务详情已刷新；检查评论草稿后可重新确认发布。';
+  if (pendingComment.value === undefined) {
+    if (commentResultUnknown.value) {
+      commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新发布。';
+    } else if (commentReceiptConfirmed.value) {
+      commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
+    } else {
+      commentNotice.value = '任务详情已刷新；检查评论草稿后可重新确认发布。';
+    }
   }
   void refreshCommentReadsAfterDetail(
     queryContext.value,
     latestDetail.taskId,
-    commentGeneration,
+    lifetime.comment.generation,
     commentsRead,
     activityRead,
     commentsReadAttempt,
@@ -3583,13 +3097,13 @@ async function isolateCommentDetail(notice: string): Promise<void> {
   commentNeedsConfirmation.value = false;
   commentConfirmationContext.value = undefined;
   commentReadNotice.value = notice;
-  saveCommentSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+  routeState.comment.save(currentTaskId, expected, { detailIsolated: true });
   activityRefreshVersion.value += 1;
   if (refreshingCommentDetail.value) return;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: taskReadQueryKey('tasks:detail', currentTaskId, expected), exact: true }, { revert: false });
   await sessionRuntime.queryClient.cancelQueries({ queryKey: taskReadQueryKey('tasks:activity', currentTaskId, expected), exact: false }, { revert: false });
   if (!isCurrentSession(expected) || taskId.value !== currentTaskId) return;
-  const generation = commentGeneration;
+  const generation = lifetime.comment.generation;
   await refreshCommentDetail(expected, currentTaskId, generation);
 }
 
@@ -3598,7 +3112,7 @@ function handleCommentDetailReadFailure(error: unknown, expected: TaskReadSessio
   if (status === 403 || status === 404) {
     commentDetailUnreadable.value = true;
     awaitingFreshCommentDetail.value = true;
-    saveCommentSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+    routeState.comment.save(currentTaskId, expected, { detailIsolated: true });
     commentNeedsConfirmation.value = false;
     commentConfirmationContext.value = undefined;
   }
@@ -3611,7 +3125,7 @@ async function handleTaskCommentFailure(
   generation: number,
   source: 'submit' | 'recovery',
 ): Promise<void> {
-  if (!isCurrentComment(expected, currentTaskId, generation)) return;
+  if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   const problem = error instanceof PendingCommandFailedError ? error.problem : toDomainApiError(error).problem;
   if (problem.status === 409 || problem.status === 412) {
     pendingComment.value = undefined;
@@ -3620,7 +3134,7 @@ async function handleTaskCommentFailure(
     commentConfirmationContext.value = undefined;
     commentProblem.value = problem;
     commentNotice.value = '任务版本已变化，评论草稿已保留；正在刷新详情，刷新后请再次确认发布。';
-    saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    routeState.comment.save(currentTaskId, expected, { resultUnknown: false });
     awaitingFreshCommentDetail.value = true;
     await refreshCommentDetail(expected, currentTaskId, generation);
     return;
@@ -3631,14 +3145,14 @@ async function handleTaskCommentFailure(
     commentCommandDenied.value = true;
     commentNeedsConfirmation.value = false;
     commentConfirmationContext.value = undefined;
-    saveCommentSessionRouteState(currentTaskId, expected, { commandDenied: true });
+    routeState.comment.save(currentTaskId, expected, { commandDenied: true });
     commentNotice.value = '评论发布被拒绝，已停用本会话中的评论写入口。';
     return;
   }
   if (problem.status === 404) {
     commentResultUnknown.value = source === 'recovery' || pendingComment.value !== undefined;
     if (commentResultUnknown.value) {
-      saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: true, detailIsolated: true });
+      routeState.comment.save(currentTaskId, expected, { resultUnknown: true, detailIsolated: true });
       commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新发布。';
     } else {
       commentNotice.value = '当前任务不可见，正在按现有权限重新读取。';
@@ -3648,7 +3162,7 @@ async function handleTaskCommentFailure(
   }
   if (source === 'recovery') {
     commentResultUnknown.value = true;
-    saveCommentSessionRouteState(currentTaskId, expected, { resultUnknown: true });
+    routeState.comment.save(currentTaskId, expected, { resultUnknown: true });
     commentNotice.value = problem.status === 403
       ? '未获授权查询评论发布结果；原命令键和恢复关联已保留，请稍后重试查询。'
       : '评论发布结果仍待确认；保留原命令键，请勿再次发布。';
@@ -3661,11 +3175,11 @@ async function retryStartDetail(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (!awaitingFreshDetail.value || expected === undefined || refreshingStartDetail.value || taskQuery.isFetching.value) return;
-  const generation = startGeneration;
+  const generation = lifetime.start.generation;
   refreshingStartDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       startProblem.value = toDomainApiError(refreshed.error).problem;
       startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
@@ -3673,11 +3187,11 @@ async function retryStartDetail(): Promise<void> {
     }
     allowFreshConfirmation();
   } catch (error) {
-    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
     startProblem.value = toDomainApiError(error).problem;
     startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
   } finally {
-    if (isCurrentStart(expected, currentTaskId, generation)) refreshingStartDetail.value = false;
+    if (lifetime.start.accepts(expected, currentTaskId, generation)) refreshingStartDetail.value = false;
   }
 }
 
@@ -3685,13 +3199,13 @@ async function retryCompleteDetail(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (!awaitingFreshCompleteDetail.value || expected === undefined || refreshingCompleteDetail.value || taskQuery.isFetching.value) return;
-  const generation = completeGeneration;
+  const generation = lifetime.complete.generation;
   const previous = currentSessionData(taskQuery.data.value);
   const completedReceiptWasAwaiting = completedReceiptNeedsAuthoritativeDetail.value;
   refreshingCompleteDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       if (!completedReceiptNeedsAuthoritativeDetail.value) {
         restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
@@ -3704,7 +3218,7 @@ async function retryCompleteDetail(): Promise<void> {
     }
     allowFreshCompleteConfirmation(completedReceiptWasAwaiting);
   } catch (error) {
-    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
     if (!completedReceiptNeedsAuthoritativeDetail.value) {
       restoreTaskDetail(taskReadQueryKey('tasks:detail', currentTaskId, expected), expected, currentTaskId, previous);
     }
@@ -3713,7 +3227,7 @@ async function retryCompleteDetail(): Promise<void> {
       ? '完成命令已确认，最新任务详情读取失败；刷新成功前不会再次提交完成命令。'
       : '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
   } finally {
-    if (isCurrentComplete(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
+    if (lifetime.complete.accepts(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
   }
 }
 
@@ -3721,13 +3235,13 @@ async function retryCancelDetail(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (!awaitingFreshCancelDetail.value || expected === undefined || refreshingCancelDetail.value || taskQuery.isFetching.value) return;
-  const generation = cancelGeneration;
+  const generation = lifetime.cancel.generation;
   const previous = currentSessionData(taskQuery.data.value);
   const isConfirmedReceipt = cancelReceiptNeedsAuthoritativeDetail.value;
   refreshingCancelDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleCancelDetailReadFailure(
         refreshed.error,
@@ -3744,7 +3258,7 @@ async function retryCancelDetail(): Promise<void> {
     }
     allowFreshCancelConfirmation(isConfirmedReceipt);
   } catch (error) {
-    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
     handleCancelDetailReadFailure(
       error,
       taskReadQueryKey('tasks:detail', currentTaskId, expected),
@@ -3757,7 +3271,7 @@ async function retryCancelDetail(): Promise<void> {
       ? '取消命令已确认，最新任务详情读取失败；刷新成功前不会再次提交取消命令。'
       : '最新任务详情读取失败，刷新成功前不会再次提交取消命令。';
   } finally {
-    if (isCurrentCancel(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
+    if (lifetime.cancel.accepts(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
   }
 }
 
@@ -3765,13 +3279,13 @@ async function retryReopenDetail(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (!awaitingFreshReopenDetail.value || expected === undefined || refreshingReopenDetail.value || taskQuery.isFetching.value) return;
-  const generation = reopenGeneration;
+  const generation = lifetime.reopen.generation;
   const previous = currentSessionData(taskQuery.data.value);
   const isConfirmedReceipt = reopenReceiptNeedsAuthoritativeDetail.value;
   refreshingReopenDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleReopenDetailReadFailure(
         refreshed.error,
@@ -3788,7 +3302,7 @@ async function retryReopenDetail(): Promise<void> {
     }
     allowFreshReopenConfirmation(isConfirmedReceipt);
   } catch (error) {
-    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
     handleReopenDetailReadFailure(
       error,
       taskReadQueryKey('tasks:detail', currentTaskId, expected),
@@ -3801,7 +3315,7 @@ async function retryReopenDetail(): Promise<void> {
       ? '重开命令已确认，最新任务详情读取失败；刷新成功前不会再次提交重开命令。'
       : '最新任务详情读取失败，刷新成功前不会再次提交重开命令。';
   } finally {
-    if (isCurrentReopen(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
+    if (lifetime.reopen.accepts(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
   }
 }
 
@@ -3809,11 +3323,11 @@ async function retryReassignDetail(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (!awaitingFreshReassignDetail.value || expected === undefined || refreshingReassignDetail.value || taskQuery.isFetching.value) return;
-  const generation = reassignGeneration;
+  const generation = lifetime.reassign.generation;
   refreshingReassignDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleReassignDetailReadFailure(refreshed.error);
       reassignProblem.value = toDomainApiError(refreshed.error).problem;
@@ -3824,14 +3338,14 @@ async function retryReassignDetail(): Promise<void> {
     }
     allowFreshReassignDetail();
   } catch (error) {
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     handleReassignDetailReadFailure(error);
     reassignProblem.value = toDomainApiError(error).problem;
     reassignNotice.value = reassignReceiptNeedsAuthoritativeDetail.value
       ? '改派命令已确认，当前身份无法读取最新详情；成功重试前会继续隐藏旧数据。'
       : '最新任务详情读取失败；成功重试前不会再次提交改派命令。';
   } finally {
-    if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
+    if (lifetime.reassign.accepts(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
   }
 }
 
@@ -3839,13 +3353,13 @@ async function retryUpdateDetail(): Promise<void> {
   const expected = sessionContext.value;
   const currentTaskId = taskId.value;
   if (!awaitingFreshUpdateDetail.value || expected === undefined || refreshingUpdateDetail.value || taskQuery.isFetching.value) return;
-  const generation = updateGeneration;
+  const generation = lifetime.update.generation;
   const requiresReconfirmation = !updateReceiptConfirmed.value;
   const activityWasEnabled = activityQueryEnabled.value;
   refreshingUpdateDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleUpdateDetailReadFailure(refreshed.error, expected, currentTaskId);
       updateProblem.value = toDomainApiError(refreshed.error).problem;
@@ -3856,14 +3370,14 @@ async function retryUpdateDetail(): Promise<void> {
     }
     allowFreshUpdateDetail(requiresReconfirmation);
   } catch (error) {
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     handleUpdateDetailReadFailure(error, expected, currentTaskId);
     updateProblem.value = toDomainApiError(error).problem;
     updateNotice.value = updateReceiptConfirmed.value
       ? '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。'
       : '最新任务详情读取失败；成功重试前不会提交更新命令。';
   } finally {
-    if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
+    if (lifetime.update.accepts(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
   }
   if (updateReceiptConfirmed.value && activityWasEnabled && activityQueryEnabled.value) {
     try {
@@ -3871,7 +3385,7 @@ async function retryUpdateDetail(): Promise<void> {
     } catch {
       // The confirmed update remains successful when its activity read fails.
     }
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
   }
 }
 
@@ -3881,7 +3395,7 @@ async function applyStartResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentStart(expected, currentTaskId, generation)) return;
+  if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
   startProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingStart.value = result;
@@ -3898,7 +3412,7 @@ async function applyStartResult(
   freshDetailFetchStarted = false;
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentStart(expected, currentTaskId, generation)) return;
+  if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
   const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
     && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
   startNotice.value = result.kind === 'resource'
@@ -3912,7 +3426,7 @@ async function applyStartResult(
     authzVersion: expected.authzVersion,
     resourceId: currentTaskId,
   });
-  if (!isCurrentStart(expected, currentTaskId, generation)) return;
+  if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
 
   if (result.kind === 'resource') {
     const cachedTask = sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey);
@@ -3937,7 +3451,7 @@ async function applyStartResult(
   } else if (canReadTaskDetail) {
     try {
       const refreshed = await taskQuery.refetch();
-      if (!isCurrentStart(expected, currentTaskId, generation)) return;
+      if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
       const hydratedTask = currentSessionData(taskQuery.data.value);
       if (refreshed.isError || hydratedTask === undefined) {
         startNotice.value = '开始命令已确认，任务详情暂时无法读取。';
@@ -3945,7 +3459,7 @@ async function applyStartResult(
         startNotice.value = `开始命令已确认，任务当前状态为 ${hydratedTask.data.task.status}。`;
       }
     } catch {
-      if (!isCurrentStart(expected, currentTaskId, generation)) return;
+      if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
       startNotice.value = '开始命令已确认，任务详情暂时无法读取。';
     }
   }
@@ -3962,7 +3476,7 @@ async function applyCompleteResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
   completeProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingComplete.value = result;
@@ -3980,7 +3494,7 @@ async function applyCompleteResult(
   freshCompleteDetailFetchStarted = false;
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
   const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
     && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
   if (result.kind === 'succeeded-receipt' && canReadTaskDetail) {
@@ -3999,7 +3513,7 @@ async function applyCompleteResult(
     resourceId: currentTaskId,
     dependentTaskIds: { kind: 'unknown' },
   });
-  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
 
   if (result.kind === 'resource') {
     const cachedTask = sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey);
@@ -4022,7 +3536,7 @@ async function applyCompleteResult(
   } else if (canReadTaskDetail) {
     try {
       const refreshed = await taskQuery.refetch();
-      if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+      if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
       const hydratedTask = currentSessionData(taskQuery.data.value);
       if (refreshed.isError || hydratedTask === undefined) {
         completedReceiptNeedsAuthoritativeDetail.value = true;
@@ -4032,7 +3546,7 @@ async function applyCompleteResult(
         completeNotice.value = `完成命令已确认，任务当前状态为 ${hydratedTask.data.task.status}。`;
       }
     } catch {
-      if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+      if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
       completedReceiptNeedsAuthoritativeDetail.value = true;
       awaitingFreshCompleteDetail.value = true;
       completeNotice.value = '完成命令已确认，任务详情暂时无法读取；刷新成功前不会再次提交完成命令。';
@@ -4044,7 +3558,7 @@ async function applyCompleteResult(
       activityRefreshVersion.value,
     ];
     await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
-    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
     activityRefreshVersion.value += 1;
   }
 }
@@ -4055,7 +3569,7 @@ async function applyCancelResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
   cancelProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingCancel.value = result;
@@ -4074,7 +3588,7 @@ async function applyCancelResult(
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const previous = currentSessionData(taskQuery.data.value);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
   const cachedTask = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
   const detailToRestore = result.kind === 'resource'
     ? cachedTask !== undefined && cachedTask.data.task.version > result.data.version
@@ -4110,7 +3624,7 @@ async function applyCancelResult(
     resourceId: currentTaskId,
     dependentTaskIds: { kind: 'unknown' },
   });
-  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
   if (detailToRestore !== undefined) sessionRuntime.queryClient.setQueryData(detailKey, detailToRestore);
 
   if (canReadTaskDetail) {
@@ -4119,7 +3633,7 @@ async function applyCancelResult(
     refreshingCancelDetail.value = true;
     try {
       const refreshed = await taskQuery.refetch();
-      if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+      if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
       if (refreshed.isError) {
         handleCancelDetailReadFailure(
           refreshed.error,
@@ -4134,12 +3648,12 @@ async function applyCancelResult(
         allowFreshCancelConfirmation(wasAwaitingReceipt);
       }
     } catch (error) {
-      if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+      if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
       handleCancelDetailReadFailure(error, detailKey, expected, currentTaskId, detailAfterMutation);
       cancelProblem.value = toDomainApiError(error).problem;
       cancelNotice.value = '取消命令已确认，最新任务详情读取失败；刷新成功前不会再次提交取消命令。';
     } finally {
-      if (isCurrentCancel(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
+      if (lifetime.cancel.accepts(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
     }
   }
 
@@ -4148,7 +3662,7 @@ async function applyCancelResult(
     activityRefreshVersion.value,
   ];
   await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
-  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
   activityRefreshVersion.value += 1;
 }
 
@@ -4158,7 +3672,7 @@ async function applyReopenResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
   reopenProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingReopen.value = result;
@@ -4178,7 +3692,7 @@ async function applyReopenResult(
   const canReadTaskDetail = sessionSnapshot.value.status === 'authenticated'
     && sessionSnapshot.value.identity?.capabilities.includes('task.read') === true;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
   const wasDetailUnreadable = reopenDetailUnreadable.value;
   const cachedTask = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
   const detailToRestore = wasDetailUnreadable ? undefined : result.kind === 'resource'
@@ -4213,7 +3727,7 @@ async function applyReopenResult(
     resourceId: currentTaskId,
     dependentTaskIds: { kind: 'unknown' },
   });
-  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
   if (detailToRestore !== undefined) sessionRuntime.queryClient.setQueryData(detailKey, detailToRestore);
 
   if (canReadTaskDetail) {
@@ -4222,7 +3736,7 @@ async function applyReopenResult(
     refreshingReopenDetail.value = true;
     try {
       const refreshed = await taskQuery.refetch();
-      if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+      if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
       if (refreshed.isError) {
         handleReopenDetailReadFailure(refreshed.error, detailKey, expected, currentTaskId, detailAfterMutation);
         reopenProblem.value = toDomainApiError(refreshed.error).problem;
@@ -4231,12 +3745,12 @@ async function applyReopenResult(
         allowFreshReopenConfirmation(wasAwaitingReceipt);
       }
     } catch (error) {
-      if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+      if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
       handleReopenDetailReadFailure(error, detailKey, expected, currentTaskId, detailAfterMutation);
       reopenProblem.value = toDomainApiError(error).problem;
       reopenNotice.value = '重开命令已确认，最新任务详情读取失败；刷新成功前不会再次提交重开命令。';
     } finally {
-      if (isCurrentReopen(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
+      if (lifetime.reopen.accepts(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
     }
   }
 
@@ -4246,7 +3760,7 @@ async function applyReopenResult(
       activityRefreshVersion.value,
     ];
     await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
-    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
     activityRefreshVersion.value += 1;
   }
 }
@@ -4257,7 +3771,7 @@ async function applyTaskUpdateResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
   updateProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingUpdate.value = result;
@@ -4297,9 +3811,9 @@ async function applyTaskUpdateResult(
   updateDetailUnreadable.value = !canReadTaskDetail || result.kind === 'succeeded-receipt';
 
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
-  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
   await applyStage9MutationEffects(sessionRuntime.queryClient, {
     operationId: 'updateTaskV2',
     sessionEpoch: expected.sessionEpoch,
@@ -4308,7 +3822,7 @@ async function applyTaskUpdateResult(
     authzVersion: expected.authzVersion,
     resourceId: currentTaskId,
   });
-  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
 
   if (result.kind === 'resource' && !updateDetailUnreadable.value) {
     const cached = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
@@ -4331,7 +3845,7 @@ async function applyTaskUpdateResult(
   refreshingUpdateDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleUpdateDetailReadFailure(refreshed.error, expected, currentTaskId);
       updateProblem.value = toDomainApiError(refreshed.error).problem;
@@ -4340,13 +3854,13 @@ async function applyTaskUpdateResult(
     }
     allowFreshUpdateDetail(false);
   } catch (error) {
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     handleUpdateDetailReadFailure(error, expected, currentTaskId);
     updateProblem.value = toDomainApiError(error).problem;
     updateNotice.value = '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。';
     return;
   } finally {
-    if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
+    if (lifetime.update.accepts(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
   }
 
   if (result.kind === 'resource' && activityQueryEnabled.value) {
@@ -4355,7 +3869,7 @@ async function applyTaskUpdateResult(
     } catch {
       // The confirmed update remains successful when its activity read fails.
     }
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
   }
 }
 
@@ -4367,13 +3881,13 @@ async function applyDependencyResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
   dependencyProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingDependency.value = result;
     dependencyResultUnknown.value ||= result.state === 'RESULT_UNKNOWN';
     if (dependencyResultUnknown.value) {
-      saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: true });
+      routeState.dependency.save(currentTaskId, expected, { resultUnknown: true });
     }
     dependencyNotice.value = dependencyResultUnknown.value
       ? '无法确认依赖变更结果。原命令键和本会话恢复关联已保留；请勿重新提交。'
@@ -4385,7 +3899,7 @@ async function applyDependencyResult(
   pendingDependency.value = undefined;
   dependencyReceiptConfirmed.value = true;
   dependencyResultUnknown.value = false;
-  saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: false });
+  routeState.dependency.save(currentTaskId, expected, { resultUnknown: false });
   needsDependencyAddConfirmation.value = false;
   needsDependencyRemoveConfirmation.value = false;
   dependencyConfirmationContext.value = undefined;
@@ -4410,9 +3924,9 @@ async function applyDependencyResult(
     : canReadTaskDetail ? '依赖变更已确认，正在刷新任务详情。' : '依赖变更已确认。';
 
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
-  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
   await applyStage9MutationEffects(sessionRuntime.queryClient, {
     operationId,
     sessionEpoch: expected.sessionEpoch,
@@ -4422,7 +3936,7 @@ async function applyDependencyResult(
     resourceId: currentTaskId,
     dependentTaskIds: { kind: 'known', ids: [dependsOnTaskId] },
   });
-  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
 
   if (result.kind === 'resource' && !dependencyDetailUnreadable.value) {
     const cached = currentSessionData(sessionRuntime.queryClient.getQueryData<ScopedRead<TaskDetailData>>(detailKey));
@@ -4445,7 +3959,7 @@ async function applyDependencyResult(
   refreshingDependencyDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleDependencyDetailReadFailure(refreshed.error, expected, currentTaskId);
       dependencyProblem.value = toDomainApiError(refreshed.error).problem;
@@ -4454,12 +3968,12 @@ async function applyDependencyResult(
     }
     allowFreshDependencyDetail(false);
   } catch (error) {
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     handleDependencyDetailReadFailure(error, expected, currentTaskId);
     dependencyProblem.value = toDomainApiError(error).problem;
     dependencyNotice.value = '依赖变更已确认，最新任务详情读取失败；成功重试前保留回执。';
   } finally {
-    if (isCurrentDependency(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
+    if (lifetime.dependency.accepts(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
   }
   // A successful query-cache event releases the detail barrier and changes the
   // activity key, which starts exactly one authorized activity read.
@@ -4480,7 +3994,7 @@ async function handleDependencyFailure(
   if (problem.status === 409 || problem.status === 412) {
     pendingDependency.value = undefined;
     dependencyResultUnknown.value = false;
-    saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: false });
+    routeState.dependency.save(currentTaskId, expected, { resultUnknown: false });
     needsDependencyAddConfirmation.value = false;
     needsDependencyRemoveConfirmation.value = false;
     awaitingFreshDependencyDetail.value = true;
@@ -4493,7 +4007,7 @@ async function handleDependencyFailure(
   if (problem.status === 403 && source === 'submit') {
     pendingDependency.value = undefined;
     dependencyCommandDenied.value = true;
-    saveDependencySessionRouteState(currentTaskId, expected, { commandDenied: true });
+    routeState.dependency.save(currentTaskId, expected, { commandDenied: true });
     needsDependencyAddConfirmation.value = false;
     needsDependencyRemoveConfirmation.value = false;
     dependencyConfirmationContext.value = undefined;
@@ -4504,7 +4018,7 @@ async function handleDependencyFailure(
   if (problem.status === 404) {
     if (source === 'recovery') {
       dependencyResultUnknown.value = true;
-      saveDependencySessionRouteState(currentTaskId, expected, { resultUnknown: true });
+      routeState.dependency.save(currentTaskId, expected, { resultUnknown: true });
     } else {
       pendingDependency.value = undefined;
     }
@@ -4514,13 +4028,13 @@ async function handleDependencyFailure(
     const wasUnreadable = dependencyDetailUnreadable.value;
     dependencyDetailUnreadable.value = true;
     awaitingFreshDependencyDetail.value = true;
-    saveDependencySessionRouteState(currentTaskId, expected, { detailIsolated: true });
+    routeState.dependency.save(currentTaskId, expected, { detailIsolated: true });
     if (!wasUnreadable) activityRefreshVersion.value += 1;
     dependencyNotice.value = source === 'recovery'
       ? '无法确认依赖变更结果。原命令键和本会话恢复关联已保留；请勿重新提交，当前详情、依赖和活动已隔离。'
       : '任务当前不可见，已隔离旧详情、依赖和活动；正在按当前权限重读。';
     await cancelDependencyReads(expected, currentTaskId, generation);
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     await refreshDependencyDetailForCurrentSession(expected, currentTaskId, generation);
     return;
   }
@@ -4542,7 +4056,7 @@ async function cancelDependencyReads(expected: TaskReadSessionContext, currentTa
     activityRefreshVersion.value - 1,
   ];
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: activityKey, exact: true }, { revert: false });
 }
 
@@ -4552,11 +4066,11 @@ async function refreshDependencyDetailForCurrentSession(
   generation: number,
   requireReconfirmation = false,
 ): Promise<void> {
-  if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+  if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
   refreshingDependencyDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleDependencyDetailReadFailure(refreshed.error, expected, currentTaskId);
       dependencyProblem.value = toDomainApiError(refreshed.error).problem;
@@ -4567,14 +4081,14 @@ async function refreshDependencyDetailForCurrentSession(
     }
     allowFreshDependencyDetail(requireReconfirmation);
   } catch (error) {
-    if (!isCurrentDependency(expected, currentTaskId, generation)) return;
+    if (!lifetime.dependency.accepts(expected, currentTaskId, generation)) return;
     handleDependencyDetailReadFailure(error, expected, currentTaskId);
     dependencyProblem.value = toDomainApiError(error).problem;
     dependencyNotice.value = dependencyResultUnknown.value
       ? '无法确认依赖变更结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
       : '当前任务详情读取失败，成功重试前继续隐藏旧详情。';
   } finally {
-    if (isCurrentDependency(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
+    if (lifetime.dependency.accepts(expected, currentTaskId, generation)) refreshingDependencyDetail.value = false;
   }
 }
 
@@ -4588,7 +4102,7 @@ function handleDependencyDetailReadFailure(
   const wasUnreadable = dependencyDetailUnreadable.value;
   dependencyDetailUnreadable.value = true;
   awaitingFreshDependencyDetail.value = true;
-  saveDependencySessionRouteState(currentTaskId, expected, { detailIsolated: true });
+  routeState.dependency.save(currentTaskId, expected, { detailIsolated: true });
   if (!wasUnreadable) activityRefreshVersion.value += 1;
 }
 
@@ -4604,7 +4118,7 @@ function allowFreshDependencyDetail(requireReconfirmation: boolean): void {
   dependencyRefreshNeedsConfirmation.value = false;
   dependencyProblem.value = undefined;
   const context = sessionContext.value;
-  if (context !== undefined) saveDependencySessionRouteState(latestDetail.taskId, context, { detailIsolated: false });
+  if (context !== undefined) routeState.dependency.save(latestDetail.taskId, context, { detailIsolated: false });
   if (wasWaiting) activityRefreshVersion.value += 1;
 
   if (dependencyResultUnknown.value) {
@@ -4714,7 +4228,7 @@ function handleUpdateDetailReadFailure(
     const wasUnreadable = updateDetailUnreadable.value;
     updateDetailUnreadable.value = true;
     awaitingFreshUpdateDetail.value = true;
-    saveUpdateSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+    routeState.update.save(currentTaskId, expected, { detailIsolated: true });
     if (!wasUnreadable) activityRefreshVersion.value += 1;
   }
 }
@@ -4726,7 +4240,7 @@ function allowFreshUpdateDetail(requireReconfirmation: boolean): void {
   updateDetailUnreadable.value = false;
   awaitingFreshUpdateDetail.value = false;
   updateProblem.value = undefined;
-  saveUpdateSessionRouteState(latestDetail.taskId, latestDetail, { detailIsolated: false });
+  routeState.update.save(latestDetail.taskId, latestDetail, { detailIsolated: false });
 
   if (updateReceiptConfirmed.value) {
     updateNotice.value = `更新命令已确认，当前任务状态为 ${latestDetail.data.task.status}。`;
@@ -4779,11 +4293,11 @@ async function handleTaskUpdateFailure(
     updateConfirmationContext.value = undefined;
     if (problem.status === 403) {
       updateCommandDenied.value = true;
-      saveUpdateSessionRouteState(currentTaskId, expected, { commandDenied: true });
+      routeState.update.save(currentTaskId, expected, { commandDenied: true });
     } else {
       updateDetailUnreadable.value = true;
       awaitingFreshUpdateDetail.value = true;
-      saveUpdateSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+      routeState.update.save(currentTaskId, expected, { detailIsolated: true });
       activityRefreshVersion.value += 1;
     }
     updateNotice.value = problem.status === 403
@@ -4792,12 +4306,12 @@ async function handleTaskUpdateFailure(
     await sessionRuntime.queryClient.cancelQueries({
       queryKey: taskReadQueryKey('tasks:detail', currentTaskId, expected), exact: true,
     }, { revert: false });
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     if (problem.status === 404) {
       await sessionRuntime.queryClient.cancelQueries({
         queryKey: [...taskReadQueryKey('tasks:activity', currentTaskId, expected), activityRefreshVersion.value - 1], exact: true,
       }, { revert: false });
-      if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+      if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     }
     await refreshUpdateDetailForConfirmation(expected, currentTaskId, generation);
     return;
@@ -4810,11 +4324,11 @@ async function refreshUpdateDetailForConfirmation(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+  if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
   refreshingUpdateDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleUpdateDetailReadFailure(refreshed.error, expected, currentTaskId);
       updateProblem.value = toDomainApiError(refreshed.error).problem;
@@ -4825,14 +4339,14 @@ async function refreshUpdateDetailForConfirmation(
     }
     allowFreshUpdateDetail(true);
   } catch (refreshError) {
-    if (!isCurrentUpdate(expected, currentTaskId, generation)) return;
+    if (!lifetime.update.accepts(expected, currentTaskId, generation)) return;
     handleUpdateDetailReadFailure(refreshError, expected, currentTaskId);
     updateProblem.value = toDomainApiError(refreshError).problem;
     updateNotice.value = updateReceiptConfirmed.value
       ? '更新命令已确认，最新任务详情读取失败；成功重试前会继续保留回执。'
       : '最新任务详情读取失败；读取成功前不会提交更新命令。';
   } finally {
-    if (isCurrentUpdate(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
+    if (lifetime.update.accepts(expected, currentTaskId, generation)) refreshingUpdateDetail.value = false;
   }
 }
 
@@ -4842,14 +4356,14 @@ async function applyReassignResult(
   currentTaskId: string,
   generation: number,
 ): Promise<void> {
-  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
   reassignProblem.value = undefined;
   if (result.kind === 'pending') {
     pendingReassign.value = result;
     reassignResultUnknown.value = reassignResultUnknown.value || result.state === 'RESULT_UNKNOWN';
     if (reassignResultUnknown.value) {
       const context = sessionContext.value;
-      if (context !== undefined) saveReassignSessionRouteState(currentTaskId, context, { resultUnknown: true });
+      if (context !== undefined) routeState.reassign.save(currentTaskId, context, { resultUnknown: true });
     }
     reassignNotice.value = reassignResultUnknown.value
       ? '改派结果尚未确认，请查询原命令状态。'
@@ -4859,7 +4373,7 @@ async function applyReassignResult(
 
   pendingReassign.value = undefined;
   reassignResultUnknown.value = false;
-  saveReassignSessionRouteState(currentTaskId, expected, { resultUnknown: false });
+  routeState.reassign.save(currentTaskId, expected, { resultUnknown: false });
   reassignAssignee.value = '';
   reassignReason.value = '';
   needsReassignConfirmation.value = false;
@@ -4879,9 +4393,9 @@ async function applyReassignResult(
     : '改派命令已确认，正在刷新当前权限范围内的详情。';
 
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: previousActivityKey, exact: true }, { revert: false });
-  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
   await applyStage9MutationEffects(sessionRuntime.queryClient, {
     operationId: 'reassignTaskV2',
     sessionEpoch: expected.sessionEpoch,
@@ -4890,13 +4404,13 @@ async function applyReassignResult(
     authzVersion: expected.authzVersion,
     resourceId: currentTaskId,
   });
-  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
 
   if (canReadTaskDetail) {
     refreshingReassignDetail.value = true;
     try {
       const refreshed = await taskQuery.refetch();
-      if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+      if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
       if (refreshed.isError) {
         handleReassignDetailReadFailure(refreshed.error);
         reassignProblem.value = toDomainApiError(refreshed.error).problem;
@@ -4905,12 +4419,12 @@ async function applyReassignResult(
         allowFreshReassignDetail();
       }
     } catch (error) {
-      if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+      if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
       handleReassignDetailReadFailure(error);
       reassignProblem.value = toDomainApiError(error).problem;
       reassignNotice.value = '改派命令已确认，最新任务详情读取失败；成功重试前会继续隐藏旧数据。';
     } finally {
-      if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
+      if (lifetime.reassign.accepts(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
     }
   } else {
     awaitingFreshReassignDetail.value = false;
@@ -4936,7 +4450,7 @@ async function handleReopenFailure(
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const previouslyDisplayed = currentSessionData(taskQuery.data.value);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
   if (!reopenDetailUnreadable.value) restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
   pendingReopen.value = undefined;
   reopenProblem.value = undefined;
@@ -4949,15 +4463,15 @@ async function handleReopenFailure(
   try {
     refreshed = await taskQuery.refetch();
   } catch (refreshError) {
-    if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+    if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
     handleReopenDetailReadFailure(refreshError, detailKey, expected, currentTaskId, previouslyDisplayed);
     reopenProblem.value = toDomainApiError(refreshError).problem;
     reopenNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交重开命令。';
     return;
   } finally {
-    if (isCurrentReopen(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
+    if (lifetime.reopen.accepts(expected, currentTaskId, generation)) refreshingReopenDetail.value = false;
   }
-  if (!isCurrentReopen(expected, currentTaskId, generation)) return;
+  if (!lifetime.reopen.accepts(expected, currentTaskId, generation)) return;
   if (refreshed?.isError) {
     handleReopenDetailReadFailure(refreshed.error, detailKey, expected, currentTaskId, previouslyDisplayed);
     awaitingFreshReopenDetail.value = true;
@@ -4982,11 +4496,11 @@ async function handleReassignFailure(
     if (problem.status === 403 || problem.status === 404) {
       if (source === 'submit' && problem.status === 403) {
         reassignCommandDenied.value = true;
-        saveReassignSessionRouteState(currentTaskId, expected, { commandDenied: true });
+        routeState.reassign.save(currentTaskId, expected, { commandDenied: true });
       }
       if (source === 'recovery' && problem.status === 404 && !(error instanceof PendingCommandFailedError)) {
         reassignResultUnknown.value = true;
-        saveReassignSessionRouteState(currentTaskId, expected, { resultUnknown: true });
+        routeState.reassign.save(currentTaskId, expected, { resultUnknown: true });
       }
       await refreshReassignAfterAccessFailure(problem, expected, currentTaskId, generation, source);
       return;
@@ -4998,7 +4512,7 @@ async function handleReassignFailure(
 
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
   pendingReassign.value = undefined;
   reassignDetailUnreadable.value = true;
   needsReassignConfirmation.value = false;
@@ -5009,7 +4523,7 @@ async function handleReassignFailure(
   refreshingReassignDetail.value = true;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleReassignDetailReadFailure(refreshed.error);
       reassignProblem.value = toDomainApiError(refreshed.error).problem;
@@ -5018,12 +4532,12 @@ async function handleReassignFailure(
     }
     allowFreshReassignDetail();
   } catch (refreshError) {
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     handleReassignDetailReadFailure(refreshError);
     reassignProblem.value = toDomainApiError(refreshError).problem;
     reassignNotice.value = '最新任务详情读取失败；成功重试前不会再次提交改派命令。';
   } finally {
-    if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
+    if (lifetime.reassign.accepts(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
   }
 }
 
@@ -5044,7 +4558,7 @@ async function refreshReassignAfterAccessFailure(
   needsReassignConfirmation.value = false;
   reassignConfirmationContext.value = undefined;
   reassignAssignee.value = '';
-  saveReassignSessionRouteState(currentTaskId, expected, { detailIsolated: true });
+  routeState.reassign.save(currentTaskId, expected, { detailIsolated: true });
   reassignProblem.value = problem;
   reassignNotice.value = source === 'recovery'
     ? problem.status === 404
@@ -5056,12 +4570,12 @@ async function refreshReassignAfterAccessFailure(
   activityRefreshVersion.value += 1;
   refreshingReassignDetail.value = true;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
   await sessionRuntime.queryClient.cancelQueries({ queryKey: activityKey, exact: true }, { revert: false });
-  if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+  if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
   try {
     const refreshed = await taskQuery.refetch();
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleReassignDetailReadFailure(refreshed.error);
       reassignProblem.value = toDomainApiError(refreshed.error).problem;
@@ -5074,7 +4588,7 @@ async function refreshReassignAfterAccessFailure(
     }
     allowFreshReassignDetail();
   } catch (refreshError) {
-    if (!isCurrentReassign(expected, currentTaskId, generation)) return;
+    if (!lifetime.reassign.accepts(expected, currentTaskId, generation)) return;
     handleReassignDetailReadFailure(refreshError);
     reassignProblem.value = toDomainApiError(refreshError).problem;
     reassignNotice.value = source === 'recovery' && problem.status === 404
@@ -5083,7 +4597,7 @@ async function refreshReassignAfterAccessFailure(
         ? '改派命令结果仍待确认，最新任务详情读取失败；成功重试前会继续隐藏旧数据。'
       : '最新任务详情读取失败；成功重试前会继续隐藏旧数据。';
   } finally {
-    if (isCurrentReassign(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
+    if (lifetime.reassign.accepts(expected, currentTaskId, generation)) refreshingReassignDetail.value = false;
   }
 }
 
@@ -5098,7 +4612,7 @@ function allowFreshReassignDetail(): void {
   awaitingFreshReassignDetail.value = false;
   reassignReceiptNeedsAuthoritativeDetail.value = false;
   const currentContext = sessionContext.value;
-  if (currentContext !== undefined) saveReassignSessionRouteState(latestDetail.taskId, currentContext, { detailIsolated: false });
+  if (currentContext !== undefined) routeState.reassign.save(latestDetail.taskId, currentContext, { detailIsolated: false });
   reassignProblem.value = undefined;
   if (wasWaiting) activityRefreshVersion.value += 1;
   if (reassignResultUnknown.value) {
@@ -5187,7 +4701,7 @@ async function handleCancelFailure(
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const previouslyDisplayed = currentSessionData(taskQuery.data.value);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
   restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
   pendingCancel.value = undefined;
   cancelProblem.value = undefined;
@@ -5201,15 +4715,15 @@ async function handleCancelFailure(
   try {
     refreshed = await taskQuery.refetch();
   } catch (refreshError) {
-    if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+    if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
     handleCancelDetailReadFailure(refreshError, detailKey, expected, currentTaskId, previouslyDisplayed);
     cancelProblem.value = toDomainApiError(refreshError).problem;
     cancelNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交取消命令。';
     return;
   } finally {
-    if (isCurrentCancel(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
+    if (lifetime.cancel.accepts(expected, currentTaskId, generation)) refreshingCancelDetail.value = false;
   }
-  if (!isCurrentCancel(expected, currentTaskId, generation)) return;
+  if (!lifetime.cancel.accepts(expected, currentTaskId, generation)) return;
   if (refreshed?.isError) {
     handleCancelDetailReadFailure(refreshed.error, detailKey, expected, currentTaskId, previouslyDisplayed);
     awaitingFreshCancelDetail.value = true;
@@ -5268,7 +4782,7 @@ async function handleCompleteFailure(
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   const previouslyDisplayed = currentSessionData(taskQuery.data.value);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
   restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
   pendingComplete.value = undefined;
   completeProblem.value = undefined;
@@ -5281,15 +4795,15 @@ async function handleCompleteFailure(
   try {
     refreshed = await taskQuery.refetch();
   } catch (refreshError) {
-    if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+    if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
     restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
     completeProblem.value = toDomainApiError(refreshError).problem;
     completeNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交完成命令。';
     return;
   } finally {
-    if (isCurrentComplete(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
+    if (lifetime.complete.accepts(expected, currentTaskId, generation)) refreshingCompleteDetail.value = false;
   }
-  if (!isCurrentComplete(expected, currentTaskId, generation)) return;
+  if (!lifetime.complete.accepts(expected, currentTaskId, generation)) return;
   if (refreshed?.isError) {
     restoreTaskDetail(detailKey, expected, currentTaskId, previouslyDisplayed);
     awaitingFreshCompleteDetail.value = true;
@@ -5368,7 +4882,7 @@ function handleReassignDetailReadFailure(error: unknown): void {
   const alreadyUnreadable = reassignDetailUnreadable.value;
   reassignDetailUnreadable.value = true;
   const context = sessionContext.value;
-  if (context !== undefined) saveReassignSessionRouteState(taskId.value, context, { detailIsolated: true });
+  if (context !== undefined) routeState.reassign.save(taskId.value, context, { detailIsolated: true });
   if (!alreadyUnreadable && (status === 403 || status === 404)) activityRefreshVersion.value += 1;
 }
 
@@ -5389,7 +4903,7 @@ async function handleStartFailure(
 
   const detailKey = taskReadQueryKey('tasks:detail', currentTaskId, expected);
   await sessionRuntime.queryClient.cancelQueries({ queryKey: detailKey, exact: true }, { revert: false });
-  if (!isCurrentStart(expected, currentTaskId, generation)) return;
+  if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
   pendingStart.value = undefined;
   startProblem.value = undefined;
   needsFreshConfirmation.value = true;
@@ -5401,14 +4915,14 @@ async function handleStartFailure(
   try {
     refreshed = await taskQuery.refetch();
   } catch (refreshError) {
-    if (!isCurrentStart(expected, currentTaskId, generation)) return;
+    if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
     startProblem.value = toDomainApiError(refreshError).problem;
     startNotice.value = '最新任务详情读取失败，刷新成功前不会再次提交开始命令。';
     return;
   } finally {
-    if (isCurrentStart(expected, currentTaskId, generation)) refreshingStartDetail.value = false;
+    if (lifetime.start.accepts(expected, currentTaskId, generation)) refreshingStartDetail.value = false;
   }
-  if (!isCurrentStart(expected, currentTaskId, generation)) return;
+  if (!lifetime.start.accepts(expected, currentTaskId, generation)) return;
   if (refreshed?.isError) {
     awaitingFreshDetail.value = true;
     startProblem.value = toDomainApiError(refreshed.error).problem;
@@ -5426,24 +4940,9 @@ function allowFreshConfirmation(): void {
   startNotice.value = '任务详情已刷新，请检查最新状态后再确认开始。';
 }
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireTaskReadApi(value: TaskReadApi | undefined): TaskReadApi {
-  if (value === undefined) throw new Error('Task read API provider is missing.');
-  return value;
-}
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
-function headerValue(headers: Readonly<Record<string, string>>, name: string): string | undefined {
-  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers[key];
-}
 </script>
 
 <template>

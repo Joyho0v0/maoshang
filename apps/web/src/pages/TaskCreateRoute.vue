@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requireSessionRuntime } from './route-providers';
 import { computed, inject, onBeforeUnmount, shallowRef } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useRoute, useRouter } from 'vue-router';
@@ -256,10 +257,6 @@ function goBack(): void {
   void router.push({ name: 'tasks', query: route.query });
 }
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
 function requireTaskCreateApi(value: TaskCreateApi | undefined): TaskCreateApi {
   if (value === undefined) throw new Error('Task create API provider is missing.');

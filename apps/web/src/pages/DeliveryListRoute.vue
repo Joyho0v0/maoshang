@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useCursorHistory } from './use-cursor-history';
+import { requireSessionRuntime, requireDeliveryReadApi } from './route-providers';
+import { createReadAccessLatch } from './read-access-latch';
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink } from 'vue-router';
@@ -23,7 +26,16 @@ const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>(
 const api = requireDeliveryReadApi(inject<DeliveryReadApi | undefined>(DELIVERY_READ_API_KEY));
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => { sessionSnapshot.value = snapshot; });
-onUnmounted(unsubscribeSession);
+let routeActive = true;
+const observedListQueryKeys = new Map<string, { queryKey: readonly unknown[]; token: object }>();
+onUnmounted(() => {
+  routeActive = false;
+  unsubscribeSession();
+  for (const { queryKey } of observedListQueryKeys.values()) {
+    void sessionRuntime.queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
+  }
+  observedListQueryKeys.clear();
+});
 
 type DeliveryStatus = NonNullable<DeliveryListQuery['filter[status]']>[number];
 type DeliveryMilestone = NonNullable<DeliveryListQuery['filter[milestone]']>[number];
@@ -33,8 +45,7 @@ const statuses: readonly DeliveryStatus[] = ['PLANNED', 'IN_PROGRESS', 'BLOCKED'
 const milestones: readonly DeliveryMilestone[] = ['FOB_COMPLETED', 'SHIPPED', 'ARRIVED_PORT', 'RECEIVED'];
 const sorts: readonly DeliverySort[] = ['-updatedAt,-id', 'updatedAt,id', 'plannedAt,id', '-plannedAt,-id', 'status,id'];
 const filters = shallowRef<DeliveryFilters>({ sort: '-updatedAt,-id' });
-const cursor = shallowRef<string | undefined>();
-const previousCursors = shallowRef<(string | undefined)[]>([]);
+const { cursor, hasPrevious, advance, previous: previousPage, reset: resetCursors } = useCursorHistory();
 const sessionContext = computed(() => deliveryReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<DeliveryReadSessionContext>(() => sessionContext.value ?? {
   sessionEpoch: sessionSnapshot.value.epoch,
@@ -49,30 +60,66 @@ const query = computed<DeliveryListQuery>(() => ({
   sort: filters.value.sort,
 }));
 const querySignature = computed(() => stableStringify(query.value));
+const listQueryKey = computed(() => deliveryListQueryKey(query.value, queryContext.value));
+watch(listQueryKey, (nextKey, previousKey) => {
+  const previousKeySignature = stableStringify(previousKey);
+  const previousRead = observedListQueryKeys.get(previousKeySignature);
+  if (previousRead === undefined || stableStringify(nextKey) === previousKeySignature) return;
+  observedListQueryKeys.delete(previousKeySignature);
+  void sessionRuntime.queryClient.cancelQueries({ queryKey: previousRead.queryKey, exact: true }, { revert: false });
+}, { flush: 'sync' });
+const deliveryScopeKey = (context: DeliveryReadSessionContext) => stableStringify(context);
+const accessLatch = createReadAccessLatch(sessionRuntime, 'deliveries:list');
+const accessRevoked = shallowRef(sessionContext.value !== undefined && accessLatch.isRevoked(deliveryScopeKey(sessionContext.value)));
 
 const deliveryQuery = useQuery({
-  queryKey: computed(() => deliveryListQueryKey(query.value, queryContext.value)),
+  queryKey: listQueryKey,
   enabled: computed(() => sessionContext.value !== undefined),
   queryFn: async () => {
     const requestedContext = sessionContext.value;
     if (requestedContext === undefined || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    const scope = deliveryScopeKey(requestedContext);
+    const accessAttempt = accessLatch.begin(scope);
     const requestedQuery = { ...query.value };
     const requestedSignature = stableStringify(requestedQuery);
-    const data = await api.listDeliveries(requestedQuery);
-    if (!isCurrentSession(requestedContext) || querySignature.value !== requestedSignature) throw new SessionEpochChangedError();
-    return { data, ...requestedContext, querySignature: requestedSignature };
+    const requestQueryKey = deliveryListQueryKey(requestedQuery, requestedContext);
+    const requestKey = stableStringify(requestQueryKey);
+    const requestToken = {};
+    observedListQueryKeys.set(requestKey, { queryKey: requestQueryKey, token: requestToken });
+    const isCurrentAttempt = () => routeActive
+      && isCurrentSession(requestedContext)
+      && querySignature.value === requestedSignature
+      && accessLatch.isCurrent(scope, accessAttempt);
+    accessRevoked.value = true;
+    try {
+      let data: Awaited<ReturnType<DeliveryReadApi['listDeliveries']>>;
+      try {
+        data = await api.listDeliveries(requestedQuery);
+      } catch (error) {
+        if (isCurrentAttempt()) {
+          const status = toDomainApiError(error).problem.status;
+          if (status === 403 || status === 404) accessLatch.revoke(scope, accessAttempt);
+        }
+        throw error;
+      }
+      if (!isCurrentAttempt()) throw new SessionEpochChangedError();
+      accessLatch.restore(scope, accessAttempt);
+      accessRevoked.value = accessLatch.isRevoked(scope);
+      return { data, ...requestedContext, querySignature: requestedSignature };
+    } finally {
+      if (observedListQueryKeys.get(requestKey)?.token === requestToken) observedListQueryKeys.delete(requestKey);
+    }
   },
 });
 
 watch(() => [sessionContext.value?.sessionEpoch, sessionContext.value?.scopeFingerprint, sessionContext.value?.authzVersion], () => {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
 }, { flush: 'sync' });
 
 const currentPage = computed(() => {
   const result = deliveryQuery.data.value;
   const current = sessionContext.value;
-  return current !== undefined && result !== undefined
+  return !accessRevoked.value && current !== undefined && result !== undefined
     && result.sessionEpoch === current.sessionEpoch
     && result.scopeFingerprint === current.scopeFingerprint
     && result.authzVersion === current.authzVersion
@@ -113,8 +160,7 @@ const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; me
 };
 
 function changeFilters(value: DeliveryFilters) {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
   filters.value = { ...value };
 }
 
@@ -136,22 +182,15 @@ function updateFilter(key: 'status' | 'milestone' | 'sort', event: globalThis.Ev
 function nextPage() {
   const next = currentPage.value?.data.page;
   if (next?.hasNext && next.nextCursor !== null) {
-    previousCursors.value = [...previousCursors.value, cursor.value];
-    cursor.value = next.nextCursor;
+    advance(next.nextCursor);
   }
 }
 
-function previousPage() {
-  if (previousCursors.value.length === 0) return;
-  cursor.value = previousCursors.value.at(-1);
-  previousCursors.value = previousCursors.value.slice(0, -1);
-}
 
 function retryPage() { void deliveryQuery.refetch(); }
 
 function returnToFirstPage() {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
 }
 
 function isCurrentSession(expected: DeliveryReadSessionContext): boolean {
@@ -202,15 +241,7 @@ function pageStateKind(value: DomainPageState): PageStateKind {
   return value;
 }
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryReadApi {
-  if (value === undefined) throw new Error('Delivery read API provider is missing.');
-  return value;
-}
 </script>
 
 <template>
@@ -312,7 +343,7 @@ function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryRea
         重试
       </button>
       <button
-        v-if="previousCursors.length > 0"
+        v-if="hasPrevious"
         type="button"
         aria-label="返回已访问交付页"
         @click="previousPage"
@@ -352,14 +383,14 @@ function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryRea
       </ul>
       <CursorPager
         :next-cursor="hasNext ? currentPage?.data.page.nextCursor ?? '' : ''"
-        :previous-cursor="previousCursors.length > 0 ? 'previous' : ''"
+        :previous-cursor="hasPrevious ? 'previous' : ''"
         @next="nextPage"
         @previous="previousPage"
       />
     </template>
 
     <CursorPager
-      v-else-if="state !== 'forbidden' && !invalidCursor && previousCursors.length > 0"
+      v-else-if="state !== 'forbidden' && !invalidCursor && hasPrevious"
       :previous-cursor="'previous'"
       @previous="previousPage"
     />

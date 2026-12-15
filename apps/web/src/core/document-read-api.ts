@@ -1,11 +1,10 @@
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
-import { pageStateForError, toDomainApiError, type DomainPageState } from './domain-api';
-import { stableStringify } from './security';
+import { readScopeFingerprint } from './read-scope';
 import { stage9QueryKey } from './stage9-cache';
 import { createStage9Request, type ReadInput } from './stage9-contract';
 import { SessionEpochChangedError, type SessionRuntime } from './session-runtime';
-import type { SessionIdentity, SessionSnapshot } from './types';
+import type { SessionSnapshot } from './types';
 
 export type DocumentV2 = components['schemas']['DocumentV2'];
 export type DocumentPageV2 = components['schemas']['DocumentPageV2'];
@@ -36,7 +35,7 @@ export function documentReadSessionContext(snapshot: SessionSnapshot): DocumentR
   if (!snapshot.identity.capabilities.includes('document.read')) return undefined;
   return {
     sessionEpoch: snapshot.epoch,
-    scopeFingerprint: documentReadScopeFingerprint(snapshot.identity),
+    scopeFingerprint: readScopeFingerprint(snapshot.identity),
     authzVersion: snapshot.identity.authzVersion,
   };
 }
@@ -51,9 +50,7 @@ export function documentActivityReadContext(
     : undefined;
 }
 
-export function documentReadScopeFingerprint(identity: Pick<SessionIdentity, 'organizationId' | 'scopeSummary'>): string {
-  return stableStringify({ organizationId: identity.organizationId, scopeSummary: identity.scopeSummary });
-}
+export { readScopeFingerprint as documentReadScopeFingerprint };
 
 export function documentListQueryKey(
   query: DocumentListQuery,
@@ -190,7 +187,4 @@ export function createDocumentReadApi(
   };
 }
 
-export function documentPageStateForError(error: unknown): DomainPageState {
-  if (toDomainApiError(error).problem.status === 404) return 'empty';
-  return pageStateForError(error);
-}
+export { readPageStateForError as documentPageStateForError } from './domain-api';

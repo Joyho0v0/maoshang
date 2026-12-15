@@ -1,3 +1,5 @@
+import { isRecord } from './is-record';
+import { headerValue, matchPath } from './http-values';
 // @ts-expect-error The accepted emitted candidate client has no declaration file by design.
 import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/client.mjs';
 // @ts-expect-error The accepted emitted candidate validator has no declaration file by design.
@@ -47,7 +49,7 @@ export async function requestStage9(
   baseUrl?: string,
   runtimeValidator: RuntimeValidator = signedValidator,
 ): Promise<HttpResponse<unknown>> {
-  const commandOperation = getHeader(request.headers, 'X-Command-Operation');
+  const commandOperation = headerValue(request.headers, 'X-Command-Operation');
   const isCandidateCommandStatus = request.operationId === 'getCommandStatusV2'
     && commandOperation !== undefined
     && (STAGE9_MUTATION_IDS as readonly string[]).includes(commandOperation);
@@ -163,7 +165,7 @@ async function recoverKnownCreate201Location(
   } catch {
     return undefined;
   }
-  if (!isProblemResourceRecord(payload) || typeof payload.id !== 'string') return undefined;
+  if (!isRecord(payload) || typeof payload.id !== 'string') return undefined;
   const responseContract = operation.responses?.['201'];
   if (responseContract?.schema === undefined || !runtimeValidator.validate(responseContract.schema, payload)) return undefined;
 
@@ -182,9 +184,6 @@ async function recoverKnownCreate201Location(
   return { status: 201, data: payload, headers };
 }
 
-function isProblemResourceRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isProblemDetailsRecord(value: unknown): value is ProblemDetails {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -233,22 +232,4 @@ function coerceQueryValue(value: string, schema: Readonly<Record<string, unknown
 
 function hasHeader(headers: Readonly<Record<string, string>> | undefined, name: string): boolean {
   return Object.keys(headers ?? {}).some((candidate) => candidate.toLowerCase() === name.toLowerCase());
-}
-
-function getHeader(headers: Readonly<Record<string, string>> | undefined, name: string): string | undefined {
-  const key = Object.keys(headers ?? {}).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers?.[key];
-}
-
-function matchPath(template: string, path: string): Record<string, string> | undefined {
-  const names: string[] = [];
-  const pattern = template.split('/').map((segment) => {
-    if (segment.startsWith('{') && segment.endsWith('}')) {
-      names.push(segment.slice(1, -1));
-      return '([^/]+)';
-    }
-    return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }).join('/');
-  const result = new RegExp(`^${pattern}$`).exec(path);
-  return result === null ? undefined : Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(result[index + 1] ?? '')]));
 }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useCursorHistory } from './use-cursor-history';
+import { requireSessionRuntime, requireTaskReadApi } from './route-providers';
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useRoute, useRouter } from 'vue-router';
@@ -29,8 +31,7 @@ const initialUrlState = parseUrlFilters(route.query);
 const filters = shallowRef<TaskFilters>(initialUrlState.filters);
 const urlWarning = shallowRef(formatUrlWarnings(initialUrlState.warnings));
 const sort = computed(() => filters.value.sort ?? 'dueAt,id');
-const cursor = shallowRef<string | undefined>();
-const previousCursors = shallowRef<(string | undefined)[]>([]);
+const { cursor, hasPrevious, advance, previous: previousPage, reset: resetCursors } = useCursorHistory();
 const context = computed(() => taskReadSessionContext(snapshot.value));
 const canReadTasks = computed(() => snapshot.value.status === 'authenticated'
   && snapshot.value.identity?.capabilities.includes('task.read') === true);
@@ -64,8 +65,7 @@ const taskQuery = useQuery({
 });
 
 watch(() => [context.value?.sessionEpoch, context.value?.scopeFingerprint, context.value?.authzVersion], () => {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
 }, { flush: 'sync' });
 
 const currentPage = computed(() => {
@@ -85,8 +85,7 @@ const state = computed<DomainPageState>(() => {
 });
 
 function changeFilters(value: TaskFilters) {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
   const next = { ...value };
   if (value.preset !== filters.value.preset) {
     if (value.preset === 'completed') next.status = 'COMPLETED';
@@ -101,14 +100,8 @@ function changeFilters(value: TaskFilters) {
 function nextPage() {
   const next = currentPage.value?.page.nextCursor;
   if (next) {
-    previousCursors.value = [...previousCursors.value, cursor.value];
-    cursor.value = next;
+    advance(next);
   }
-}
-function previousPage() {
-  if (previousCursors.value.length === 0) return;
-  cursor.value = previousCursors.value.at(-1);
-  previousCursors.value = previousCursors.value.slice(0, -1);
 }
 function retryPage() { void taskQuery.refetch(); }
 function openTask(taskId: string) { void router.push({ name: 'task-detail', params: { taskId }, query: route.query }); }
@@ -165,8 +158,7 @@ function restoreUrl() {
   const parsed = parseUrlFilters(route.query);
   filters.value = parsed.filters;
   urlWarning.value = formatUrlWarnings(parsed.warnings);
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
 }
 function formatUrlWarnings(warnings: readonly string[]) {
   return warnings.length === 0 ? '' : `已忽略无效、重复或未知的 URL 筛选参数：${warnings.join('、')}。`;
@@ -181,14 +173,6 @@ function syncUrl() {
   void router.replace({ name: route.name ?? undefined, params: route.params, query: queryParams });
 }
 watch(() => route.query, restoreUrl, { flush: 'sync' });
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
-function requireTaskReadApi(value: TaskReadApi | undefined): TaskReadApi {
-  if (value === undefined) throw new Error('Task read API provider is missing.');
-  return value;
-}
 </script>
 
 <template>
@@ -198,7 +182,7 @@ function requireTaskReadApi(value: TaskReadApi | undefined): TaskReadApi {
     :filters="filters"
     :url-warning="urlWarning"
     :has-next="currentPage?.page.hasNext ?? false"
-    :has-previous="previousCursors.length > 0"
+    :has-previous="hasPrevious"
     :can-create-task="canCreateTask"
     @update:filters="changeFilters"
     @next="nextPage"

@@ -1,3 +1,4 @@
+import { canReadTask } from './task-command-guards';
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
 import { createIdempotencyKey } from './security';
@@ -96,10 +97,6 @@ function assertTaskCreateAllowed(snapshot: SessionRuntime['snapshot']): void {
   }
 }
 
-function canReadTask(snapshot: SessionRuntime['snapshot']): boolean {
-  return snapshot.status === 'authenticated'
-    && snapshot.identity?.capabilities.includes('task.read') === true;
-}
 
 function resultFromResponse(response: HttpResponse<unknown> | CommandExecutionResponse<unknown>): TaskCreateResult {
   if (isSucceededReceipt(response.data)) return response.data;

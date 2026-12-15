@@ -1,3 +1,4 @@
+import { isRecord } from './is-record';
 import { ApiProblemError } from './web-contract-runtime';
 import { resolveV2AuthoritativeRequests } from './v2-authoritative-descriptors';
 import { QueryClient } from '@tanstack/vue-query';
@@ -932,8 +933,4 @@ function createSucceededReceipt(operationId: string, status: ParsedCommandStatus
 function parseRetryAfter(headers: Record<string, string>): number {
   const seconds = Number(headers['Retry-After'] ?? headers['retry-after'] ?? 0);
   return Number.isInteger(seconds) && seconds >= 0 ? seconds * 1000 : 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

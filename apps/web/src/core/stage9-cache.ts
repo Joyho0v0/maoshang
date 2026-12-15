@@ -1,3 +1,4 @@
+import { isRecord } from './is-record';
 import candidateCatalog from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-operations.json';
 import type { QueryClient } from '@tanstack/vue-query';
 
@@ -381,8 +382,4 @@ function domainForOperation(operationId: Stage9MutationId): Stage9FilesDomain {
   if (operationId.includes('Delivery')) return 'deliveries';
   if (operationId.includes('Document')) return 'documents';
   return 'tasks';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

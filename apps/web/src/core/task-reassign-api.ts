@@ -1,3 +1,5 @@
+import { headerValue } from './http-values';
+import { isTaskResourceWithCoercedStatus as isTaskResource, isUuid } from './task-command-guards';
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
 import { createIdempotencyKey } from './security';
@@ -117,9 +119,6 @@ function normalizeTaskReassignRequest(input: TaskReassignRequest): TaskReassignR
   return { assigneeUserId: input.assigneeUserId, reason };
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
 
 function assertTaskReassignAllowed(snapshot: SessionRuntime['snapshot']): void {
   if (snapshot.status !== 'authenticated'
@@ -149,22 +148,12 @@ function resultFromResponse(
   };
 }
 
-function isTaskResource(value: unknown): value is TaskV2 {
-  return typeof value === 'object' && value !== null
-    && typeof (value as { id?: unknown }).id === 'string'
-    && ['TODO', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].includes(String((value as { status?: unknown }).status));
-}
-
 function isSucceededReceipt(value: unknown): value is SucceededReceipt {
   return typeof value === 'object' && value !== null
     && (value as { kind?: unknown }).kind === 'succeeded-receipt'
     && (value as { operationId?: unknown }).operationId === 'reassignTaskV2';
 }
 
-function headerValue(headers: Readonly<Record<string, string>>, name: string): string | undefined {
-  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers[key];
-}
 
 export function pendingTaskReassignFromRuntime(
   command: PendingCommand,

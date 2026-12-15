@@ -1,3 +1,4 @@
+import { matchPath } from './http-values';
 import { WebGeneratedV2Client, operations as v2Operations, type V2OperationId } from './web-v2-client';
 import { createV2RuntimeValidator } from './web-contract-runtime';
 import v2Document from '../../../../packages/contracts/openapi/v2/document.json';
@@ -78,17 +79,4 @@ function collectQuery(searchParams: URLSearchParams, parameters: readonly { read
     } else query[name] = value;
   }
   return query;
-}
-
-function matchPath(template: string, path: string): Record<string, string> | undefined {
-  const names: string[] = [];
-  const pattern = template.split('/').map((segment) => {
-    if (segment.startsWith('{') && segment.endsWith('}')) {
-      names.push(segment.slice(1, -1));
-      return '([^/]+)';
-    }
-    return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }).join('/');
-  const result = new RegExp(`^${pattern}$`).exec(path);
-  return result === null ? undefined : Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(result[index + 1] ?? '')]));
 }

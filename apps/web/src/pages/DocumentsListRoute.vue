@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { requireSessionRuntime, requireDocumentReadApi } from './route-providers';
+import { createReadAccessLatch } from './read-access-latch';
+import { isRecord } from '../core/is-record';
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
@@ -24,7 +27,16 @@ const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>(
 const api = requireDocumentReadApi(inject<DocumentReadApi | undefined>(DOCUMENT_READ_API_KEY));
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => { sessionSnapshot.value = snapshot; });
-onUnmounted(unsubscribeSession);
+let routeActive = true;
+const observedListQueryKeys = new Map<string, { queryKey: readonly unknown[]; token: object }>();
+onUnmounted(() => {
+  routeActive = false;
+  unsubscribeSession();
+  for (const { queryKey } of observedListQueryKeys.values()) {
+    void sessionRuntime.queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
+  }
+  observedListQueryKeys.clear();
+});
 
 type DocumentType = NonNullable<DocumentListQuery['filter[documentType]']>[number];
 type DocumentStatus = NonNullable<DocumentListQuery['filter[status]']>[number];
@@ -63,18 +75,55 @@ const query = computed<DocumentListQuery>(() => ({
   sort: filters.value.sort,
 }));
 const querySignature = computed(() => stableStringify(query.value));
+const listQueryKey = computed(() => documentListQueryKey(query.value, queryContext.value));
+watch(listQueryKey, (nextKey, previousKey) => {
+  const previousKeySignature = stableStringify(previousKey);
+  const previousRead = observedListQueryKeys.get(previousKeySignature);
+  if (previousRead === undefined || stableStringify(nextKey) === previousKeySignature) return;
+  observedListQueryKeys.delete(previousKeySignature);
+  void sessionRuntime.queryClient.cancelQueries({ queryKey: previousRead.queryKey, exact: true }, { revert: false });
+}, { flush: 'sync' });
+const documentScopeKey = (context: DocumentReadSessionContext) => stableStringify(context);
+const accessLatch = createReadAccessLatch(sessionRuntime, 'documents:list');
+const accessRevoked = shallowRef(sessionContext.value !== undefined && accessLatch.isRevoked(documentScopeKey(sessionContext.value)));
 
 const documentsQuery = useQuery({
-  queryKey: computed(() => documentListQueryKey(query.value, queryContext.value)),
+  queryKey: listQueryKey,
   enabled: computed(() => sessionContext.value !== undefined),
   queryFn: async () => {
     const requestedContext = sessionContext.value;
     if (requestedContext === undefined || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    const scope = documentScopeKey(requestedContext);
+    const accessAttempt = accessLatch.begin(scope);
     const requestedQuery = { ...query.value };
     const requestedSignature = stableStringify(requestedQuery);
-    const data = await api.listDocuments(requestedQuery);
-    if (!isCurrentSession(requestedContext) || querySignature.value !== requestedSignature) throw new SessionEpochChangedError();
-    return { data, ...requestedContext, querySignature: requestedSignature };
+    const requestQueryKey = documentListQueryKey(requestedQuery, requestedContext);
+    const requestKey = stableStringify(requestQueryKey);
+    const requestToken = {};
+    observedListQueryKeys.set(requestKey, { queryKey: requestQueryKey, token: requestToken });
+    const isCurrentAttempt = () => routeActive
+      && isCurrentSession(requestedContext)
+      && querySignature.value === requestedSignature
+      && accessLatch.isCurrent(scope, accessAttempt);
+    accessRevoked.value = true;
+    try {
+      let data: Awaited<ReturnType<DocumentReadApi['listDocuments']>>;
+      try {
+        data = await api.listDocuments(requestedQuery);
+      } catch (error) {
+        if (isCurrentAttempt()) {
+          const status = toDomainApiError(error).problem.status;
+          if (status === 403 || status === 404) accessLatch.revoke(scope, accessAttempt);
+        }
+        throw error;
+      }
+      if (!isCurrentAttempt()) throw new SessionEpochChangedError();
+      accessLatch.restore(scope, accessAttempt);
+      accessRevoked.value = accessLatch.isRevoked(scope);
+      return { data, ...requestedContext, querySignature: requestedSignature };
+    } finally {
+      if (observedListQueryKeys.get(requestKey)?.token === requestToken) observedListQueryKeys.delete(requestKey);
+    }
   },
 });
 
@@ -85,7 +134,7 @@ watch(() => [sessionContext.value?.sessionEpoch, sessionContext.value?.scopeFing
 const currentPage = computed(() => {
   const result = documentsQuery.data.value;
   const current = sessionContext.value;
-  return current !== undefined && result !== undefined
+  return !accessRevoked.value && current !== undefined && result !== undefined
     && result.sessionEpoch === current.sessionEpoch
     && result.scopeFingerprint === current.scopeFingerprint
     && result.authzVersion === current.authzVersion
@@ -105,8 +154,8 @@ const invalidCursor = computed(() => {
   const meta = problem.meta;
   if (problem.status !== 400 || problem.code !== 'VALIDATION_FAILED' || meta?.kind !== 'VALIDATION' || !Array.isArray(meta.violations)) return false;
   return meta.violations.some((violation) => isRecord(violation)
-    && violation.field === 'page[after]'
-    && violation.code === 'INVALID_CURSOR');
+    && ((violation.field === 'page[after]' && violation.code === 'INVALID_CURSOR')
+      || (violation.field === 'cursor' && violation.code === 'INVALID')));
 });
 const requestId = computed(() => documentsQuery.error.value === null
   ? ''
@@ -224,19 +273,8 @@ function isAllowedQuery<T extends string>(value: unknown, allowed: readonly T[])
   return typeof value === 'string' && allowed.includes(value as T);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireDocumentReadApi(value: DocumentReadApi | undefined): DocumentReadApi {
-  if (value === undefined) throw new Error('Document read API provider is missing.');
-  return value;
-}
 </script>
 
 <template>

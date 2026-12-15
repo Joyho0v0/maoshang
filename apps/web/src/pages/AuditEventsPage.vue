@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { routeString } from './domain-page-helpers';
 import { computed, inject, nextTick, ref, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
@@ -191,9 +192,6 @@ async function replaceQuery(changes: Record<string, string | readonly string[] |
   await router.replace({ path: '/admin/audit', query });
 }
 
-function routeString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
-}
 
 function routeValues(value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string' && item.length > 0);

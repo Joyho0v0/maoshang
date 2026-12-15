@@ -1,3 +1,4 @@
+import { headerValue } from './http-values';
 import fixtureBundle from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/fixtures.json';
 
 import {
@@ -84,7 +85,7 @@ export function createStage9FixtureAdapter(options: Stage9FixtureAdapterOptions)
   return {
     async request(request): Promise<HttpResponse<unknown>> {
       const operationId = request.operationId;
-      const commandOperation = getHeader(request.headers, 'X-Command-Operation');
+      const commandOperation = headerValue(request.headers, 'X-Command-Operation');
       const isCandidateStatus = operationId === 'getCommandStatusV2' && isStage9MutationOperation(commandOperation);
       if (!isStage9OperationId(operationId) && !isCandidateStatus) {
         throw new Error(`Unknown Stage 9 fixture operationId: ${operationId ?? '(missing)'}`);
@@ -118,7 +119,7 @@ function pendingFixtureResponse(operationId: Stage9MutationId): HttpResponse<unk
 }
 
 function pendingStatusFixtureResponse(request: ApiRequest): HttpResponse<unknown> {
-  const operationId = getHeader(request.headers, 'X-Command-Operation');
+  const operationId = headerValue(request.headers, 'X-Command-Operation');
   if (!isStage9MutationOperation(operationId)) throw new Error('Stage 9 fixture status requires a candidate command operation.');
   const pending = pendingFixtureResponse(operationId);
   return { ...pending, status: 200, headers: { 'Content-Location': '/api/v2/commands/status' } };
@@ -126,9 +127,4 @@ function pendingStatusFixtureResponse(request: ApiRequest): HttpResponse<unknown
 
 function isStage9MutationOperation(value: string | undefined): value is Stage9MutationId {
   return value !== undefined && (STAGE9_MUTATION_IDS as readonly string[]).includes(value);
-}
-
-function getHeader(headers: Readonly<Record<string, string>> | undefined, name: string): string | undefined {
-  const key = Object.keys(headers ?? {}).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers?.[key];
 }

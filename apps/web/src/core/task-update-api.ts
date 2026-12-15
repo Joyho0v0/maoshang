@@ -1,3 +1,5 @@
+import { isTaskResourceWithCoercedStatus as isTaskResource } from './task-command-guards';
+import { headerValue } from './http-values';
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
 import { createIdempotencyKey } from './security';
@@ -222,23 +224,12 @@ function resultFromResponse(
   };
 }
 
-function isTaskResource(value: unknown): value is TaskV2 {
-  if (typeof value !== 'object' || value === null) return false;
-  const status = (value as { status?: unknown }).status;
-  return typeof (value as { id?: unknown }).id === 'string'
-    && ['TODO', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].includes(String(status));
-}
-
 function isSucceededReceipt(value: unknown): value is SucceededReceipt {
   return typeof value === 'object' && value !== null
     && (value as { kind?: unknown }).kind === 'succeeded-receipt'
     && (value as { operationId?: unknown }).operationId === 'updateTaskV2';
 }
 
-function headerValue(headers: Readonly<Record<string, string>>, name: string): string | undefined {
-  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers[key];
-}
 
 export function pendingTaskUpdateFromRuntime(
   command: PendingCommand,

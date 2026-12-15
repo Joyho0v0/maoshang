@@ -1,3 +1,5 @@
+import { headerValue } from './http-values';
+import { isUuid } from './task-command-guards';
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/types';
 
 import { createIdempotencyKey, createSignedTransferClient } from './security';
@@ -49,7 +51,7 @@ export type TaskCommentDetachResult = TaskCommentResourceResult | TaskCommentDet
 
 export interface TaskCommentApi {
   listTaskComments(taskId: string, options?: TaskCommentListOptions): Promise<TaskCommentPageV2>;
-  createTaskComment(taskId: string, etag: string, body: string, fileIds?: readonly string[]): Promise<TaskCommentResult>;
+  createTaskComment(taskId: string, etag: string, body: string, fileIds?: readonly string[], idempotencyKey?: string): Promise<TaskCommentResult>;
   detachTaskCommentAttachment(
     taskId: string,
     commentId: string,
@@ -117,13 +119,13 @@ export function createTaskCommentApi(
       return response.data;
     },
 
-    async createTaskComment(taskId, etag, body, fileIds = []): Promise<TaskCommentResult> {
+    async createTaskComment(taskId, etag, body, fileIds = [], suppliedIdempotencyKey): Promise<TaskCommentResult> {
       assertTaskCommentAllowed(runtime.snapshot);
       assertTaskId(taskId);
       assertStrongEtag(etag);
       const normalizedBody = validateCommentBody(body);
       const normalizedFileIds = validateFileIds(fileIds);
-      const idempotencyKey = createIdempotencyKey();
+      const idempotencyKey = suppliedIdempotencyKey ?? createIdempotencyKey();
       try {
         const response = await runtime.executeCommand(createStage9Request('createTaskCommentV2', {
           pathParams: { taskId },
@@ -399,13 +401,4 @@ function validateDownloadIntent(intent: FileDownloadIntentV2, fileId: string, no
   }
   const locator = new URL(intent.transfer.locator);
   if (locator.protocol !== 'https:') throw new Error('The Files download locator must use HTTPS.');
-}
-
-function headerValue(headers: Readonly<Record<string, string>>, name: string): string | undefined {
-  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers[key];
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }

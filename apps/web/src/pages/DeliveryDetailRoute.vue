@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useCursorHistory } from './use-cursor-history';
+import { requireSessionRuntime, requireDeliveryReadApi } from './route-providers';
+import { isRecord } from '../core/is-record';
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
@@ -19,7 +22,8 @@ import {
   type DeliveryV2,
 } from '../core/delivery-read-api';
 import { SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
-import PageState, { type PageStateKind } from '../ui/PageState.vue';
+import { emptyWhenReady } from './domain-page-helpers';
+import PageState from '../ui/PageState.vue';
 
 const route = useRoute();
 const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>('session-runtime'));
@@ -69,12 +73,11 @@ const delivery = computed(() => state.value === 'ready' ? deliveryForCurrentSess
 const activityContext = computed(() => delivery.value === null
   ? undefined
   : deliveryActivityReadContext(sessionSnapshot.value, delivery.value));
-const activityCursors = shallowRef<(string | undefined)[]>([undefined]);
+const { cursors: activityCursors, cursor: activityCursor, advance: advanceActivity, previous: previousActivities, reset: resetActivityCursors } = useCursorHistory();
 const activityPages = shallowRef<ReadonlyMap<string, DeliveryActivityPageV2>>(new Map());
 const activityCacheGeneration = shallowRef(0);
 const activityProjectionIsolated = shallowRef(false);
 const activityIsolationError = shallowRef<ReturnType<typeof toDomainApiError> | null>(null);
-const activityCursor = computed(() => activityCursors.value.at(-1));
 const activityRequest = computed<DeliveryActivityQuery>(() => ({
   'page[size]': 20,
   ...(activityCursor.value === undefined ? {} : { 'page[after]': activityCursor.value }),
@@ -143,7 +146,7 @@ watch([
   () => sessionContext.value?.authzVersion,
   () => activityContext.value !== undefined,
 ], () => {
-  activityCursors.value = [undefined];
+  resetActivityCursors();
   activityPages.value = new Map();
   activityProjectionIsolated.value = false;
   activityIsolationError.value = null;
@@ -250,12 +253,9 @@ function isCurrentActivityPage(value: ScopedActivityPage): boolean {
 }
 
 function nextActivities(): void {
-  if (nextActivityCursor.value.length > 0) activityCursors.value = [...activityCursors.value, nextActivityCursor.value];
+  if (nextActivityCursor.value.length > 0) advanceActivity(nextActivityCursor.value);
 }
 
-function previousActivities(): void {
-  if (activityCursors.value.length > 1) activityCursors.value = activityCursors.value.slice(0, -1);
-}
 
 function retryActivities(): void {
   if (activityProjectionIsolated.value || invalidActivityCursor.value) {
@@ -269,7 +269,7 @@ function isolateActivityProjection(error: ReturnType<typeof toDomainApiError>): 
   const deliveryId = delivery.value?.id;
   activityProjectionIsolated.value = true;
   activityIsolationError.value = error;
-  activityCursors.value = [undefined];
+  resetActivityCursors();
   activityPages.value = new Map();
   activityCacheGeneration.value += 1;
   if (deliveryId !== undefined) removeActivityQueryCache(deliveryId);
@@ -278,7 +278,7 @@ function isolateActivityProjection(error: ReturnType<typeof toDomainApiError>): 
 function restartActivityReadFromFirstPage(): void {
   const deliveryId = delivery.value?.id;
   activityProjectionIsolated.value = true;
-  activityCursors.value = [undefined];
+  resetActivityCursors();
   activityPages.value = new Map();
   activityCacheGeneration.value += 1;
   if (deliveryId !== undefined) removeActivityQueryCache(deliveryId);
@@ -300,9 +300,6 @@ function cursorKey(cursor: string | undefined): string {
   return cursor ?? '__first__';
 }
 
-function pageStateKind(value: DomainPageState): PageStateKind {
-  return value === 'ready' ? 'empty' : value;
-}
 
 function pageStateCopy(value: DomainPageState): { heading: string; message: string } {
   switch (value) {
@@ -359,26 +356,15 @@ function timestamp(value: string | null): string {
   return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}:${part('second')} UTC`;
 }
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryReadApi {
-  if (value === undefined) throw new Error('Delivery read API provider is missing.');
-  return value;
-}
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 </script>
 
 <template>
   <div class="page domain-page detail-page delivery-detail-page">
     <PageState
       v-if="state !== 'ready' || !delivery"
-      :state="pageStateKind(state)"
+      :state="emptyWhenReady(state)"
       :heading="pageStateCopy(state).heading"
       :message="pageStateCopy(state).message"
       :request-id="requestId"

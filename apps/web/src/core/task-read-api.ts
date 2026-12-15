@@ -1,12 +1,10 @@
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
-import { pageStateForError, type DomainPageState } from './domain-api';
 import { stage9QueryKey } from './stage9-cache';
 import { createStage9Request, type ReadInput } from './stage9-contract';
-import { stableStringify } from './security';
+import { readScopeFingerprint } from './read-scope';
 import type { SessionRuntime } from './session-runtime';
-import { toDomainApiError } from './domain-api';
-import type { HttpResponse, SessionIdentity, SessionSnapshot } from './types';
+import type { HttpResponse, SessionSnapshot } from './types';
 
 export type TaskV2 = components['schemas']['TaskV2'];
 export type TaskActivityPageV2 = components['schemas']['ActivityPageV2'];
@@ -34,17 +32,12 @@ export function taskReadSessionContext(snapshot: SessionSnapshot): TaskReadSessi
   if (snapshot.status !== 'authenticated' || snapshot.identity === undefined) return undefined;
   return {
     sessionEpoch: snapshot.epoch,
-    scopeFingerprint: taskReadScopeFingerprint(snapshot.identity),
+    scopeFingerprint: readScopeFingerprint(snapshot.identity),
     authzVersion: snapshot.identity.authzVersion,
   };
 }
 
-export function taskReadScopeFingerprint(identity: Pick<SessionIdentity, 'organizationId' | 'scopeSummary'>): string {
-  return stableStringify({
-    organizationId: identity.organizationId,
-    scopeSummary: identity.scopeSummary,
-  });
-}
+export { readScopeFingerprint as taskReadScopeFingerprint };
 
 export function taskReadQueryKey(
   family: TaskReadQueryFamily,
@@ -90,7 +83,4 @@ export function createTaskReadApi(runtime: Pick<SessionRuntime, 'request'>): Tas
   };
 }
 
-export function taskPageStateForError(error: unknown): DomainPageState {
-  if (toDomainApiError(error).problem.status === 404) return 'empty';
-  return pageStateForError(error);
-}
+export { readPageStateForError as taskPageStateForError } from './domain-api';

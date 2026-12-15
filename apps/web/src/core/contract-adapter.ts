@@ -1,3 +1,5 @@
+import { isRecord } from './is-record';
+import { matchPath } from './http-values';
 import {
   operations,
   WebGeneratedApiClient,
@@ -247,19 +249,6 @@ function resolveOperation(request: ApiRequest): ResolvedRequest {
   return { operationId: match.operationId, input };
 }
 
-function matchPath(template: string, path: string): Record<string, string> | undefined {
-  const names: string[] = [];
-  const pattern = template.split('/').map((segment) => {
-    if (segment.startsWith('{') && segment.endsWith('}')) {
-      names.push(segment.slice(1, -1));
-      return '([^/]+)';
-    }
-    return escapeRegExp(segment);
-  }).join('/');
-  const result = new RegExp(`^${pattern}$`).exec(path);
-  if (result === null) return undefined;
-  return Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(result[index + 1] ?? '')]));
-}
 
 function collectQuery(
   searchParams: URLSearchParams,
@@ -358,12 +347,4 @@ function normalizeRole(value: unknown): SessionUser['role'] {
 
 function firstString(...values: unknown[]): string | undefined {
   return values.find((value): value is string => typeof value === 'string' && value.length > 0);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

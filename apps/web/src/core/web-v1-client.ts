@@ -1,3 +1,4 @@
+import { isRecord } from './is-record';
 import { frozenOpenApiDocument } from './contract-document';
 import { ApiProblemError, type ContractValidator } from './web-contract-runtime';
 
@@ -244,8 +245,4 @@ function resolveRef(document: Record<string, unknown>, value: unknown): Schema {
 function schemaName(value: Schema | undefined): string | undefined {
   const prefix = '#/components/schemas/';
   return typeof value?.$ref === 'string' && value.$ref.startsWith(prefix) ? value.$ref.slice(prefix.length) : undefined;
-}
-
-function isRecord(value: unknown): value is Schema {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

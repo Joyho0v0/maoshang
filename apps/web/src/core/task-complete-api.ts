@@ -1,3 +1,5 @@
+import { headerValue } from './http-values';
+import { isTaskResource, canReadTask } from './task-command-guards';
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
 import { createIdempotencyKey } from './security';
@@ -124,10 +126,6 @@ function assertTaskCompleteAllowed(snapshot: SessionRuntime['snapshot']): void {
   }
 }
 
-function canReadTask(snapshot: SessionRuntime['snapshot']): boolean {
-  return snapshot.status === 'authenticated'
-    && snapshot.identity?.capabilities.includes('task.read') === true;
-}
 
 function resultFromResponse(
   response: HttpResponse<unknown> | CommandExecutionResponse<unknown>,
@@ -152,12 +150,6 @@ function resultFromResponse(
   };
 }
 
-function isTaskResource(value: unknown): value is TaskV2 {
-  if (typeof value !== 'object' || value === null) return false;
-  const status = (value as { status?: unknown }).status;
-  return typeof (value as { id?: unknown }).id === 'string'
-    && (status === 'TODO' || status === 'IN_PROGRESS' || status === 'COMPLETED' || status === 'CANCELLED');
-}
 
 function isSucceededReceipt(value: unknown): value is SucceededReceipt {
   return typeof value === 'object' && value !== null
@@ -165,10 +157,6 @@ function isSucceededReceipt(value: unknown): value is SucceededReceipt {
     && (value as { operationId?: unknown }).operationId === 'completeTaskV2';
 }
 
-function headerValue(headers: Readonly<Record<string, string>>, name: string): string | undefined {
-  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers[key];
-}
 
 export function pendingTaskCompleteFromRuntime(
   command: PendingCommand,
