@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requireSessionRuntime, requireAdminApi } from './route-providers';
 import { computed, inject, onUnmounted, shallowRef } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 
@@ -12,7 +13,8 @@ import {
 } from '../core/admin-api';
 import { toDomainApiError, type DomainPageState } from '../core/domain-api';
 import { SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
-import PageState, { type PageStateKind } from '../ui/PageState.vue';
+import { emptyWhenReady } from './domain-page-helpers';
+import PageState from '../ui/PageState.vue';
 
 const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>('session-runtime', undefined));
 const api = requireAdminApi(inject<AdminApi | undefined>(ADMIN_API_KEY, undefined));
@@ -50,9 +52,6 @@ const requestId = computed(() => treeQuery.error.value === null
   ? ''
   : toDomainApiError(treeQuery.error.value).problem.requestId ?? '');
 
-function stateKind(value: DomainPageState): PageStateKind {
-  return value === 'ready' ? 'empty' : value;
-}
 
 function stateCopy(value: DomainPageState): { heading: string; message: string } {
   switch (value) {
@@ -65,15 +64,7 @@ function stateCopy(value: DomainPageState): { heading: string; message: string }
   }
 }
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireAdminApi(value: AdminApi | undefined): AdminApi {
-  if (value === undefined) throw new Error('Admin read API provider is missing.');
-  return value;
-}
 </script>
 
 <template>
@@ -91,7 +82,7 @@ function requireAdminApi(value: AdminApi | undefined): AdminApi {
 
     <PageState
       v-if="state !== 'ready'"
-      :state="stateKind(state)"
+      :state="emptyWhenReady(state)"
       :heading="stateCopy(state).heading"
       :message="stateCopy(state).message"
       :request-id="requestId"

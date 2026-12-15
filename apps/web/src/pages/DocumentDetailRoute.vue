@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useCursorHistory } from './use-cursor-history';
+import { requireSessionRuntime, requireDocumentReadApi } from './route-providers';
+import { isRecord } from '../core/is-record';
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
@@ -20,7 +23,8 @@ import {
   type DocumentVersionQuery,
 } from '../core/document-read-api';
 import { SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
-import PageState, { type PageStateKind } from '../ui/PageState.vue';
+import { emptyWhenReady } from './domain-page-helpers';
+import PageState from '../ui/PageState.vue';
 import DocumentDetailPage from './DocumentDetailPage.vue';
 
 const route = useRoute();
@@ -125,9 +129,8 @@ const versionNextCursor = computed(() => {
   return page?.hasNext === true ? page.nextCursor ?? '' : '';
 });
 
-const activityCursors = shallowRef<(string | undefined)[]>([undefined]);
+const { cursors: activityCursors, cursor: activityCursor, advance: advanceActivity, previous: previousActivities, reset: resetActivityCursors } = useCursorHistory();
 const activityPages = shallowRef<ReadonlyMap<string, DocumentActivityPageV2>>(new Map());
-const activityCursor = computed(() => activityCursors.value.at(-1));
 const activityQuery = computed<DocumentActivityQuery>(() => ({
   'page[size]': 20,
   ...(activityCursor.value === undefined ? {} : { 'page[after]': activityCursor.value }),
@@ -184,13 +187,13 @@ watch([
   () => sessionContext.value?.authzVersion,
 ], () => {
   versionCursors.value = [undefined];
-  activityCursors.value = [undefined];
+  resetActivityCursors();
   versionPages.value = new Map();
   activityPages.value = new Map();
 }, { flush: 'sync' });
 
 watch(() => activityContext.value !== undefined, () => {
-  activityCursors.value = [undefined];
+  resetActivityCursors();
   activityPages.value = new Map();
 }, { flush: 'sync' });
 
@@ -243,15 +246,12 @@ function returnToFirstVersionPage(): void {
 }
 
 function nextActivities(): void {
-  if (activityNextCursor.value.length > 0) activityCursors.value = [...activityCursors.value, activityNextCursor.value];
+  if (activityNextCursor.value.length > 0) advanceActivity(activityNextCursor.value);
 }
 
-function previousActivities(): void {
-  if (activityCursors.value.length > 1) activityCursors.value = activityCursors.value.slice(0, -1);
-}
 
 function returnToFirstActivityPage(): void {
-  activityCursors.value = [undefined];
+  resetActivityCursors();
 }
 
 function retryRead(): void {
@@ -311,23 +311,9 @@ function returnTo(): string {
     : '/documents';
 }
 
-function pageStateKind(value: DomainPageState): PageStateKind {
-  return value === 'ready' ? 'empty' : value;
-}
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireDocumentReadApi(value: DocumentReadApi | undefined): DocumentReadApi {
-  if (value === undefined) throw new Error('Document read API provider is missing.');
-  return value;
-}
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 </script>
 
 <template>
@@ -369,7 +355,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
       </div>
       <template v-else>
         <PageState
-          :state="pageStateKind(state)"
+          :state="emptyWhenReady(state)"
           :heading="stateCopy[state].heading"
           :message="stateCopy[state].message"
           :request-id="requestId"

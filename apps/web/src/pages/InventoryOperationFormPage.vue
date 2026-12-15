@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isObject as isRecord } from '../core/is-record';
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
@@ -78,10 +79,6 @@ function canCreateOperation(snapshot: SessionSnapshot | undefined): boolean {
   const inventoryGrant = grants.find((grant) => isRecord(grant) && grant.resourceType === 'INVENTORY');
   const selectedGrant = inventoryGrant ?? grants.find((grant) => isRecord(grant) && grant.resourceType === 'ORGANIZATION');
   return isScopeGrant(selectedGrant) && selectedGrant.scopeType === 'ALL_ORG';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function requestBody(): Record<string, unknown> {

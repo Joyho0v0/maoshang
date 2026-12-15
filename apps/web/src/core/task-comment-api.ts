@@ -1,3 +1,5 @@
+import { headerValue } from './http-values';
+import { isUuid } from './task-command-guards';
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/types';
 
 import { createIdempotencyKey, createSignedTransferClient } from './security';
@@ -399,13 +401,4 @@ function validateDownloadIntent(intent: FileDownloadIntentV2, fileId: string, no
   }
   const locator = new URL(intent.transfer.locator);
   if (locator.protocol !== 'https:') throw new Error('The Files download locator must use HTTPS.');
-}
-
-function headerValue(headers: Readonly<Record<string, string>>, name: string): string | undefined {
-  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-  return key === undefined ? undefined : headers[key];
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }

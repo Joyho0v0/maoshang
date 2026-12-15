@@ -1,11 +1,10 @@
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types';
 
-import { pageStateForError, toDomainApiError, type DomainPageState } from './domain-api';
 import { stage9QueryKey } from './stage9-cache';
 import { createStage9Request, type ReadInput } from './stage9-contract';
-import { stableStringify } from './security';
+import { readScopeFingerprint } from './read-scope';
 import { SessionEpochChangedError, type SessionRuntime } from './session-runtime';
-import type { SessionIdentity, SessionSnapshot } from './types';
+import type { SessionSnapshot } from './types';
 
 export type DeliveryV2 = components['schemas']['DeliveryV2'];
 export type DeliveryPageV2 = components['schemas']['DeliveryPageV2'];
@@ -34,17 +33,12 @@ export function deliveryReadSessionContext(snapshot: SessionSnapshot): DeliveryR
   if (!snapshot.identity.capabilities.includes('delivery.read')) return undefined;
   return {
     sessionEpoch: snapshot.epoch,
-    scopeFingerprint: deliveryReadScopeFingerprint(snapshot.identity),
+    scopeFingerprint: readScopeFingerprint(snapshot.identity),
     authzVersion: snapshot.identity.authzVersion,
   };
 }
 
-export function deliveryReadScopeFingerprint(identity: Pick<SessionIdentity, 'organizationId' | 'scopeSummary'>): string {
-  return stableStringify({
-    organizationId: identity.organizationId,
-    scopeSummary: identity.scopeSummary,
-  });
-}
+export { readScopeFingerprint as deliveryReadScopeFingerprint };
 
 export function deliveryReadQueryKey(deliveryId: string, context: DeliveryReadSessionContext): readonly unknown[] {
   return [
@@ -179,7 +173,4 @@ export function createDeliveryReadApi(runtime: Pick<SessionRuntime, 'request' | 
   };
 }
 
-export function deliveryPageStateForError(error: unknown): DomainPageState {
-  if (toDomainApiError(error).problem.status === 404) return 'empty';
-  return pageStateForError(error);
-}
+export { readPageStateForError as deliveryPageStateForError } from './domain-api';

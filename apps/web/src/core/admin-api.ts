@@ -1,6 +1,5 @@
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.4-review/types';
 
-import { pageStateForError, toDomainApiError, type DomainPageState } from './domain-api';
 import { stableStringify } from './security';
 import { SessionEpochChangedError, type SessionRuntime } from './session-runtime';
 import { createStage9Request } from './stage9-contract';
@@ -106,10 +105,7 @@ export function createAdminApi(runtime: Pick<SessionRuntime, 'request' | 'snapsh
   };
 }
 
-export function adminReadPageStateForError(error: unknown): DomainPageState {
-  if (toDomainApiError(error).problem.status === 404) return 'empty';
-  return pageStateForError(error);
-}
+export { readPageStateForError as adminReadPageStateForError } from './domain-api';
 
 export function sameAdminReadContext(
   left: AdminReadSessionContext | undefined,

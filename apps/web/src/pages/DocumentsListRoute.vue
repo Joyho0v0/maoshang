@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { requireSessionRuntime, requireDocumentReadApi } from './route-providers';
+import { createReadAccessLatch } from './read-access-latch';
+import { isRecord } from '../core/is-record';
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
@@ -63,6 +66,9 @@ const query = computed<DocumentListQuery>(() => ({
   sort: filters.value.sort,
 }));
 const querySignature = computed(() => stableStringify(query.value));
+const documentScopeKey = (context: DocumentReadSessionContext) => stableStringify(context);
+const accessLatch = createReadAccessLatch(sessionRuntime);
+const accessRevoked = shallowRef(sessionContext.value !== undefined && accessLatch.isRevoked(documentScopeKey(sessionContext.value)));
 
 const documentsQuery = useQuery({
   queryKey: computed(() => documentListQueryKey(query.value, queryContext.value)),
@@ -70,10 +76,20 @@ const documentsQuery = useQuery({
   queryFn: async () => {
     const requestedContext = sessionContext.value;
     if (requestedContext === undefined || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    const accessVersion = accessLatch.version(documentScopeKey(requestedContext));
     const requestedQuery = { ...query.value };
     const requestedSignature = stableStringify(requestedQuery);
-    const data = await api.listDocuments(requestedQuery);
+    let data: Awaited<ReturnType<DocumentReadApi['listDocuments']>>;
+    try {
+      data = await api.listDocuments(requestedQuery);
+    } catch (error) {
+      accessLatch.revoke(documentScopeKey(requestedContext));
+      accessRevoked.value = true;
+      throw error;
+    }
     if (!isCurrentSession(requestedContext) || querySignature.value !== requestedSignature) throw new SessionEpochChangedError();
+    accessLatch.restore(documentScopeKey(requestedContext), accessVersion);
+    accessRevoked.value = accessLatch.isRevoked(documentScopeKey(requestedContext));
     return { data, ...requestedContext, querySignature: requestedSignature };
   },
 });
@@ -85,7 +101,7 @@ watch(() => [sessionContext.value?.sessionEpoch, sessionContext.value?.scopeFing
 const currentPage = computed(() => {
   const result = documentsQuery.data.value;
   const current = sessionContext.value;
-  return current !== undefined && result !== undefined
+  return !accessRevoked.value && current !== undefined && result !== undefined
     && result.sessionEpoch === current.sessionEpoch
     && result.scopeFingerprint === current.scopeFingerprint
     && result.authzVersion === current.authzVersion
@@ -224,19 +240,8 @@ function isAllowedQuery<T extends string>(value: unknown, allowed: readonly T[])
   return typeof value === 'string' && allowed.includes(value as T);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireDocumentReadApi(value: DocumentReadApi | undefined): DocumentReadApi {
-  if (value === undefined) throw new Error('Document read API provider is missing.');
-  return value;
-}
 </script>
 
 <template>

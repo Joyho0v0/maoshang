@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useCursorHistory } from './use-cursor-history';
+import { requireSessionRuntime, requireDeliveryReadApi } from './route-providers';
+import { createReadAccessLatch } from './read-access-latch';
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink } from 'vue-router';
@@ -33,8 +36,7 @@ const statuses: readonly DeliveryStatus[] = ['PLANNED', 'IN_PROGRESS', 'BLOCKED'
 const milestones: readonly DeliveryMilestone[] = ['FOB_COMPLETED', 'SHIPPED', 'ARRIVED_PORT', 'RECEIVED'];
 const sorts: readonly DeliverySort[] = ['-updatedAt,-id', 'updatedAt,id', 'plannedAt,id', '-plannedAt,-id', 'status,id'];
 const filters = shallowRef<DeliveryFilters>({ sort: '-updatedAt,-id' });
-const cursor = shallowRef<string | undefined>();
-const previousCursors = shallowRef<(string | undefined)[]>([]);
+const { cursor, hasPrevious, advance, previous: previousPage, reset: resetCursors } = useCursorHistory();
 const sessionContext = computed(() => deliveryReadSessionContext(sessionSnapshot.value));
 const queryContext = computed<DeliveryReadSessionContext>(() => sessionContext.value ?? {
   sessionEpoch: sessionSnapshot.value.epoch,
@@ -49,6 +51,9 @@ const query = computed<DeliveryListQuery>(() => ({
   sort: filters.value.sort,
 }));
 const querySignature = computed(() => stableStringify(query.value));
+const deliveryScopeKey = (context: DeliveryReadSessionContext) => stableStringify(context);
+const accessLatch = createReadAccessLatch(sessionRuntime);
+const accessRevoked = shallowRef(sessionContext.value !== undefined && accessLatch.isRevoked(deliveryScopeKey(sessionContext.value)));
 
 const deliveryQuery = useQuery({
   queryKey: computed(() => deliveryListQueryKey(query.value, queryContext.value)),
@@ -56,23 +61,32 @@ const deliveryQuery = useQuery({
   queryFn: async () => {
     const requestedContext = sessionContext.value;
     if (requestedContext === undefined || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    const accessVersion = accessLatch.version(deliveryScopeKey(requestedContext));
     const requestedQuery = { ...query.value };
     const requestedSignature = stableStringify(requestedQuery);
-    const data = await api.listDeliveries(requestedQuery);
+    let data: Awaited<ReturnType<DeliveryReadApi['listDeliveries']>>;
+    try {
+      data = await api.listDeliveries(requestedQuery);
+    } catch (error) {
+      accessLatch.revoke(deliveryScopeKey(requestedContext));
+      accessRevoked.value = true;
+      throw error;
+    }
     if (!isCurrentSession(requestedContext) || querySignature.value !== requestedSignature) throw new SessionEpochChangedError();
+    accessLatch.restore(deliveryScopeKey(requestedContext), accessVersion);
+    accessRevoked.value = accessLatch.isRevoked(deliveryScopeKey(requestedContext));
     return { data, ...requestedContext, querySignature: requestedSignature };
   },
 });
 
 watch(() => [sessionContext.value?.sessionEpoch, sessionContext.value?.scopeFingerprint, sessionContext.value?.authzVersion], () => {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
 }, { flush: 'sync' });
 
 const currentPage = computed(() => {
   const result = deliveryQuery.data.value;
   const current = sessionContext.value;
-  return current !== undefined && result !== undefined
+  return !accessRevoked.value && current !== undefined && result !== undefined
     && result.sessionEpoch === current.sessionEpoch
     && result.scopeFingerprint === current.scopeFingerprint
     && result.authzVersion === current.authzVersion
@@ -113,8 +127,7 @@ const stateCopy: Record<Exclude<DomainPageState, 'ready'>, { heading: string; me
 };
 
 function changeFilters(value: DeliveryFilters) {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
   filters.value = { ...value };
 }
 
@@ -136,22 +149,15 @@ function updateFilter(key: 'status' | 'milestone' | 'sort', event: globalThis.Ev
 function nextPage() {
   const next = currentPage.value?.data.page;
   if (next?.hasNext && next.nextCursor !== null) {
-    previousCursors.value = [...previousCursors.value, cursor.value];
-    cursor.value = next.nextCursor;
+    advance(next.nextCursor);
   }
 }
 
-function previousPage() {
-  if (previousCursors.value.length === 0) return;
-  cursor.value = previousCursors.value.at(-1);
-  previousCursors.value = previousCursors.value.slice(0, -1);
-}
 
 function retryPage() { void deliveryQuery.refetch(); }
 
 function returnToFirstPage() {
-  cursor.value = undefined;
-  previousCursors.value = [];
+  resetCursors();
 }
 
 function isCurrentSession(expected: DeliveryReadSessionContext): boolean {
@@ -202,15 +208,7 @@ function pageStateKind(value: DomainPageState): PageStateKind {
   return value;
 }
 
-function requireSessionRuntime(value: SessionRuntime | undefined): SessionRuntime {
-  if (value === undefined) throw new Error('Session runtime provider is missing.');
-  return value;
-}
 
-function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryReadApi {
-  if (value === undefined) throw new Error('Delivery read API provider is missing.');
-  return value;
-}
 </script>
 
 <template>
@@ -312,7 +310,7 @@ function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryRea
         重试
       </button>
       <button
-        v-if="previousCursors.length > 0"
+        v-if="hasPrevious"
         type="button"
         aria-label="返回已访问交付页"
         @click="previousPage"
@@ -352,14 +350,14 @@ function requireDeliveryReadApi(value: DeliveryReadApi | undefined): DeliveryRea
       </ul>
       <CursorPager
         :next-cursor="hasNext ? currentPage?.data.page.nextCursor ?? '' : ''"
-        :previous-cursor="previousCursors.length > 0 ? 'previous' : ''"
+        :previous-cursor="hasPrevious ? 'previous' : ''"
         @next="nextPage"
         @previous="previousPage"
       />
     </template>
 
     <CursorPager
-      v-else-if="state !== 'forbidden' && !invalidCursor && previousCursors.length > 0"
+      v-else-if="state !== 'forbidden' && !invalidCursor && hasPrevious"
       :previous-cursor="'previous'"
       @previous="previousPage"
     />

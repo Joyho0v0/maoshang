@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isRecord } from '../core/is-record';
 import { computed, ref, watch } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
@@ -10,7 +11,7 @@ import ConflictDialog from '../ui/ConflictDialog.vue';
 import FormErrorSummary from '../ui/FormErrorSummary.vue';
 import { formErrorId } from '../ui/form-error';
 import PageState from '../ui/PageState.vue';
-import { listState, pageStateMessage, pendingRecoveryFeedback, problemCurrentEtag, problemCurrentVersion, problemRequestId, referenceStateMessage, routeString, useDomainApi } from './domain-page-helpers';
+import { pendingRecovery, listState, pageStateMessage, pendingRecoveryFeedback, problemCurrentEtag, problemCurrentVersion, problemRequestId, referenceStateMessage, routeString, useDomainApi } from './domain-page-helpers';
 
 interface FormError { readonly field: string; readonly message: string }
 
@@ -115,6 +116,7 @@ const saveMutation = useMutation({
 });
 const isSaving = computed(() => saveMutation.isPending.value);
 const canSave = computed(() => !isSaving.value
+  && !pendingResult.value
   && (!isEdit.value
     ? customerReferenceState.value === 'ready' && skuReferenceState.value === 'ready'
     : Boolean(orderQuery.data.value?.etag)));
@@ -153,11 +155,7 @@ function submit(): void {
   if (errors.value.length === 0) saveMutation.mutate();
 }
 
-function recoverPending(): void {
-  const pending = pendingResult.value;
-  if (!pending || isSaving.value) return;
-  void complete(pending);
-}
+const recoverPending = pendingRecovery(pendingResult, isSaving, complete);
 
 function retryCustomers(): void {
   void customersQuery.refetch();
@@ -177,9 +175,6 @@ function loadMoreSkus(): void {
   skuCursor.value = skuNextCursor.value;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 </script>
 
 <template>
