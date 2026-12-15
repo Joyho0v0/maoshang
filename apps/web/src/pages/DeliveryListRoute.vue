@@ -27,11 +27,11 @@ const api = requireDeliveryReadApi(inject<DeliveryReadApi | undefined>(DELIVERY_
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => { sessionSnapshot.value = snapshot; });
 let routeActive = true;
-const observedListQueryKeys = new Map<string, readonly unknown[]>();
+const observedListQueryKeys = new Map<string, { queryKey: readonly unknown[]; token: object }>();
 onUnmounted(() => {
   routeActive = false;
   unsubscribeSession();
-  for (const queryKey of observedListQueryKeys.values()) {
+  for (const { queryKey } of observedListQueryKeys.values()) {
     void sessionRuntime.queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
   }
   observedListQueryKeys.clear();
@@ -60,12 +60,20 @@ const query = computed<DeliveryListQuery>(() => ({
   sort: filters.value.sort,
 }));
 const querySignature = computed(() => stableStringify(query.value));
+const listQueryKey = computed(() => deliveryListQueryKey(query.value, queryContext.value));
+watch(listQueryKey, (nextKey, previousKey) => {
+  const previousKeySignature = stableStringify(previousKey);
+  const previousRead = observedListQueryKeys.get(previousKeySignature);
+  if (previousRead === undefined || stableStringify(nextKey) === previousKeySignature) return;
+  observedListQueryKeys.delete(previousKeySignature);
+  void sessionRuntime.queryClient.cancelQueries({ queryKey: previousRead.queryKey, exact: true }, { revert: false });
+}, { flush: 'sync' });
 const deliveryScopeKey = (context: DeliveryReadSessionContext) => stableStringify(context);
 const accessLatch = createReadAccessLatch(sessionRuntime, 'deliveries:list');
 const accessRevoked = shallowRef(sessionContext.value !== undefined && accessLatch.isRevoked(deliveryScopeKey(sessionContext.value)));
 
 const deliveryQuery = useQuery({
-  queryKey: computed(() => deliveryListQueryKey(query.value, queryContext.value)),
+  queryKey: listQueryKey,
   enabled: computed(() => sessionContext.value !== undefined),
   queryFn: async () => {
     const requestedContext = sessionContext.value;
@@ -76,7 +84,8 @@ const deliveryQuery = useQuery({
     const requestedSignature = stableStringify(requestedQuery);
     const requestQueryKey = deliveryListQueryKey(requestedQuery, requestedContext);
     const requestKey = stableStringify(requestQueryKey);
-    observedListQueryKeys.set(requestKey, requestQueryKey);
+    const requestToken = {};
+    observedListQueryKeys.set(requestKey, { queryKey: requestQueryKey, token: requestToken });
     const isCurrentAttempt = () => routeActive
       && isCurrentSession(requestedContext)
       && querySignature.value === requestedSignature
@@ -98,7 +107,7 @@ const deliveryQuery = useQuery({
       accessRevoked.value = accessLatch.isRevoked(scope);
       return { data, ...requestedContext, querySignature: requestedSignature };
     } finally {
-      observedListQueryKeys.delete(requestKey);
+      if (observedListQueryKeys.get(requestKey)?.token === requestToken) observedListQueryKeys.delete(requestKey);
     }
   },
 });
