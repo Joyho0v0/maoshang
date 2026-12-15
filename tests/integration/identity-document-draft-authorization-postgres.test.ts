@@ -220,20 +220,32 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
         [organizationId, roleWriteReader.id],
       );
       const roleWriterTransaction = await transactionIdentity(competingClient);
+      const readerConnection = await readerPool.connect();
+      let readerPid: number;
+      try {
+        const identity = await readerConnection.query<{ pid: number; application_name: string }>(
+          'SELECT pg_backend_pid() AS pid, current_setting(\'application_name\') AS application_name',
+        );
+        const row = identity.rows[0];
+        if (row === undefined || row.application_name !== readerApplicationName) {
+          throw new Error('Could not identify the dedicated PostgreSQL session reader.');
+        }
+        readerPid = row.pid;
+      } finally {
+        readerConnection.release();
+      }
       const readerStore = new PostgresIdentityStore(readerPool);
       const sessionRead = readerStore.findSession(createHash('sha256').update(roleWriteToken, 'utf8').digest('hex'));
       pendingSessionRead = sessionRead;
-      const sessionReadWait = await waitForApplicationBlocker(
-        competingClient,
-        readerApplicationName,
-        roleWriterTransaction.pid,
-      );
-      expect(sessionReadWait?.blockingPids).toContain(roleWriterTransaction.pid);
-      if (sessionReadWait === undefined) throw new Error('The session reader did not wait on the expected account-lock holder.');
+      const sessionReadWait = await waitForBlockingPid(competingClient, readerPid, roleWriterTransaction.pid);
+      if (sessionReadWait === undefined) {
+        throw new Error(`Session reader PID ${readerPid} did not wait on account-lock holder PID ${roleWriterTransaction.pid}.`);
+      }
+      expect(sessionReadWait.blockingPids).toContain(roleWriterTransaction.pid);
       console.info(JSON.stringify({
         event: 'session-read.role-write-wait',
         attemptId: process.env.JOYHO_166_PG_ATTEMPT_ID,
-        readerPid: sessionReadWait.pid,
+        readerPid,
         roleWriter: roleWriterTransaction,
         blockingPids: sessionReadWait.blockingPids,
         waitEventType: sessionReadWait.waitEventType,
@@ -264,7 +276,7 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
       console.info(JSON.stringify({
         event: 'session-read.real-role-binding-write-committed',
         subject: roleWriteReader.id,
-        readerPid: sessionReadWait.pid,
+        readerPid,
         roleWriter: roleWriterTransaction,
         role: 'GROUP_LEADER',
         writePath: 'PostgresIdentityStore.replaceRoleBindings',
@@ -618,34 +630,6 @@ async function waitForBlockingPid(client: PoolClient, blockedPid: number, expect
     }>(
       'SELECT pid, wait_event_type, pg_blocking_pids(pid) AS blocking_pids FROM pg_stat_activity WHERE pid = $1',
       [blockedPid],
-    );
-    const row = result.rows[0];
-    if (row?.wait_event_type === 'Lock' && row.blocking_pids.includes(expectedBlockerPid)) {
-      return { pid: row.pid, waitEventType: row.wait_event_type, blockingPids: row.blocking_pids };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  return undefined;
-}
-
-async function waitForApplicationBlocker(
-  client: PoolClient,
-  applicationName: string,
-  expectedBlockerPid: number,
-): Promise<LockWaitObservation | undefined> {
-  const deadline = Date.now() + 3_000;
-  while (Date.now() < deadline) {
-    const result = await client.query<{
-      pid: number;
-      wait_event_type: string | null;
-      blocking_pids: number[];
-    }>(
-      `SELECT pid, wait_event_type, pg_blocking_pids(pid) AS blocking_pids
-         FROM pg_stat_activity
-        WHERE application_name = $1
-        ORDER BY pid
-        LIMIT 1`,
-      [applicationName],
     );
     const row = result.rows[0];
     if (row?.wait_event_type === 'Lock' && row.blocking_pids.includes(expectedBlockerPid)) {
