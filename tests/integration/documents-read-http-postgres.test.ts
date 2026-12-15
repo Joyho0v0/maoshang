@@ -134,8 +134,8 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
       'updatedAt,id': [secondOrderDocumentId, documentId, documentId2, documentId3, documentId4],
       'title,id': [secondOrderDocumentId, documentId, documentId2, documentId3, documentId4],
       '-title,-id': [documentId4, documentId3, documentId2, documentId, secondOrderDocumentId],
-      'documentType,id': [documentId, documentId2, documentId3, secondOrderDocumentId, documentId4],
-      '-documentType,-id': [documentId4, documentId3, documentId2, secondOrderDocumentId, documentId],
+      'documentType,id': [documentId4, documentId, documentId2, documentId3, secondOrderDocumentId],
+      '-documentType,-id': [secondOrderDocumentId, documentId3, documentId2, documentId, documentId4],
     };
     for (const sort of ['-updatedAt,-id', 'updatedAt,id', 'title,id', '-title,-id', 'documentType,id', '-documentType,-id']) {
       const ids: string[] = []; let after: string | null = null;
@@ -174,8 +174,8 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
       'updatedAt,id': ascending,
       'title,id': ascending,
       '-title,-id': descending,
-      'documentType,id': ascending,
-      '-documentType,-id': [documentId4, documentId3, documentId2, documentId],
+      'documentType,id': [documentId4, documentId, documentId2, documentId3],
+      '-documentType,-id': [documentId3, documentId2, documentId, documentId4],
     };
     for (const sort of ['-updatedAt,-id', 'updatedAt,id', 'title,id', '-title,-id', 'documentType,id', '-documentType,-id']) {
       const ids: string[] = []; let after: string | null = null;
