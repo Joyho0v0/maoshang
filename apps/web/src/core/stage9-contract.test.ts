@@ -29,7 +29,7 @@ const EXPECTED_OPERATION_IDS = [
   'attachDeliveryEvidenceV2', 'detachDeliveryEvidenceV2', 'listTasksV2', 'createTaskV2', 'getTaskV2',
   'updateTaskV2', 'listTaskActivityV2', 'listTaskCommentsV2', 'createTaskCommentV2', 'startTaskV2',
   'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2', 'addTaskDependencyV2',
-  'removeTaskDependencyV2', 'detachTaskCommentAttachmentV2', 'getWorkbenchSummaryV2',
+  'removeTaskDependencyV2', 'detachTaskCommentAttachmentV2', 'createFileDownloadIntentV2', 'getWorkbenchSummaryV2',
   'getCurrentOrganizationTreeV2', 'listOrganizationUsersV2', 'getGrantableAccessCatalogV2',
 ] as const;
 
@@ -41,7 +41,16 @@ describe('Stage 9 candidate contract', () => {
       openapiSha256: '1a5db343470d59df008b079821c74278aa453f242d87bf619d0cecf2c07266b3',
     });
     expect(STAGE9_OPERATION_IDS).toEqual(EXPECTED_OPERATION_IDS);
-    expect(STAGE9_OPERATION_IDS).toEqual(candidateCatalog.operations.map((operation) => operation.operationId));
+    expect(STAGE9_OPERATION_IDS.filter((operationId) => operationId !== 'createFileDownloadIntentV2'))
+      .toEqual(candidateCatalog.operations.map((operation) => operation.operationId));
+    expect(getStage9Operation('createFileDownloadIntentV2')).toMatchObject({
+      method: 'POST', path: '/files/{fileId}/download-intents',
+      parameters: [
+        { name: 'fileId', in: 'path', required: true },
+        { name: 'X-CSRF-Token', in: 'header', required: true },
+        { name: 'X-Request-ID', in: 'header', required: false },
+      ],
+    });
     expect(STAGE9_READ_IDS).toHaveLength(18);
     expect(STAGE9_MUTATION_IDS).toHaveLength(36);
     expect(new Set([...STAGE9_READ_IDS, ...STAGE9_MUTATION_IDS]).size).toBe(54);
@@ -70,10 +79,11 @@ describe('Stage 9 candidate contract', () => {
       'organization.tree.read', 'user.list', 'access.grantable.read',
     ]);
     const coarseAliases = new Set(['delivery.update', 'task.update', 'identity.user.read', 'identity.role.read']);
-    const fineOperations = STAGE9_OPERATION_IDS.filter((operationId) => finePermissions.has(getStage9Operation(operationId).permission));
+    const fineOperations = STAGE9_OPERATION_IDS.filter((operationId) => operationId !== 'createFileDownloadIntentV2'
+      && finePermissions.has(getStage9Operation(operationId).permission ?? ''));
 
     expect(fineOperations.length).toBeGreaterThan(0);
-    expect(fineOperations.every((operationId) => !coarseAliases.has(getStage9Operation(operationId).permission))).toBe(true);
+    expect(fineOperations.every((operationId) => !coarseAliases.has(getStage9Operation(operationId).permission ?? ''))).toBe(true);
     expect(getStage9Operation('createTaskV2').permission).toBe('task.create');
     expect(getStage9Operation('createTaskV2').requestSchema).not.toContain('dependencyIds');
   });

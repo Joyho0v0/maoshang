@@ -2,7 +2,7 @@ import {
   operations as candidateOperations,
   type OperationInputMap,
   type OperationResponseMap,
-} from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/client';
+} from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/client';
 import candidateCatalog from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-operations.json';
 import candidateDocument from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/document.json';
 
@@ -15,6 +15,7 @@ type CandidateOperation = {
   readonly permission?: string;
   readonly parameters?: readonly CandidateParameter[];
   readonly requestSchema?: string;
+  readonly responses?: Readonly<Record<string, { readonly schema?: string }>>;
 };
 
 type CandidateParameter = {
@@ -47,7 +48,7 @@ export const STAGE9_OPERATION_IDS = [
   'attachDeliveryEvidenceV2', 'detachDeliveryEvidenceV2', 'listTasksV2', 'createTaskV2', 'getTaskV2',
   'updateTaskV2', 'listTaskActivityV2', 'listTaskCommentsV2', 'createTaskCommentV2', 'startTaskV2',
   'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2', 'addTaskDependencyV2',
-  'removeTaskDependencyV2', 'detachTaskCommentAttachmentV2', 'getWorkbenchSummaryV2',
+  'removeTaskDependencyV2', 'detachTaskCommentAttachmentV2', 'createFileDownloadIntentV2', 'getWorkbenchSummaryV2',
   'getCurrentOrganizationTreeV2', 'listOrganizationUsersV2', 'getGrantableAccessCatalogV2',
 ] as const satisfies readonly (keyof OperationInputMap)[];
 
@@ -130,10 +131,13 @@ export function isStage9OperationId(value: string | undefined): value is Stage9O
   return value !== undefined && (STAGE9_OPERATION_IDS as readonly string[]).includes(value);
 }
 
-export function getStage9Operation(operationId: Stage9OperationId): CandidateOperation & { readonly permission: string } {
+export function getStage9Operation(operationId: Stage9OperationId): CandidateOperation {
   const operation = (candidateOperations as unknown as Record<string, CandidateOperation>)[operationId];
   if (operation === undefined) throw new Error(`Unknown Stage 9 candidate operation: ${operationId}`);
   const catalogEntry = candidateCatalog.operations.find((candidate) => candidate.operationId === operationId);
+  // Files download intents are part of the signed local 2.2.5 runtime contract,
+  // but are deliberately not assigned a Tasks permission in the 2.2.0 catalog.
+  if (catalogEntry === undefined && operationId === 'createFileDownloadIntentV2') return operation;
   if (catalogEntry === undefined) throw new Error(`Missing Stage 9 catalog operation: ${operationId}`);
   return { ...operation, permission: catalogEntry.permission };
 }

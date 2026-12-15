@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types'
+import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/types'
 
 import ProblemSummary from './ProblemSummary.vue'
 import type { ProblemDetails } from '../core/types'
@@ -25,6 +25,16 @@ const props = withDefaults(defineProps<{
   canRecover?: boolean
   canRetryDetail?: boolean
   refreshingDetail?: boolean
+  attachmentFileIds?: string
+  canDetachAttachments?: boolean
+  detachTarget?: { readonly commentId: string; readonly fileId: string } | undefined
+  detachReason?: string
+  confirmDetach?: boolean
+  detachingAttachment?: boolean
+  canRecoverDetach?: boolean
+  attachmentNotice?: string
+  attachmentProblem?: ProblemDetails | undefined
+  downloadingFileId?: string
   notice?: string
   commandProblem?: ProblemDetails | undefined
 }>(), {
@@ -45,6 +55,16 @@ const props = withDefaults(defineProps<{
   canRecover: false,
   canRetryDetail: false,
   refreshingDetail: false,
+  attachmentFileIds: '',
+  canDetachAttachments: false,
+  detachTarget: undefined,
+  detachReason: '',
+  confirmDetach: false,
+  detachingAttachment: false,
+  canRecoverDetach: false,
+  attachmentNotice: '',
+  attachmentProblem: undefined,
+  downloadingFileId: '',
   notice: '',
   commandProblem: undefined,
 })
@@ -59,11 +79,27 @@ const emit = defineEmits<{
   publish: []
   recover: []
   retryDetail: []
+  updateAttachmentFileIds: [value: string]
+  beginDetachAttachment: [commentId: string, fileId: string]
+  updateDetachReason: [value: string]
+  detachAttachment: []
+  recoverDetach: []
+  downloadAttachment: [fileId: string]
 }>()
 
 function updateDraft(event: globalThis.Event): void {
   if (!(event.target instanceof globalThis.HTMLTextAreaElement)) return
   emit('updateDraft', event.target.value)
+}
+
+function updateAttachmentFileIds(event: globalThis.Event): void {
+  if (!(event.target instanceof globalThis.HTMLTextAreaElement)) return
+  emit('updateAttachmentFileIds', event.target.value)
+}
+
+function updateDetachReason(event: globalThis.Event): void {
+  if (!(event.target instanceof globalThis.HTMLInputElement)) return
+  emit('updateDetachReason', event.target.value)
 }
 </script>
 
@@ -115,6 +151,54 @@ function updateDraft(event: globalThis.Event): void {
           <p class="task-comments__body">
             {{ comment.body }}
           </p>
+          <ul
+            v-if="comment.attachments.length > 0"
+            class="task-comments__attachments"
+            aria-label="评论附件"
+          >
+            <li
+              v-for="attachment in comment.attachments"
+              :key="attachment.fileId"
+            >
+              <span>{{ attachment.fileId }} · {{ attachment.status }}</span>
+              <button
+                v-if="attachment.status === 'AVAILABLE'"
+                type="button"
+                :disabled="downloadingFileId === attachment.fileId"
+                @click="emit('downloadAttachment', attachment.fileId)"
+              >
+                {{ downloadingFileId === attachment.fileId ? '正在下载…' : '下载附件' }}
+              </button>
+              <button
+                v-if="canDetachAttachments"
+                type="button"
+                :disabled="detachingAttachment"
+                @click="emit('beginDetachAttachment', comment.id, attachment.fileId)"
+              >
+                解除关联
+              </button>
+              <form
+                v-if="detachTarget?.commentId === comment.id && detachTarget.fileId === attachment.fileId"
+                @submit.prevent="emit('detachAttachment')"
+              >
+                <label>
+                  <span>解除原因</span>
+                  <input
+                    aria-label="解除附件关联原因"
+                    :value="detachReason ?? ''"
+                    :disabled="detachingAttachment || canRecoverDetach"
+                    @input="updateDetachReason"
+                  >
+                </label>
+                <button
+                  type="submit"
+                  :disabled="detachingAttachment || canRecoverDetach || !detachReason?.trim()"
+                >
+                  {{ detachingAttachment ? '正在解除…' : confirmDetach ? '确认解除附件关联' : '继续并确认' }}
+                </button>
+              </form>
+            </li>
+          </ul>
         </li>
       </ol>
       <button
@@ -152,6 +236,16 @@ function updateDraft(event: globalThis.Event): void {
         @submit.prevent="emit('publish')"
       >
         <label>
+          <span>已有文件 ID（每行一个；此处不上传文件）</span>
+          <textarea
+            aria-label="评论附件文件 ID"
+            :value="attachmentFileIds ?? ''"
+            :disabled="publishing || canRecover"
+            rows="2"
+            @input="updateAttachmentFileIds"
+          />
+        </label>
+        <label>
           <span>发表评论</span>
           <textarea
             aria-label="评论正文"
@@ -169,7 +263,27 @@ function updateDraft(event: globalThis.Event): void {
           {{ publishing ? '正在发布…' : confirmPublish ? '确认发布评论' : '发布评论' }}
         </button>
       </form>
+      <p
+        v-if="attachmentNotice"
+        role="status"
+        aria-live="polite"
+      >
+        {{ attachmentNotice }}
+      </p>
+      <ProblemSummary
+        v-if="attachmentProblem"
+        :problem="attachmentProblem"
+      />
     </template>
+
+    <button
+      v-if="canRecoverDetach"
+      type="button"
+      :disabled="detachingAttachment"
+      @click="emit('recoverDetach')"
+    >
+      {{ detachingAttachment ? '正在查询解绑结果…' : '查询附件解绑结果' }}
+    </button>
 
     <button
       v-if="canRecover"
@@ -240,5 +354,18 @@ function updateDraft(event: globalThis.Event): void {
 .task-comments__composer textarea {
   display: block;
   width: 100%;
+}
+
+.task-comments__attachments {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1rem;
+}
+
+.task-comments__attachments li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 </style>

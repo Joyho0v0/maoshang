@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/types'
+import type { components as commentComponents } from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/types'
 
 import type { DomainPageState } from '../core/domain-api'
 import PageState, { type PageStateKind } from '../ui/PageState.vue'
@@ -17,7 +18,7 @@ type ActivityItem = components['schemas']['ActivityItemV2']
 type AssigneeCandidate = { readonly id: string; readonly label: string }
 type DependencyCandidate = { readonly id: string; readonly label: string }
 type TaskUpdateRequest = components['schemas']['TaskUpdateRequestV2']
-type TaskComment = components['schemas']['TaskCommentV2']
+type TaskComment = commentComponents['schemas']['TaskCommentV2']
 type TaskUpdateField = keyof TaskUpdateRequest
 const UNASSIGNED_ASSIGNEE = '__unassigned__'
 
@@ -43,6 +44,16 @@ withDefaults(defineProps<{
   canRecoverComment?: boolean
   canRetryCommentDetail?: boolean
   refreshingCommentDetail?: boolean
+  commentAttachmentFileIds?: string
+  canDetachCommentAttachments?: boolean
+  detachCommentAttachmentTarget?: { readonly commentId: string; readonly fileId: string } | undefined
+  detachCommentAttachmentReason?: string
+  confirmDetachCommentAttachment?: boolean
+  detachingCommentAttachment?: boolean
+  canRecoverCommentAttachmentDetach?: boolean
+  commentAttachmentNotice?: string
+  commentAttachmentProblem?: ProblemDetails | undefined
+  downloadingCommentAttachmentFileId?: string
   commentNotice?: string
   commentProblem?: ProblemDetails | undefined
   activityState?: DomainPageState
@@ -247,6 +258,16 @@ withDefaults(defineProps<{
   canRecoverComment: false,
   canRetryCommentDetail: false,
   refreshingCommentDetail: false,
+  commentAttachmentFileIds: '',
+  canDetachCommentAttachments: false,
+  detachCommentAttachmentTarget: undefined,
+  detachCommentAttachmentReason: '',
+  confirmDetachCommentAttachment: false,
+  detachingCommentAttachment: false,
+  canRecoverCommentAttachmentDetach: false,
+  commentAttachmentNotice: '',
+  commentAttachmentProblem: undefined,
+  downloadingCommentAttachmentFileId: '',
   commentNotice: '',
   commentProblem: undefined,
   canRetryActivity: false,
@@ -301,6 +322,12 @@ const emit = defineEmits<{
   publishComment: []
   recoverComment: []
   retryCommentDetail: []
+  updateCommentAttachmentFileIds: [value: string]
+  beginDetachCommentAttachment: [commentId: string, fileId: string]
+  updateDetachCommentAttachmentReason: [value: string]
+  detachCommentAttachment: []
+  recoverCommentAttachmentDetach: []
+  downloadCommentAttachment: [fileId: string]
   retryActivity: []
 }>()
 
@@ -910,6 +937,16 @@ function activityMessage(state: DomainPageState | undefined) {
       :can-recover="canRecoverComment ?? false"
       :can-retry-detail="canRetryCommentDetail ?? false"
       :refreshing-detail="refreshingCommentDetail ?? false"
+      :attachment-file-ids="commentAttachmentFileIds ?? ''"
+      :can-detach-attachments="canDetachCommentAttachments ?? false"
+      :detach-target="detachCommentAttachmentTarget"
+      :detach-reason="detachCommentAttachmentReason ?? ''"
+      :confirm-detach="confirmDetachCommentAttachment ?? false"
+      :detaching-attachment="detachingCommentAttachment ?? false"
+      :can-recover-detach="canRecoverCommentAttachmentDetach ?? false"
+      :attachment-notice="commentAttachmentNotice ?? ''"
+      :attachment-problem="commentAttachmentProblem"
+      :downloading-file-id="downloadingCommentAttachmentFileId ?? ''"
       :notice="commentNotice ?? ''"
       :command-problem="commentProblem"
       @load-more="emit('loadMoreComments')"
@@ -919,6 +956,12 @@ function activityMessage(state: DomainPageState | undefined) {
       @publish="emit('publishComment')"
       @recover="emit('recoverComment')"
       @retry-detail="emit('retryCommentDetail')"
+      @update-attachment-file-ids="(value) => emit('updateCommentAttachmentFileIds', value)"
+      @begin-detach-attachment="(commentId, fileId) => emit('beginDetachCommentAttachment', commentId, fileId)"
+      @update-detach-reason="(value) => emit('updateDetachCommentAttachmentReason', value)"
+      @detach-attachment="emit('detachCommentAttachment')"
+      @recover-detach="emit('recoverCommentAttachmentDetach')"
+      @download-attachment="(fileId) => emit('downloadCommentAttachment', fileId)"
     />
     <PageState
       v-if="state !== 'ready' || !task"

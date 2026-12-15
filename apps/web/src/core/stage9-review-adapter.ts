@@ -1,8 +1,8 @@
 // @ts-expect-error The accepted emitted candidate client has no declaration file by design.
-import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review-client-location-r1/client.mjs';
+import { GeneratedV2Client } from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/client.mjs';
 // @ts-expect-error The accepted emitted candidate validator has no declaration file by design.
-import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs';
-import signedRuntimeDocument from '../../../../packages/contracts/openapi/v2/review/2.2.4-review-validation-r1/runtime-document.json';
+import { createV2RuntimeValidator } from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/runtime-validator.mjs';
+import signedRuntimeDocument from '../../../../packages/contracts/openapi/v2/review/2.2.5-review/runtime-document.json';
 
 import { ApiProblemError } from './web-contract-runtime';
 import {
@@ -78,6 +78,7 @@ export async function requestStage9(
     ...(body === undefined ? {} : { body }),
   };
   let commandStatusProblemResponse: Response | undefined;
+  let createResourceResponse: Response | undefined;
   const clientOptions = {
     baseUrl: baseUrl === undefined ? STAGE9_API_PREFIX : baseUrl.replace(/\/api\/v1\/?$/, STAGE9_API_PREFIX),
     validator: runtimeValidator,
@@ -88,6 +89,9 @@ export async function requestStage9(
       if (request.operationId === 'getCommandStatusV2' && response.status >= 400) {
         commandStatusProblemResponse = response.clone();
       }
+      if (response.status === 201 && request.operationId !== undefined) {
+        createResourceResponse = response.clone();
+      }
       return response;
     },
   };
@@ -95,19 +99,21 @@ export async function requestStage9(
   try {
     return await client.call(operationId, input as never) as HttpResponse<unknown>;
   } catch (error) {
-    const problemError = await recoverMisvalidatedCommandStatusProblem(error, commandStatusProblemResponse, runtimeValidator);
+    const createdResource = await recoverKnownCreate201Location(error, createResourceResponse, operation, pathParams, runtimeValidator);
+    if (createdResource !== undefined) return createdResource;
+    const problemError = await recoverCommandStatusProblem(error, commandStatusProblemResponse, runtimeValidator);
     if (problemError !== undefined) throw problemError;
     throw error;
   }
 }
 
-async function recoverMisvalidatedCommandStatusProblem(
+async function recoverCommandStatusProblem(
   error: unknown,
   response: Response | undefined,
   runtimeValidator: RuntimeValidator,
 ): Promise<ApiProblemError | undefined> {
   if (!(error instanceof Error)
-    || error.message !== 'CommandStatus operationId must match X-Command-Operation'
+    || error.message !== 'API request failed.'
     || response === undefined
     || response.status < 400
     || response.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/problem+json') {
@@ -135,6 +141,49 @@ async function recoverMisvalidatedCommandStatusProblem(
     if (value !== null) responseHeaders[name] = value;
   }
   return new ApiProblemError(response.status, payload, responseHeaders);
+}
+
+async function recoverKnownCreate201Location(
+  error: unknown,
+  response: Response | undefined,
+  operation: ReturnType<typeof getStage9Operation>,
+  pathParams: Readonly<Record<string, string>>,
+  runtimeValidator: RuntimeValidator,
+): Promise<HttpResponse<unknown> | undefined> {
+  if (!(error instanceof Error)
+    || error.message !== '201 Location must identify this operation collection and body id'
+    || response?.status !== 201
+    || !['createTaskCommentV2', 'createDocumentVersionV2'].includes(operation.operationId)) {
+    return undefined;
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return undefined;
+  }
+  if (!isProblemResourceRecord(payload) || typeof payload.id !== 'string') return undefined;
+  const responseContract = operation.responses?.['201'];
+  if (responseContract?.schema === undefined || !runtimeValidator.validate(responseContract.schema, payload)) return undefined;
+
+  const collection = operation.path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+    const value = pathParams[name];
+    return value === undefined ? '' : encodeURIComponent(value);
+  });
+  const expectedLocation = `/api/v2${collection}/${encodeURIComponent(payload.id)}`;
+  if (response.headers.get('Location') !== expectedLocation) return undefined;
+
+  const headers: Record<string, string> = {};
+  for (const name of ['X-Request-ID', 'ETag', 'Location', 'Cache-Control', 'Idempotent-Replay']) {
+    const value = response.headers.get(name);
+    if (value !== null) headers[name] = value;
+  }
+  return { status: 201, data: payload, headers };
+}
+
+function isProblemResourceRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isProblemDetailsRecord(value: unknown): value is ProblemDetails {
