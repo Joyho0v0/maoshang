@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Optional, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Optional, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -24,8 +24,8 @@ import { toV2Problem } from '../../common/http/v2-problem-projection.js';
 
 type V2Request = FastifyRequest & { user?: AuthorizationPrincipal };
 type JsonObject = Record<string, unknown>;
-const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2', 'addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
-const TASK_SCOPED_WRITE_OPERATION_IDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2']);
+const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2', 'addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
+const TASK_SCOPED_WRITE_OPERATION_IDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
 type Stage = 'INITIAL_CONTACT' | 'QUOTING' | 'QUOTE_FOLLOW_UP' | 'DEPOSIT_PENDING' | 'DEPOSIT_CONFIRMED' | 'FULFILLMENT' | 'FOB_COMPLETED' | 'CLOSED';
 type Status = 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED';
 
@@ -372,6 +372,7 @@ export class V2Controller {
   async getFileStatus(@Req() request: V2Request, @Param('fileId') fileId: string, @Res({ passthrough: true }) reply: FastifyReply): Promise<JsonObject> { const principal = principalOf(request); requirePermission(principal, 'file.read', 'FILE'); try { const file = await this.files.getFile(principal, fileId); reply.header('cache-control', 'no-store'); return { id: file.id, version: file.version, status: file.status, updatedAt: file.updatedAt, href: `/api/v2/files/${file.id}`, metadata: file.metadata }; } catch (error) { throw this.fileProblem(error, request, fileId); } }
 
   @Post('files/:fileId/download-intents')
+  @HttpCode(200)
   async downloadIntent(@Req() request: V2Request, @Param('fileId') fileId: string, @Res({ passthrough: true }) reply: FastifyReply): Promise<JsonObject> { const principal = principalOf(request); requirePermission(principal, 'file.read', 'FILE'); try { const result = await this.files.createDownloadIntent(principal, fileId, requestId(request)); reply.header('cache-control', 'no-store'); return { file: { id: result.file.id, version: result.file.version, status: 'AVAILABLE', updatedAt: result.file.updatedAt, metadata: result.file.metadata }, href: `/api/v2/files/${fileId}`, transfer: result.transfer }; } catch (error) { throw this.fileProblem(error, request, fileId); } }
 
   private async createInventoryOperation(request: V2Request, reply: FastifyReply, operationId: string, operationType: 'INITIAL_RECEIPT' | 'RECEIPT' | 'ADJUSTMENT', body: JsonObject): Promise<unknown> {
@@ -589,7 +590,8 @@ async function appendOutbox(client: PoolClient, organizationId: string, id: stri
 function isCommandStatus(value: unknown): value is CommandStatus { return typeof value === 'object' && value !== null && 'state' in value && 'commandId' in value; }
 
 export function projectV2Problem(error: unknown, request: V2Request): ProblemError {
-  const mapped = problemForBackend(error, request);
+  const fileProblem = problemForFileError(error, requestId(request), pathParam(request, 'fileId'));
+  const mapped = fileProblem === undefined ? problemForBackend(error, request) : new ProblemError(fileProblem);
   const original = mapped.problem;
   const meta = original.meta;
   const projected = { ...(meta ?? {}) };

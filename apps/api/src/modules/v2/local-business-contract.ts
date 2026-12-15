@@ -9,6 +9,7 @@ export const LOCAL_TASK_OPERATION_IDS = [
   'listTaskActivityV2',
   'listTaskCommentsV2',
   'createTaskCommentV2',
+  'detachTaskCommentAttachmentV2',
   'startTaskV2',
   'completeTaskV2',
   'cancelTaskV2',
@@ -45,6 +46,7 @@ const operations: Readonly<Record<LocalTaskOperationId, LocalTaskOperation>> = {
   reassignTaskV2: { operationId: 'reassignTaskV2', method: 'POST', path: '/tasks/{taskId}/reassign', permission: 'task.reassign', capability: 'task.reassign', ifMatch: true, idempotent: true },
   listTaskCommentsV2: { operationId: 'listTaskCommentsV2', method: 'GET', path: '/tasks/{taskId}/comments', permission: 'task.read', ifMatch: false, idempotent: false },
   createTaskCommentV2: { operationId: 'createTaskCommentV2', method: 'POST', path: '/tasks/{taskId}/comments', permission: 'task.comment', capability: 'task.comment', ifMatch: true, idempotent: true },
+  detachTaskCommentAttachmentV2: { operationId: 'detachTaskCommentAttachmentV2', method: 'DELETE', path: '/tasks/{taskId}/comments/{commentId}/attachments/{fileId}', permission: 'task.comment', capability: 'task.detachCommentAttachment', ifMatch: true, idempotent: true },
   addTaskDependencyV2: { operationId: 'addTaskDependencyV2', method: 'POST', path: '/tasks/{taskId}/dependencies', permission: 'task.dependency', capability: 'task.addDependency', ifMatch: true, idempotent: true },
   removeTaskDependencyV2: { operationId: 'removeTaskDependencyV2', method: 'DELETE', path: '/tasks/{taskId}/dependencies/{dependsOnTaskId}', permission: 'task.dependency', capability: 'task.removeDependency', ifMatch: true, idempotent: true },
 };

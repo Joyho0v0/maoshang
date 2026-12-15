@@ -33,6 +33,7 @@ import { OrdersService } from './modules/orders/application/orders.service.js';
 import { PostgresOrdersStore } from './modules/orders/infrastructure/postgres-orders.store.js';
 import { V2Controller } from './modules/v2/v2.controller.js';
 import { PostgresOrderFileAuthorizationResolver } from './modules/v2/order-file-authorization.resolver.js';
+import { PostgresTaskCommentFileAuthorizationResolver } from './modules/v2/task-comment-file-authorization.resolver.js';
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { InventoryController } from './modules/inventory/transport/inventory.controller.js';
 import { InventoryService } from './modules/inventory/application/inventory.service.js';
@@ -115,9 +116,14 @@ export class DatabasePoolProvider implements OnModuleDestroy {
       inject: [DatabasePoolProvider],
     },
     {
+      provide: PostgresTaskCommentFileAuthorizationResolver,
+      useFactory: (database: DatabasePoolProvider) => new PostgresTaskCommentFileAuthorizationResolver(database.pool),
+      inject: [DatabasePoolProvider],
+    },
+    {
       provide: FilesService,
-      useFactory: (store: PostgresFilesStore, objectStorage: ObjectStorageAdapter, resolver: PostgresOrderFileAuthorizationResolver) => new FilesService(store, objectStorage, resolver),
-      inject: [PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', 'ORDER_FILE_AUTHORIZATION_RESOLVER'],
+      useFactory: (store: PostgresFilesStore, objectStorage: ObjectStorageAdapter, resolver: PostgresOrderFileAuthorizationResolver, taskCommentResolver: PostgresTaskCommentFileAuthorizationResolver) => new FilesService(store, objectStorage, resolver, taskCommentResolver),
+      inject: [PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', 'ORDER_FILE_AUTHORIZATION_RESOLVER', PostgresTaskCommentFileAuthorizationResolver],
     },
     {
       provide: PostgresCrmStore,
@@ -171,7 +177,7 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     },
     { provide: 'TASK_TIME_POLICY', useFactory: (): TaskTimePolicy => configuredTaskTimePolicy() },
     { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy, DEFAULT_TASK_EDIT_POLICY, new PostgresTaskReferencePolicy(database.pool)), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
-    { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
+    { provide: TasksService, useFactory: (store: PostgresTasksStore, files: FilesService) => new TasksService(store, files), inject: [PostgresTasksStore, FilesService] },
     { provide: PostgresIdentityV2ReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresIdentityV2ReadStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: IdentityV2ReadService, useFactory: (store: PostgresIdentityV2ReadStore, config: RuntimeConfig) => new IdentityV2ReadService(store, config.v2CursorSecret), inject: [PostgresIdentityV2ReadStore, 'RUNTIME_CONFIG'] },
     { provide: IdentityV2ReadController, useFactory: (service: IdentityV2ReadService) => new IdentityV2ReadController(service), inject: [IdentityV2ReadService] },
