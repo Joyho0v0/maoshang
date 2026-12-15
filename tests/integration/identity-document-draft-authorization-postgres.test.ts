@@ -96,8 +96,8 @@ describe('Identity Documents draft authorization on PostgreSQL', () => {
         await setup.query(
           `INSERT INTO iam.user_account
              (id, organization_id, provider, provider_subject, username_normalized, display_name)
-           VALUES ($1, $2, 'LOCAL_PASSWORD', $1, $3, $3)`,
-          [subject.id, organizationId, `user-${subject.id.slice(-3)}@example.test`],
+           VALUES ($1, $2, 'LOCAL_PASSWORD', $3, $4, $4)`,
+          [subject.id, organizationId, subject.id, `user-${subject.id.slice(-3)}@example.test`],
         );
         await setup.query(
           `INSERT INTO iam.user_role_binding (id, organization_id, user_id, role_id)
