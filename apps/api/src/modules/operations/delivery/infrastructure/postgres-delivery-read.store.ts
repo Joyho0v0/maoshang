@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { authorize, buildScopePredicate, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
@@ -11,6 +11,11 @@ interface ScopedDeliveryRow extends QueryResultRow {
   readonly organization_id: string;
   readonly owner_user_id: string | null;
   readonly owner_group_id: string | null;
+}
+
+interface OrderVisibilityRow extends QueryResultRow {
+  readonly owner_user_id: string | null;
+  readonly business_group_id: string | null;
 }
 
 interface DeliveryProjectionRow extends QueryResultRow {
@@ -66,6 +71,7 @@ const UTC_TEXT = `YYYY-MM-DD"T"HH24:MI:SS.US"Z"`;
 const ACTIVITY_TYPES = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'] as const;
 const ACTIVITY_SORTS = new Set(['-occurredAt,-id', 'occurredAt,id']);
 const DEFAULT_ACTIVITY_SORT = '-occurredAt,-id';
+const PROCESS_PRIVATE_ACTIVITY_CURSOR_SECRET = randomBytes(32).toString('base64url');
 
 export class PostgresDeliveryReadStore implements DeliveryReadStore {
   constructor(private readonly pool: Pool) {
@@ -109,6 +115,22 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       const scopedRow = scoped.rows[0];
       if (scopedRow === undefined) return await finish(client, () => { transactionOpen = false; });
 
+      if (selector.orderId !== undefined) {
+        const orderContextResult = await client.query<OrderVisibilityRow>(
+          `SELECT o.owner_user_id::text AS owner_user_id,o.business_group_id::text AS business_group_id
+             FROM orders.order_header o
+            WHERE o.organization_id=$1::uuid AND o.id=$2::uuid`,
+          [principal.organizationId, selector.orderId],
+        );
+        const orderContext = orderContextResult.rows[0];
+        if (orderContext === undefined || !authorize(principal, 'order.read', {
+          organizationId: principal.organizationId,
+          resourceType: 'ORDER',
+          ...(orderContext.owner_user_id === null ? {} : { ownerUserId: orderContext.owner_user_id }),
+          ...(orderContext.business_group_id === null ? {} : { businessGroupId: orderContext.business_group_id }),
+        })) return await finish(client, () => { transactionOpen = false; });
+      }
+
       // The protected reader owns the canonical aggregate decoding and locks the
       // parent row. All remaining response facts stay on this client and inside
       // the same short transaction until the projection is complete.
@@ -146,6 +168,16 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       const version = Number(row.version);
       if (!Number.isSafeInteger(version) || version !== snapshot.version) throw internalError();
 
+      const orderVisible = authorize(principal, 'order.read', {
+        organizationId: row.organization_id,
+        resourceType: 'ORDER',
+        ownerUserId: row.order_owner_user_id,
+        ...(row.order_business_group_id === null ? {} : { businessGroupId: row.order_business_group_id }),
+      });
+      if (selector.orderId !== undefined && (!orderVisible || row.order_id !== selector.orderId)) {
+        return await finish(client, () => { transactionOpen = false; });
+      }
+
       const exceptionResult = await client.query<DeliveryExceptionRow>(
         `SELECT id::text AS id,category,severity,summary,details,status,resolution,
                 to_char(reported_at AT TIME ZONE 'UTC','${UTC_TEXT}') AS opened_at,
@@ -172,18 +204,9 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       const ownerGroup = canReadGroup(principal, row.owner_group_id, row.owner_group_status)
         ? visiblePrincipal(row.owner_group_id, row.owner_group_label)
         : redactedPrincipal();
-      const orderVisible = authorize(principal, 'order.read', {
-        organizationId: row.organization_id,
-        resourceType: 'ORDER',
-        ownerUserId: row.order_owner_user_id,
-        ...(row.order_business_group_id === null ? {} : { businessGroupId: row.order_business_group_id }),
-      });
       const order = orderVisible
         ? { visibility: 'VISIBLE' as const, type: 'ORDER' as const, id: row.order_id, label: boundedText(row.order_no, 256), href: `/api/v2/orders/${row.order_id}` }
         : { visibility: 'REDACTED' as const, type: 'ORDER' as const, id: null, label: null, href: null };
-      if (selector.orderId !== undefined && (!orderVisible || row.order_id !== selector.orderId)) {
-        return await finish(client, () => { transactionOpen = false; });
-      }
 
       const body: DeliveryDetailApi = {
         id: snapshot.id,
@@ -443,7 +466,10 @@ function invalidActivityCursor(): DomainProblemError {
   }, message);
 }
 
-function cursorSecret(): string { return process.env.V2_CURSOR_SECRET ?? 'local-v2-cursor-secret'; }
+function cursorSecret(): string {
+  const configured = process.env.V2_CURSOR_SECRET;
+  return configured === undefined || configured.trim() === '' ? PROCESS_PRIVATE_ACTIVITY_CURSOR_SECRET : configured;
+}
 function canonicalUuid(value: string): string { return value.toLowerCase(); }
 function isUuid(value: string): boolean { return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value); }
 function isDatabaseTimestamp(value: string): boolean { return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value) && !Number.isNaN(Date.parse(value)); }

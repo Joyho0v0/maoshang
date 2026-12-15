@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
@@ -26,6 +26,7 @@ const activityOrderId = '00000000-0000-4000-8000-000000001835';
 const activityDeliveryId = '0000000b-0000-4000-8000-00000000182b';
 const activityEventIds = ['00000001-0000-4000-8000-000000001901', '00000002-0000-4000-8000-000000001902'] as const;
 const activityRequestIds = ['00000003-0000-4000-8000-000000001903', '00000004-0000-4000-8000-000000001904'] as const;
+const activityUncorrelatedEventId = '00000005-0000-4000-8000-000000001905';
 const customerId = '00000000-0000-4000-8000-000000001840';
 const otherCustomerId = '00000000-0000-4000-8000-000000001841';
 const pageDeliveryIds = [
@@ -111,12 +112,28 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     }
     await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [orderScopeId]);
     let hiddenOrder: HttpResult;
+    const evidenceFileId = randomUUID();
+    const evidenceLinkId = randomUUID();
     try {
+      await testPool.query(
+        'INSERT INTO files.file_object (id,organization_id,created_by,business_group_id,object_key,original_name,declared_content_type,declared_size_bytes,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [evidenceFileId, organizationId, viewerId, groupId, `private/hidden-order-evidence-${randomUUID()}`, 'proof.pdf', 'application/pdf', 32, 'AVAILABLE'],
+      );
+      await testPool.query(
+        'INSERT INTO files.file_link (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by,resource_owner_id,resource_business_group_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [evidenceLinkId, organizationId, evidenceFileId, 'DELIVERY', deliveryId, 'MILESTONE_EVIDENCE', viewerId, ownerId, groupId],
+      );
       hiddenOrder = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(orderContextViewer));
     } finally {
       await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [orderScopeId]);
+      await testPool.query(`DELETE FROM files.file_link WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, evidenceLinkId]);
+      await testPool.query(`DELETE FROM files.file_object WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, evidenceFileId]);
     }
     expect([noOrderPermission.statusCode, unknownOrderQuery.statusCode, foreignOrder.statusCode, missingOrder.statusCode, noDelivery.statusCode, hiddenDelivery.statusCode, hiddenOrder.statusCode]).toEqual([404, 400, 404, 404, 404, 404, 404]);
+    expect(noDelivery.body).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(missingOrder.body).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(hiddenOrder.body).toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(hiddenOrder.body.code).toBe(noDelivery.body.code);
     expect(await deliveryFacts(testPool, deliveryId)).toEqual(before);
   });
 
@@ -126,7 +143,13 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     await seedActivityDelivery(testPool);
     const before = await deliveryFacts(testPool, activityDeliveryId);
     const session = requireSession(viewer);
+    const originalCursorSecret = process.env.V2_CURSOR_SECRET;
+    delete process.env.V2_CURSOR_SECRET;
     try {
+      const allCorrelatedEvents = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity`, session);
+      expect(allCorrelatedEvents.statusCode).toBe(200);
+      expect((allCorrelatedEvents.body.data as JsonRecord[]).map((row) => row.id)).toEqual([activityEventIds[1], activityEventIds[0]]);
+
       const requestId = '00000000-0000-4000-8000-000000001896';
       const first = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bsize%5D=1`, session, { 'x-request-id': requestId });
 
@@ -161,7 +184,26 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       const invalidCursor = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bafter%5D=invalid-cursor`, session);
       expect([unknownQuery.statusCode, unknownSort.statusCode, invalidSize.statusCode]).toEqual([400, 400, 400]);
       expectInvalidCursorProblem(changedSize, cursor);
-      expectInvalidCursorProblem(invalidCursor, 'invalid-cursor');
+      expectInvalidCursorFormatProblem(invalidCursor);
+
+      const [, cursorPayload, cursorSignature] = cursor.split('.');
+      expect(cursorPayload).toBeDefined();
+      expect(cursorSignature).toBeDefined();
+      const tamperedSignature = `${cursorSignature?.[0] === 'A' ? 'B' : 'A'}${cursorSignature?.slice(1) ?? ''}`;
+      const badSignatureCursor = `v2.${cursorPayload}.${tamperedSignature}`;
+      const badSignature = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bafter%5D=${encodeURIComponent(badSignatureCursor)}`, session);
+      expectInvalidCursorProblem(badSignature, badSignatureCursor);
+
+      const parsedCursor = JSON.parse(Buffer.from(cursorPayload as string, 'base64url').toString('utf8')) as JsonRecord;
+      const lastTuple = parsedCursor.lastTuple as JsonRecord;
+      const forgedPayload = Buffer.from(JSON.stringify({ ...parsedCursor, lastTuple: { ...lastTuple, id: activityEventIds[0] } }), 'utf8').toString('base64url');
+      const knownKeySignature = createHmac('sha256', 'local-v2-cursor-secret').update(forgedPayload).digest('base64url');
+      const knownKeyCursor = `v2.${forgedPayload}.${knownKeySignature}`;
+      const knownKeyForgery = await request(client, 'GET', `/api/v2/deliveries/${activityDeliveryId}/activity?page%5Bafter%5D=${encodeURIComponent(knownKeyCursor)}`, session);
+      expectInvalidCursorProblem(knownKeyForgery, knownKeyCursor);
+
+      const crossDeliveryCursor = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}/activity?page%5Bafter%5D=${encodeURIComponent(cursor)}`, session);
+      expectInvalidCursorProblem(crossDeliveryCursor, cursor);
 
       const groupScopeId = '00000000-0000-4000-8000-000000001880';
       await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [groupScopeId]);
@@ -198,6 +240,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect([denied.statusCode, hiddenOwnScope.statusCode, hiddenCrossOrganization.statusCode, missingDelivery.statusCode]).toEqual([403, 404, 404, 404]);
       expect(await deliveryFacts(testPool, activityDeliveryId)).toEqual(before);
     } finally {
+      if (originalCursorSecret === undefined) delete process.env.V2_CURSOR_SECRET;
+      else process.env.V2_CURSOR_SECRET = originalCursorSecret;
       await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
       await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
       await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, activityDeliveryId]);
@@ -446,6 +490,25 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect.objectContaining({ field: 'unexpected', code: 'UNKNOWN_QUERY_PARAMETER', message: expect.any(String) }),
     ]);
 
+    const orderUnknownHeader = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, session, { 'x-undeclared-test': 'unexpected' });
+    expect(orderUnknownHeader.statusCode).toBe(400);
+    expect(orderUnknownHeader.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect((orderUnknownHeader.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+    ]);
+
+    const activityUnknownQuery = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}/activity?filter%5Baction%5D=DELIVERY_STARTED`, session);
+    expect(activityUnknownQuery.statusCode).toBe(400);
+    expect((activityUnknownQuery.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'filter[action]', code: 'UNKNOWN_QUERY_PARAMETER' }),
+    ]);
+
+    const activityUnknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}/activity`, session, { 'x-undeclared-test': 'unexpected' });
+    expect(activityUnknownHeader.statusCode).toBe(400);
+    expect((activityUnknownHeader.body.meta as JsonRecord).violations).toEqual([
+      expect.objectContaining({ field: 'x-undeclared-test', code: 'UNKNOWN_HEADER' }),
+    ]);
+
     const unknownHeader = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session, { 'x-undeclared-test': 'unexpected' });
     expect(unknownHeader.statusCode).toBe(400);
     expect(unknownHeader.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
@@ -456,7 +519,9 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     });
 
     const formalRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/deliveries/${deliveryId}`);
-    expect(formalRoute.statusCode).toBe(404);
+    const formalOrderRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/orders/${orderId}/delivery`);
+    const formalActivityRoute = await request(requireHttp(formalBaseUrl), 'GET', `/api/v2/deliveries/${deliveryId}/activity`);
+    expect([formalRoute.statusCode, formalOrderRoute.statusCode, formalActivityRoute.statusCode]).toEqual([404, 404, 404]);
     expect(await deliveryFacts(requirePool(pool), deliveryId)).toEqual(before);
   });
 
@@ -733,6 +798,7 @@ async function seedActivityDelivery(pool: pg.Pool): Promise<void> {
   const events = [
     { id: activityEventIds[0], type: 'DELIVERY_STARTED', status: 'IN_PROGRESS', milestone: null, version: 2, actor: viewerId, requestId: activityRequestIds[0] },
     { id: activityEventIds[1], type: 'DELIVERY_MILESTONE_COMPLETED', status: 'IN_PROGRESS', milestone: 'SHIPPED', version: 3, actor: ownerId, requestId: activityRequestIds[1] },
+    { id: activityUncorrelatedEventId, type: 'DELIVERY_STARTED', status: 'IN_PROGRESS', milestone: null, version: 2, actor: viewerId, requestId: null },
   ] as const;
   for (const event of events) {
     const payload = {
@@ -821,6 +887,15 @@ function expectInvalidCursorProblem(response: HttpResult, cursor: string): strin
   expect(message).not.toContain(cursor);
   expect(JSON.stringify(response.body)).not.toContain(cursor);
   return message as string;
+}
+
+function expectInvalidCursorFormatProblem(response: HttpResult): void {
+  expect(response.statusCode).toBe(400);
+  expect(response.headers.get('content-type')).toMatch(/^application\/problem\+json(?:;|$)/);
+  expect(response.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400, retryable: false, meta: { kind: 'VALIDATION' } });
+  expect((response.body.meta as JsonRecord).violations).toEqual([
+    expect.objectContaining({ field: 'page[after]', code: 'INVALID_PARAMETER', message: expect.any(String) }),
+  ]);
 }
 
 async function request(
