@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { focusManager, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { afterEach } from 'vitest';
 
 import { DomainApiError } from '../core/domain-api';
 import { SessionRuntime } from '../core/session-runtime';
@@ -121,6 +122,10 @@ async function submitComment(wrapper: ReturnType<typeof mount>): Promise<void> {
 }
 
 describe('TaskDetailRoute task comments', () => {
+  afterEach(() => {
+    focusManager.setFocused(undefined);
+  });
+
   it('reads cursor pages and renders comment bodies as plain text with redacted authors', async () => {
     const requests: ApiRequest[] = [];
     const firstBody = '<img src=x onerror=alert(1)>\n第一条';
@@ -399,6 +404,56 @@ describe('TaskDetailRoute task comments', () => {
     expect(wrapper.text()).not.toContain('旧正文');
     expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(0);
     expect(commentReads).toBe(3);
+  });
+
+  it('clears a same-route 403 after a successful focus refetch restores current comments', async () => {
+    const requests: ApiRequest[] = [];
+    let commentReads = 0;
+    const { wrapper, runtime } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') return { status: 200, data: taskWithCommentCapability(), headers: { ETag: '"v1"' } };
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'listTaskCommentsV2') {
+        commentReads += 1;
+        if (commentReads === 1) return {
+          status: 200,
+          data: { data: [commentWithAuthor(firstCommentId, '获焦前的旧正文', '获焦前的旧作者')], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+        if (commentReads === 2) throw apiProblem(403, 'FORBIDDEN');
+        return {
+          status: 200,
+          data: { data: [commentWithAuthor(secondCommentId, '获焦后的现权正文', '获焦后的现权作者')], page: { nextCursor: null, hasNext: false } },
+          headers: {},
+        };
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('获焦前的旧正文'));
+    const commentsQuery = runtime.queryClient.getQueryCache().getAll()
+      .find((query) => JSON.stringify(query.queryKey).includes('listTaskCommentsV2'));
+    expect(commentsQuery).toBeDefined();
+    await runtime.queryClient.refetchQueries({ queryKey: commentsQuery!.queryKey, exact: true });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Forbidden'));
+    expect(wrapper.text()).toContain('comment-403');
+    expect(wrapper.text()).not.toContain('获焦前的旧正文');
+    expect(wrapper.text()).not.toContain('获焦前的旧作者');
+    expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(false);
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(commentReads).toBe(3));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('获焦后的现权正文'));
+
+    expect(wrapper.text()).toContain('获焦后的现权作者');
+    expect(wrapper.text()).not.toContain('获焦前的旧正文');
+    expect(wrapper.text()).not.toContain('获焦前的旧作者');
+    expect(wrapper.text()).not.toContain('请求未完成');
+    expect(wrapper.text()).not.toContain('Forbidden');
+    expect(wrapper.text()).not.toContain('comment-403');
+    expect(wrapper.find('[aria-label="评论正文"]').exists()).toBe(true);
+    expect(requests.filter((request) => request.operationId === 'createTaskCommentV2')).toHaveLength(0);
   });
 
   it('restores current comments and the composer after returning to an isolated task and its automatic read succeeds', async () => {

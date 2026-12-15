@@ -537,13 +537,16 @@ const unsubscribeCurrentTaskCommentsSuccess = sessionRuntime.queryClient.getQuer
   const expectedContext = sessionContext.value;
   const data = event.query.state.data as NonNullable<typeof taskCommentsQuery.data.value> | undefined;
   if (expectedContext === undefined || data === undefined) return;
-  acceptCurrentTaskCommentRead(
+  const accepted = acceptCurrentTaskCommentRead(
     taskId.value,
     expectedContext,
     commentGeneration,
     commentRouteGeneration.value,
     data.pages,
   );
+  if (!accepted) return;
+  commentReadProblem.value = undefined;
+  commentReadNotice.value = '';
 });
 const unsubscribeLateCommentResult = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
   if (event.type !== 'updated' || event.action.type !== 'success') return;
