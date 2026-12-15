@@ -50,13 +50,14 @@ function activityPage(
   return { data, page: { nextCursor, hasNext } };
 }
 
-function problem(status: number, code: string): DomainApiError {
+function problem(status: number, code: string, meta?: Record<string, unknown>): DomainApiError {
   return new DomainApiError({ problem: {
     type: 'about:blank',
     title: status === 403 ? 'Forbidden' : 'Delivery unavailable',
     status,
     code,
     retryable: status >= 500,
+    ...(meta === undefined ? {} : { meta }),
   } });
 }
 
@@ -183,6 +184,193 @@ describe('Delivery order context and activity reads', () => {
     await wrapper.get('button[aria-label="重试读取交付活动"]').trigger('click');
     await vi.waitFor(() => expect(wrapper.text()).toContain('DELIVERY_STARTED'));
     expect(api.listDeliveryActivity).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it.each([403, 404])('keeps old activity hidden and clears cached pages after a %s', async (status) => {
+    const delivery: DeliveryV2 = { ...deliveryDetailFixture, capabilities: ['delivery.readActivity'] };
+    const oldActivity: DeliveryActivityPageV2['data'][number] = {
+      id: '00000000-0000-4000-8000-000000000980',
+      action: 'DELIVERY_STARTED',
+      actor: { visibility: 'VISIBLE', id: user.id, label: '旧操作者' },
+      reason: null,
+      note: '旧权限活动备注',
+      occurredAt: '2026-12-14T08:30:00Z',
+      requestId: '00000000-0000-4000-8000-000000000981',
+    };
+    const currentActivity: DeliveryActivityPageV2['data'][number] = {
+      ...oldActivity,
+      id: '00000000-0000-4000-8000-000000000982',
+      note: '重新授权后的活动备注',
+    };
+    const retryFirstPage = deferred<DeliveryActivityPageV2>();
+    const requests: Array<Parameters<DeliveryReadApi['listDeliveryActivity']>[1]> = [];
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(delivery),
+      getOrderDelivery: vi.fn().mockResolvedValue(delivery),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn(async (_resource, query = {}) => {
+        requests.push(query);
+        if (query['page[after]'] !== undefined) throw problem(status, status === 403 ? 'FORBIDDEN' : 'RESOURCE_NOT_FOUND');
+        return requests.length === 1 ? activityPage([oldActivity], 'old-next', true) : retryFirstPage.promise;
+      }),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('旧权限活动备注'));
+    await wrapper.get('button[aria-label="下一页交付活动"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('交付活动读取失败'));
+
+    expect(wrapper.text()).not.toContain('旧权限活动备注');
+    expect(wrapper.text()).not.toContain('旧操作者');
+    expect(wrapper.get('button[aria-label="上一页交付活动"]').attributes('disabled')).toBeDefined();
+    const cachedActivityPages = mounted.runtime.queryClient.getQueryCache().findAll().filter(({ queryKey }) => {
+      const identityValue = queryKey[3];
+      return queryKey[1] === 'deliveries' && queryKey[2] === 'activity'
+        && typeof identityValue === 'object' && identityValue !== null
+        && 'resourceId' in identityValue && identityValue.resourceId === delivery.id;
+    });
+    expect(cachedActivityPages.length).toBeGreaterThan(0);
+    expect(cachedActivityPages.every((query) => query.state.data === undefined)).toBe(true);
+
+    await wrapper.get('button[aria-label="重试读取交付活动"]').trigger('click');
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests[2]).toEqual({ 'page[size]': 20, sort: '-occurredAt,-id' });
+    expect(wrapper.text()).not.toContain('旧权限活动备注');
+    expect(wrapper.text()).not.toContain('旧操作者');
+    expect(wrapper.get('button[aria-label="上一页交付活动"]').attributes('disabled')).toBeDefined();
+
+    retryFirstPage.resolve(activityPage([currentActivity]));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('重新授权后的活动备注'));
+    expect(wrapper.text()).not.toContain('旧权限活动备注');
+    wrapper.unmount();
+  });
+
+  it('retries a transient activity failure with the same cursor', async () => {
+    const delivery: DeliveryV2 = { ...deliveryDetailFixture, capabilities: ['delivery.readActivity'] };
+    const activity: DeliveryActivityPageV2['data'][number] = {
+      id: activityId,
+      action: 'DELIVERY_STARTED',
+      actor: { visibility: 'REDACTED', id: null, label: null },
+      reason: null,
+      note: '重试后活动',
+      occurredAt: '2026-12-14T08:30:00Z',
+      requestId: '00000000-0000-4000-8000-000000000972',
+    };
+    const requests: Array<Parameters<DeliveryReadApi['listDeliveryActivity']>[1]> = [];
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(delivery),
+      getOrderDelivery: vi.fn().mockResolvedValue(delivery),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn(async (_resource, query = {}) => {
+        requests.push(query);
+        if (query['page[after]'] === 'retry-next' && requests.length === 2) {
+          throw problem(503, 'UPSTREAM_UNAVAILABLE');
+        }
+        return query['page[after]'] === 'retry-next'
+          ? activityPage([activity])
+          : activityPage([], 'retry-next', true);
+      }),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(api.listDeliveryActivity).toHaveBeenCalledTimes(1));
+    await wrapper.get('button[aria-label="下一页交付活动"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('交付活动读取失败'));
+    await wrapper.get('button[aria-label="重试读取交付活动"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('重试后活动'));
+
+    expect(requests).toEqual([
+      { 'page[size]': 20, sort: '-occurredAt,-id' },
+      { 'page[size]': 20, 'page[after]': 'retry-next', sort: '-occurredAt,-id' },
+      { 'page[size]': 20, 'page[after]': 'retry-next', sort: '-occurredAt,-id' },
+    ]);
+    wrapper.unmount();
+  });
+
+  it('restarts from the first activity page after an INVALID_CURSOR response', async () => {
+    const delivery: DeliveryV2 = { ...deliveryDetailFixture, capabilities: ['delivery.readActivity'] };
+    const firstActivity: DeliveryActivityPageV2['data'][number] = {
+      id: activityId,
+      action: 'DELIVERY_STARTED',
+      actor: { visibility: 'REDACTED', id: null, label: null },
+      reason: null,
+      note: '已失效游标前的累积页',
+      occurredAt: '2026-12-14T08:30:00Z',
+      requestId: '00000000-0000-4000-8000-000000000972',
+    };
+    const newFirstActivity: DeliveryActivityPageV2['data'][number] = {
+      ...firstActivity,
+      id: '00000000-0000-4000-8000-000000000983',
+      note: '最新评论首页',
+    };
+    const freshFirstPage = deferred<DeliveryActivityPageV2>();
+    const requests: Array<Parameters<DeliveryReadApi['listDeliveryActivity']>[1]> = [];
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(delivery),
+      getOrderDelivery: vi.fn().mockResolvedValue(delivery),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn(async (_resource, query = {}) => {
+        requests.push(query);
+        if (query['page[after]'] === 'invalid-next') {
+          throw problem(400, 'VALIDATION_FAILED', {
+            kind: 'VALIDATION',
+            violations: [{ field: 'page[after]', code: 'INVALID_CURSOR', message: 'Cursor expired.' }],
+          });
+        }
+        return requests.length === 1 ? activityPage([firstActivity], 'invalid-next', true) : freshFirstPage.promise;
+      }),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('已失效游标前的累积页'));
+    await wrapper.get('button[aria-label="下一页交付活动"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('交付活动读取失败'));
+    const recover = wrapper.find('button[aria-label="重新从第一页读取交付活动"]');
+    expect(recover.exists()).toBe(true);
+    await recover.trigger('click');
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+
+    expect(requests[2]).toEqual({ 'page[size]': 20, sort: '-occurredAt,-id' });
+    expect(wrapper.text()).not.toContain('已失效游标前的累积页');
+    expect(wrapper.get('button[aria-label="上一页交付活动"]').attributes('disabled')).toBeDefined();
+    freshFirstPage.resolve(activityPage([newFirstActivity]));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新评论首页'));
+    wrapper.unmount();
+  });
+
+  it('keeps ordinary validation errors on the generic activity retry path', async () => {
+    const delivery: DeliveryV2 = { ...deliveryDetailFixture, capabilities: ['delivery.readActivity'] };
+    const requests: Array<Parameters<DeliveryReadApi['listDeliveryActivity']>[1]> = [];
+    const api: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(delivery),
+      getOrderDelivery: vi.fn().mockResolvedValue(delivery),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn(async (_resource, query = {}) => {
+        requests.push(query);
+        if (query['page[after]'] !== undefined) throw problem(400, 'VALIDATION_FAILED', {
+          kind: 'VALIDATION',
+          violations: [{ field: 'page[size]', code: 'INVALID_RANGE', message: 'Invalid page size.' }],
+        });
+        return activityPage([], 'generic-next', true);
+      }),
+    };
+    const mounted = setup(api);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(api.listDeliveryActivity).toHaveBeenCalledTimes(1));
+    await wrapper.get('button[aria-label="下一页交付活动"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('交付活动读取失败'));
+
+    expect(wrapper.find('button[aria-label="重新从第一页读取交付活动"]').exists()).toBe(false);
+    expect(wrapper.find('button[aria-label="重试读取交付活动"]').exists()).toBe(true);
+    expect(requests[1]?.['page[after]']).toBe('generic-next');
+    await wrapper.get('button[aria-label="重试读取交付活动"]').trigger('click');
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests[2]?.['page[after]']).toBe('generic-next');
     wrapper.unmount();
   });
 

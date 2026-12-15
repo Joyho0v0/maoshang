@@ -71,6 +71,9 @@ const activityContext = computed(() => delivery.value === null
   : deliveryActivityReadContext(sessionSnapshot.value, delivery.value));
 const activityCursors = shallowRef<(string | undefined)[]>([undefined]);
 const activityPages = shallowRef<ReadonlyMap<string, DeliveryActivityPageV2>>(new Map());
+const activityCacheGeneration = shallowRef(0);
+const activityProjectionIsolated = shallowRef(false);
+const activityIsolationError = shallowRef<ReturnType<typeof toDomainApiError> | null>(null);
 const activityCursor = computed(() => activityCursors.value.at(-1));
 const activityRequest = computed<DeliveryActivityQuery>(() => ({
   'page[size]': 20,
@@ -85,24 +88,28 @@ interface ScopedActivityPage extends DeliveryReadSessionContext {
 }
 
 const activityQuery = useQuery({
-  queryKey: computed(() => deliveryActivityQueryKey(delivery.value?.id ?? '', activityRequest.value, queryContext.value)),
-  enabled: computed(() => delivery.value !== null && activityContext.value !== undefined),
+  queryKey: computed(() => [
+    ...deliveryActivityQueryKey(delivery.value?.id ?? '', activityRequest.value, queryContext.value),
+    activityCacheGeneration.value,
+  ]),
+  enabled: computed(() => delivery.value !== null && activityContext.value !== undefined && !activityProjectionIsolated.value),
   retry: false,
   queryFn: ({ queryKey }) => readActivityForQueryKey(queryKey),
 });
 
 watch(() => activityQuery.data.value, (page) => {
-  if (page === undefined || !isCurrentActivityPage(page)) return;
+  if (activityProjectionIsolated.value || page === undefined || !isCurrentActivityPage(page)) return;
   const pages = new Map(activityPages.value);
   pages.set(cursorKey(page.cursor), page.data);
   activityPages.value = pages;
 }, { immediate: true });
 
 const currentActivityPage = computed(() => {
+  if (activityProjectionIsolated.value) return undefined;
   const page = activityQuery.data.value;
   return page !== undefined && isCurrentActivityPage(page) ? page : undefined;
 });
-const activities = computed(() => activityContext.value === undefined
+const activities = computed(() => activityContext.value === undefined || activityProjectionIsolated.value
   ? []
   : activityCursors.value.flatMap((cursor) => activityPages.value.get(cursorKey(cursor))?.data ?? []));
 const nextActivityCursor = computed(() => currentActivityPage.value?.data.page.hasNext === true
@@ -111,9 +118,21 @@ const nextActivityCursor = computed(() => currentActivityPage.value?.data.page.h
 const activityError = computed(() => activityQuery.error.value === null
   ? null
   : toDomainApiError(activityQuery.error.value));
+const activityDisplayError = computed(() => activityIsolationError.value ?? activityError.value);
+const invalidActivityCursor = computed(() => {
+  const problem = activityDisplayError.value?.problem;
+  const validationMeta = problem?.meta;
+  if (problem?.status !== 400 || problem.code !== 'VALIDATION_FAILED'
+    || !isRecord(validationMeta) || validationMeta.kind !== 'VALIDATION'
+    || !Array.isArray(validationMeta.violations)) return false;
+  return validationMeta.violations.some((violation) => isRecord(violation)
+    && violation.field === 'page[after]' && violation.code === 'INVALID_CURSOR');
+});
 
-watch(() => activityError.value?.problem.status, (status) => {
-  if (status === 403 || status === 404) activityPages.value = new Map();
+watch(() => activityError.value, (error) => {
+  if (activityProjectionIsolated.value || error === null
+    || (error.problem.status !== 403 && error.problem.status !== 404)) return;
+  isolateActivityProjection(error);
 }, { flush: 'sync' });
 
 watch([
@@ -126,6 +145,8 @@ watch([
 ], () => {
   activityCursors.value = [undefined];
   activityPages.value = new Map();
+  activityProjectionIsolated.value = false;
+  activityIsolationError.value = null;
 }, { flush: 'sync' });
 
 const requestId = computed(() => deliveryQuery.error.value === null
@@ -237,7 +258,42 @@ function previousActivities(): void {
 }
 
 function retryActivities(): void {
+  if (activityProjectionIsolated.value || invalidActivityCursor.value) {
+    restartActivityReadFromFirstPage();
+    return;
+  }
   void activityQuery.refetch();
+}
+
+function isolateActivityProjection(error: ReturnType<typeof toDomainApiError>): void {
+  const deliveryId = delivery.value?.id;
+  activityProjectionIsolated.value = true;
+  activityIsolationError.value = error;
+  activityCursors.value = [undefined];
+  activityPages.value = new Map();
+  activityCacheGeneration.value += 1;
+  if (deliveryId !== undefined) removeActivityQueryCache(deliveryId);
+}
+
+function restartActivityReadFromFirstPage(): void {
+  const deliveryId = delivery.value?.id;
+  activityProjectionIsolated.value = true;
+  activityCursors.value = [undefined];
+  activityPages.value = new Map();
+  activityCacheGeneration.value += 1;
+  if (deliveryId !== undefined) removeActivityQueryCache(deliveryId);
+  activityIsolationError.value = null;
+  activityProjectionIsolated.value = false;
+}
+
+function removeActivityQueryCache(deliveryId: string): void {
+  sessionRuntime.queryClient.removeQueries({
+    predicate: ({ queryKey }) => {
+      const identity = isRecord(queryKey[3]) ? queryKey[3] : undefined;
+      return queryKey[0] === 'v2' && queryKey[1] === 'deliveries' && queryKey[2] === 'activity'
+        && identity?.resourceId === deliveryId;
+    },
+  });
 }
 
 function cursorKey(cursor: string | undefined): string {
@@ -445,24 +501,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
           交付活动
         </h2>
         <div
-          v-if="activityError"
+          v-if="activityDisplayError"
           class="inline-error"
           role="alert"
         >
           <strong>交付活动读取失败</strong>
           <p>
-            {{ activityError.problem.title }}
+            {{ activityDisplayError.problem.title }}
           </p>
-          <p v-if="activityError.problem.requestId">
-            请求编号：{{ activityError.problem.requestId }}
+          <p v-if="activityDisplayError.problem.requestId">
+            请求编号：{{ activityDisplayError.problem.requestId }}
           </p>
           <button
             class="button button--quiet"
             type="button"
-            aria-label="重试读取交付活动"
+            :aria-label="invalidActivityCursor ? '重新从第一页读取交付活动' : '重试读取交付活动'"
             @click="retryActivities"
           >
-            重试读取交付活动
+            {{ invalidActivityCursor ? '重新从第一页读取交付活动' : '重试读取交付活动' }}
           </button>
         </div>
         <p
