@@ -24,6 +24,7 @@ export interface RuntimeConfig {
   nodeEnv: RuntimeEnvironment;
   databaseUrl: string;
   sessionSecret: string;
+  v2CursorSecret?: string;
   inventoryLifecycleAlertSink?: 'CONTROLLED' | 'EMAIL';
   inventoryEmailAlert?: InventoryEmailAlertConfig;
 }
@@ -35,6 +36,7 @@ export function loadRuntimeConfig(env: Record<string, string | undefined> = proc
   if (databaseUrl === undefined || databaseUrl.length === 0) throw new Error('DATABASE_URL is required.');
   const sessionSecret = env.SESSION_SECRET;
   if (sessionSecret === undefined || sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters.');
+  const v2CursorSecret = optionalPublic(env, 'V2_CURSOR_SECRET');
   const inventoryLifecycleAlertSink = env.INVENTORY_LIFECYCLE_ALERT_SINK;
   if (inventoryLifecycleAlertSink !== undefined && inventoryLifecycleAlertSink !== 'CONTROLLED' && inventoryLifecycleAlertSink !== 'EMAIL') throw new Error('INVENTORY_LIFECYCLE_ALERT_SINK must be CONTROLLED or EMAIL when configured.');
   if (inventoryLifecycleAlertSink === 'CONTROLLED' && (nodeEnv === 'staging' || nodeEnv === 'production')) throw new Error('CONTROLLED inventory lifecycle alert sink is disabled outside development and test.');
@@ -42,9 +44,9 @@ export function loadRuntimeConfig(env: Record<string, string | undefined> = proc
   if (inventoryLifecycleAlertSink !== 'EMAIL' && emailVariablesPresent) throw new Error('Email alert configuration requires INVENTORY_LIFECYCLE_ALERT_SINK=EMAIL.');
   if (inventoryLifecycleAlertSink === 'EMAIL') {
     const inventoryEmailAlert = loadInventoryEmailAlertConfig(env);
-    return { nodeEnv, databaseUrl, sessionSecret, inventoryLifecycleAlertSink, inventoryEmailAlert };
+    return { nodeEnv, databaseUrl, sessionSecret, ...(v2CursorSecret === undefined ? {} : { v2CursorSecret }), inventoryLifecycleAlertSink, inventoryEmailAlert };
   }
-  return { nodeEnv, databaseUrl, sessionSecret, ...(inventoryLifecycleAlertSink === undefined ? {} : { inventoryLifecycleAlertSink }) };
+  return { nodeEnv, databaseUrl, sessionSecret, ...(v2CursorSecret === undefined ? {} : { v2CursorSecret }), ...(inventoryLifecycleAlertSink === undefined ? {} : { inventoryLifecycleAlertSink }) };
 }
 
 const emailConfigVariables = [
