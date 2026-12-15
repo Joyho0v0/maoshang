@@ -28,7 +28,15 @@ const api = requireDocumentReadApi(inject<DocumentReadApi | undefined>(DOCUMENT_
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => { sessionSnapshot.value = snapshot; });
 let routeActive = true;
-onUnmounted(() => { routeActive = false; unsubscribeSession(); });
+const observedListQueryKeys = new Map<string, readonly unknown[]>();
+onUnmounted(() => {
+  routeActive = false;
+  unsubscribeSession();
+  for (const queryKey of observedListQueryKeys.values()) {
+    void sessionRuntime.queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
+  }
+  observedListQueryKeys.clear();
+});
 
 type DocumentType = NonNullable<DocumentListQuery['filter[documentType]']>[number];
 type DocumentStatus = NonNullable<DocumentListQuery['filter[status]']>[number];
@@ -81,27 +89,32 @@ const documentsQuery = useQuery({
     const accessAttempt = accessLatch.begin(scope);
     const requestedQuery = { ...query.value };
     const requestedSignature = stableStringify(requestedQuery);
+    const requestQueryKey = documentListQueryKey(requestedQuery, requestedContext);
+    const requestKey = stableStringify(requestQueryKey);
+    observedListQueryKeys.set(requestKey, requestQueryKey);
     const isCurrentAttempt = () => routeActive
       && isCurrentSession(requestedContext)
       && querySignature.value === requestedSignature
       && accessLatch.isCurrent(scope, accessAttempt);
     accessRevoked.value = true;
-    let data: Awaited<ReturnType<DocumentReadApi['listDocuments']>>;
     try {
-      data = await api.listDocuments(requestedQuery);
-    } catch (error) {
-      if (isCurrentAttempt()) {
-        const status = toDomainApiError(error).problem.status;
-        if (status === 403 || status === 404) {
-          accessLatch.revoke(scope, accessAttempt);
+      let data: Awaited<ReturnType<DocumentReadApi['listDocuments']>>;
+      try {
+        data = await api.listDocuments(requestedQuery);
+      } catch (error) {
+        if (isCurrentAttempt()) {
+          const status = toDomainApiError(error).problem.status;
+          if (status === 403 || status === 404) accessLatch.revoke(scope, accessAttempt);
         }
+        throw error;
       }
-      throw error;
+      if (!isCurrentAttempt()) throw new SessionEpochChangedError();
+      accessLatch.restore(scope, accessAttempt);
+      accessRevoked.value = accessLatch.isRevoked(scope);
+      return { data, ...requestedContext, querySignature: requestedSignature };
+    } finally {
+      observedListQueryKeys.delete(requestKey);
     }
-    if (!isCurrentAttempt()) throw new SessionEpochChangedError();
-    accessLatch.restore(scope, accessAttempt);
-    accessRevoked.value = accessLatch.isRevoked(scope);
-    return { data, ...requestedContext, querySignature: requestedSignature };
   },
 });
 

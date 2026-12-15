@@ -2936,10 +2936,10 @@ async function applyTaskCommentResult(
   submittedDraftVersion?: number,
 ): Promise<void> {
   if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
-  commentProblem.value = undefined;
   if (result.kind === 'pending') {
     const state = routeState.comment.read(currentTaskId, expected);
     if (state.activeCommandKey !== undefined && state.activeCommandKey !== commandKey) return;
+    commentProblem.value = undefined;
     pendingComment.value = result;
     pendingCommentDraftVersion.value = submittedDraftVersion;
     routeState.comment.save(currentTaskId, expected, { activeCommandKey: commandKey });
@@ -2957,6 +2957,7 @@ async function applyTaskCommentResult(
   const ownsCurrentCommand = state.activeCommandKey === commandKey;
   const ownsCurrentDraft = submittedDraftVersion !== undefined && state.draftRevision === submittedDraftVersion;
   if (ownsCurrentCommand) {
+    commentProblem.value = undefined;
     pendingComment.value = undefined;
     pendingCommentDraftVersion.value = undefined;
     commentResultUnknown.value = false;
@@ -2997,13 +2998,14 @@ async function applyTaskCommentResult(
     resourceId: currentTaskId,
   });
   if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
-  await refreshCommentDetail(expected, currentTaskId, generation);
+  await refreshCommentDetail(expected, currentTaskId, generation, ownsCurrentCommand);
 }
 
 async function refreshCommentDetail(
   expected: TaskReadSessionContext,
   currentTaskId: string,
   generation: number,
+  writeCommandFeedback = true,
 ): Promise<void> {
   if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
   refreshingCommentDetail.value = true;
@@ -3012,30 +3014,34 @@ async function refreshCommentDetail(
     if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
     if (refreshed.isError) {
       handleCommentDetailReadFailure(refreshed.error, expected, currentTaskId);
-      commentProblem.value = toDomainApiError(refreshed.error).problem;
+      if (writeCommandFeedback) {
+        commentProblem.value = toDomainApiError(refreshed.error).problem;
+        commentNotice.value = commentReceiptConfirmed.value
+          ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
+          : commentResultUnknown.value
+            ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
+            : '最新任务详情读取失败；成功重试前不会提交评论。';
+      }
+      return;
+    }
+    allowFreshCommentDetail(writeCommandFeedback);
+  } catch (error) {
+    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
+    handleCommentDetailReadFailure(error, expected, currentTaskId);
+    if (writeCommandFeedback) {
+      commentProblem.value = toDomainApiError(error).problem;
       commentNotice.value = commentReceiptConfirmed.value
         ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
         : commentResultUnknown.value
           ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
           : '最新任务详情读取失败；成功重试前不会提交评论。';
-      return;
     }
-    allowFreshCommentDetail();
-  } catch (error) {
-    if (!lifetime.comment.accepts(expected, currentTaskId, generation)) return;
-    handleCommentDetailReadFailure(error, expected, currentTaskId);
-    commentProblem.value = toDomainApiError(error).problem;
-    commentNotice.value = commentReceiptConfirmed.value
-      ? '评论发布已确认，最新任务详情读取失败；成功重试前继续隐藏旧数据。'
-      : commentResultUnknown.value
-        ? '无法确认评论发布结果。原命令键已保留；详情读取失败，成功重试前继续隐藏旧数据。'
-        : '最新任务详情读取失败；成功重试前不会提交评论。';
   } finally {
     if (lifetime.comment.accepts(expected, currentTaskId, generation)) refreshingCommentDetail.value = false;
   }
 }
 
-function allowFreshCommentDetail(): void {
+function allowFreshCommentDetail(writeCommandFeedback = true): void {
   const latestDetail = currentSessionData(taskQuery.data.value);
   if (latestDetail === undefined || taskQuery.error.value !== null) return;
   const wasWaiting = awaitingFreshCommentDetail.value || commentDetailUnreadable.value;
@@ -3058,16 +3064,18 @@ function allowFreshCommentDetail(): void {
     purpose: commentDetachReceiptConfirmed.value ? 'detach' : 'publish',
   };
   routeState.comment.save(latestDetail.taskId, queryContext.value, { detailIsolated: false });
-  commentProblem.value = undefined;
+  if (writeCommandFeedback && pendingComment.value === undefined) commentProblem.value = undefined;
   commentReadProblem.value = undefined;
   commentRefreshVersion.value += 1;
   activityRefreshVersion.value += 1;
-  if (commentResultUnknown.value) {
-    commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新发布。';
-  } else if (commentReceiptConfirmed.value) {
-    commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
-  } else {
-    commentNotice.value = '任务详情已刷新；检查评论草稿后可重新确认发布。';
+  if (pendingComment.value === undefined) {
+    if (commentResultUnknown.value) {
+      commentNotice.value = '无法确认评论发布结果。原命令键和本会话恢复关联已保留；请勿重新发布。';
+    } else if (commentReceiptConfirmed.value) {
+      commentNotice.value = '评论发布已确认，正在刷新任务详情、评论和活动。';
+    } else {
+      commentNotice.value = '任务详情已刷新；检查评论草稿后可重新确认发布。';
+    }
   }
   void refreshCommentReadsAfterDetail(
     queryContext.value,
