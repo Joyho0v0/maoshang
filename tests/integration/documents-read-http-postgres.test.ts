@@ -155,7 +155,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
   it('lists only Documents visible in a visible order and binds pagination to that order', async () => {
     if (pool === undefined) throw new Error('Expected isolated database pool.');
     const origin = requireUrl(baseUrl); const session = requireSession(viewer);
-    const before = await documentReadWriteCounts(pool);
+    const before = await documentReadWriteCounts(pool, [organizationId, otherOrganizationId]);
     const first = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?page[size]=1`, session, { 'x-request-id': '00000000-0000-4000-8000-000000001a92' });
     expect(first.status).toBe(200);
     expect(first.headers.get('etag')).toBeNull();
@@ -200,8 +200,25 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     const filteredNext = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BdocumentType%5D=QT&sort=title,id&page%5Bsize%5D=2&page%5Bafter%5D=${encodeURIComponent(String((filteredBeforePage.body.page as JsonRecord).nextCursor))}`, session);
     expect((filteredNext.body.data as JsonRecord[]).map((row) => row.id)).toEqual([documentId3]);
     expect(filteredNext.body.page).toMatchObject({ hasNext: false, nextCursor: null });
+    const filteredDefaultFirst = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BdocumentType%5D=QT&page%5Bsize%5D=1`, session);
+    expect((filteredDefaultFirst.body.data as JsonRecord[]).map((row) => row.id)).toEqual([documentId3]);
+    const filteredDefaultIds = [...(filteredDefaultFirst.body.data as JsonRecord[]).map((row) => String(row.id))];
+    let filteredDefaultCursor: string | null = typeof (filteredDefaultFirst.body.page as JsonRecord).nextCursor === 'string' ? String((filteredDefaultFirst.body.page as JsonRecord).nextCursor) : null;
+    while (filteredDefaultCursor !== null) {
+      const page = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BdocumentType%5D=QT&page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(filteredDefaultCursor)}`, session);
+      expect(page.status).toBe(200);
+      filteredDefaultIds.push(...(page.body.data as JsonRecord[]).map((row) => String(row.id)));
+      const pageInfo = page.body.page as JsonRecord;
+      filteredDefaultCursor = typeof pageInfo.nextCursor === 'string' ? pageInfo.nextCursor : null;
+      if (filteredDefaultCursor === null) expect(pageInfo).toEqual({ hasNext: false, nextCursor: null });
+      else expect(pageInfo.hasNext).toBe(true);
+    }
+    expect(filteredDefaultIds).toEqual([documentId3, documentId2, documentId]);
     const normalizedPath = await request(origin, 'GET', `/api/v2/orders/${orderId.toUpperCase()}/documents?page[size]=1&page[after]=${encodeURIComponent(nextCursor)}`, session);
-    expect(normalizedPath).toMatchObject({ status: 200, body: { data: [expect.any(Object)] } });
+    const canonicalPath = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?page[size]=1&page[after]=${encodeURIComponent(nextCursor)}`, session);
+    expect(normalizedPath).toMatchObject({ status: 200 });
+    expect(normalizedPath.body.data).toEqual(canonicalPath.body.data);
+    expect(normalizedPath.body.page).toEqual(canonicalPath.body.page);
     for (const query of [
       `filter%5BdocumentType%5D=QT&page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(nextCursor)}`,
       `sort=title,id&page%5Bsize%5D=1&page%5Bafter%5D=${encodeURIComponent(nextCursor)}`,
@@ -232,35 +249,62 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     expect(hidden.body.requestId).not.toBe(absent.body.requestId);
     expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(noRead))).toMatchObject({ status: 403, body: { code: 'PERMISSION_DENIED' } });
 
+    const afterInitialRequests = await documentReadWriteCounts(pool, [organizationId, otherOrganizationId]);
+    expect(afterInitialRequests).toEqual(before);
+    console.info(`DOCUMENTS_READONLY_SEGMENT ${JSON.stringify({ label: 'stable-order-get-200-400-403-404', organizations: [organizationId, otherOrganizationId], before, after: afterInitialRequests })}`);
+
     const outOfScopeSession = requireSession(outOfScope);
+    const missingDocumentScope = await pool.query<{ id: string }>(`SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='DOCUMENT'`, [organizationId,outOfScopeId]);
+    const missingDocumentScopeId = missingDocumentScope.rows[0]?.id;
+    if (missingDocumentScopeId === undefined) throw new Error('Expected DOCUMENT scope fixture for independent grant denial.');
+    await pool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='ORDER'`, [organizationId,outOfScopeId]);
+    await pool.query(`DELETE FROM iam.user_data_scope WHERE organization_id=$1 AND id=$2`, [organizationId,missingDocumentScopeId]);
+    await expectReadOnlySegment(pool, 'document-grant-missing-403', async () => {
+      expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, outOfScopeSession)).toMatchObject({ status: 403, body: { code: 'PERMISSION_DENIED' } });
+    });
+    await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'DOCUMENT','OWN')`, [missingDocumentScopeId,organizationId,outOfScopeId]);
+    await pool.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='ORDER'`, [organizationId,outOfScopeId]);
     await pool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='DOCUMENT'`, [organizationId,outOfScopeId]);
-    expect(await request(origin, 'GET', `/api/v2/documents/${documentId}`, outOfScopeSession)).toMatchObject({ status: 200, body: { id: documentId } });
-    expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, outOfScopeSession)).status).toBe(404);
+    await expectReadOnlySegment(pool, 'parent-visible-document-scope-hidden-404', async () => {
+      expect(await request(origin, 'GET', `/api/v2/documents/${documentId}`, outOfScopeSession)).toMatchObject({ status: 200, body: { id: documentId } });
+      expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, outOfScopeSession)).status).toBe(404);
+    });
     await pool.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='DOCUMENT'`, [organizationId,outOfScopeId]);
 
     const groupDocumentScope = await pool.query<{ id: string }>(`SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='DOCUMENT'`, [organizationId,groupViewerId]);
     const groupDocumentScopeId = groupDocumentScope.rows[0]?.id;
     if (groupDocumentScopeId === undefined) throw new Error('Expected group-scoped DOCUMENT fixture.');
     await pool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1 AND scope_id=$2`, [organizationId,groupDocumentScopeId]);
-    expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(groupViewer))).toMatchObject({ status: 200, body: { data: [], page: { hasNext: false, nextCursor: null } } });
+    await expectReadOnlySegment(pool, 'empty-document-group-200', async () => {
+      const response = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(groupViewer));
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
+    });
     await pool.query(`INSERT INTO iam.data_scope_group (organization_id,scope_id,group_id) VALUES ($1,$2,$3)`, [organizationId,groupDocumentScopeId,groupId]);
 
     const orderScopeResult = await pool.query<{ id: string; scope_type: string }>(`SELECT id,scope_type FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='ORDER'`, [organizationId,outOfScopeId]);
     const outOfScopeOrder = orderScopeResult.rows[0];
     if (outOfScopeOrder === undefined) throw new Error('Expected ORDER scope fixture.');
     await pool.query(`DELETE FROM iam.user_data_scope WHERE organization_id=$1 AND id=$2`, [organizationId,outOfScopeOrder.id]);
-    expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, outOfScopeSession)).status).toBe(404);
+    await expectReadOnlySegment(pool, 'missing-order-grant-hidden-404', async () => {
+      expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, outOfScopeSession)).toMatchObject({ status: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
+    });
     await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'ORDER','GROUP_SET')`, [outOfScopeOrder.id,organizationId,outOfScopeId]);
-    expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, outOfScopeSession)).status).toBe(404);
+    await expectReadOnlySegment(pool, 'empty-order-group-hidden-404', async () => {
+      expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, outOfScopeSession)).toMatchObject({ status: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
+    });
     await pool.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND id=$2`, [organizationId,outOfScopeOrder.id]);
-    expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(ownerViewer))).body.data).toHaveLength(4);
-    expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, session)).body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: secondOrderDocumentId })]));
-    expect((await request(origin, 'GET', `/api/v2/orders/${otherOrganizationOrderId}/documents`, session)).status).toBe(404);
-    const empty = await request(origin, 'GET', `/api/v2/orders/${emptyOrderId}/documents`, session);
-    expect(empty).toMatchObject({ status: 200, body: { data: [], page: { hasNext: false, nextCursor: null } } });
-    expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BorderId%5D=${orderId}`, session)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
-    expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?orderId=${orderId}`, session)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
-    expect(await documentReadWriteCounts(pool)).toEqual(before);
+    await expectReadOnlySegment(pool, 'own-hit-cross-order-exclusion-cross-organization-404-empty-200-and-invalid-400', async () => {
+      expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(ownerViewer))).body.data).toHaveLength(4);
+      expect((await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, session)).body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: secondOrderDocumentId })]));
+      expect(await request(origin, 'GET', `/api/v2/orders/${otherOrganizationOrderId}/documents`, session)).toMatchObject({ status: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
+      const empty = await request(origin, 'GET', `/api/v2/orders/${emptyOrderId}/documents`, session);
+      expect(empty.status).toBe(200);
+      expect(empty.body).toEqual({ data: [], page: { hasNext: false, nextCursor: null } });
+      expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BorderId%5D=${orderId}`, session)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
+      expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?orderId=${orderId}`, session)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
+    });
+    expect(await documentReadWriteCounts(pool, [organizationId, otherOrganizationId])).toEqual(before);
 
     const ownerCursorPage = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?page[size]=1`, requireSession(ownerViewer));
     const ownerCursor = String((ownerCursorPage.body.page as JsonRecord).nextCursor);
@@ -426,7 +470,7 @@ async function seed(pool: pg.Pool): Promise<void> {
   await pool.query(`UPDATE documents.document SET updated_at='2026-12-12T00:00:00Z' WHERE organization_id=$1 AND id=$2`, [organizationId,secondOrderDocumentId]);
 }
 
-async function documentReadWriteCounts(pool: pg.Pool): Promise<Record<string, { count: number; digest: string }>> {
+async function documentReadWriteCounts(pool: pg.Pool, organizationIds: string[] = [organizationId]): Promise<Record<string, { count: number; digest: string }>> {
   const tables = [
     ['documents', 'documents.document'], ['versions', 'documents.document_version'], ['relations', 'documents.document_relation'],
     ['transitions', 'documents.document_transition'], ['orders', 'orders.order_header'], ['audit', 'audit.audit_event'],
@@ -436,14 +480,23 @@ async function documentReadWriteCounts(pool: pg.Pool): Promise<Record<string, { 
   for (const [name, table] of tables) {
     const result = await pool.query<{ count: number; row_content: string }>(
       `SELECT count(*)::int AS count, COALESCE(string_agg(row_json::text, E'\\n' ORDER BY row_json::text),'') AS row_content
-         FROM (SELECT to_jsonb(t) AS row_json FROM ${table} t WHERE organization_id=$1) AS rows`,
-      [organizationId],
+         FROM (SELECT to_jsonb(t) AS row_json FROM ${table} t WHERE organization_id=ANY($1::uuid[])) AS rows`,
+      [organizationIds],
     );
     const row = result.rows[0];
     if (row === undefined) throw new Error(`Expected ${name} read-only row snapshot.`);
     snapshot[name] = { count: row.count, digest: createHash('sha256').update(row.row_content).digest('hex') };
   }
   return snapshot;
+}
+
+async function expectReadOnlySegment(pool: pg.Pool, label: string, action: () => Promise<void>): Promise<void> {
+  const organizations = [organizationId, otherOrganizationId];
+  const before = await documentReadWriteCounts(pool, organizations);
+  await action();
+  const after = await documentReadWriteCounts(pool, organizations);
+  expect(after, `${label} changed business rows`).toEqual(before);
+  console.info(`DOCUMENTS_READONLY_SEGMENT ${JSON.stringify({ label, organizations, before, after })}`);
 }
 
 async function login(origin: string, username: string, password: string): Promise<Session> {
