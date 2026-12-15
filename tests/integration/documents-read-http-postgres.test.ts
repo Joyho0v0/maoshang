@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
@@ -144,6 +144,8 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
         const page = await request(origin, 'GET', `/api/v2/documents?${query.toString()}`, session);
         expect(page.status).toBe(200); ids.push(...((page.body.data as JsonRecord[]).map((row) => String(row.id))));
         const metadata = page.body.page as JsonRecord; after = typeof metadata.nextCursor === 'string' ? metadata.nextCursor : null;
+        if (after === null) expect(metadata).toMatchObject({ hasNext: false, nextCursor: null });
+        else expect(metadata.hasNext).toBe(true);
       } while (after !== null);
       expect(ids).toHaveLength(5); expect(new Set(ids).size).toBe(5);
       expect(ids).toEqual(expectedBySort[sort]);
@@ -184,6 +186,8 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
         const page = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?${query.toString()}`, session);
         expect(page.status).toBe(200); ids.push(...((page.body.data as JsonRecord[]).map((row) => String(row.id))));
         const metadata = page.body.page as JsonRecord; after = typeof metadata.nextCursor === 'string' ? metadata.nextCursor : null;
+        if (after === null) expect(metadata).toMatchObject({ hasNext: false, nextCursor: null });
+        else expect(metadata.hasNext).toBe(true);
       } while (after !== null);
       expect(ids).toEqual(expectedBySort[sort]);
       expect(new Set(ids).size).toBe(4);
@@ -193,6 +197,9 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     const filteredBeforePage = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BdocumentType%5D=QT&sort=title,id&page%5Bsize%5D=2`, session);
     expect((filteredBeforePage.body.data as JsonRecord[]).map((row) => row.id)).toEqual([documentId, documentId2]);
     expect(filteredBeforePage.body.page).toMatchObject({ hasNext: true, nextCursor: expect.any(String) });
+    const filteredNext = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BdocumentType%5D=QT&sort=title,id&page%5Bsize%5D=2&page%5Bafter%5D=${encodeURIComponent(String((filteredBeforePage.body.page as JsonRecord).nextCursor))}`, session);
+    expect((filteredNext.body.data as JsonRecord[]).map((row) => row.id)).toEqual([documentId3]);
+    expect(filteredNext.body.page).toMatchObject({ hasNext: false, nextCursor: null });
     const normalizedPath = await request(origin, 'GET', `/api/v2/orders/${orderId.toUpperCase()}/documents?page[size]=1&page[after]=${encodeURIComponent(nextCursor)}`, session);
     expect(normalizedPath).toMatchObject({ status: 200, body: { data: [expect.any(Object)] } });
     for (const query of [
@@ -269,6 +276,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     try {
       const currentOwnerSession = await login(await currentAuthApp.getUrl(), 'documents-owner@example.test', 'documents-read-test-password');
       const changedBefore = await documentReadWriteCounts(pool);
+      expect(await request(await currentAuthApp.getUrl(), 'GET', '/api/v1/auth/sessions/current', currentOwnerSession)).toMatchObject({ status: 200 });
       expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?page[size]=1&page[after]=${encodeURIComponent(ownerCursor)}`, currentOwnerSession)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
       expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, currentOwnerSession)).toMatchObject({ status: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
       expect(await documentReadWriteCounts(pool)).toEqual(changedBefore);
@@ -426,14 +434,14 @@ async function documentReadWriteCounts(pool: pg.Pool): Promise<Record<string, { 
   ] as const;
   const snapshot: Record<string, { count: number; digest: string }> = {};
   for (const [name, table] of tables) {
-    const result = await pool.query<{ count: number; digest: string }>(
-      `SELECT count(*)::int AS count, md5(COALESCE(string_agg(row_json::text, E'\\n' ORDER BY row_json::text),'')) AS digest
+    const result = await pool.query<{ count: number; row_content: string }>(
+      `SELECT count(*)::int AS count, COALESCE(string_agg(row_json::text, E'\\n' ORDER BY row_json::text),'') AS row_content
          FROM (SELECT to_jsonb(t) AS row_json FROM ${table} t WHERE organization_id=$1) AS rows`,
       [organizationId],
     );
     const row = result.rows[0];
     if (row === undefined) throw new Error(`Expected ${name} read-only row snapshot.`);
-    snapshot[name] = row;
+    snapshot[name] = { count: row.count, digest: createHash('sha256').update(row.row_content).digest('hex') };
   }
   return snapshot;
 }
