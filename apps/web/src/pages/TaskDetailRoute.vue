@@ -151,6 +151,7 @@ import {
   type TaskCommentDetachPendingResult,
   type TaskCommentDetachResult,
   type TaskCommentPendingResult,
+  type TaskCommentPageV2,
   type TaskCommentResult,
   type TaskCommentV2,
 } from '../core/task-comment-api';
@@ -524,9 +525,20 @@ const taskCommentsQuery = useInfiniteQuery({
       || !isCurrentSession(requestedContext) || commentDetailUnreadable.value) {
       throw new SessionEpochChangedError();
     }
-    const data = await commentApi.listTaskComments(requestedTaskId, {
-      ...(pageParam === null ? {} : { cursor: pageParam }),
-    });
+    let data: TaskCommentPageV2;
+    try {
+      data = await commentApi.listTaskComments(requestedTaskId, {
+        ...(pageParam === null ? {} : { cursor: pageParam }),
+      });
+    } catch (error) {
+      if (!isCurrentComment(requestedContext, requestedTaskId, generation)
+        || routeGeneration !== commentRouteGeneration.value
+        || commentDetailUnreadable.value
+        || projectionGeneration !== commentProjectionGeneration.value) {
+        throw new SessionEpochChangedError();
+      }
+      throw error;
+    }
     if (!isCurrentComment(requestedContext, requestedTaskId, generation)
       || commentDetailUnreadable.value
       || projectionGeneration !== commentProjectionGeneration.value) {
@@ -696,6 +708,7 @@ const taskCommentCursorInvalid = computed(() => taskCommentsQuery.isFetchNextPag
   && toDomainApiError(taskCommentsQuery.error.value).problem.status === 400);
 watch(() => [taskCommentsQuery.error.value, taskCommentsQuery.isFetchNextPageError.value] as const, ([error, isNextPageError]) => {
   if (error === null || error === undefined) return;
+  if (error instanceof SessionEpochChangedError) return;
   const problem = toDomainApiError(error).problem;
   if (problem.status === 400 && isNextPageError) {
     commentCursorResetPending.value = true;
