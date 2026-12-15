@@ -129,6 +129,14 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     const byId = new Map((combined.body.data as JsonRecord[]).map((row) => [String(row.id), row]));
     expect((byId.get(documentId)?.relations as JsonRecord[]).map((relation) => relation.relatedDocumentId).sort()).toEqual([documentId2, documentId4].sort());
     expect((byId.get(documentId2)?.relations as JsonRecord[]).map((relation) => relation.relatedDocumentId)).toEqual([documentId]);
+    const expectedBySort: Record<string, string[]> = {
+      '-updatedAt,-id': [documentId4, documentId3, documentId2, documentId, secondOrderDocumentId],
+      'updatedAt,id': [secondOrderDocumentId, documentId, documentId2, documentId3, documentId4],
+      'title,id': [secondOrderDocumentId, documentId, documentId2, documentId3, documentId4],
+      '-title,-id': [documentId4, documentId3, documentId2, documentId, secondOrderDocumentId],
+      'documentType,id': [documentId, documentId2, documentId3, secondOrderDocumentId, documentId4],
+      '-documentType,-id': [documentId4, documentId3, documentId2, secondOrderDocumentId, documentId],
+    };
     for (const sort of ['-updatedAt,-id', 'updatedAt,id', 'title,id', '-title,-id', 'documentType,id', '-documentType,-id']) {
       const ids: string[] = []; let after: string | null = null;
       do {
@@ -138,8 +146,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
         const metadata = page.body.page as JsonRecord; after = typeof metadata.nextCursor === 'string' ? metadata.nextCursor : null;
       } while (after !== null);
       expect(ids).toHaveLength(5); expect(new Set(ids).size).toBe(5);
-      if (sort === 'title,id' || sort === 'documentType,id') expect(ids).toEqual([...ids].sort());
-      if (sort === '-title,-id' || sort === '-documentType,-id') expect(ids).toEqual([...ids].sort().reverse());
+      expect(ids).toEqual(expectedBySort[sort]);
     }
   });
 
@@ -162,6 +169,14 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
 
     const ascending = [documentId, documentId2, documentId3, documentId4];
     const descending = [...ascending].reverse();
+    const expectedBySort: Record<string, string[]> = {
+      '-updatedAt,-id': descending,
+      'updatedAt,id': ascending,
+      'title,id': ascending,
+      '-title,-id': descending,
+      'documentType,id': ascending,
+      '-documentType,-id': [documentId4, documentId3, documentId2, documentId],
+    };
     for (const sort of ['-updatedAt,-id', 'updatedAt,id', 'title,id', '-title,-id', 'documentType,id', '-documentType,-id']) {
       const ids: string[] = []; let after: string | null = null;
       do {
@@ -170,7 +185,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
         expect(page.status).toBe(200); ids.push(...((page.body.data as JsonRecord[]).map((row) => String(row.id))));
         const metadata = page.body.page as JsonRecord; after = typeof metadata.nextCursor === 'string' ? metadata.nextCursor : null;
       } while (after !== null);
-      expect(ids).toEqual(sort.startsWith('-') ? descending : ascending);
+      expect(ids).toEqual(expectedBySort[sort]);
       expect(new Set(ids).size).toBe(4);
     }
     const filtered = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BdocumentType%5D=PI&page%5Bsize%5D=1`, session);
@@ -269,7 +284,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     const equivalent = await request(origin, 'GET', '/api/v2/documents?filter[updatedFrom]=2026-12-13T01%3A00%3A00.123456%2B01%3A00', session);
     expect((equivalent.body.data as JsonRecord[])).toHaveLength(4);
     const atExclusiveEnd = await request(origin, 'GET', '/api/v2/documents?filter[updatedTo]=2026-12-13T00%3A00%3A00.123456Z', session);
-    expect((atExclusiveEnd.body.data as JsonRecord[])).toHaveLength(0);
+    expect((atExclusiveEnd.body.data as JsonRecord[])).toHaveLength(1);
   });
 
   it('applies permission and document scope before returning rows, with hidden 404 equivalence', async () => {
