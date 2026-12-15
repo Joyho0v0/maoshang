@@ -514,6 +514,7 @@ const taskCommentsQuery = useInfiniteQuery({
     && taskListReadPermission.value
     && taskForCurrentSession.value !== undefined
     && taskQuery.error.value === null
+    && !awaitingFreshCommentDetail.value
     && !commentDetailUnreadable.value),
   queryFn: async ({ pageParam }) => {
     const requestedTaskId = taskId.value;
@@ -522,7 +523,7 @@ const taskCommentsQuery = useInfiniteQuery({
     const routeGeneration = commentRouteGeneration.value;
     const projectionGeneration = commentProjectionGeneration.value;
     if (commentApi === undefined || !taskListReadPermission.value || requestedContext === undefined
-      || !isCurrentSession(requestedContext) || commentDetailUnreadable.value) {
+      || !isCurrentSession(requestedContext) || awaitingFreshCommentDetail.value || commentDetailUnreadable.value) {
       throw new SessionEpochChangedError();
     }
     let data: TaskCommentPageV2;
@@ -533,6 +534,7 @@ const taskCommentsQuery = useInfiniteQuery({
     } catch (error) {
       if (!isCurrentComment(requestedContext, requestedTaskId, generation)
         || routeGeneration !== commentRouteGeneration.value
+        || awaitingFreshCommentDetail.value
         || commentDetailUnreadable.value
         || projectionGeneration !== commentProjectionGeneration.value) {
         throw new SessionEpochChangedError();
@@ -540,6 +542,7 @@ const taskCommentsQuery = useInfiniteQuery({
       throw error;
     }
     if (!isCurrentComment(requestedContext, requestedTaskId, generation)
+      || awaitingFreshCommentDetail.value
       || commentDetailUnreadable.value
       || projectionGeneration !== commentProjectionGeneration.value) {
       throw new SessionEpochChangedError();
