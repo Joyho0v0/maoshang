@@ -55,7 +55,6 @@ export interface TaskStore {
   removeDependency(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, dependsOnTaskId: string, expectedVersion: number, reason: string, requestId: string, commandId: string): Promise<TaskApi>;
   listComments(executor: Pool | PoolClient, principal: AuthorizationPrincipal, taskId: string, query: TaskCommentListQuery): Promise<TaskCommentPageApi | undefined>;
   createComment(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskCommentCreateInput, requestId: string, commandId: string): Promise<TaskCommentApi>;
-  detachCommentAttachment(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, commentId: string, fileId: string, expectedVersion: number, reason: string, requestId: string, commandId: string, unlinkAttachment: () => Promise<void>): Promise<TaskCommentApi>;
   projectReplayComment(executor: Pool | PoolClient, principal: AuthorizationPrincipal, stored: TaskCommentApi): Promise<TaskCommentApi | undefined>;
   updateTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskUpdateInput, requestId: string, commandId: string): Promise<TaskApi>;
   transitionTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, action: 'START' | 'COMPLETE' | 'CANCEL' | 'REOPEN', input: OptionalNoteInput | TaskCompleteInput | ReasonInput, requestId: string, commandId: string): Promise<TaskApi>;
