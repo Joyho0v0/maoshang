@@ -16,6 +16,11 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
   if (formal !== undefined || profile !== 'JOYHO40_LOCAL') return formal;
   const localOperationIds = [
     ...LOCAL_TASK_OPERATION_IDS,
+    'listDocumentsV2',
+    'listOrderDocumentsV2',
+    'getDocumentV2',
+    'listDocumentVersionsV2',
+    'listDocumentActivityV2',
     'listDeliveriesV2',
     'getDeliveryV2',
     'getOrderDeliveryV2',

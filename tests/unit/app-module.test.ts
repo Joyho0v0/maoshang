@@ -5,6 +5,9 @@ import type { ContractValidator } from '../../packages/contracts/openapi/runtime
 import type { RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { TasksV2Controller } from '../../apps/api/src/modules/operations/tasks/transport/tasks-v2.controller.js';
 import { WorkbenchV2Controller } from '../../apps/api/src/modules/workbench/transport/workbench-v2.controller.js';
+import { DocumentsReadService } from '../../apps/api/src/modules/documents/application/documents-read.js';
+import { PostgresDocumentsReadStore } from '../../apps/api/src/modules/documents/infrastructure/postgres-documents-read.store.js';
+import { DocumentsV2Controller } from '../../apps/api/src/modules/documents/transport/documents-v2.controller.js';
 
 describe('API module provider wiring', () => {
   it('uses an explicit factory for the configurable in-memory test store', () => {
@@ -22,5 +25,15 @@ describe('API module provider wiring', () => {
     expect(local.controllers ?? []).toContain(TasksV2Controller);
     expect(formal.controllers ?? []).not.toContain(WorkbenchV2Controller);
     expect(local.controllers ?? []).toContain(WorkbenchV2Controller);
+    expect(formal.controllers ?? []).not.toContain(DocumentsV2Controller);
+    expect(local.controllers ?? []).toContain(DocumentsV2Controller);
+  });
+
+  it('provides the signed Documents read store and service in the host module', () => {
+    const providers = Reflect.getMetadata('providers', AppModule) as unknown[];
+    const tokens = providers.flatMap((provider) => typeof provider === 'object' && provider !== null && 'provide' in provider ? [provider.provide] : []);
+
+    expect(tokens).toContain(PostgresDocumentsReadStore);
+    expect(tokens).toContain(DocumentsReadService);
   });
 });

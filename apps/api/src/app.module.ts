@@ -40,6 +40,9 @@ import { PostgresInventoryStore } from './modules/inventory/infrastructure/postg
 import { ReceivablesController } from './modules/receivables/transport/receivables.controller.js';
 import { ReceivablesService } from './modules/receivables/application/receivables.service.js';
 import { PostgresReceivablesStore } from './modules/receivables/infrastructure/postgres-receivables.store.js';
+import { DocumentsReadService } from './modules/documents/application/documents-read.js';
+import { PostgresDocumentsReadStore } from './modules/documents/infrastructure/postgres-documents-read.store.js';
+import { DocumentsV2Controller } from './modules/documents/transport/documents-v2.controller.js';
 import { TasksService } from './modules/operations/tasks/application/tasks.service.js';
 import { PostgresTaskReferencePolicy, PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { DEFAULT_TASK_EDIT_POLICY } from './modules/operations/tasks/domain/task.js';
@@ -178,6 +181,8 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDeliveryReadStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: PostgresDeliveryListStore, useFactory: (database: DatabasePoolProvider, files: FilesService) => new PostgresDeliveryListStore(database.pool, files), inject: [DatabasePoolProvider, FilesService] },
     { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryListStore) => new DeliveryReadService(store), inject: [PostgresDeliveryListStore] },
+    { provide: PostgresDocumentsReadStore, useFactory: (database: DatabasePoolProvider, config: RuntimeConfig) => new PostgresDocumentsReadStore(database.pool, config.sessionSecret), inject: [DatabasePoolProvider, 'RUNTIME_CONFIG'] },
+    { provide: DocumentsReadService, useFactory: (store: PostgresDocumentsReadStore, config: RuntimeConfig) => new DocumentsReadService(store, config.sessionSecret), inject: [PostgresDocumentsReadStore, 'RUNTIME_CONFIG'] },
     { provide: PostgresWorkbenchStore, useFactory: (database: DatabasePoolProvider) => new PostgresWorkbenchStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: WorkbenchQueryService, useFactory: (store: PostgresWorkbenchStore, timePolicy: TaskTimePolicy) => new WorkbenchQueryService(store, timePolicy), inject: [PostgresWorkbenchStore, 'TASK_TIME_POLICY'] },
   ],
@@ -187,7 +192,7 @@ export class AppModule {
   static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider, localBusinessContract?: BusinessContractProfile): DynamicModule {
     return {
       module: AppModule,
-      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller, DeliveryV2Controller, WorkbenchV2Controller] : [],
+      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller, DeliveryV2Controller, DocumentsV2Controller, WorkbenchV2Controller] : [],
       providers: [
         { provide: 'RUNTIME_CONFIG', useValue: config },
         { provide: 'CONTRACT_VALIDATOR', useValue: validator },
