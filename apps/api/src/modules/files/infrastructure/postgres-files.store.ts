@@ -152,8 +152,8 @@ export class PostgresFilesStore {
     return mapFile(row);
   }
 
-  async findFile(organizationId: string, fileId: string): Promise<FileRecord | undefined> {
-    const result = await this.pool.query<FileRow>(fileSelect() + ' WHERE f.organization_id = $1 AND f.id = $2', [organizationId, fileId]);
+  async findFile(organizationId: string, fileId: string, executor: Pool | PoolClient = this.pool): Promise<FileRecord | undefined> {
+    const result = await executor.query<FileRow>(fileSelect() + ' WHERE f.organization_id = $1 AND f.id = $2', [organizationId, fileId]);
     const row = result.rows[0];
     return row === undefined ? undefined : mapFile(row);
   }

@@ -631,7 +631,10 @@ function capabilities(principal: AuthorizationPrincipal, snapshot: TaskSnapshot,
   const result: string[] = [];
   const editable = editPolicy.editableFields(snapshot);
   if (principal.permissions.has('task.read')) result.push('task.readActivity');
-  if (principal.permissions.has('task.comment')) result.push('task.comment', 'task.detachCommentAttachment');
+  if (principal.permissions.has('task.comment')) result.push('task.comment');
+  const fileScope = principal.scopes.get('FILE');
+  const hasUsableFileScope = fileScope?.resourceType === 'FILE' && (fileScope.scopeType !== 'GROUP_SET' || fileScope.groupIds.length > 0);
+  if (principal.permissions.has('task.comment') && principal.permissions.has('file.read') && hasUsableFileScope) result.push('task.detachCommentAttachment');
   if (snapshot.status !== 'COMPLETED' && snapshot.status !== 'CANCELLED') {
     if (principal.permissions.has('task.update') && editable.size > 0) result.push('task.update');
     if (principal.permissions.has('task.reassign')) result.push('task.reassign');

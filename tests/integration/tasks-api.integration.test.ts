@@ -7,6 +7,7 @@ import { canonicalRequestHash } from '../../apps/api/src/common/security/canonic
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
 import { SessionService } from '../../apps/api/src/modules/identity/application/session.service.js';
 import { PostgresTasksStore } from '../../apps/api/src/modules/operations/tasks/infrastructure/postgres-tasks.store.js';
+import { TasksService } from '../../apps/api/src/modules/operations/tasks/application/tasks.service.js';
 import type { AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
 import type { TaskTimePolicy } from '../../apps/api/src/modules/operations/tasks/application/tasks.ports.js';
 
@@ -475,12 +476,19 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(second.statusCode, JSON.stringify(second.json<JsonRecord>())).toBe(201);
     const secondCommentId = stringField(second.json<JsonRecord>(), 'id');
     expect(second.headers.etag).toBe('"v3"');
-    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(2);
+    const otherTask = await createTask(client, requireSession(admin), groupA, 'same file different Task');
+    const otherTaskId = stringField(otherTask.json<JsonRecord>(), 'id');
+    const otherTaskComment = await client.inject({ method: 'POST', url: `/api/v2/tasks/${otherTaskId}/comments`, headers: mutationHeaders(admin, `task-comment-file-other-task-${randomUUID()}`, '"v1"'), payload: { body: 'same file on another Task', fileIds: [fileId] } });
+    expect(otherTaskComment.statusCode).toBe(201);
+    const otherTaskCommentId = stringField(otherTaskComment.json<JsonRecord>(), 'id');
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(3);
 
     const scopedSession = requireSession(scoped);
     const visibleList = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(scopedSession) });
     expect(visibleList.statusCode).toBe(200);
     expect((visibleList.json<JsonRecord>().data as JsonRecord[]).map((comment) => comment.attachments)).toEqual([[taskCommentFileReference(fileId, 'AVAILABLE')], [taskCommentFileReference(fileId, 'AVAILABLE')]]);
+    const independentFileRead = await client.inject({ method: 'GET', url: `/api/v2/files/${fileId}`, headers: sessionHeaders(scopedSession) });
+    expect(independentFileRead.statusCode).toBe(200);
     const initialDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
     expect(initialDownload.statusCode, JSON.stringify(initialDownload.json<JsonRecord>())).toBe(200);
 
@@ -491,6 +499,11 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       expect((fileScopeList.json<JsonRecord>().data as JsonRecord[]).map((comment) => comment.attachments)).toEqual([[], []]);
       const fileScopeDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
       expect(fileScopeDownload.statusCode).toBe(404);
+      const beforeFileScopeDetach = await taskFacts(database, taskId);
+      const fileScopeDetach = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(scoped, `task-comment-detach-file-scope-${randomUUID()}`, '"v3"'), payload: { reason: 'FILE scope has been revoked' } });
+      expect(fileScopeDetach.statusCode).toBe(404);
+      expect(await taskFacts(database, taskId)).toEqual(beforeFileScopeDetach);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(3);
     } finally {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='FILE'`, [organizationId, scopedId]);
     }
@@ -499,8 +512,15 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
       const taskScopeList = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(scopedSession) });
       expect(taskScopeList.statusCode).toBe(404);
+      const taskScopeFileRead = await client.inject({ method: 'GET', url: `/api/v2/files/${fileId}`, headers: sessionHeaders(scopedSession) });
+      expect(taskScopeFileRead.statusCode).toBe(200);
       const taskScopeDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
-      expect(taskScopeDownload.statusCode).toBe(404);
+      expect(taskScopeDownload.statusCode).toBe(200);
+      const beforeTaskScopeDetach = await taskFacts(database, taskId);
+      const taskScopeDetach = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(scoped, `task-comment-detach-task-scope-${randomUUID()}`, '"v3"'), payload: { reason: 'TASK scope has been revoked' } });
+      expect(taskScopeDetach.statusCode).toBe(404);
+      expect(await taskFacts(database, taskId)).toEqual(beforeTaskScopeDetach);
+      expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(3);
     } finally {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, scopedId]);
     }
@@ -515,9 +535,10 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(missingCsrf.statusCode).toBe(403);
     const missingReason = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-no-reason-${randomUUID()}`, '"v3"'), payload: {} });
     expect(missingReason.statusCode).toBe(400);
-    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(2);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(3);
 
     const detachKey = `task-comment-detach-first-${randomUUID()}`;
+    const factsBeforeDetach = await taskFacts(database, taskId);
     const detached = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${firstCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, detachKey, '"v3"'), payload: { reason: 'remove only this comment link' } });
     expect(detached.statusCode, JSON.stringify(detached.json<JsonRecord>())).toBe(200);
     expect(detached.headers.etag).toBe('"v4"');
@@ -526,7 +547,8 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     expect(detachReplay.statusCode).toBe(200);
     expect(detachReplay.headers['idempotent-replay']).toBe('true');
     expect(detachReplay.json<JsonRecord>()).toEqual(detached.json<JsonRecord>());
-    expect((await database.query<{ resource_id: string }>(`SELECT resource_id FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows).toEqual([{ resource_id: secondCommentId }]);
+    expect(await taskFacts(database, taskId)).toEqual({ task: factsBeforeDetach.task, activity: factsBeforeDetach.activity + 1, audit: factsBeforeDetach.audit + 1, outbox: factsBeforeDetach.outbox + 1 });
+    expect((await database.query<{ resource_id: string }>(`SELECT resource_id FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT' ORDER BY resource_id`, [organizationId, fileId])).rows.map((row) => row.resource_id).sort()).toEqual([otherTaskCommentId, secondCommentId].sort());
     const remainingComments = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(scopedSession) });
     expect(remainingComments.statusCode).toBe(200);
     const remainingRows = remainingComments.json<JsonRecord>().data as JsonRecord[];
@@ -536,10 +558,167 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     const detachedSecond = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${secondCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-second-${randomUUID()}`, '"v4"'), payload: { reason: 'remove remaining comment link' } });
     expect(detachedSecond.statusCode).toBe(200);
     expect(detachedSecond.headers.etag).toBe('"v5"');
+    expect((await database.query<{ resource_id: string }>(`SELECT resource_id FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows).toEqual([{ resource_id: otherTaskCommentId }]);
+    const otherTaskCommentsBeforeDetach = await client.inject({ method: 'GET', url: `/api/v2/tasks/${otherTaskId}/comments`, headers: sessionHeaders(scopedSession) });
+    expect(otherTaskCommentsBeforeDetach.json<JsonRecord>().data).toMatchObject([{ id: otherTaskCommentId, attachments: [taskCommentFileReference(fileId, 'AVAILABLE')] }]);
+    const finalDetach = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${otherTaskId}/comments/${otherTaskCommentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-other-task-${randomUUID()}`, '"v2"'), payload: { reason: 'remove final Task association' } });
+    expect(finalDetach.statusCode).toBe(200);
+    expect(finalDetach.headers.etag).toBe('"v3"');
     expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(0);
     const detachedDownload = await client.inject({ method: 'POST', url: `/api/v2/files/${fileId}/download-intents`, headers: sessionHeaders(scopedSession, false) });
     expect(detachedDownload.statusCode).toBe(200);
+    const directReadAfterFinalDetach = await client.inject({ method: 'GET', url: `/api/v2/files/${fileId}`, headers: sessionHeaders(scopedSession) });
+    expect(directReadAfterFinalDetach.statusCode).toBe(200);
     expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_object WHERE organization_id=$1 AND id=$2`, [organizationId, fileId])).rows[0]?.count).toBe(1);
+  });
+
+  it.skipIf(databaseUrl === undefined)('rejects stale ETags and serializes concurrent attachment detach writes', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'concurrent attachment detach');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const fileId = await insertTestFile(database, organizationId, adminId, groupA);
+    const created = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-detach-race-create-${randomUUID()}`, '"v1"'), payload: { body: 'race target', fileIds: [fileId] } });
+    expect(created.statusCode).toBe(201);
+    const commentId = stringField(created.json<JsonRecord>(), 'id');
+    const beforeStaleDetach = await taskFacts(database, taskId);
+    const stale = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${commentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-stale-${randomUUID()}`, '"v1"'), payload: { reason: 'stale version must not detach' } });
+    expect(stale.statusCode).toBe(412);
+    expect(await taskFacts(database, taskId)).toEqual(beforeStaleDetach);
+    expect(await taskVersion(database, taskId)).toBe(2);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(1);
+
+    const factsBeforeRace = await taskFacts(database, taskId);
+    const [first, second] = await Promise.all([
+      client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${commentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-race-a-${randomUUID()}`, '"v2"'), payload: { reason: 'concurrent detach A' } }),
+      client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${commentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-detach-race-b-${randomUUID()}`, '"v2"'), payload: { reason: 'concurrent detach B' } }),
+    ]);
+    expect([first.statusCode, second.statusCode].filter((status) => status === 200)).toHaveLength(1);
+    expect([first.statusCode, second.statusCode].filter((status) => status === 412)).toHaveLength(1);
+    expect(await taskVersion(database, taskId)).toBe(3);
+    expect(await taskFacts(database, taskId)).toEqual({ task: factsBeforeRace.task, activity: factsBeforeRace.activity + 1, audit: factsBeforeRace.audit + 1, outbox: factsBeforeRace.outbox + 1 });
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(0);
+  });
+
+  it.skipIf(databaseUrl === undefined)('hides FILE_NOT_READY receipts after either live FILE or TASK access is revoked', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'failed attachment receipt scope');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const fileId = await insertTestFile(database, organizationId, scopedId, groupA, 'SCANNING');
+    const key = `task-comment-not-ready-${randomUUID()}`;
+    const request = { method: 'POST' as const, url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, key, '"v1"'), payload: { body: 'failed attachment reference', fileIds: [fileId] } };
+    const originalFailure = await client.inject(request);
+    expect(originalFailure.statusCode).toBe(409);
+    expect(originalFailure.json<JsonRecord>()).toMatchObject({ code: 'FILE_NOT_READY', meta: { fileId, state: 'SCANNING', statusHref: `/api/v2/files/${fileId}` } });
+    const factsBefore = await taskFacts(database, taskId);
+    const originalTaskVersion = await taskVersion(database, taskId);
+
+    try {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='FILE'`, [organizationId, adminId]);
+      const hiddenStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
+      const hiddenReplay = await client.inject(request);
+      for (const hidden of [hiddenStatus, hiddenReplay]) {
+        expect(hidden.statusCode).toBe(404);
+        for (const field of ['fileId', 'state', 'statusHref', 'problem', 'resource', 'resultHref']) expect(hidden.json<JsonRecord>()).not.toHaveProperty(field);
+      }
+    } finally {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='FILE'`, [organizationId, adminId]);
+    }
+
+    try {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
+      const hiddenStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
+      const hiddenReplay = await client.inject(request);
+      for (const hidden of [hiddenStatus, hiddenReplay]) {
+        expect(hidden.statusCode).toBe(404);
+        for (const field of ['fileId', 'state', 'statusHref', 'problem', 'resource', 'resultHref']) expect(hidden.json<JsonRecord>()).not.toHaveProperty(field);
+      }
+    } finally {
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
+    }
+    expect(await taskFacts(database, taskId)).toEqual(factsBefore);
+    expect(await taskVersion(database, taskId)).toBe(originalTaskVersion);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(0);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(0);
+  });
+
+  it.skipIf(databaseUrl === undefined)('returns an authorized FILE_NOT_READY command status with its problem metadata', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'visible failed attachment receipt');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const fileId = await insertTestFile(database, organizationId, scopedId, groupA, 'SCANNING');
+    const key = `task-comment-visible-not-ready-${randomUUID()}`;
+    const request = { method: 'POST' as const, url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, key, '"v1"'), payload: { body: 'visible failed attachment reference', fileIds: [fileId] } };
+    expect((await client.inject(request)).statusCode).toBe(409);
+    const visibleStatus = await client.inject({ method: 'GET', url: '/api/v2/commands/status', headers: { ...sessionHeaders(requireSession(admin)), 'idempotency-key': key, 'x-command-operation': 'createTaskCommentV2' } });
+    expect(visibleStatus.statusCode, JSON.stringify(visibleStatus.json<JsonRecord>())).toBe(200);
+    expect(visibleStatus.json<JsonRecord>()).toMatchObject({ state: 'FAILED', problem: { code: 'FILE_NOT_READY', meta: { fileId, state: 'SCANNING', statusHref: `/api/v2/files/${fileId}` } } });
+  });
+
+  it.skipIf(databaseUrl === undefined)('keeps comment attachment details and capability aligned to one read snapshot during detach', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'comment attachment snapshot');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+    const fileId = await insertTestFile(database, organizationId, adminId, groupA);
+    const created = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-snapshot-${randomUUID()}`, '"v1"'), payload: { body: 'snapshot target', fileIds: [fileId] } });
+    expect(created.statusCode).toBe(201);
+    const commentId = stringField(created.json<JsonRecord>(), 'id');
+    if (app === undefined) throw new Error('Integration app was not created.');
+    const service = app.get(TasksService) as unknown as {
+      projectCommentAttachments: (principal: AuthorizationPrincipal, comments: readonly unknown[], executor: pg.Pool | pg.PoolClient, taskPermission: 'task.read' | 'task.comment') => Promise<unknown[]>;
+    };
+    const originalProjection = service.projectCommentAttachments.bind(service);
+    let detached = false;
+    service.projectCommentAttachments = async (principal, comments, executor, taskPermission) => {
+      if (!detached) {
+        detached = true;
+        const response = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${commentId}/attachments/${fileId}`, headers: mutationHeaders(admin, `task-comment-snapshot-detach-${randomUUID()}`, '"v2"'), payload: { reason: 'commit between page read and attachment projection' } });
+        expect(response.statusCode, JSON.stringify(response.json<JsonRecord>())).toBe(200);
+        expect(response.headers.etag).toBe('"v3"');
+      }
+      return originalProjection(principal, comments, executor, taskPermission);
+    };
+
+    try {
+      const snapshotPage = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(requireSession(admin)) });
+      expect(snapshotPage.statusCode).toBe(200);
+      expect(snapshotPage.json<JsonRecord>().data).toMatchObject([{ id: commentId, version: 2, attachments: [taskCommentFileReference(fileId, 'AVAILABLE')] }]);
+      const committedPage = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}/comments`, headers: sessionHeaders(requireSession(admin)) });
+      expect(committedPage.statusCode).toBe(200);
+      expect(committedPage.json<JsonRecord>().data).toMatchObject([{ id: commentId, version: 3, attachments: [] }]);
+    } finally {
+      service.projectCommentAttachments = originalProjection;
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('omits detach capability without file.read permission or a usable FILE scope', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const task = await createTask(client, requireSession(admin), groupA, 'detach capability FILE gate');
+    const taskId = stringField(task.json<JsonRecord>(), 'id');
+
+    try {
+      await database.query(`DELETE FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='FILE'`, [organizationId, adminId]);
+      const noFileScope = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}`, headers: sessionHeaders(requireSession(admin)) });
+      expect(noFileScope.statusCode).toBe(200);
+      expect((noFileScope.json<JsonRecord>().capabilities as string[])).toContain('task.comment');
+      expect((noFileScope.json<JsonRecord>().capabilities as string[])).not.toContain('task.detachCommentAttachment');
+    } finally {
+      await database.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ('00000000-0000-4000-8000-000000001758',$1,$2,'FILE','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO UPDATE SET scope_type='ALL_ORG',version=iam.user_data_scope.version+1`, [organizationId, adminId]);
+    }
+
+    try {
+      await database.query(`DELETE FROM iam.role_permission WHERE role_id='00000000-0000-4000-8000-000000001720' AND permission_id=(SELECT id FROM iam.permission WHERE code='file.read')`);
+      const noFilePermission = await client.inject({ method: 'GET', url: `/api/v2/tasks/${taskId}`, headers: sessionHeaders(requireSession(admin)) });
+      expect(noFilePermission.statusCode).toBe(200);
+      expect((noFilePermission.json<JsonRecord>().capabilities as string[])).toContain('task.comment');
+      expect((noFilePermission.json<JsonRecord>().capabilities as string[])).not.toContain('task.detachCommentAttachment');
+    } finally {
+      await database.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT '00000000-0000-4000-8000-000000001720',id FROM iam.permission WHERE code='file.read' ON CONFLICT DO NOTHING`);
+    }
   });
 
   it.skipIf(databaseUrl === undefined)('rejects unavailable and cross-organization comment files without partial writes', async () => {
@@ -561,6 +740,26 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(0);
       expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, fileId])).rows[0]?.count).toBe(0);
     }
+
+    const availableFileId = await insertTestFile(database, organizationId, adminId, groupA);
+    const beforeMixed = await taskFacts(database, taskId);
+    const mixed = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-mixed-file-failure-${randomUUID()}`, '"v1"'), payload: { body: 'all file links roll back together', fileIds: [availableFileId, unavailableFileId] } });
+    expect(mixed.statusCode).toBe(409);
+    expect(mixed.json<JsonRecord>()).toMatchObject({ code: 'FILE_NOT_READY', meta: { fileId: unavailableFileId, state: 'SCANNING' } });
+    expect(await taskFacts(database, taskId)).toEqual(beforeMixed);
+    expect(await taskVersion(database, taskId)).toBe(1);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM operations.task_comment WHERE organization_id=$1 AND task_id=$2`, [organizationId, taskId])).rows[0]?.count).toBe(0);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=ANY($2::uuid[]) AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, [availableFileId, unavailableFileId]])).rows[0]?.count).toBe(0);
+
+    const validComment = await client.inject({ method: 'POST', url: `/api/v2/tasks/${taskId}/comments`, headers: mutationHeaders(admin, `task-comment-cross-org-detach-parent-${randomUUID()}`, '"v1"'), payload: { body: 'valid Task comment for cross-organization detach check' } });
+    expect(validComment.statusCode).toBe(201);
+    const commentId = stringField(validComment.json<JsonRecord>(), 'id');
+    const beforeCrossOrgDetach = await taskFacts(database, taskId);
+    const crossOrgDetach = await client.inject({ method: 'DELETE', url: `/api/v2/tasks/${taskId}/comments/${commentId}/attachments/${otherOrgFileId}`, headers: mutationHeaders(admin, `task-comment-cross-org-detach-${randomUUID()}`, '"v2"'), payload: { reason: 'cross-organization file cannot be detached' } });
+    expect(crossOrgDetach.statusCode).toBe(404);
+    expect(await taskFacts(database, taskId)).toEqual(beforeCrossOrgDetach);
+    expect(await taskVersion(database, taskId)).toBe(2);
+    expect((await database.query<{ count: number }>(`SELECT count(*)::int AS count FROM files.file_link WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK' AND purpose='COMMENT_ATTACHMENT'`, [organizationId, availableFileId])).rows[0]?.count).toBe(0);
   });
 
   it.skipIf(databaseUrl === undefined)('authorizes pending command status and duplicate 202 against the current parent TASK scope', async () => {

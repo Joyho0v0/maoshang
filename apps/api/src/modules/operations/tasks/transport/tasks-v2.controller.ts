@@ -100,7 +100,18 @@ export class TasksV2Controller {
 
   @Get('tasks/:taskId/comments')
   async listComments(@Req() request: TaskRequest, @Param('taskId') taskId: string, @Query() query: JsonObject, @Res({ passthrough: true }) reply: FastifyReply): Promise<TaskCommentPageApi> {
-    const result = await this.tasks.listComments(principalOf(request), taskId, commentListQuery(query), this.pool);
+    const client = await this.pool.connect();
+    let result: TaskCommentPageApi;
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      result = await this.tasks.listComments(principalOf(request), taskId, commentListQuery(query), client);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
     setReadHeaders(reply, request);
     return result;
   }

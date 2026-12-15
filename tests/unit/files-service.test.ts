@@ -113,6 +113,59 @@ describe('Files service security and command boundaries', () => {
     await expect(service.createDownloadIntent(downloadPrincipal(), fileId, 'request-1')).rejects.toThrow();
   });
 
+  it('preserves independent FILE read and download access when a Task comment link exists', async () => {
+    const available = { ...snapshot().file, status: FileState.AVAILABLE };
+    const fileWithTaskLink = {
+      ...available,
+      links: [{ resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000004', purpose: 'COMMENT_ATTACHMENT' }],
+    };
+    const store = {
+      async findFileWithLinks() { return fileWithTaskLink; },
+      async recordDownloadIssued() {},
+    } as unknown as PostgresFilesStore;
+    const storage: ObjectStorageAdapter = {
+      async createUploadTransfer() { throw new Error('not used'); },
+      async createDownloadTransfer(input) { return { kind: 'HTTP_GET', method: 'GET', locator: 'https://controlled-object-storage.invalid/download', expiresAt: input.expiresAt.toISOString(), headers: {} }; },
+      async headObject() { return undefined; },
+    };
+    const service = new FilesService(store, storage);
+    const principalWithoutTaskAccess = downloadPrincipal();
+
+    await expect(service.getFile(principalWithoutTaskAccess, fileId)).resolves.toMatchObject({ id: fileId });
+    await expect(service.createDownloadIntent(principalWithoutTaskAccess, fileId, 'request-1')).resolves.toMatchObject({ file: { id: fileId } });
+  });
+
+  it('does not derive Task comment access from a link whose parent no longer resolves', async () => {
+    const linkedFile = {
+      ...snapshot().file,
+      createdBy: '00000000-0000-4000-8000-000000000007',
+      businessGroupId: '00000000-0000-4000-8000-000000000008',
+      status: FileState.AVAILABLE,
+      links: [{ resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000009', purpose: 'COMMENT_ATTACHMENT' }],
+    };
+    const store = {
+      async findFileWithLinks() { return linkedFile; },
+    } as unknown as PostgresFilesStore;
+    const storage: ObjectStorageAdapter = {
+      async createUploadTransfer() { throw new Error('not used'); },
+      async createDownloadTransfer() { throw new Error('must not sign a transfer for an unresolved parent'); },
+      async headObject() { return undefined; },
+    };
+    const principalWithNoDirectFileAccess = {
+      ...downloadPrincipal('OWN'),
+      permissions: new Set(['file.read', 'task.read']),
+      scopes: new Map([
+        ['FILE', { resourceType: 'FILE', scopeType: 'GROUP_SET' as const, groupIds: ['00000000-0000-4000-8000-000000000010'] }],
+        ['TASK', { resourceType: 'TASK', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+      ]),
+    };
+    const resolver = { async resolveMany() { return new Map(); } };
+    const service = new FilesService(store, storage, undefined, resolver);
+
+    await expect(service.getFile(principalWithNoDirectFileAccess, fileId)).rejects.toThrow();
+    await expect(service.createDownloadIntent(principalWithNoDirectFileAccess, fileId, 'request-1')).rejects.toThrow();
+  });
+
   it('returns a declared state conflict when an upload-intent replay targets a file already advanced by completion', async () => {
     const advanced = snapshot();
     advanced.file.status = FileState.SCANNING;

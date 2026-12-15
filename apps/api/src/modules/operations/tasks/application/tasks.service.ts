@@ -140,7 +140,7 @@ export class TasksService {
     return this.store.projectReplayTask(executor, principal, storedTask, current);
   }
 
-  async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly authorizationResource?: unknown; readonly resource?: unknown; readonly resultHref?: string | null; readonly problem?: { readonly instance?: string; readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
+  async authorizeCommandStatus(principal: AuthorizationPrincipal, operationId: string, status: { readonly authorizationResource?: unknown; readonly resource?: unknown; readonly resultHref?: string | null; readonly problem?: { readonly code?: string; readonly instance?: string; readonly meta?: Record<string, unknown> } | null }, executor: Pool | PoolClient): Promise<void> {
     const permission = TASK_COMMAND_PERMISSIONS[operationId];
     if (permission === undefined) return;
     // Permission and TASK scope are checked even when a failed create has no
@@ -168,6 +168,12 @@ export class TasksService {
       this.require(principal, 'task.comment');
       const current = await this.store.getTaskForReplay(executor, principal, targetId);
       if (current === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+      if (operationId === 'createTaskCommentV2' && status.problem?.code === 'FILE_NOT_READY') {
+        const fileId = status.problem.meta?.fileId;
+        if (typeof fileId !== 'string' || this.files === undefined || !(await this.files.canReadFileStatus(principal, fileId, executor))) {
+          throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+        }
+      }
       return;
     }
     await this.authorizeReplay(principal, operationId, targetId, executor);

@@ -189,8 +189,15 @@ export class FilesService {
   async getFile(principal: AuthorizationPrincipal, fileId: string): Promise<FileRecord> {
     this.assertActive(principal);
     const file = await this.store.findFileWithLinks(principal.organizationId, fileId);
-    if (file === undefined || (!this.canReadMetadataOrLinkedResource(principal, file) && !(await this.hasAuthorizedLink(principal, file)))) throw new FileNotFoundError();
+    if (file === undefined || (!canReadFileMetadata(principal, file) && !(await this.hasAuthorizedLink(principal, file)))) throw new FileNotFoundError();
     return file;
+  }
+
+  /** Rechecks the current FILE grant before a stored failure receipt exposes file state. */
+  async canReadFileStatus(principal: AuthorizationPrincipal, fileId: string, executor: Pool | PoolClient): Promise<boolean> {
+    if (principal.status !== 'ACTIVE' || !isUuid(fileId)) return false;
+    const file = await this.store.findFile(principal.organizationId, fileId, executor);
+    return file !== undefined && canReadFileMetadata(principal, file);
   }
 
   async completeUpload(principal: AuthorizationPrincipal, fileId: string, input: FileCommandRequest, expectedEtag: string | undefined, requestId: string, client: PoolClient, claim: PostgresClaim): Promise<CommandResult<Record<string, unknown>>> {
@@ -273,11 +280,11 @@ export class FilesService {
   async createDownloadIntent(principal: AuthorizationPrincipal, fileId: string, requestId: string): Promise<{ file: FileRecord; href: string; transfer: DownloadTransfer }> {
     this.assertActive(principal);
     const fileWithLinks = await this.store.findFileWithLinks(principal.organizationId, fileId);
-    if (fileWithLinks === undefined || (!this.canReadMetadataOrLinkedResource(principal, fileWithLinks) && !(await this.hasAuthorizedLink(principal, fileWithLinks)))) throw new FileNotFoundError();
+    if (fileWithLinks === undefined || (!canReadFileMetadata(principal, fileWithLinks) && !(await this.hasAuthorizedLink(principal, fileWithLinks)))) throw new FileNotFoundError();
     if (fileWithLinks.status !== FileState.AVAILABLE) throw new FileCommandFailureError(fileNotReady(requestId, fileWithLinks));
     const transfer = await this.objectStorage.createDownloadTransfer({ objectKey: fileWithLinks.objectKey, expiresAt: new Date(Date.now() + DOWNLOAD_INTENT_TTL_MS) });
     const latest = await this.store.findFileWithLinks(principal.organizationId, fileId);
-    if (latest === undefined || latest.status !== FileState.AVAILABLE || (!this.canReadMetadataOrLinkedResource(principal, latest) && !(await this.hasAuthorizedLink(principal, latest)))) throw new FileNotFoundError();
+    if (latest === undefined || latest.status !== FileState.AVAILABLE || (!canReadFileMetadata(principal, latest) && !(await this.hasAuthorizedLink(principal, latest)))) throw new FileNotFoundError();
     await this.store.recordDownloadIssued(principal.organizationId, principal.userId, fileId, requestId);
     return { file: latest, href: `/api/v1/files/${fileId}`, transfer };
   }
@@ -367,11 +374,6 @@ export class FilesService {
     const scope = principal.scopes.get('TASK');
     return principal.status === 'ACTIVE' && principal.permissions.has(permission) && scope?.resourceType === 'TASK'
       && matchesScope(scope, principal.userId, context.ownerUserId, context.businessGroupId);
-  }
-
-  private canReadMetadataOrLinkedResource(principal: AuthorizationPrincipal, file: FileWithLinks): boolean {
-    const taskCommentLinked = file.links.some((link) => link.resourceType.toUpperCase() === 'TASK' && link.purpose.toUpperCase() === 'COMMENT_ATTACHMENT');
-    return !taskCommentLinked && canReadFileMetadata(principal, file);
   }
 
   private async hasAuthorizedLink(principal: AuthorizationPrincipal, file: FileWithLinks): Promise<boolean> {
