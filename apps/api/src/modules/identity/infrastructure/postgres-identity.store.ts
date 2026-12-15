@@ -20,6 +20,9 @@ import { SessionIssuanceRejectedError, type AuthenticationAuditInput, type Ident
 import type { DataScopeGrant } from '../domain/authz.js';
 import type { AuthorizationPrincipal } from '../domain/authz.js';
 import type {
+  CurrentDocumentDraftAuthorization,
+  DocumentDraftAuthorizationQuery,
+  DocumentDraftSessionExpiryQuery,
   IdentityUser,
   ProviderIdentity,
   SessionProvider,
@@ -41,15 +44,17 @@ interface UserRow extends QueryResultRow {
   updated_at: Date;
 }
 
-interface SessionRow extends UserRow {
-  session_id: string;
+interface DocumentDraftSessionRow extends QueryResultRow {
+  id: string;
   token_hash: Buffer;
-  session_organization_id: string;
-  session_user_id: string;
-  session_authz_version: number | string;
-  session_epoch_value: number | string;
+  user_id: string;
+  organization_id: string;
+  authz_version: number | string;
+  session_epoch: number | string;
   expires_at: Date;
-  session_created_at: Date;
+  created_at: Date;
+  revoked_at: Date | null;
+  session_expired: boolean;
 }
 
 interface ScopeRow extends QueryResultRow {
@@ -189,28 +194,61 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
   async findSession(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined> {
     const decodedHash = decodeHash(tokenHash);
     return this.withTransaction(async (client) => {
-      const result = await client.query<SessionRow>(
-        `SELECT s.id AS session_id, s.organization_id AS session_organization_id,
-                s.user_id AS session_user_id, s.token_hash,
-                s.authz_version AS session_authz_version,
-                s.session_epoch AS session_epoch_value, s.expires_at,
-                s.created_at AS session_created_at,
-                u.id, u.organization_id, o.status AS organization_status, u.username_normalized, u.display_name,
-                u.status, u.version, u.authz_version, u.session_epoch,
-                u.created_at, u.updated_at
-           FROM iam.session AS s
-           JOIN iam.user_account AS u
-             ON u.organization_id = s.organization_id AND u.id = s.user_id
-           JOIN org.organization AS o ON o.id = s.organization_id
-          WHERE s.token_hash = $1
-            AND s.revoked_at IS NULL
-          ORDER BY s.id
-          LIMIT 1
-          FOR UPDATE OF s, u, o`,
+      const target = await client.query<{ organization_id: string; user_id: string }>(
+        `SELECT organization_id, user_id
+           FROM iam.session
+          WHERE token_hash = $1 AND revoked_at IS NULL
+          ORDER BY id
+          LIMIT 1`,
         [decodedHash],
       );
-      const row = result.rows[0];
-      if (row === undefined) return undefined;
+      const targetRow = target.rows[0];
+      if (targetRow === undefined) return undefined;
+
+      // Keep snapshot reads in the same organization -> account -> session
+      // lock order as the transaction-bound Documents authorization path.
+      const organization = await client.query<{ id: string }>(
+        'SELECT id FROM org.organization WHERE id = $1 FOR UPDATE',
+        [targetRow.organization_id],
+      );
+      if (organization.rows[0] === undefined) return undefined;
+
+      const account = await client.query<UserRow>(
+        `SELECT u.id, u.organization_id, o.status AS organization_status,
+                u.username_normalized, u.display_name, u.status, u.version,
+                u.authz_version, u.session_epoch, u.created_at, u.updated_at
+           FROM iam.user_account AS u
+           JOIN org.organization AS o ON o.id = u.organization_id
+          WHERE u.organization_id = $1 AND u.id = $2
+          FOR UPDATE OF u`,
+        [targetRow.organization_id, targetRow.user_id],
+      );
+      const accountRow = account.rows[0];
+      if (accountRow === undefined) return undefined;
+
+      const sessionResult = await client.query<{
+        id: string;
+        token_hash: Buffer;
+        organization_id: string;
+        user_id: string;
+        authz_version: number | string;
+        session_epoch: number | string;
+        expires_at: Date;
+        created_at: Date;
+      }>(
+        `SELECT id, token_hash, organization_id, user_id, authz_version,
+                session_epoch, expires_at, created_at
+           FROM iam.session
+          WHERE token_hash = $1 AND organization_id = $2 AND user_id = $3
+            AND revoked_at IS NULL
+          ORDER BY id
+          LIMIT 1
+          FOR UPDATE`,
+        [decodedHash, targetRow.organization_id, targetRow.user_id],
+      );
+      const sessionRow = sessionResult.rows[0];
+      if (sessionRow === undefined) return undefined;
+
       const primary = await client.query<{ business_group_id: string }>(
         `SELECT business_group_id
            FROM org.membership
@@ -218,24 +256,91 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
             AND status = 'ACTIVE' AND valid_to IS NULL
           ORDER BY is_primary DESC, id
           LIMIT 1`,
-        [row.organization_id, row.id],
+        [accountRow.organization_id, accountRow.id],
       );
-      row.primary_business_group_id = primary.rows[0]?.business_group_id ?? null;
-      const user = await this.loadUser(client, row);
+      accountRow.primary_business_group_id = primary.rows[0]?.business_group_id ?? null;
+      const user = await this.loadUser(client, accountRow);
       return {
         session: {
-          id: row.session_id,
-          tokenHash: row.token_hash.toString('hex'),
-          userId: row.session_user_id,
-          organizationId: row.session_organization_id,
-          authzVersion: toPositiveInteger(row.session_authz_version),
-          sessionEpoch: toPositiveInteger(row.session_epoch_value),
-          expiresAt: row.expires_at.toISOString(),
-          createdAt: row.session_created_at.toISOString(),
+          id: sessionRow.id,
+          tokenHash: sessionRow.token_hash.toString('hex'),
+          userId: sessionRow.user_id,
+          organizationId: sessionRow.organization_id,
+          authzVersion: toPositiveInteger(sessionRow.authz_version),
+          sessionEpoch: toPositiveInteger(sessionRow.session_epoch),
+          expiresAt: sessionRow.expires_at.toISOString(),
+          createdAt: sessionRow.created_at.toISOString(),
         },
         user,
       };
     });
+  }
+
+  async protectDocumentDraftAuthorization(
+    client: PoolClient,
+    input: DocumentDraftAuthorizationQuery,
+  ): Promise<CurrentDocumentDraftAuthorization | undefined> {
+    // The caller has already fenced the command. Lock in the shared order
+    // organization -> account -> session before any Documents resource lock.
+    // These locks remain held on this caller-owned client until its transaction ends.
+    const organization = await client.query<{ status: 'ACTIVE' | 'DISABLED' }>(
+      'SELECT status FROM org.organization WHERE id = $1 FOR SHARE',
+      [input.organizationId],
+    );
+    if (organization.rows[0] === undefined) return undefined;
+
+    const account = await client.query<UserRow>(
+      `SELECT u.id, u.organization_id, o.status AS organization_status,
+              u.username_normalized, u.display_name, u.status, u.version,
+              u.authz_version, u.session_epoch, u.created_at, u.updated_at
+         FROM iam.user_account AS u
+         JOIN org.organization AS o ON o.id = u.organization_id
+        WHERE u.organization_id = $1 AND u.id = $2
+        FOR SHARE OF u`,
+      [input.organizationId, input.actorUserId],
+    );
+    const accountRow = account.rows[0];
+    if (accountRow === undefined) return undefined;
+
+    const sessionResult = await client.query<DocumentDraftSessionRow>(
+      `SELECT id, token_hash, user_id, organization_id, authz_version,
+              session_epoch, expires_at, created_at, revoked_at,
+              expires_at <= clock_timestamp() AS session_expired
+         FROM iam.session
+        WHERE token_hash = $1 AND organization_id = $2 AND user_id = $3
+        FOR SHARE`,
+      [decodeHash(input.sessionTokenHash), input.organizationId, input.actorUserId],
+    );
+    const sessionRow = sessionResult.rows[0];
+    if (sessionRow === undefined) return undefined;
+
+    const user = await this.loadUser(client, accountRow);
+    return {
+      user,
+      session: {
+        id: sessionRow.id,
+        tokenHash: sessionRow.token_hash.toString('hex'),
+        userId: sessionRow.user_id,
+        organizationId: sessionRow.organization_id,
+        authzVersion: toPositiveInteger(sessionRow.authz_version),
+        sessionEpoch: toPositiveInteger(sessionRow.session_epoch),
+        expiresAt: sessionRow.expires_at.toISOString(),
+        createdAt: sessionRow.created_at.toISOString(),
+      },
+      sessionRevoked: sessionRow.revoked_at !== null,
+      sessionExpired: sessionRow.session_expired,
+    };
+  }
+
+  async isDocumentDraftSessionUnexpired(client: PoolClient, input: DocumentDraftSessionExpiryQuery): Promise<boolean> {
+    const result = await client.query<{ unexpired: boolean }>(
+      `SELECT expires_at > clock_timestamp() AS unexpired
+         FROM iam.session
+        WHERE id = $1 AND token_hash = $2 AND organization_id = $3
+          AND user_id = $4 AND revoked_at IS NULL`,
+      [input.sessionId, decodeHash(input.sessionTokenHash), input.organizationId, input.actorUserId],
+    );
+    return result.rows[0]?.unexpired === true;
   }
 
   async revokeSession(tokenHash: string): Promise<void> {

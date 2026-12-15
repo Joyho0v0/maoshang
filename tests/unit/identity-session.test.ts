@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PoolClient } from 'pg';
 import { CsrfService } from '../../apps/api/src/modules/auth/csrf/csrf.service.js';
 import {
   InvalidCredentialsError,
@@ -8,7 +9,14 @@ import {
   type AuthenticationProvider,
   type IdentityStore,
 } from '../../apps/api/src/modules/identity/application/session.service.js';
-import type { IdentityUser, StoredSession } from '../../apps/api/src/modules/identity/application/types.js';
+import type {
+  CurrentDocumentDraftAuthorization,
+  DocumentDraftAuthorizationQuery,
+  DocumentDraftAuthorizationRequest,
+  IdentityUser,
+  SessionDocument,
+  StoredSession,
+} from '../../apps/api/src/modules/identity/application/types.js';
 
 const organizationId = '00000000-0000-4000-8000-000000000001';
 const userId = '00000000-0000-4000-8000-000000000011';
@@ -40,6 +48,9 @@ class FakeStore implements IdentityStore {
   authAudits: Array<{ reason: string }> = [];
   atomicAuditFailure = false;
   createSessionWithAuditCalls = 0;
+  documentAuthorizationClient?: PoolClient;
+  documentAuthorizationInput?: DocumentDraftAuthorizationQuery;
+  expiryCheckClient?: PoolClient;
 
   async findUserForProvider(): Promise<IdentityUser | undefined> {
     return this.currentUser;
@@ -63,6 +74,23 @@ class FakeStore implements IdentityStore {
     return { session: this.currentSession, user: this.currentUser };
   }
 
+  async protectDocumentDraftAuthorization(client: PoolClient, input: DocumentDraftAuthorizationQuery): Promise<CurrentDocumentDraftAuthorization | undefined> {
+    this.documentAuthorizationClient = client;
+    this.documentAuthorizationInput = input;
+    if (this.currentSession === undefined || this.currentUser === undefined) return undefined;
+    return {
+      session: this.currentSession,
+      sessionRevoked: false,
+      sessionExpired: Date.parse(this.currentSession.expiresAt) <= Date.now(),
+      user: this.currentUser,
+    };
+  }
+
+  async isDocumentDraftSessionUnexpired(client: PoolClient): Promise<boolean> {
+    this.expiryCheckClient = client;
+    return true;
+  }
+
   async revokeSession(tokenHash: string): Promise<void> {
     this.revoked.push(tokenHash);
   }
@@ -77,6 +105,25 @@ const provider: AuthenticationProvider = {
     return { subject: userId, username: 'admin@example.test' };
   },
 };
+
+function requestForDraft(session: SessionDocument, token: string): DocumentDraftAuthorizationRequest {
+  return {
+    method: 'PATCH',
+    url: '/api/v2/documents/00000000-0000-4000-8000-000000000099',
+    headers: { 'x-request-id': '00000000-0000-4000-8000-000000000098' },
+    cookies: { session_id: token },
+    session,
+    user: {
+      userId: session.user.id,
+      organizationId: session.organizationId,
+      status: session.user.data.status,
+      permissions: new Set(session.capabilities),
+      scopes: new Map(session.scopeSummary.grants.map((grant) => [grant.resourceType, grant])),
+      authzVersion: session.authzVersion,
+      sessionEpoch: session.sessionEpoch,
+    },
+  };
+}
 
 describe('identity session service', () => {
   it('creates a required Session identity with a CSRF token and server epochs', async () => {
@@ -109,6 +156,96 @@ describe('identity session service', () => {
     await expect(service.getCurrentSession('opaque-session-token')).rejects.toBeInstanceOf(SessionExpiredError);
     expect(store.revoked).toHaveLength(1);
   });
+
+  it('protects the verified Documents authorization snapshot on the caller client and rechecks expiry there', async () => {
+    const groupId = '00000000-0000-4000-8000-000000000031';
+    const store = new FakeStore();
+    store.currentUser = user({
+      permissions: ['document.update'],
+      scopes: [{ resourceType: 'DOCUMENT', scopeType: 'GROUP_SET', groupIds: [groupId] }],
+    });
+    const service = new SessionService(store, provider, new CsrfService(), () => 'document-draft-session-token');
+    const created = await service.createSession({ provider: 'LOCAL_PASSWORD', username: 'admin@example.test', password: 'pw' });
+    const session = await service.getCurrentSession(created.sessionToken, '00000000-0000-4000-8000-000000000098');
+    const request = requestForDraft(session, created.sessionToken);
+    const binding = service.bindDocumentDraftAuthorizationRequest(request, '00000000-0000-4000-8000-000000000098');
+    const client = {} as PoolClient;
+
+    expect(Object.keys(binding)).toEqual([]);
+    const protectedAuthorization = await service.protectDocumentDraftAuthorization(
+      client,
+      binding,
+      request,
+      '00000000-0000-4000-8000-000000000098',
+    );
+    expect(protectedAuthorization).toMatchObject({
+      actorUserId: userId,
+      organizationId,
+      documentScope: { resourceType: 'DOCUMENT', scopeType: 'GROUP_SET', groupIds: [groupId] },
+    });
+
+    await protectedAuthorization.recheckSessionExpiry();
+    expect(store.documentAuthorizationClient).toBe(client);
+    expect(store.expiryCheckClient).toBe(client);
+    expect(store.documentAuthorizationInput).toMatchObject({
+      actorUserId: userId,
+      organizationId,
+      authzVersion: 3,
+      sessionEpoch: 7,
+    });
+  });
+
+  it('rejects a Documents binding reused by another request before reading Identity state', async () => {
+    const store = new FakeStore();
+    store.currentUser = user({
+      permissions: ['document.update'],
+      scopes: [{ resourceType: 'DOCUMENT', scopeType: 'ALL_ORG', groupIds: [] }],
+    });
+    const service = new SessionService(store, provider, new CsrfService(), () => 'request-bound-session-token');
+    const created = await service.createSession({ provider: 'LOCAL_PASSWORD', username: 'admin@example.test', password: 'pw' });
+    const session = await service.getCurrentSession(created.sessionToken, '00000000-0000-4000-8000-000000000098');
+    const originalRequest = requestForDraft(session, created.sessionToken);
+    const binding = service.bindDocumentDraftAuthorizationRequest(originalRequest, '00000000-0000-4000-8000-000000000098');
+    const secondRequest = requestForDraft(session, created.sessionToken);
+
+    await expect(service.protectDocumentDraftAuthorization(
+      {} as PoolClient,
+      binding,
+      secondRequest,
+      '00000000-0000-4000-8000-000000000098',
+    )).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(store.documentAuthorizationClient).toBeUndefined();
+  });
+
+  it.each(['userId', 'organizationId'] as const)(
+    'rejects a Documents binding when the request %s changes before authorization',
+    async (principalField) => {
+      const store = new FakeStore();
+      store.currentUser = user({
+        permissions: ['document.update'],
+        scopes: [{ resourceType: 'DOCUMENT', scopeType: 'ALL_ORG', groupIds: [] }],
+      });
+      const service = new SessionService(store, provider, new CsrfService(), () => 'principal-bound-session-token');
+      const created = await service.createSession({ provider: 'LOCAL_PASSWORD', username: 'admin@example.test', password: 'pw' });
+      const session = await service.getCurrentSession(created.sessionToken, '00000000-0000-4000-8000-000000000098');
+      const request = requestForDraft(session, created.sessionToken);
+      const binding = service.bindDocumentDraftAuthorizationRequest(request, '00000000-0000-4000-8000-000000000098');
+      const principal = request.user;
+      if (principal === undefined) throw new Error('Expected the synthetic request to have an authenticated principal.');
+      request.user = {
+        ...principal,
+        [principalField]: '00000000-0000-4000-8000-000000000099',
+      };
+
+      await expect(service.protectDocumentDraftAuthorization(
+        {} as PoolClient,
+        binding,
+        request,
+        '00000000-0000-4000-8000-000000000098',
+      )).rejects.toBeInstanceOf(SessionExpiredError);
+      expect(store.documentAuthorizationClient).toBeUndefined();
+    },
+  );
 
   it('fails closed for disabled accounts', async () => {
     const store = new FakeStore();
