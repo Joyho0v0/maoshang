@@ -28,6 +28,8 @@ interface DependencySessionRouteState {
   readonly commandDenied: boolean;
   readonly resultUnknown: boolean;
   readonly detailIsolated: boolean;
+  readonly candidateGeneration: number;
+  readonly visibleDependencyIds: readonly string[];
 }
 
 interface DependencySessionRouteStateEntry {
@@ -246,6 +248,7 @@ const dependencyRemoveTarget = shallowRef<{ readonly id: string; readonly label:
 const dependencyRemoveReason = shallowRef('');
 const dependencyProblem = shallowRef<ProblemDetails>();
 const dependencyNotice = shallowRef('');
+const dependencyCandidateGeneration = shallowRef(0);
 const needsDependencyAddConfirmation = shallowRef(false);
 const needsDependencyRemoveConfirmation = shallowRef(false);
 const dependencyConfirmationContext = shallowRef<{
@@ -543,6 +546,10 @@ const unsubscribeDependencyDetailSuccess = sessionRuntime.queryClient.getQueryCa
   if (event.query !== currentQuery) return;
   const latestDetail = currentSessionData(event.query.state.data as ScopedRead<TaskDetailData> | undefined);
   if (latestDetail === undefined || !isCurrentSession(latestDetail)) return;
+  const context = sessionContext.value;
+  if (context !== undefined) {
+    observeDependencyDetailProjection(latestDetail.taskId, context, latestDetail.data.task);
+  }
   if (!dependencyDetailUnreadable.value && !awaitingFreshDependencyDetail.value) {
     reconcileDependencyRemoveDraft(latestDetail.data.task);
     return;
@@ -657,7 +664,11 @@ const dependencyTaskCanRemove = computed(() => task.value !== null
 const dependencyListQuery = { 'page[size]': 100 } as const;
 const dependencyListContext = computed(() => queryContext.value);
 const dependencyCandidatesQuery = useInfiniteQuery({
-  queryKey: computed(() => taskReadQueryKey('tasks:list', undefined, dependencyListContext.value, { query: dependencyListQuery })),
+  queryKey: computed(() => [
+    ...taskReadQueryKey('tasks:list', undefined, dependencyListContext.value, { query: dependencyListQuery }),
+    'dependency-candidates',
+    dependencyCandidateGeneration.value,
+  ]),
   initialPageParam: null as string | null,
   enabled: computed(() => dependencyApi !== undefined
     && taskListReadPermission.value
@@ -667,15 +678,19 @@ const dependencyCandidatesQuery = useInfiniteQuery({
     && !dependencyDetailUnreadable.value
     && !dependencyCommandDenied.value
     && !dependencyResultUnknown.value),
-  queryFn: async ({ pageParam }) => {
+  queryFn: async ({ pageParam, queryKey, signal }) => {
+    const requestedCandidateGeneration = queryKey[queryKey.length - 1];
+    if (typeof requestedCandidateGeneration !== 'number') throw new Error('Missing dependency candidate generation.');
     const requestedContext = dependencyListContext.value;
-    if (!taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    if (signal.aborted || requestedCandidateGeneration !== dependencyCandidateGeneration.value
+      || !taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
     const data = await api.listTasks({
       ...dependencyListQuery,
       ...(pageParam === null ? {} : { 'page[after]': pageParam }),
     });
-    if (!taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
-    return { data, ...requestedContext };
+    if (signal.aborted || requestedCandidateGeneration !== dependencyCandidateGeneration.value
+      || !taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
+    return { data, ...requestedContext, candidateGeneration: requestedCandidateGeneration };
   },
   getNextPageParam: (lastPage) => lastPage.data.page.hasNext
     ? lastPage.data.page.nextCursor ?? undefined
@@ -686,6 +701,8 @@ const dependencyCandidates = computed(() => {
   const current = dependencyListContext.value;
   const currentTask = task.value;
   if (!taskListReadPermission.value || !dependencyAddPermission.value || result === undefined || currentTask === null
+    || result.pages.length === 0
+    || result.pages.some((page) => page.candidateGeneration !== dependencyCandidateGeneration.value)
     || result.pages.some((page) => page.sessionEpoch !== current.sessionEpoch
       || page.scopeFingerprint !== current.scopeFingerprint
       || page.authzVersion !== current.authzVersion)) return [];
@@ -696,8 +713,19 @@ const dependencyCandidates = computed(() => {
     .filter((candidate) => candidate.id !== currentTask.id && !existingIds.has(candidate.id))
     .map((candidate) => ({ id: candidate.id, label: candidate.title }));
 });
-const dependencyCandidatesHasNext = computed(() => dependencyCandidatesQuery.hasNextPage.value);
-const loadingDependencyCandidates = computed(() => dependencyCandidatesQuery.isFetchingNextPage.value);
+const dependencyCandidatePagesCurrent = computed(() => {
+  const pages = dependencyCandidatesQuery.data.value?.pages;
+  const current = dependencyListContext.value;
+  return pages !== undefined && pages.length > 0
+    && pages.every((page) => page.candidateGeneration === dependencyCandidateGeneration.value
+      && page.sessionEpoch === current.sessionEpoch
+      && page.scopeFingerprint === current.scopeFingerprint
+      && page.authzVersion === current.authzVersion);
+});
+const dependencyCandidatesHasNext = computed(() => dependencyCandidatePagesCurrent.value
+  && dependencyCandidatesQuery.hasNextPage.value);
+const loadingDependencyCandidates = computed(() => dependencyCandidatePagesCurrent.value
+  && dependencyCandidatesQuery.isFetchingNextPage.value);
 const dependencyBaseActionAvailable = computed(() => dependencyApi !== undefined
   && dependencyBasePermission.value
   && isStrongTaskEtag(taskEtag.value)
@@ -736,6 +764,7 @@ const canRetryDependencyDetail = computed(() => awaitingFreshDependencyDetail.va
 const dependencyCandidateNotice = computed(() => {
   if (!showDependencyAddAction.value) return '';
   if (dependencyCandidatesQuery.isError.value) return '候选任务读取失败，请稍后重试。';
+  if (!dependencyCandidatePagesCurrent.value) return '正在按当前权限刷新候选任务。';
   if (dependencyCandidatesQuery.isSuccess.value && !dependencyCandidatesHasNext.value
     && dependencyCandidates.value.length === 0) return '没有可添加的现权任务。';
   return '';
@@ -1282,10 +1311,12 @@ function resetDependencyState(): void {
   dependencyDetailUnreadable.value = false;
   dependencyCommandDenied.value = false;
   dependencyResultUnknown.value = false;
+  dependencyCandidateGeneration.value = 0;
 
   const context = taskReadSessionContext(sessionRuntime.snapshot);
   if (context === undefined) return;
   const saved = dependencySessionRouteState(taskId.value, context);
+  dependencyCandidateGeneration.value = saved.candidateGeneration;
   dependencyCommandDenied.value = saved.commandDenied;
   dependencyResultUnknown.value = saved.resultUnknown || pendingDependency.value?.state === 'RESULT_UNKNOWN';
   dependencyDetailUnreadable.value = saved.detailIsolated;
@@ -1390,7 +1421,13 @@ function dependencySessionRouteState(
   const entry = states.get(dependencySessionRouteStateKey(currentTaskId));
   return entry?.sessionEpoch === context.sessionEpoch
     ? entry.state
-    : { commandDenied: false, resultUnknown: false, detailIsolated: false };
+    : {
+      commandDenied: false,
+      resultUnknown: false,
+      detailIsolated: false,
+      candidateGeneration: 0,
+      visibleDependencyIds: [],
+    };
 }
 
 function saveDependencySessionRouteState(
@@ -1403,6 +1440,32 @@ function saveDependencySessionRouteState(
   const key = dependencySessionRouteStateKey(currentTaskId);
   const previous = dependencySessionRouteState(currentTaskId, context);
   states.set(key, { sessionEpoch: context.sessionEpoch, state: { ...previous, ...patch } });
+}
+
+function observeDependencyDetailProjection(
+  currentTaskId: string,
+  context: TaskReadSessionContext,
+  currentTask: TaskV2,
+): void {
+  const saved = dependencySessionRouteState(currentTaskId, context);
+  const visibleDependencyIds = currentTask.dependencies
+    .filter((dependency): dependency is Extract<typeof dependency, { visibility: 'VISIBLE' }> => dependency.visibility === 'VISIBLE')
+    .map((dependency) => dependency.taskId);
+  const currentVisibleIds = new Set(visibleDependencyIds);
+  const lostVisibleDependency = saved.visibleDependencyIds.some((dependencyId) => !currentVisibleIds.has(dependencyId));
+  const candidateGeneration = saved.candidateGeneration + (lostVisibleDependency ? 1 : 0);
+  saveDependencySessionRouteState(currentTaskId, context, {
+    candidateGeneration,
+    visibleDependencyIds,
+  });
+  dependencyCandidateGeneration.value = candidateGeneration;
+
+  if (!lostVisibleDependency) return;
+  dependencyAddTarget.value = '';
+  needsDependencyAddConfirmation.value = false;
+  if (dependencyConfirmationContext.value?.operationId === 'addTaskDependencyV2') {
+    dependencyConfirmationContext.value = undefined;
+  }
 }
 
 function dependencySessionRouteStateStore(): Map<string, DependencySessionRouteStateEntry> {

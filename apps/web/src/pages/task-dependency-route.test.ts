@@ -5,9 +5,9 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { DomainApiError } from '../core/domain-api';
 import { SessionRuntime } from '../core/session-runtime';
 import { createTaskDependencyApi, TASK_DEPENDENCY_API_KEY } from '../core/task-dependency-api';
-import { createTaskReadApi, TASK_READ_API_KEY } from '../core/task-read-api';
+import { createTaskReadApi, TASK_READ_API_KEY, type TaskPageV2, type TaskV2 } from '../core/task-read-api';
 import { taskActivityFixture, taskDetailFixture } from '../core/task-read-fixtures';
-import type { ApiRequest, ContractAdapter, SessionIdentity, SessionUser } from '../core/types';
+import type { ApiRequest, ContractAdapter, HttpResponse, SessionIdentity, SessionUser } from '../core/types';
 import TaskDetailRoute from './TaskDetailRoute.vue';
 
 const taskId = taskDetailFixture.id;
@@ -22,8 +22,8 @@ function identity(capabilities: string[]): SessionIdentity {
 
 function taskWithDependencyCapabilities(
   dependencies = taskDetailFixture.dependencies,
-  capabilities = ['task.addDependency', 'task.removeDependency'],
-) {
+  capabilities: TaskV2['capabilities'] = ['task.addDependency', 'task.removeDependency'],
+): TaskV2 {
   return {
     ...taskDetailFixture,
     dependencies,
@@ -73,6 +73,24 @@ function button(wrapper: ReturnType<typeof mount>, label: string) {
   const found = wrapper.findAll('button').find((candidate) => candidate.text().trim() === label);
   if (found === undefined) throw new Error(`Missing button: ${label}`);
   return found;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+function taskListResponse(
+  data: TaskV2[],
+  nextCursor: string | null,
+  hasNext: boolean,
+): HttpResponse<TaskPageV2> {
+  return { status: 200, data: { data, page: { nextCursor, hasNext } }, headers: {} };
 }
 
 describe('TaskDetailRoute task dependency commands', () => {
@@ -475,6 +493,104 @@ describe('TaskDetailRoute task dependency commands', () => {
     expect(wrapper.text()).not.toContain('此前可见的前置任务');
     expect(wrapper.find('[aria-label="移除原因"]').exists()).toBe(false);
     expect(wrapper.findAll('button').some((candidate) => candidate.text().includes('确认移除前置任务'))).toBe(false);
+  });
+
+  it('isolates cached candidates as soon as focus detail redacts a previously visible dependency', async () => {
+    const requests: ApiRequest[] = [];
+    const writes: ApiRequest[] = [];
+    let detailReads = 0;
+    let candidateListReads = 0;
+    const staleTargetId = '00000000-0000-4000-8000-000000000904';
+    const nextCandidateId = '00000000-0000-4000-8000-000000000909';
+    const visibleDependencyTask = taskWithDependencyCapabilities([{
+      visibility: 'VISIBLE', taskId: staleTargetId, title: '此前可见的前置任务', status: 'TODO', blocking: true,
+    }]);
+    const redactedDependencyTask = taskWithDependencyCapabilities([
+      { visibility: 'REDACTED', blocking: true },
+    ], ['task.addDependency']);
+    const staleTarget = { ...taskDetailFixture, id: staleTargetId, title: '此前可见的前置任务', dependencies: [] };
+    const safeCandidate = { ...taskDetailFixture, id: candidateId, title: '仍获权候选', dependencies: [] };
+    const nextCandidate = { ...taskDetailFixture, id: nextCandidateId, title: '续页获权候选', dependencies: [] };
+    const lateOldPage = deferred<HttpResponse<TaskPageV2>>();
+    const failedCurrentPage = deferred<HttpResponse<TaskPageV2>>();
+    const { wrapper } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        return {
+          status: 200,
+          data: detailReads === 1 ? visibleDependencyTask : redactedDependencyTask,
+          headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTasksV2') {
+        candidateListReads += 1;
+        if (candidateListReads === 1) {
+          return taskListResponse([visibleDependencyTask, staleTarget, safeCandidate], 'stale-next', true);
+        }
+        if (candidateListReads === 2) return lateOldPage.promise;
+        if (candidateListReads === 3) return failedCurrentPage.promise;
+        if (candidateListReads === 4) return taskListResponse([safeCandidate], 'current-next', true);
+        if (candidateListReads === 5) return taskListResponse([nextCandidate], null, false);
+        throw new Error(`Unexpected candidate list read ${candidateListReads}`);
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'addTaskDependencyV2' || request.operationId === 'removeTaskDependencyV2') {
+        writes.push(request);
+        throw new Error('A detail refresh must not submit dependency writes.');
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    const select = wrapper.get<HTMLSelectElement>('[aria-label="候选前置任务"]');
+    await vi.waitFor(() => expect(candidateListReads).toBe(1));
+    expect(select.find(`option[value="${staleTargetId}"]`).exists()).toBe(false);
+    expect(select.find(`option[value="${candidateId}"]`).exists()).toBe(true);
+    await select.setValue(candidateId);
+    await button(wrapper, '移除前置任务').trigger('click');
+    await wrapper.get('[aria-label="移除原因"]').setValue('检查权限变化后的候选隔离');
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    await vi.waitFor(() => expect(candidateListReads).toBe(3));
+    await flushPromises();
+
+    expect(select.element.value).toBe('');
+    expect(select.findAll('option').map((option) => option.element.value)).toEqual(['']);
+    expect(wrapper.text()).not.toContain('此前可见的前置任务');
+    expect(wrapper.text()).toContain('不可见的前置任务');
+    expect(wrapper.text()).toContain('阻塞中');
+    expect(wrapper.text()).toContain('正在按当前权限刷新候选任务。');
+    expect(wrapper.find('[aria-label="移除原因"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('确认从');
+    expect(writes).toHaveLength(0);
+
+    lateOldPage.resolve(taskListResponse([visibleDependencyTask, staleTarget, safeCandidate], 'stale-next', true));
+    await flushPromises();
+    expect(select.find(`option[value="${staleTargetId}"]`).exists()).toBe(false);
+    expect(select.find(`option[value="${candidateId}"]`).exists()).toBe(false);
+
+    failedCurrentPage.reject(new Error('candidate refresh unavailable'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('候选任务读取失败，请稍后重试。'));
+    expect(wrapper.text()).not.toContain('没有可添加的现权任务');
+    expect(select.find(`option[value="${staleTargetId}"]`).exists()).toBe(false);
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(candidateListReads).toBe(4));
+    await vi.waitFor(() => expect(select.find(`option[value="${candidateId}"]`).exists()).toBe(true));
+    expect(select.find(`option[value="${staleTargetId}"]`).exists()).toBe(false);
+    expect(select.element.value).toBe('');
+    await button(wrapper, '加载更多候选任务').trigger('click');
+    await vi.waitFor(() => expect(candidateListReads).toBe(5));
+    await vi.waitFor(() => expect(select.find(`option[value="${nextCandidateId}"]`).exists()).toBe(true));
+    await select.setValue(nextCandidateId);
+    expect(select.element.value).toBe(nextCandidateId);
+    expect(select.find(`option[value="${staleTargetId}"]`).exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('此前可见的前置任务');
+    expect(writes).toHaveLength(0);
+    expect(requests.filter((request) => request.operationId === 'getTaskV2')).toHaveLength(3);
   });
 
   it('loads more current task candidates before showing the empty state', async () => {
