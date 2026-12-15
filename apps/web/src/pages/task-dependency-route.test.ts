@@ -66,7 +66,7 @@ async function mountTaskRoute(
     },
   });
   await flushPromises();
-  return { wrapper, runtime };
+  return { wrapper, runtime, router };
 }
 
 function button(wrapper: ReturnType<typeof mount>, label: string) {
@@ -591,6 +591,138 @@ describe('TaskDetailRoute task dependency commands', () => {
     expect(wrapper.text()).not.toContain('此前可见的前置任务');
     expect(writes).toHaveLength(0);
     expect(requests.filter((request) => request.operationId === 'getTaskV2')).toHaveLength(3);
+  });
+
+  it('does not expose another task candidate page when the current task reaches the same generation', async () => {
+    const requests: ApiRequest[] = [];
+    const writes: ApiRequest[] = [];
+    const taskBId = '00000000-0000-4000-8000-000000000910';
+    const hiddenDependencyId = '00000000-0000-4000-8000-000000000911';
+    const taskACandidateId = '00000000-0000-4000-8000-000000000912';
+    const taskBCandidateId = '00000000-0000-4000-8000-000000000913';
+    const taskBNextCandidateId = '00000000-0000-4000-8000-000000000914';
+    const taskAVisible = taskWithDependencyCapabilities([{
+      visibility: 'VISIBLE', taskId: hiddenDependencyId, title: '任务B此前可见的前置任务', status: 'TODO', blocking: true,
+    }]);
+    const taskARedacted = taskWithDependencyCapabilities([{ visibility: 'REDACTED', blocking: true }], ['task.addDependency']);
+    const taskBVisible = {
+      ...taskWithDependencyCapabilities([{
+        visibility: 'VISIBLE', taskId: hiddenDependencyId, title: '任务B此前可见的前置任务', status: 'TODO', blocking: true,
+      }]),
+      id: taskBId,
+    };
+    const taskBRedacted = {
+      ...taskWithDependencyCapabilities([{ visibility: 'REDACTED', blocking: true }], ['task.addDependency']),
+      id: taskBId,
+    };
+    const hiddenDependency = { ...taskDetailFixture, id: hiddenDependencyId, title: '任务B此前可见的前置任务', dependencies: [] };
+    const taskACandidate = { ...taskDetailFixture, id: taskACandidateId, title: '任务A旧候选', dependencies: [] };
+    const taskBCandidate = { ...taskDetailFixture, id: taskBCandidateId, title: '任务B现权候选', dependencies: [] };
+    const taskBNextCandidate = { ...taskDetailFixture, id: taskBNextCandidateId, title: '任务B续页现权候选', dependencies: [] };
+    const heldTaskBPage = deferred<HttpResponse<TaskPageV2>>();
+    let detailReads = 0;
+    let candidateListReads = 0;
+    let taskBListReads = 0;
+    let taskBActive = false;
+    const { wrapper, router, runtime } = await mountTaskRoute(async (request) => {
+      requests.push(request);
+      if (request.operationId === 'getTaskV2') {
+        detailReads += 1;
+        const requestedTaskId = new URL(request.href, 'http://localhost').pathname.split('/').at(-1);
+        if (requestedTaskId === taskId) {
+          return {
+            status: 200,
+            data: detailReads === 1 ? taskAVisible : taskARedacted,
+            headers: { ETag: detailReads === 1 ? '"v1"' : '"v2"' },
+          };
+        }
+        return {
+          status: 200,
+          data: detailReads === 3 ? taskBVisible : taskBRedacted,
+          headers: { ETag: detailReads === 3 ? '"v1"' : '"v2"' },
+        };
+      }
+      if (request.operationId === 'listTasksV2') {
+        candidateListReads += 1;
+        if (!taskBActive) {
+          return candidateListReads === 1
+            ? taskListResponse([taskAVisible, hiddenDependency], null, false)
+            : taskListResponse([hiddenDependency, taskACandidate], null, false);
+        }
+        const cursor = new URL(request.href, 'http://localhost').searchParams.get('page[after]');
+        if (cursor !== null) return taskListResponse([taskBNextCandidate], null, false);
+        taskBListReads += 1;
+        if (taskBListReads === 1) return taskListResponse([taskBVisible, taskBCandidate], null, false);
+        if (taskBListReads <= 3) return heldTaskBPage.promise;
+        return taskListResponse([taskBCandidate], 'task-b-next', true);
+      }
+      if (request.operationId === 'listTaskActivityV2') return { status: 200, data: taskActivityFixture, headers: {} };
+      if (request.operationId === 'addTaskDependencyV2' || request.operationId === 'removeTaskDependencyV2') {
+        writes.push(request);
+        throw new Error('Candidate isolation must not submit dependency writes.');
+      }
+      throw new Error(`Unexpected operation ${request.operationId}`);
+    });
+
+    await vi.waitFor(() => expect(candidateListReads).toBe(1));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(detailReads).toBe(2));
+    await vi.waitFor(() => expect(wrapper.find(`[aria-label="候选前置任务"] option[value="${taskACandidateId}"]`).exists()).toBe(true));
+    const candidateQueryKeys = () => runtime.queryClient.getQueryCache().getAll()
+      .map((query) => query.queryKey)
+      .filter((key) => key.includes('dependency-candidates'));
+    expect(candidateQueryKeys().some((key) => key.includes(taskId) && key.at(-1) === 1)).toBe(true);
+    expect(wrapper.find(`[aria-label="候选前置任务"] option[value="${hiddenDependencyId}"]`).exists()).toBe(true);
+    expect(wrapper.find(`[aria-label="候选前置任务"] option[value="${taskACandidateId}"]`).exists()).toBe(true);
+
+    taskBActive = true;
+    await router.push(`/tasks/${taskBId}`);
+    await vi.waitFor(() => expect(detailReads).toBe(3));
+    await vi.waitFor(() => expect(taskBListReads).toBe(1));
+    expect(wrapper.text()).toContain('任务B此前可见的前置任务');
+    await button(wrapper, '移除前置任务').trigger('click');
+    await wrapper.get('[aria-label="移除原因"]').setValue('任务切换期间保护脱敏候选');
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(detailReads).toBe(4));
+    await vi.waitFor(() => expect(taskBListReads).toBeGreaterThanOrEqual(2));
+    await flushPromises();
+    expect(candidateQueryKeys().some((key) => key.includes(taskBId) && key.at(-1) === 1)).toBe(true);
+
+    const select = wrapper.get<HTMLSelectElement>('[aria-label="候选前置任务"]');
+    expect(select.findAll('option').map((option) => option.element.value)).toEqual(['']);
+    expect(select.element.value).toBe('');
+    expect(select.text()).not.toContain('任务B此前可见的前置任务');
+    expect(select.text()).not.toContain('任务A旧候选');
+    expect(wrapper.text()).toContain('不可见的前置任务');
+    expect(wrapper.text()).toContain('阻塞中');
+    expect(wrapper.find('[aria-label="移除原因"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('确认从');
+    expect(writes).toHaveLength(0);
+
+    heldTaskBPage.reject(new Error('candidate refresh unavailable'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('候选任务读取失败，请稍后重试。'));
+    expect(select.findAll('option').map((option) => option.element.value)).toEqual(['']);
+    expect(select.text()).not.toContain('任务B此前可见的前置任务');
+    expect(select.text()).not.toContain('任务A旧候选');
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await vi.waitFor(() => expect(select.find(`option[value="${taskBCandidateId}"]`).exists()).toBe(true));
+    expect(select.find(`option[value="${hiddenDependencyId}"]`).exists()).toBe(false);
+    expect(select.find(`option[value="${taskACandidateId}"]`).exists()).toBe(false);
+    expect(select.text()).not.toContain('任务B此前可见的前置任务');
+    await button(wrapper, '加载更多候选任务').trigger('click');
+    await vi.waitFor(() => expect(candidateListReads).toBeGreaterThan(4));
+    await vi.waitFor(() => expect(select.find(`option[value="${taskBNextCandidateId}"]`).exists()).toBe(true));
+    expect(new URL(requests.filter((request) => request.operationId === 'listTasksV2').at(-1)!.href)
+      .searchParams.get('page[after]')).toBe('task-b-next');
+    await select.setValue(taskBNextCandidateId);
+    expect(select.element.value).toBe(taskBNextCandidateId);
+    expect(writes).toHaveLength(0);
+    expect(requests.filter((request) => request.operationId === 'getTaskV2').length).toBeGreaterThanOrEqual(4);
   });
 
   it('loads more current task candidates before showing the empty state', async () => {

@@ -715,6 +715,7 @@ const dependencyCandidatesQuery = useInfiniteQuery({
   queryKey: computed(() => [
     ...taskReadQueryKey('tasks:list', undefined, dependencyListContext.value, { query: dependencyListQuery }),
     'dependency-candidates',
+    taskId.value,
     dependencyCandidateGeneration.value,
   ]),
   initialPageParam: null as string | null,
@@ -728,17 +729,21 @@ const dependencyCandidatesQuery = useInfiniteQuery({
     && !dependencyResultUnknown.value),
   queryFn: async ({ pageParam, queryKey, signal }) => {
     const requestedCandidateGeneration = queryKey[queryKey.length - 1];
+    const requestedTaskId = queryKey[queryKey.length - 2];
     if (typeof requestedCandidateGeneration !== 'number') throw new Error('Missing dependency candidate generation.');
+    if (typeof requestedTaskId !== 'string') throw new Error('Missing dependency candidate task.');
     const requestedContext = dependencyListContext.value;
-    if (signal.aborted || requestedCandidateGeneration !== dependencyCandidateGeneration.value
+    if (signal.aborted || requestedTaskId !== taskId.value || requestedTaskId !== task.value?.id
+      || requestedCandidateGeneration !== dependencyCandidateGeneration.value
       || !taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
     const data = await api.listTasks({
       ...dependencyListQuery,
       ...(pageParam === null ? {} : { 'page[after]': pageParam }),
     });
-    if (signal.aborted || requestedCandidateGeneration !== dependencyCandidateGeneration.value
+    if (signal.aborted || requestedTaskId !== taskId.value || requestedTaskId !== task.value?.id
+      || requestedCandidateGeneration !== dependencyCandidateGeneration.value
       || !taskListReadPermission.value || !isCurrentSession(requestedContext)) throw new SessionEpochChangedError();
-    return { data, ...requestedContext, candidateGeneration: requestedCandidateGeneration };
+    return { data, ...requestedContext, taskId: requestedTaskId, candidateGeneration: requestedCandidateGeneration };
   },
   getNextPageParam: (lastPage) => lastPage.data.page.hasNext
     ? lastPage.data.page.nextCursor ?? undefined
@@ -749,8 +754,10 @@ const dependencyCandidates = computed(() => {
   const current = dependencyListContext.value;
   const currentTask = task.value;
   if (!taskListReadPermission.value || !dependencyAddPermission.value || result === undefined || currentTask === null
+    || taskId.value !== currentTask.id
     || result.pages.length === 0
-    || result.pages.some((page) => page.candidateGeneration !== dependencyCandidateGeneration.value)
+    || result.pages.some((page) => page.taskId !== currentTask.id
+      || page.candidateGeneration !== dependencyCandidateGeneration.value)
     || result.pages.some((page) => page.sessionEpoch !== current.sessionEpoch
       || page.scopeFingerprint !== current.scopeFingerprint
       || page.authzVersion !== current.authzVersion)) return [];
@@ -765,7 +772,8 @@ const dependencyCandidatePagesCurrent = computed(() => {
   const pages = dependencyCandidatesQuery.data.value?.pages;
   const current = dependencyListContext.value;
   return pages !== undefined && pages.length > 0
-    && pages.every((page) => page.candidateGeneration === dependencyCandidateGeneration.value
+    && pages.every((page) => page.taskId === taskId.value
+      && page.candidateGeneration === dependencyCandidateGeneration.value
       && page.sessionEpoch === current.sessionEpoch
       && page.scopeFingerprint === current.scopeFingerprint
       && page.authzVersion === current.authzVersion);
