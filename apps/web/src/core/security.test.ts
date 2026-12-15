@@ -13,7 +13,11 @@ describe('API URL and request security boundaries', () => {
   it('accepts only same-origin versioned API paths', () => {
     expect(isSafeApiHref('/api/v1/customers', origin)).toBe(true);
     expect(isSafeApiHref(`${origin}/api/v1/orders/42`, origin)).toBe(true);
-    expect(isSafeApiHref('/api/v2/orders', origin)).toBe(false);
+    expect(isSafeApiHref('/api/v2/inventory/balances', origin)).toBe(true);
+    expect(isSafeApiHref(`${origin}/api/v2/payments/42`, origin)).toBe(true);
+    expect(isSafeApiHref('/api/v20/payments', origin)).toBe(false);
+    expect(isSafeApiHref('/api/v2', origin)).toBe(false);
+    expect(isSafeApiHref('/api/%76%32/payments', origin)).toBe(false);
     expect(isSafeApiHref('https://evil.example/api/v1/orders', origin)).toBe(false);
     expect(isSafeApiHref('//evil.example/api/v1/orders', origin)).toBe(false);
     expect(isSafeApiHref('//crm.example.test/api/v1/orders', origin)).toBe(false);
