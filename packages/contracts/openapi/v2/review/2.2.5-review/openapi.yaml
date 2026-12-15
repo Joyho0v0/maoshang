@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: "Autoflow v2 candidate: Catalog, Orders, Inventory, Receivables, Documents and Operations"
-  version: 2.2.4-review
-  description: JOYHO-40 additive review candidate. Stage 8 acceptance, runtime activation, implementation and deployment remain independently gated.
+  version: 2.2.5-review
+  description: Local review candidate consolidating overlapping terminal 409 schema branches. Runtime activation and formal contract promotion remain independently gated.
   x-contract-status: LOCAL_REVIEW_DRAFT
   x-v1-artifact-unchanged: true
   x-source-baseline-revision: 5b1a9ed838af5901404c762f539aa79a675b5974
