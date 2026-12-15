@@ -1,0 +1,606 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run --run src/core/stage9-review-adapter.test.ts --maxWorkers=1 --no-file-parallelism
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web
+
+ ❯ src/core/stage9-review-adapter.test.ts (327 tests | 71 failed) 3037ms
+     × keeps createOrderDocumentV2 identity through 202 and same-key status recovery 50ms
+     × keeps createOrderDocumentV2 identity through timeout and same-key status recovery 41ms
+     × keeps createOrderDocumentV2 identity through 502 and same-key status recovery 42ms
+     × keeps updateDocumentDraftV2 identity through 202 and same-key status recovery 1ms
+     × keeps updateDocumentDraftV2 identity through timeout and same-key status recovery 0ms
+     × keeps updateDocumentDraftV2 identity through 502 and same-key status recovery 1ms
+     × keeps updateDocumentDraftV2 identity through 503 and same-key status recovery 0ms
+     × keeps detachDocumentRelationV2 identity through 202 and same-key status recovery 3ms
+     × keeps detachDocumentRelationV2 identity through timeout and same-key status recovery 2ms
+     × keeps detachDocumentRelationV2 identity through 502 and same-key status recovery 1ms
+     × keeps detachDocumentRelationV2 identity through 503 and same-key status recovery 1ms
+     × keeps issueDocumentV2 identity through 202 and same-key status recovery 2ms
+     × keeps issueDocumentV2 identity through timeout and same-key status recovery 0ms
+     × keeps issueDocumentV2 identity through 502 and same-key status recovery 0ms
+     × keeps issueDocumentV2 identity through 503 and same-key status recovery 0ms
+     × keeps updateDeliveryV2 identity through 202 and same-key status recovery 2ms
+     × keeps updateDeliveryV2 identity through timeout and same-key status recovery 0ms
+     × keeps updateDeliveryV2 identity through 502 and same-key status recovery 0ms
+     × keeps updateDeliveryV2 identity through 503 and same-key status recovery 0ms
+     × keeps detachDeliveryEvidenceV2 identity through 202 and same-key status recovery 2ms
+     × keeps detachDeliveryEvidenceV2 identity through timeout and same-key status recovery 1ms
+     × keeps detachDeliveryEvidenceV2 identity through 502 and same-key status recovery 1ms
+     × keeps detachDeliveryEvidenceV2 identity through 503 and same-key status recovery 1ms
+     × keeps updateTaskV2 identity through 202 and same-key status recovery 1ms
+     × keeps updateTaskV2 identity through timeout and same-key status recovery 0ms
+     × keeps updateTaskV2 identity through 502 and same-key status recovery 0ms
+     × keeps updateTaskV2 identity through 503 and same-key status recovery 0ms
+     × keeps removeTaskDependencyV2 identity through 202 and same-key status recovery 3ms
+     × keeps removeTaskDependencyV2 identity through timeout and same-key status recovery 1ms
+     × keeps removeTaskDependencyV2 identity through 502 and same-key status recovery 1ms
+     × keeps removeTaskDependencyV2 identity through 503 and same-key status recovery 1ms
+     × keeps detachTaskCommentAttachmentV2 identity through 202 and same-key status recovery 2ms
+     × keeps detachTaskCommentAttachmentV2 identity through timeout and same-key status recovery 1ms
+     × keeps detachTaskCommentAttachmentV2 identity through 502 and same-key status recovery 1ms
+     × keeps detachTaskCommentAttachmentV2 identity through 503 and same-key status recovery 1ms
+     × rejects a cross-operation status for createOrderDocumentV2 3ms
+     × rejects a cross-operation status for updateDocumentDraftV2 3ms
+     × rejects a cross-operation status for createDocumentVersionV2 1ms
+     × rejects a cross-operation status for attachDocumentRelationV2 1ms
+     × rejects a cross-operation status for detachDocumentRelationV2 1ms
+     × rejects a cross-operation status for submitDocumentV2 1ms
+     × rejects a cross-operation status for approveDocumentV2 1ms
+     × rejects a cross-operation status for rejectDocumentV2 3ms
+     × rejects a cross-operation status for finalizeDocumentV2 1ms
+     × rejects a cross-operation status for retryDocumentRenderV2 1ms
+     × rejects a cross-operation status for issueDocumentV2 1ms
+     × rejects a cross-operation status for voidDocumentV2 0ms
+     × rejects a cross-operation status for createOrderDeliveryV2 1ms
+     × rejects a cross-operation status for updateDeliveryV2 1ms
+     × rejects a cross-operation status for reassignDeliveryV2 1ms
+     × rejects a cross-operation status for startDeliveryV2 0ms
+     × rejects a cross-operation status for completeDeliveryMilestoneV2 0ms
+     × rejects a cross-operation status for skipDeliveryMilestoneV2 1ms
+     × rejects a cross-operation status for reportDeliveryExceptionV2 1ms
+     × rejects a cross-operation status for resolveDeliveryExceptionV2 0ms
+     × rejects a cross-operation status for correctDeliveryV2 1ms
+     × rejects a cross-operation status for reopenDeliveryV2 1ms
+     × rejects a cross-operation status for cancelDeliveryV2 1ms
+     × rejects a cross-operation status for attachDeliveryEvidenceV2 1ms
+     × rejects a cross-operation status for detachDeliveryEvidenceV2 1ms
+     × rejects a cross-operation status for createTaskV2 1ms
+     × rejects a cross-operation status for updateTaskV2 1ms
+     × rejects a cross-operation status for createTaskCommentV2 1ms
+     × rejects a cross-operation status for startTaskV2 1ms
+     × rejects a cross-operation status for completeTaskV2 1ms
+     × rejects a cross-operation status for cancelTaskV2 0ms
+     × rejects a cross-operation status for reopenTaskV2 0ms
+     × rejects a cross-operation status for reassignTaskV2 1ms
+     × rejects a cross-operation status for addTaskDependencyV2 0ms
+     × rejects a cross-operation status for removeTaskDependencyV2 0ms
+     × rejects a cross-operation status for detachTaskCommentAttachmentV2 1ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 71 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps createOrderDocumentV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps createOrderDocumentV2 identity through timeout and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps createOrderDocumentV2 identity through 502 and same-key status recovery
+RequestTimeoutError: The API request exceeded its bounded timeout.
+ ❯ SessionRuntime.rotateCsrfWithDeadline src/core/session-runtime.ts:733:51
+    731|     } catch (error) {
+    732|       if (this.state.epoch !== operationEpoch) throw new SessionEpochC…
+    733|       if (timedOut || parentSignal.aborted) throw new RequestTimeoutEr…
+       |                                                   ^
+    734|       throw error;
+    735|     } finally {
+ ❯ SessionRuntime.rotateCsrfV2 src/core/session-runtime.ts:287:14
+ ❯ src/core/stage9-review-adapter.test.ts:303:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDocumentDraftV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDocumentDraftV2 identity through timeout and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDocumentDraftV2 identity through 502 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDocumentDraftV2 identity through 503 and same-key status recovery
+Error: Generated request sample is invalid for updateDocumentDraftV2: [{"instancePath":"","schemaPath":"#/minProperties","keyword":"minProperties","params":{"limit":1},"message":"must NOT have fewer than 1 properties"}]
+ ❯ mutationRequest src/core/stage9-review-adapter.test.ts:119:11
+    117|     : schemaSample({ $ref: `#/components/schemas/${operation.requestSc…
+    118|   if (operation.requestSchema !== undefined && !runtimeValidator.valid…
+    119|     throw new Error(`Generated request sample is invalid for ${operati…
+       |           ^
+    120|   }
+    121|   const requiresEtag = operation.parameters?.some((parameter) => param…
+ ❯ src/core/stage9-review-adapter.test.ts:233:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDocumentRelationV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDeliveryEvidenceV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps removeTaskDependencyV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachTaskCommentAttachmentV2 identity through 202 and same-key status recovery
+AssertionError: expected '202' not to be '202' // Object.is equality
+ ❯ src/core/stage9-review-adapter.test.ts:312:27
+    310|         commandId = response.commandId;
+    311|       } catch (error) {
+    312|         expect(cause).not.toBe('202');
+       |                           ^
+    313|         expect(error).toBeDefined();
+    314|       }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDocumentRelationV2 identity through timeout and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/documents/11111111-1111-4111-8111-111111111111/relations/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachDocumentRelationV2:timeout",
+    "method": "DELETE",
+    "operationId": "detachDocumentRelationV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDocumentRelationV2 identity through 502 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/documents/11111111-1111-4111-8111-111111111111/relations/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachDocumentRelationV2:502",
+    "method": "DELETE",
+    "operationId": "detachDocumentRelationV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDocumentRelationV2 identity through 503 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/documents/11111111-1111-4111-8111-111111111111/relations/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachDocumentRelationV2:503",
+    "method": "DELETE",
+    "operationId": "detachDocumentRelationV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps issueDocumentV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps issueDocumentV2 identity through timeout and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps issueDocumentV2 identity through 502 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps issueDocumentV2 identity through 503 and same-key status recovery
+Error: Generated request sample is invalid for issueDocumentV2: [{"instancePath":"","schemaPath":"#/components/schemas/DocumentIssueRequestV2/required","keyword":"required","params":{"missingProperty":"channel"},"message":"must have required property 'channel'"}]
+ ❯ mutationRequest src/core/stage9-review-adapter.test.ts:119:11
+    117|     : schemaSample({ $ref: `#/components/schemas/${operation.requestSc…
+    118|   if (operation.requestSchema !== undefined && !runtimeValidator.valid…
+    119|     throw new Error(`Generated request sample is invalid for ${operati…
+       |           ^
+    120|   }
+    121|   const requiresEtag = operation.parameters?.some((parameter) => param…
+ ❯ src/core/stage9-review-adapter.test.ts:233:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDeliveryV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDeliveryV2 identity through timeout and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDeliveryV2 identity through 502 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateDeliveryV2 identity through 503 and same-key status recovery
+Error: Generated request sample is invalid for updateDeliveryV2: [{"instancePath":"","schemaPath":"#/minProperties","keyword":"minProperties","params":{"limit":1},"message":"must NOT have fewer than 1 properties"}]
+ ❯ mutationRequest src/core/stage9-review-adapter.test.ts:119:11
+    117|     : schemaSample({ $ref: `#/components/schemas/${operation.requestSc…
+    118|   if (operation.requestSchema !== undefined && !runtimeValidator.valid…
+    119|     throw new Error(`Generated request sample is invalid for ${operati…
+       |           ^
+    120|   }
+    121|   const requiresEtag = operation.parameters?.some((parameter) => param…
+ ❯ src/core/stage9-review-adapter.test.ts:233:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDeliveryEvidenceV2 identity through timeout and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/deliveries/11111111-1111-4111-8111-111111111111/evidence/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachDeliveryEvidenceV2:timeout",
+    "method": "DELETE",
+    "operationId": "detachDeliveryEvidenceV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDeliveryEvidenceV2 identity through 502 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/deliveries/11111111-1111-4111-8111-111111111111/evidence/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachDeliveryEvidenceV2:502",
+    "method": "DELETE",
+    "operationId": "detachDeliveryEvidenceV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachDeliveryEvidenceV2 identity through 503 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/deliveries/11111111-1111-4111-8111-111111111111/evidence/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachDeliveryEvidenceV2:503",
+    "method": "DELETE",
+    "operationId": "detachDeliveryEvidenceV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateTaskV2 identity through 202 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateTaskV2 identity through timeout and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateTaskV2 identity through 502 and same-key status recovery
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps updateTaskV2 identity through 503 and same-key status recovery
+Error: Generated request sample is invalid for updateTaskV2: [{"instancePath":"","schemaPath":"#/minProperties","keyword":"minProperties","params":{"limit":1},"message":"must NOT have fewer than 1 properties"}]
+ ❯ mutationRequest src/core/stage9-review-adapter.test.ts:119:11
+    117|     : schemaSample({ $ref: `#/components/schemas/${operation.requestSc…
+    118|   if (operation.requestSchema !== undefined && !runtimeValidator.valid…
+    119|     throw new Error(`Generated request sample is invalid for ${operati…
+       |           ^
+    120|   }
+    121|   const requiresEtag = operation.parameters?.some((parameter) => param…
+ ❯ src/core/stage9-review-adapter.test.ts:233:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps removeTaskDependencyV2 identity through timeout and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/tasks/11111111-1111-4111-8111-111111111111/dependencies/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:removeTaskDependencyV2:timeout",
+    "method": "DELETE",
+    "operationId": "removeTaskDependencyV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps removeTaskDependencyV2 identity through 502 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/tasks/11111111-1111-4111-8111-111111111111/dependencies/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:removeTaskDependencyV2:502",
+    "method": "DELETE",
+    "operationId": "removeTaskDependencyV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps removeTaskDependencyV2 identity through 503 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/tasks/11111111-1111-4111-8111-111111111111/dependencies/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:removeTaskDependencyV2:503",
+    "method": "DELETE",
+    "operationId": "removeTaskDependencyV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachTaskCommentAttachmentV2 identity through timeout and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/tasks/11111111-1111-4111-8111-111111111111/comments/11111111-1111-4111-8111-111111111111/attachments/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachTaskCommentAttachmentV2:timeout",
+    "method": "DELETE",
+    "operationId": "detachTaskCommentAttachmentV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachTaskCommentAttachmentV2 identity through 502 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/tasks/11111111-1111-4111-8111-111111111111/comments/11111111-1111-4111-8111-111111111111/attachments/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachTaskCommentAttachmentV2:502",
+    "method": "DELETE",
+    "operationId": "detachTaskCommentAttachmentV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > keeps detachTaskCommentAttachmentV2 identity through 503 and same-key status recovery
+AssertionError: expected { …(14) } to match object { …(8) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -3,8 +3,8 @@
+    "etag": "\"v1\"",
+    "href": "/api/v2/tasks/11111111-1111-4111-8111-111111111111/comments/11111111-1111-4111-8111-111111111111/attachments/11111111-1111-4111-8111-111111111111",
+    "idempotencyKey": "fib:detachTaskCommentAttachmentV2:503",
+    "method": "DELETE",
+    "operationId": "detachTaskCommentAttachmentV2",
+-   "state": "result-unknown",
+-   "status": "in-flight",
++   "state": "failed-stable",
++   "status": "failed",
+  }
+
+ ❯ src/core/stage9-review-adapter.test.ts:318:23
+    316|       expect(commandId).toBeDefined();
+    317|       const pending = runtime.pendingCommands.get(commandId ?? '');
+    318|       expect(pending).toMatchObject({
+       |                       ^
+    319|         idempotencyKey,
+    320|         operationId,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/71]⎯
+
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for createOrderDocumentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for updateDocumentDraftV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for createDocumentVersionV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for attachDocumentRelationV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for detachDocumentRelationV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for submitDocumentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for approveDocumentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for rejectDocumentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for finalizeDocumentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for retryDocumentRenderV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for issueDocumentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for voidDocumentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for createOrderDeliveryV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for updateDeliveryV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for reassignDeliveryV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for startDeliveryV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for completeDeliveryMilestoneV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for skipDeliveryMilestoneV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for reportDeliveryExceptionV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for resolveDeliveryExceptionV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for correctDeliveryV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for reopenDeliveryV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for cancelDeliveryV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for attachDeliveryEvidenceV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for detachDeliveryEvidenceV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for createTaskV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for updateTaskV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for createTaskCommentV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for startTaskV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for completeTaskV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for cancelTaskV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for reopenTaskV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for reassignTaskV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for addTaskDependencyV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for removeTaskDependencyV2
+ FAIL  src/core/stage9-review-adapter.test.ts > Stage 9 review adapter > rejects a cross-operation status for detachTaskCommentAttachmentV2
+AssertionError: expected [Function] to throw error including 'CommandStatus operationId must match …' but got 'Missing required header parameter: Id…'
+
+Expected: "CommandStatus operationId must match X-Command-Operation"
+Received: "Missing required header parameter: Idempotency-Key"
+
+ ❯ src/core/stage9-review-adapter.test.ts:389:7
+    387|       requiresCsrf: false,
+    388|       headers: { 'X-Command-Operation': requestedOperationId },
+    389|     })).rejects.toThrow('CommandStatus operationId must match X-Comman…
+       |       ^
+    390|     expect(otherOperationId).not.toBe(requestedOperationId);
+    391|     expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/71]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  71 failed | 256 passed (327)
+   Start at  09:59:21
+   Duration  4.67s (transform 823ms, setup 17ms, import 1.26s, tests 3.04s, environment 223ms)
+
+Command exited with non-zero status 1
+	Command being timed: "taskset -c 0,1 python3 /media/dongli911/Software2/ZhuYunhao/ops/maoshang-flow/execution_lease.py run --key maoshang/fe/joyho-114/9055b3cc-fib/validation --owner 01a267d0-c11b-74be-b0dd-84edb6fafe09 --expected-generation 3 -- npm --prefix apps/web test -- --run src/core/stage9-review-adapter.test.ts --maxWorkers=1 --no-file-parallelism"
+	User time (seconds): 5.12
+	System time (seconds): 0.38
+	Percent of CPU this job got: 103%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:05.35
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 574388
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1
+	Minor (reclaiming a frame) page faults: 274834
+	Voluntary context switches: 4679
+	Involuntary context switches: 1004
+	Swaps: 0
+	File system inputs: 424
+	File system outputs: 65144
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1

@@ -19,6 +19,7 @@ export function createLazyGeneratedContractAdapter(
     login: (input: LoginInput, signal) => load().then((adapter) => adapter.login(input, signal)),
     logout: (signal, csrfToken) => load().then((adapter) => adapter.logout(signal, csrfToken)),
     rotateCsrf: (signal) => load().then((adapter) => adapter.rotateCsrf(signal)),
+    rotateCsrfV2: (signal) => load().then((adapter) => adapter.rotateCsrfV2?.(signal) ?? Promise.reject(new Error('v2 CSRF rotation is unavailable.'))),
     request: (request: ApiRequest, signal: AbortSignal): Promise<HttpResponse<unknown>> => load().then((adapter) => adapter.request(request, signal)),
   };
 }

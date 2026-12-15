@@ -2,6 +2,7 @@ import {
   asDecimalString,
   formatMoney,
   formatQuantity,
+  formatDateTime,
   isDecimalString,
 } from './formatters';
 import { mount } from '@vue/test-utils';
@@ -31,6 +32,10 @@ describe('DecimalString formatters', () => {
 
   it('formats quantities without arithmetic', () => {
     expect(formatQuantity(asDecimalString('12.500'), 'kg')).toBe('12.500 kg');
+  });
+
+  it('formats contract date-times for display without changing the wire value', () => {
+    expect(formatDateTime('2026-10-30T08:00:00.000Z', 'en-GB')).toContain('30 Oct 2026');
   });
 
   it('provides reusable text components for contract decimals', () => {

@@ -1,0 +1,7 @@
+start_utc=2026-12-10T17:10:17Z
+end_utc=2026-12-10T17:10:43Z
+argv=taskset -c 0,1 npm --prefix apps/web test -- --maxWorkers=1 --no-file-parallelism
+cwd=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-fbc607e9cbe2/worktree
+node=v22.22.3
+npm=11.6.2
+exit=0
