@@ -15,9 +15,11 @@ export interface DocumentReadFilters {
   readonly updatedFrom?: string;
   readonly updatedTo?: string;
 }
+export type OrderDocumentReadFilters = Required<Pick<DocumentReadFilters, 'size' | 'sort'>> & DocumentReadFilters & { readonly orderId: string };
 export interface DocumentPage<T> { readonly data: readonly T[]; readonly page: { readonly nextCursor: string | null; readonly hasNext: boolean } }
 export interface DocumentReadStore {
   list(principal: AuthorizationPrincipal, filters: Required<Pick<DocumentReadFilters,'size'|'sort'>> & DocumentReadFilters, operation: string, filtersForCursor: object): Promise<DocumentPage<unknown>>;
+  listForOrder(principal: AuthorizationPrincipal, filters: OrderDocumentReadFilters, operation: string, filtersForCursor: object): Promise<DocumentPage<unknown> | undefined>;
   get(principal: AuthorizationPrincipal, id: string): Promise<Record<string, unknown> | undefined>;
   versions(principal: AuthorizationPrincipal, id: string, filters: { after?: string; size: number; sort: string }): Promise<DocumentPage<unknown> | undefined>;
   activity(principal: AuthorizationPrincipal, id: string, filters: { after?: string; size: number; sort: string }): Promise<DocumentPage<unknown> | undefined>;
@@ -41,6 +43,25 @@ export class DocumentsReadService {
     const normalized = normalizeFilters(raw);
     verifyCursor(raw.after, principal, 'listDocumentsV2', 'DOCUMENTS', sort, normalized, size, this.secret);
     return this.store.list(principal, { ...normalized, ...(raw.after === undefined ? {} : { after: raw.after }), size, sort }, 'listDocumentsV2', normalized);
+  }
+
+  async listForOrder(principal: AuthorizationPrincipal, rawOrderId: string, raw: DocumentReadFilters): Promise<DocumentPage<unknown>> {
+    requireRead(principal, 'document.read');
+    const orderId = documentId(rawOrderId, 'orderId');
+    const size = pageSize(raw.size);
+    const sort = raw.sort ?? '-updatedAt,-id';
+    if (!DOCUMENT_SORTS.has(sort as DocumentReadSort)) invalid('sort');
+    const normalized = normalizeFilters(raw);
+    const cursorFilters = { ...normalized, orderId };
+    verifyCursor(raw.after, principal, 'listOrderDocumentsV2', 'DOCUMENTS', sort, cursorFilters, size, this.secret);
+    const result = await this.store.listForOrder(
+      principal,
+      { ...normalized, ...(raw.after === undefined ? {} : { after: raw.after }), orderId, size, sort },
+      'listOrderDocumentsV2',
+      cursorFilters,
+    );
+    if (result === undefined) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+    return result;
   }
 
   async get(principal: AuthorizationPrincipal, rawId: string): Promise<Record<string, unknown>> {
@@ -111,7 +132,7 @@ function normalizeFilters(raw: DocumentReadFilters): Omit<DocumentReadFilters, '
   };
 }
 function pageSize(value: number | undefined): number { const size = value ?? 20; if (!Number.isInteger(size) || size < 1 || size > 100) invalid('page[size]'); return size; }
-function documentId(value: string): string { if (!UUID.test(value)) invalid('documentId'); return value.toLowerCase(); }
+function documentId(value: string, field = 'documentId'): string { if (!UUID.test(value)) invalid(field); return value.toLowerCase(); }
 function isoDate(value: string | undefined, field: string): string | undefined {
   if (value === undefined) return undefined;
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);

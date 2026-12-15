@@ -15,6 +15,7 @@ const outOfScopeId = '00000000-0000-4000-8000-000000001a12';
 const ownerId = '00000000-0000-4000-8000-000000001a13';
 const groupViewerId = '00000000-0000-4000-8000-000000001a14';
 const orderId = '00000000-0000-4000-8000-000000001a20';
+const secondOrderId = '00000000-0000-4000-8000-000000001a22';
 const customerId = '00000000-0000-4000-8000-000000001a21';
 const documentId = '00000000-0000-4000-8000-000000001a30';
 const versionId = '00000000-0000-4000-8000-000000001a31';
@@ -136,6 +137,52 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     }
   });
 
+  it('lists only Documents visible in a visible order and binds pagination to that order', async () => {
+    if (pool === undefined) throw new Error('Expected isolated database pool.');
+    const origin = requireUrl(baseUrl); const session = requireSession(viewer);
+    const before = await documentReadWriteCounts(pool);
+    const first = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?page[size]=1`, session, { 'x-request-id': '00000000-0000-4000-8000-000000001a92' });
+    expect(first.status).toBe(200);
+    expect(first.headers.get('etag')).toBeNull();
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    expect(first.headers.get('x-request-id')).toBe('00000000-0000-4000-8000-000000001a92');
+    expect(first.body).toMatchObject({ data: [expect.objectContaining({ orderId })], page: { hasNext: true, nextCursor: expect.any(String) } });
+
+    const nextCursor = String((first.body.page as JsonRecord).nextCursor);
+    const next = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?page[size]=1&page[after]=${encodeURIComponent(nextCursor)}`, session);
+    expect(next.status).toBe(200);
+    expect((next.body.data as JsonRecord[])[0]?.id).not.toBe((first.body.data as JsonRecord[])[0]?.id);
+    expect(await request(origin, 'GET', `/api/v2/orders/${secondOrderId}/documents?page[size]=1&page[after]=${encodeURIComponent(nextCursor)}`, session)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
+
+    for (const sort of ['-updatedAt,-id', 'updatedAt,id', 'title,id', '-title,-id', 'documentType,id', '-documentType,-id']) {
+      const ids: string[] = []; let after: string | null = null;
+      do {
+        const query = new URLSearchParams({ sort, 'page[size]': '1' }); if (after !== null) query.set('page[after]', after);
+        const page = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?${query.toString()}`, session);
+        expect(page.status).toBe(200); ids.push(...((page.body.data as JsonRecord[]).map((row) => String(row.id))));
+        const metadata = page.body.page as JsonRecord; after = typeof metadata.nextCursor === 'string' ? metadata.nextCursor : null;
+      } while (after !== null);
+      expect(ids).toHaveLength(4); expect(new Set(ids).size).toBe(4);
+      if (sort === 'title,id' || sort === 'documentType,id') expect(ids).toEqual([...ids].sort());
+      if (sort === '-title,-id' || sort === '-documentType,-id') expect(ids).toEqual([...ids].sort().reverse());
+    }
+
+    const groupScoped = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(groupViewer));
+    expect((groupScoped.body.data as JsonRecord[]).map((row) => row.id).sort()).toEqual([documentId, documentId2, documentId3].sort());
+
+    const hidden = await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(outOfScope));
+    const absent = await request(origin, 'GET', '/api/v2/orders/00000000-0000-4000-8000-000000001a99/documents', session);
+    expect(hidden).toMatchObject({ status: 404, body: { code: 'RESOURCE_NOT_FOUND' } });
+    expect(hidden.body).toEqual(absent.body);
+    expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents`, requireSession(noRead))).toMatchObject({ status: 403, body: { code: 'PERMISSION_DENIED' } });
+
+    const empty = await request(origin, 'GET', `/api/v2/orders/${secondOrderId}/documents`, session);
+    expect(empty).toMatchObject({ status: 200, body: { data: [], page: { hasNext: false, nextCursor: null } } });
+    expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?filter%5BorderId%5D=${orderId}`, session)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
+    expect(await request(origin, 'GET', `/api/v2/orders/${orderId}/documents?orderId=${orderId}`, session)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } });
+    expect(await documentReadWriteCounts(pool)).toEqual(before);
+  });
+
   it('uses UTC half-open range filters and binds equivalent instants identically', async () => {
     const origin = requireUrl(baseUrl); const session = requireSession(viewer);
     const atStart = await request(origin, 'GET', '/api/v2/documents?filter[updatedFrom]=2026-12-13T00%3A00%3A00.123456Z', session);
@@ -215,8 +262,9 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     });
     try {
       await formal.listen(0, '127.0.0.1');
-      const response = await request(await formal.getUrl(), 'GET', '/api/v2/documents');
+      const response = await request(await formal.getUrl(), 'GET', `/api/v2/orders/${orderId}/documents`);
       expect(response.status).toBe(404);
+      expect((await request(await formal.getUrl(), 'GET', '/api/v2/documents')).status).toBe(404);
     } finally { await formal.close(); }
   });
 });
@@ -232,6 +280,7 @@ async function seed(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','documents-tenant-owner','documents-tenant-owner@example.test','Documents tenant owner')`, [otherOrganizationUserId, otherOrganizationId]);
   await pool.query(`INSERT INTO crm.customer (id,organization_id,name,owner_user_id,status) VALUES ($1,$2,'Documents customer',$3,'APPROVED')`, [customerId, organizationId, ownerId]);
   await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,'DOC-HTTP-01',$4,$5,'USD','CONFIRMED','QUOTING',0,1)`, [orderId, organizationId, customerId, ownerId, groupId]);
+  await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,'DOC-HTTP-02',$4,$5,'USD','CONFIRMED','QUOTING',0,1)`, [secondOrderId, organizationId, customerId, ownerId, groupId]);
   await pool.query(`INSERT INTO crm.customer (id,organization_id,name,owner_user_id,status) VALUES ($1,$2,'Other tenant customer',$3,'APPROVED')`, [otherOrganizationCustomerId, otherOrganizationId, otherOrganizationUserId]);
   await pool.query(`INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version) VALUES ($1,$2,$3,'DOC-HTTP-OTHER',$4,$5,'USD','CONFIRMED','QUOTING',0,1)`, [otherOrganizationOrderId, otherOrganizationId, otherOrganizationCustomerId, otherOrganizationUserId, otherOrganizationGroupId]);
   const permissionId = '00000000-0000-4000-8000-000000001a40'; const roleRead = '00000000-0000-4000-8000-000000001a41'; const roleNoRead = '00000000-0000-4000-8000-000000001a42'; const roleGroupRead = '00000000-0000-4000-8000-000000001a43';
@@ -244,6 +293,9 @@ async function seed(pool: pg.Pool): Promise<void> {
   const groupScopeId = randomUUID();
   await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'DOCUMENT','ALL_ORG'),($4,$2,$5,'DOCUMENT','ALL_ORG'),($6,$2,$7,'DOCUMENT','OWN'),($8,$2,$9,'DOCUMENT','GROUP_SET')`, [randomUUID(),organizationId,viewerId,randomUUID(),noReadId,randomUUID(),outOfScopeId,groupScopeId,groupViewerId]);
   await pool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1,$2,$3)`, [groupScopeId,organizationId,groupId]);
+  const orderGroupScopeId = randomUUID();
+  await pool.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'ORDER','ALL_ORG'),($4,$2,$5,'ORDER','ALL_ORG'),($6,$2,$7,'ORDER','OWN'),($8,$2,$9,'ORDER','GROUP_SET')`, [randomUUID(),organizationId,viewerId,randomUUID(),noReadId,randomUUID(),outOfScopeId,orderGroupScopeId,groupViewerId]);
+  await pool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1,$2,$3)`, [orderGroupScopeId,organizationId,groupId]);
   await pool.query(`INSERT INTO documents.document (id,organization_id,order_id,document_type,status,owner_user_id,owner_group_id,current_version_id,document_number,version,created_by,updated_by) VALUES ($1,$2,$3,'QT','REVIEW_PENDING',$4,$5,NULL,'QT-TEST-01',2,$6,$6)`, [documentId,organizationId,orderId,ownerId,groupId,viewerId]);
   await pool.query(`INSERT INTO documents.document (id,organization_id,order_id,document_type,status,owner_user_id,owner_group_id,current_version_id,document_number,version,created_by,updated_by) VALUES ($1,$2,$3,'QT','REVIEW_PENDING',$4,$5,NULL,'QT-TEST-02',1,$6,$6),($7,$2,$3,'QT','REVIEW_PENDING',$4,$5,NULL,'QT-TEST-03',1,$6,$6)`, [documentId2,organizationId,orderId,ownerId,groupId,viewerId,documentId3]);
   await pool.query(`INSERT INTO documents.document (id,organization_id,order_id,document_type,status,owner_user_id,owner_group_id,current_version_id,document_number,version,created_by,updated_by) VALUES ($1,$2,$3,'QT','REVIEW_PENDING',$4,$5,NULL,'QT-TEST-04',1,$6,$6)`, [documentId4,organizationId,orderId,ownerId,otherGroupId,viewerId]);
@@ -262,6 +314,27 @@ async function seed(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO documents.document_relation (id,organization_id,from_document_id,to_document_id,relation_type,created_by) VALUES ($1,$2,$3,$4,'REFERENCES',$5)`, [randomUUID(),organizationId,documentId,documentId2,viewerId]);
   await pool.query(`INSERT INTO documents.document_relation (id,organization_id,from_document_id,to_document_id,relation_type,created_by) VALUES ($1,$2,$3,$4,'REFERENCES',$5)`, [randomUUID(),organizationId,documentId,documentId4,viewerId]);
   await pool.query(`UPDATE documents.document SET updated_at='2026-12-13T00:00:00.123456Z' WHERE organization_id=$1 AND id=ANY($2::uuid[])`, [organizationId,[documentId,documentId2,documentId3,documentId4]]);
+}
+
+async function documentReadWriteCounts(pool: pg.Pool): Promise<{
+    documents: number; versions: number; relations: number; transitions: number; orders: number;
+    audit: number; outbox: number; idempotency: number;
+  }> {
+  const result = await pool.query<{
+    documents: number; versions: number; relations: number; transitions: number; orders: number;
+    audit: number; outbox: number; idempotency: number;
+  }>(`SELECT
+      (SELECT count(*)::int FROM documents.document WHERE organization_id=$1) AS documents,
+      (SELECT count(*)::int FROM documents.document_version WHERE organization_id=$1) AS versions,
+      (SELECT count(*)::int FROM documents.document_relation WHERE organization_id=$1) AS relations,
+      (SELECT count(*)::int FROM documents.document_transition WHERE organization_id=$1) AS transitions,
+      (SELECT count(*)::int FROM orders.order_header WHERE organization_id=$1) AS orders,
+      (SELECT count(*)::int FROM audit.audit_event WHERE organization_id=$1) AS audit,
+      (SELECT count(*)::int FROM integration.outbox_event WHERE organization_id=$1) AS outbox,
+      (SELECT count(*)::int FROM integration.idempotency_record WHERE organization_id=$1) AS idempotency`, [organizationId]);
+  const counts = result.rows[0];
+  if (counts === undefined) throw new Error('Expected document read write-count snapshot.');
+  return counts;
 }
 
 async function login(origin: string, username: string, password: string): Promise<Session> {

@@ -24,6 +24,16 @@ export class DocumentsV2Controller {
     } catch (error) { throw problemForBackend(error, request, '/api/v2/documents'); }
   }
 
+  @Get('orders/:orderId/documents')
+  async listForOrder(@Req() request: BackendRequest, @Param('orderId') orderId: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
+    try {
+      const result = await this.documents.listForOrder(principalOf(request), orderId, {
+        ...pageQuery(query), ...documentFilters(query),
+      });
+      readHeaders(reply, request); return result;
+    } catch (error) { throw problemForBackend(error, request, `/api/v2/orders/${orderId}/documents`); }
+  }
+
   @Get('documents/:documentId')
   async get(@Req() request: BackendRequest, @Param('documentId') documentId: string, @Res({ passthrough: true }) reply: FastifyReply): Promise<unknown> {
     try {
@@ -43,6 +53,17 @@ export class DocumentsV2Controller {
     try { const result = await this.documents.activity(principalOf(request), documentId, pageQuery(query)); readHeaders(reply, request); return result; }
     catch (error) { throw problemForBackend(error, request, `/api/v2/documents/${documentId}/activity`); }
   }
+}
+
+function documentFilters(query: Record<string, unknown>) {
+  const types = strings(query['filter[documentType]']); const statuses = strings(query['filter[status]']);
+  const renderStatuses = strings(query['filter[renderStatus]']); const ownerId = string(query['filter[ownerId]']);
+  const updatedFrom = string(query['filter[updatedFrom]']); const updatedTo = string(query['filter[updatedTo]']);
+  return {
+    ...(types === undefined ? {} : { types }), ...(statuses === undefined ? {} : { statuses }),
+    ...(renderStatuses === undefined ? {} : { renderStatuses }), ...(ownerId === undefined ? {} : { ownerIds: [ownerId] }),
+    ...(updatedFrom === undefined ? {} : { updatedFrom }), ...(updatedTo === undefined ? {} : { updatedTo }),
+  };
 }
 
 function pageQuery(query: Record<string, unknown>): { after?: string; size?: number; sort?: string } {

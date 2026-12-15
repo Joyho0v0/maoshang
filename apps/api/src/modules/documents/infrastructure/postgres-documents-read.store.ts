@@ -1,7 +1,7 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
 import { authorize, buildScopePredicate, type AuthorizationPrincipal } from '../../identity/domain/authz.js';
-import { makeDocumentCursor, verifyDocumentCursor, type DocumentReadFilters, type DocumentReadStore } from '../application/documents-read.js';
+import { makeDocumentCursor, verifyDocumentCursor, type DocumentReadFilters, type DocumentReadStore, type OrderDocumentReadFilters } from '../application/documents-read.js';
 
 interface DocumentRow extends QueryResultRow {
   id: string; organization_id: string; order_id: string; document_id: string; document_type: string; status: string; version_row_id: string | null;
@@ -70,6 +70,73 @@ export class PostgresDocumentsReadStore implements DocumentReadStore {
       return { data, page: { hasNext, nextCursor: hasNext && last !== undefined && cursorValue !== undefined ? makeDocumentCursor(principal, operation, 'DOCUMENTS', filters.sort, filtersForCursor, filters.size, { value: cursorValue, id: last.id }, this.cursorSecret) : null } };
     } catch (error) { await client.query('ROLLBACK').catch(() => undefined); throw error; }
     finally { client.release(); }
+  }
+
+  async listForOrder(principal: AuthorizationPrincipal, filters: OrderDocumentReadFilters, operation: string, filtersForCursor: object) {
+    const orderScope = buildScopePredicate(principal, {
+      organizationColumn: 'o.organization_id', ownerColumn: 'o.owner_user_id', groupColumn: 'o.business_group_id',
+    }, 'ORDER');
+    if (orderScope.sql === '1 = 0' || orderScope.sql === '1=0') return undefined;
+
+    const documentScope = buildScopePredicate(principal, {
+      organizationColumn: 'd.organization_id', ownerColumn: 'd.owner_user_id', groupColumn: 'd.owner_group_id',
+    }, 'DOCUMENT');
+    const sort = LIST_SORT[filters.sort]; if (!sort) invalid();
+    const cursor = verifyDocumentCursor(filters.after, principal, operation, 'DOCUMENTS', filters.sort, filtersForCursor, filters.size, this.cursorSecret);
+    const values: unknown[] = [...documentScope.params];
+    const conditions = [documentScope.sql];
+    values.push(filters.orderId); conditions.push(`d.order_id=$${values.length}::uuid`);
+    for (const [key, column] of Object.entries(FILTER_COLUMNS)) {
+      const value = filters[key as keyof DocumentReadFilters];
+      if (Array.isArray(value) && value.length > 0) {
+        values.push(value);
+        conditions.push(`${column}=ANY($${values.length}::${key.endsWith('Ids') ? 'uuid' : 'text'}[])`);
+      }
+    }
+    if (filters.updatedFrom !== undefined) { values.push(filters.updatedFrom); conditions.push(`d.updated_at >= $${values.length}::timestamptz`); }
+    if (filters.updatedTo !== undefined) { values.push(filters.updatedTo); conditions.push(`d.updated_at < $${values.length}::timestamptz`); }
+    if (cursor !== undefined) {
+      values.push(cursor.value, cursor.id);
+      conditions.push(`(${sort.value},d.id) ${filters.sort.startsWith('-') ? '<' : '>'} ($${values.length - 1}::${sort.type},$${values.length}::uuid)`);
+    }
+    values.push(filters.size + 1);
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await client.query("SET LOCAL statement_timeout = '5s'");
+      const parent = await client.query<{ id: string }>(
+        `SELECT o.id::text AS id FROM orders.order_header o WHERE ${orderScope.sql} AND o.id=$${orderScope.params.length + 1}::uuid LIMIT 1`,
+        [...orderScope.params, filters.orderId],
+      );
+      if (parent.rows[0] === undefined) {
+        await client.query('COMMIT');
+        return undefined;
+      }
+
+      const result = await client.query<DocumentRow>(
+        `${documentSelect('d')} WHERE ${conditions.join(' AND ')} ORDER BY ${sort.order} LIMIT $${values.length}`,
+        values,
+      );
+      const rows = result.rows.slice(0, filters.size);
+      const relations = await this.loadRelations(client, principal, rows.map((row) => row.id));
+      const data = rows.map((row) => this.project(row, principal, relations.get(row.id) ?? []));
+      const last = rows.at(-1); const hasNext = result.rows.length > filters.size;
+      await client.query('COMMIT');
+      const cursorValue = last === undefined ? undefined : filters.sort.includes('title') ? (isRecord(last.snapshot) && typeof last.snapshot.title === 'string' ? last.snapshot.title : undefined) : filters.sort.includes('documentType') ? last.document_type : last.updated_at;
+      return {
+        data,
+        page: {
+          hasNext,
+          nextCursor: hasNext && last !== undefined && cursorValue !== undefined
+            ? makeDocumentCursor(principal, operation, 'DOCUMENTS', filters.sort, filtersForCursor, filters.size, { value: cursorValue, id: last.id }, this.cursorSecret)
+            : null,
+        },
+      };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally { client.release(); }
   }
 
   async get(principal: AuthorizationPrincipal, id: string): Promise<Record<string, unknown> | undefined> {
