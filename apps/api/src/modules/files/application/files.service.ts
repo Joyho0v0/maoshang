@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { DomainProblemError } from '../../../common/http/domain-error.js';
+import { isUuid } from '../../../common/is-uuid.js';
 import { authorize, type AuthorizationPrincipal, type DataScopeGrant } from '../../identity/domain/authz.js';
 import { CommandFailureError, type CommandResult } from '../../integration/idempotency/in-memory-idempotency-store.js';
 import type { PostgresClaim } from '../../integration/idempotency/postgres-idempotency-repository.js';
@@ -23,6 +24,7 @@ import {
   buildServerObjectKey,
 } from '../domain/files.js';
 import type { DownloadTransfer, ObjectStorageAdapter, UploadTransfer } from '../infrastructure/file-adapters.js';
+import type { components } from '../../../../../../packages/contracts/openapi/v2/review/2.2.4-review/types.js';
 import type { PostgresFilesStore, FileRecord, FileWithLinks } from '../infrastructure/postgres-files.store.js';
 
 const UPLOAD_INTENT_TTL_MS = 15 * 60 * 1000;
@@ -46,6 +48,18 @@ export interface OrderFileAuthorizationResolver {
   resolve(organizationId: string, orderId: string, executor?: { query: PoolClient['query'] }): Promise<{ ownerUserId: string; businessGroupId: string | null } | undefined>;
 }
 
+export interface TaskCommentFileContext {
+  readonly taskId: string;
+  readonly ownerUserId: string | null;
+  readonly businessGroupId: string;
+}
+
+export interface TaskCommentFileAuthorizationResolver {
+  resolveMany(organizationId: string, commentIds: readonly string[], executor?: { query: PoolClient['query'] }): Promise<ReadonlyMap<string, TaskCommentFileContext>>;
+}
+
+type TaskCommentFileReference = components['schemas']['TaskCommentFileReferenceV2'];
+
 export class FileIntentExpiredError extends Error {
   constructor() {
     super('The upload intent has expired.');
@@ -60,6 +74,7 @@ export class FilesService {
     private readonly store: PostgresFilesStore,
     private readonly objectStorage: ObjectStorageAdapter,
     private readonly orderResolver?: OrderFileAuthorizationResolver,
+    private readonly taskCommentResolver?: TaskCommentFileAuthorizationResolver,
   ) {}
 
   async listDeliveryEvidence(
@@ -90,7 +105,7 @@ export class FilesService {
         || !this.canReadDeliveryEvidenceParent(principal, deliveryScope, delivery.ownerUserId, delivery.ownerGroupId)) continue;
 
       const purpose = row.targetType === 'MILESTONE' ? 'MILESTONE_EVIDENCE' : 'EXCEPTION_EVIDENCE';
-      const evidence = {
+      result.get(delivery.id)?.push({
         id: row.linkId,
         targetType: row.targetType,
         targetId: row.targetId,
@@ -103,8 +118,7 @@ export class FilesService {
           downloadIntentHref: `/api/v2/files/${row.fileId}/download-intents`,
           authorizationMode: 'LIVE_RESOURCE_RESOLVER',
         },
-      };
-      result.get(delivery.id)?.push(evidence);
+      });
     }
     for (const evidence of result.values()) {
       if (evidence.length > 100) throw new FileDependencyUnavailableError();
@@ -123,6 +137,73 @@ export class FilesService {
       ...(ownerUserId === null ? {} : { ownerUserId }),
       ...(ownerGroupId === null ? {} : { businessGroupId: ownerGroupId }),
     }) && matchesScope(scope, principal.userId, ownerUserId, ownerGroupId);
+  }
+
+  async linkTaskCommentAttachments(client: PoolClient, input: { principal: AuthorizationPrincipal; taskId: string; commentId: string; fileIds: readonly string[]; requestId: string }): Promise<void> {
+    this.assertTaskCommentAccess(input.principal, 'task.comment');
+    if (input.fileIds.length > 20 || new Set(input.fileIds).size !== input.fileIds.length || input.fileIds.some((fileId) => !isUuid(fileId))) {
+      throw new FileCommandFailureError(buildProblem({ status: 400, code: 'VALIDATION_FAILED', title: 'Validation failed', requestId: input.requestId, retryable: false, violations: [{ field: 'fileIds', code: 'INVALID', message: 'File IDs must be unique UUIDs.' }] }));
+    }
+    if (input.fileIds.length === 0) return;
+    const context = await this.resolveTaskComment(input.principal.organizationId, input.commentId, client);
+    if (context === undefined || context.taskId !== input.taskId || !this.canAccessTaskComment(input.principal, context, 'task.comment')) throw new FileNotFoundError();
+
+    const files: FileRecord[] = [];
+    for (const fileId of [...input.fileIds].sort()) {
+      const file = await this.store.findFileForUpdate(client, input.principal.organizationId, fileId);
+      if (file === undefined || !canReadFileMetadata(input.principal, file)) throw new FileNotFoundError();
+      if (file.status !== FileState.AVAILABLE) throw new FileCommandFailureError(fileNotReady(input.requestId, file));
+      files.push(file);
+    }
+    for (const file of files) {
+      await this.store.linkTaskCommentAttachment(client, {
+        organizationId: input.principal.organizationId,
+        fileId: file.id,
+        commentId: input.commentId,
+        linkedBy: input.principal.userId,
+        requestId: input.requestId,
+      });
+    }
+  }
+
+  async unlinkTaskCommentAttachment(client: PoolClient, input: { principal: AuthorizationPrincipal; taskId: string; commentId: string; fileId: string; requestId: string; reason: string }): Promise<void> {
+    this.assertTaskCommentAccess(input.principal, 'task.comment');
+    if (!isUuid(input.fileId)) throw new FileNotFoundError();
+    const context = await this.resolveTaskComment(input.principal.organizationId, input.commentId, client);
+    if (context === undefined || context.taskId !== input.taskId || !this.canAccessTaskComment(input.principal, context, 'task.comment')) throw new FileNotFoundError();
+    const file = await this.store.findFileForUpdate(client, input.principal.organizationId, input.fileId);
+    if (file === undefined || !canReadFileMetadata(input.principal, file)) throw new FileNotFoundError();
+    const removed = await this.store.unlinkTaskCommentAttachment(client, {
+      organizationId: input.principal.organizationId,
+      fileId: input.fileId,
+      commentId: input.commentId,
+      actorUserId: input.principal.userId,
+      requestId: input.requestId,
+      reason: input.reason,
+    });
+    if (!removed) throw new FileNotFoundError();
+  }
+
+  async listTaskCommentAttachments(principal: AuthorizationPrincipal, commentIds: readonly string[], executor: Pool | PoolClient, taskPermission: 'task.read' | 'task.comment' = 'task.read'): Promise<ReadonlyMap<string, readonly TaskCommentFileReference[]>> {
+    const result = new Map<string, TaskCommentFileReference[]>([...new Set(commentIds)].map((commentId) => [commentId, []]));
+    if (commentIds.length === 0 || principal.status !== 'ACTIVE' || !principal.permissions.has('file.read') || !principal.permissions.has(taskPermission)
+      || principal.scopes.get('FILE')?.resourceType !== 'FILE' || principal.scopes.get('TASK')?.resourceType !== 'TASK' || this.taskCommentResolver === undefined) return result;
+    const contexts = await this.taskCommentResolver.resolveMany(principal.organizationId, [...result.keys()], executor);
+    const linkedFiles = await this.store.listTaskCommentAttachmentFiles(principal.organizationId, [...result.keys()], executor);
+    for (const linked of linkedFiles) {
+      const context = contexts.get(linked.commentId);
+      if (context === undefined || !this.canAccessTaskComment(principal, context, taskPermission) || !canReadFileMetadata(principal, linked.file)) continue;
+      result.get(linked.commentId)?.push({
+        fileId: linked.file.id,
+        resourceType: 'TASK',
+        purpose: 'COMMENT_ATTACHMENT',
+        status: linked.file.status,
+        statusHref: `/api/v2/files/${linked.file.id}`,
+        downloadIntentHref: `/api/v2/files/${linked.file.id}/download-intents`,
+        authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+      });
+    }
+    return result;
   }
 
   async createUploadIntent(principal: AuthorizationPrincipal, input: FileCreateRequest, requestId: string, client: PoolClient): Promise<{ file: FileRecord; href: string; transfer: UploadTransfer }> {
@@ -177,6 +258,13 @@ export class FilesService {
     const file = await this.store.findFileWithLinks(principal.organizationId, fileId);
     if (file === undefined || (!canReadFileMetadata(principal, file) && !(await this.hasAuthorizedLink(principal, file)))) throw new FileNotFoundError();
     return file;
+  }
+
+  /** Rechecks the current FILE grant before a stored failure receipt exposes file state. */
+  async canReadFileStatus(principal: AuthorizationPrincipal, fileId: string, executor: Pool | PoolClient): Promise<boolean> {
+    if (principal.status !== 'ACTIVE' || !isUuid(fileId)) return false;
+    const file = await this.store.findFile(principal.organizationId, fileId, executor);
+    return file !== undefined && canReadFileMetadata(principal, file);
   }
 
   async completeUpload(principal: AuthorizationPrincipal, fileId: string, input: FileCommandRequest, expectedEtag: string | undefined, requestId: string, client: PoolClient, claim: PostgresClaim): Promise<CommandResult<Record<string, unknown>>> {
@@ -339,6 +427,22 @@ export class FilesService {
     if (principal.status !== 'ACTIVE') throw new FileAuthorizationDeniedError();
   }
 
+  private assertTaskCommentAccess(principal: AuthorizationPrincipal, taskPermission: 'task.read' | 'task.comment'): void {
+    if (principal.status !== 'ACTIVE' || !principal.permissions.has('file.read') || !principal.permissions.has(taskPermission)
+      || principal.scopes.get('FILE')?.resourceType !== 'FILE' || principal.scopes.get('TASK')?.resourceType !== 'TASK') throw new FileAuthorizationDeniedError();
+  }
+
+  private async resolveTaskComment(organizationId: string, commentId: string, executor?: PoolClient): Promise<TaskCommentFileContext | undefined> {
+    if (this.taskCommentResolver === undefined) return undefined;
+    return (await this.taskCommentResolver.resolveMany(organizationId, [commentId], executor)).get(commentId);
+  }
+
+  private canAccessTaskComment(principal: AuthorizationPrincipal, context: TaskCommentFileContext, permission: 'task.read' | 'task.comment'): boolean {
+    const scope = principal.scopes.get('TASK');
+    return principal.status === 'ACTIVE' && principal.permissions.has(permission) && scope?.resourceType === 'TASK'
+      && matchesScope(scope, principal.userId, context.ownerUserId, context.businessGroupId);
+  }
+
   private async hasAuthorizedLink(principal: AuthorizationPrincipal, file: FileWithLinks): Promise<boolean> {
     const fileScope = principal.scopes.get('FILE');
     if (fileScope === undefined) return false;
@@ -352,6 +456,13 @@ export class FilesService {
         if (current === undefined) continue;
         ownerId = current.ownerUserId;
         groupId = current.businessGroupId ?? undefined;
+      }
+      if (resourceType === 'TASK') {
+        if (link.purpose.toUpperCase() !== 'COMMENT_ATTACHMENT') continue;
+        const current = await this.resolveTaskComment(principal.organizationId, link.resourceId);
+        if (current === undefined) continue;
+        ownerId = current.ownerUserId ?? undefined;
+        groupId = current.businessGroupId;
       }
       if (isFileVisibleToPrincipal({
         organizationId: file.organizationId,
