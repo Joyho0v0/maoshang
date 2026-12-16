@@ -19,9 +19,9 @@ const staleGroupId = '00000000-0000-4000-8000-000000001805';
 const viewerId = '00000000-0000-4000-8000-00000000181A';
 const noReadId = '00000000-0000-4000-8000-000000001811';
 const outOfScopeId = '00000000-0000-4000-8000-000000001812';
-const ownerId = '00000000-0000-4000-8000-000000001813';
+const ownerId = '1055104a-5243-533c-9d1a-bfda66fb882a';
 const otherOrgViewerId = '00000000-0000-4000-8000-000000001814';
-const orderContextViewerId = '00000000-0000-4000-8000-000000001815';
+const orderContextViewerId = '0a659b79-1192-5466-be6d-6abfe7805d06';
 const deliveryId = '0000000a-0000-4000-8000-00000000182a';
 const foreignDeliveryId = '00000000-0000-4000-8000-000000001821';
 const orderId = '00000000-0000-4000-8000-000000001830';
@@ -128,6 +128,13 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
          VALUES ($1,$2,$3,'USER','ALL_ORG')`,
         [identityScopeId, organizationId, orderContextViewerId],
       );
+      await testPool.query(
+        `INSERT INTO iam.role_permission (role_id,permission_id)
+         SELECT binding.role_id,permission.id FROM iam.user_role_binding binding CROSS JOIN iam.permission permission
+          WHERE binding.organization_id=$1::uuid AND binding.user_id=$2::uuid AND permission.code='delivery.update'
+         ON CONFLICT DO NOTHING`,
+        [organizationId, viewerId],
+      );
       const planRowsBefore = await testPool.query<JsonRecord>(
         `SELECT id::text AS id,code,status,planned_at,actual_at,location,note,completed_by::text AS completed_by
            FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid ORDER BY sequence_no,id`,
@@ -205,18 +212,32 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect(stale.body).toMatchObject({ code: 'PRECONDITION_FAILED', meta: { currentVersion: 2 } });
       expect(await deliveryFacts(testPool, planDeliveryId)).toEqual(staleFacts);
 
-      const clearLocation = await request(base, 'PATCH', planPath, session, headersFor(randomUUID(), 2), { location: null });
+      const successorSession = requireSession(viewer);
+      const clearLocation = await request(base, 'PATCH', planPath, successorSession, headersFor(randomUUID(), 2), { location: null });
       expect(clearLocation.statusCode).toBe(200);
       expect(clearLocation.body.version).toBe(3);
       expect(clearLocation.body.milestones).toEqual(expect.arrayContaining([expect.objectContaining({
         code: 'SHIPPED', plannedAt: expectedPlannedAt, location: null, note: winner!.body.note,
       })]));
-      const clearDateAndNote = await request(base, 'PATCH', planPath, session, headersFor(randomUUID(), 3), { plannedAt: null, note: null });
+      const clearDateAndNote = await request(base, 'PATCH', planPath, successorSession, headersFor(randomUUID(), 3), { plannedAt: null, note: null });
       expect(clearDateAndNote.statusCode).toBe(200);
       expect(clearDateAndNote.body.version).toBe(4);
       expect(clearDateAndNote.body.milestones).toEqual(expect.arrayContaining([expect.objectContaining({
         code: 'SHIPPED', plannedAt: null, location: null, note: null, actualAt: null,
       })]));
+
+      const countsBeforeReplayAfterSuccessor = await planWriteCounts(testPool, planDeliveryId);
+      const factsBeforeReplayAfterSuccessor = await deliveryFacts(testPool, planDeliveryId);
+      const replayAfterSuccessor = await request(base, 'PATCH', planPath, session, headersFor(winner!.key, 1), winner!.body);
+      expect(replayAfterSuccessor.statusCode).toBe(200);
+      expect(replayAfterSuccessor.headers.get('etag')).toBe('"v2"');
+      expect(replayAfterSuccessor.headers.get('idempotent-replay')).toBe('true');
+      expect(replayAfterSuccessor.body.version).toBe(2);
+      expect(replayAfterSuccessor.body.owner).toMatchObject({ visibility: 'VISIBLE', id: ownerId });
+      expect((replayAfterSuccessor.body.audit as JsonRecord).createdBy).toMatchObject({ visibility: 'VISIBLE', id: ownerId });
+      expect((replayAfterSuccessor.body.audit as JsonRecord).updatedBy).toMatchObject({ visibility: 'VISIBLE', id: orderContextViewerId });
+      expect(await planWriteCounts(testPool, planDeliveryId)).toEqual(countsBeforeReplayAfterSuccessor);
+      expect(await deliveryFacts(testPool, planDeliveryId)).toEqual(factsBeforeReplayAfterSuccessor);
 
       await testPool.query(`UPDATE operations.delivery SET updated_by=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, planDeliveryId, ownerId]);
       const countsBeforeFirstReplay = await planWriteCounts(testPool, planDeliveryId);
@@ -317,6 +338,12 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect((activity.body.data as JsonRecord[]).map(({ action }) => action)).toEqual(['DELIVERY_PLAN_UPDATED', 'DELIVERY_PLAN_UPDATED', 'DELIVERY_PLAN_UPDATED']);
     } finally {
       await testPool.query(`DELETE FROM iam.user_data_scope WHERE id=$1::uuid`, [identityScopeId]);
+      await testPool.query(
+        `DELETE FROM iam.role_permission rp USING iam.permission p, iam.user_role_binding binding
+          WHERE rp.permission_id=p.id AND rp.role_id=binding.role_id AND p.code='delivery.update'
+            AND binding.organization_id=$1::uuid AND binding.user_id=$2::uuid`,
+        [organizationId, viewerId],
+      );
       await testPool.query(
         `DELETE FROM iam.role_permission rp USING iam.permission p, iam.user_role_binding binding
           WHERE rp.permission_id=p.id AND rp.role_id=binding.role_id AND p.code='user.list'
