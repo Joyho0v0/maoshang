@@ -59,6 +59,13 @@ export class PendingCommandRecoveryError extends Error {
   }
 }
 
+export class PendingCommandRecoveryContextChangedError extends Error {
+  constructor() {
+    super('The owning resource view changed before the pending command could be replayed.');
+    this.name = 'PendingCommandRecoveryContextChangedError';
+  }
+}
+
 export class PendingCommandFailedError extends Error {
   constructor(readonly problem: ProblemDetails) {
     super(problem.title);
@@ -408,7 +415,7 @@ export class SessionRuntime {
 
   async recoverPendingCommand(
     commandId: string,
-    options: { shouldHydrateResult?: () => boolean } = {},
+    options: { shouldHydrateResult?: () => boolean; shouldReplay?: () => boolean } = {},
   ): Promise<HttpResponse<unknown>> {
     const stored = this.pendingCommands.get(commandId);
     if (stored === undefined) throw new PendingCommandNotFoundError(commandId);
@@ -460,7 +467,11 @@ export class SessionRuntime {
         if (status.state === 'RECOVERY_REQUIRED') {
           recoveryPhase = 'replay';
           const current = this.assertRecoveryReadAllowed(stored);
-          return this.replayPendingCommand(current);
+          if (options.shouldReplay?.() === false) {
+            this.pendingCommands.update(commandId, { status: 'in-flight', state: 'result-unknown' });
+            throw new PendingCommandRecoveryContextChangedError();
+          }
+          return this.replayPendingCommand(current, options.shouldReplay);
         }
         if (status.state === 'FAILED') {
           recoveryPhase = 'terminal';
@@ -533,16 +544,21 @@ export class SessionRuntime {
       if (this.isAuthorizedCommandNotFound(error, stored, commandId, recoveryPhase)) {
         const current = this.pendingCommands.get(commandId);
         if (current?.recoveryAttempts === 0 || current?.recoveryAttempts === undefined) {
+          if (options.shouldReplay?.() === false) {
+            this.pendingCommands.update(commandId, { status: 'in-flight', state: 'result-unknown' });
+            throw new PendingCommandRecoveryContextChangedError();
+          }
           const claimed = this.pendingCommands.update(commandId, {
             state: 'command-not-found',
             recoveryAttempts: (current?.recoveryAttempts ?? 0) + 1,
           });
-          if (claimed !== undefined) return this.replayPendingCommand(claimed);
+          if (claimed !== undefined) return this.replayPendingCommand(claimed, options.shouldReplay);
         }
       }
       if (this.state.epoch !== stored.sessionEpoch) throw new SessionEpochChangedError();
       const current = this.pendingCommands.get(commandId);
       if (error instanceof StaleRecoveryAttemptError) throw error;
+      if (error instanceof PendingCommandRecoveryContextChangedError) throw error;
       if (
         error instanceof PendingCommandRecoveryError
         && current?.status === 'failed'
@@ -577,7 +593,10 @@ export class SessionRuntime {
     }
   }
 
-  private async replayPendingCommand(command: PendingCommand): Promise<HttpResponse<unknown>> {
+  private async replayPendingCommand(
+    command: PendingCommand,
+    shouldReplay?: () => boolean,
+  ): Promise<HttpResponse<unknown>> {
     this.assertReplayDispatchAllowed(command);
     if (command.href === undefined || command.method === undefined) {
       throw new PendingCommandRecoveryError('The pending command snapshot is incomplete.');
@@ -592,7 +611,13 @@ export class SessionRuntime {
         ...(command.canonicalBody === undefined ? {} : { body: JSON.parse(command.canonicalBody) as unknown }),
         ...(command.etag === undefined ? {} : { etag: command.etag }),
         idempotencyKey: command.idempotencyKey,
-      }, () => this.assertReplayDispatchAllowed(command));
+      }, () => {
+        this.assertReplayDispatchAllowed(command);
+        if (shouldReplay?.() === false) {
+          this.pendingCommands.update(command.id, { status: 'in-flight', state: 'result-unknown' });
+          throw new PendingCommandRecoveryContextChangedError();
+        }
+      });
       const current = this.pendingCommands.get(command.id);
       if (current === undefined || current.sessionEpoch !== command.sessionEpoch || current.idempotencyKey !== command.idempotencyKey) {
         throw new SessionEpochChangedError();
@@ -613,6 +638,7 @@ export class SessionRuntime {
       const problem = toProblem(error);
       const current = this.pendingCommands.get(command.id);
       if (error instanceof StaleRecoveryAttemptError) throw error;
+      if (error instanceof PendingCommandRecoveryContextChangedError) throw error;
       if (current?.status === 'succeeded' || (current?.status === 'failed' && current.state === 'failed-stable')) throw error;
       if (this.state.epoch !== command.sessionEpoch) throw new SessionEpochChangedError();
       if (command.recoveryDeadline !== undefined && this.now() > command.recoveryDeadline) {

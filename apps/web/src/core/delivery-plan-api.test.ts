@@ -110,10 +110,17 @@ describe('DeliveryPlanApi', () => {
     const pending = await api.updateDelivery(editableDelivery, '"v4"', { note: '确认计划' });
     if (pending.kind !== 'pending') throw new Error('Expected a pending update.');
     expect(pending.idempotencyKey).toBe('same-key');
-    await expect(pending.recover()).resolves.toMatchObject({ kind: 'succeeded-receipt', operationId: 'updateDeliveryV2' });
+    const shouldReplay = vi.fn(() => true);
+    await expect(pending.recover({ shouldReplay })).resolves.toMatchObject({ kind: 'succeeded-receipt', operationId: 'updateDeliveryV2' });
     expect(runtime.executeCommand).toHaveBeenCalledOnce();
-    const options = recoverPendingCommand.mock.calls[0]?.[1] as { shouldHydrateResult: () => boolean };
-    expect(recoverPendingCommand).toHaveBeenCalledWith(command.id, { shouldHydrateResult: expect.any(Function) });
+    const options = recoverPendingCommand.mock.calls[0]?.[1] as {
+      shouldHydrateResult: () => boolean;
+      shouldReplay: () => boolean;
+    };
+    expect(recoverPendingCommand).toHaveBeenCalledWith(command.id, {
+      shouldHydrateResult: expect.any(Function), shouldReplay,
+    });
     expect(options.shouldHydrateResult()).toBe(false);
+    expect(options.shouldReplay()).toBe(true);
   });
 });

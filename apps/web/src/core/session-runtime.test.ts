@@ -607,6 +607,38 @@ describe('SessionRuntime', () => {
     expect(runtime.pendingCommands.get(commandId)).toMatchObject({ status: 'succeeded', state: 'succeeded' });
   });
 
+  it('keeps the original command pending and skips replay when the owning route is no longer current', async () => {
+    const statusResponse = {
+      status: 200,
+      data: {
+        commandId: 'plan-route-stale', operationId: 'createOrder', state: 'RECOVERY_REQUIRED',
+        startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
+        retryAfterMs: 0, httpStatus: null, resource: null, resultHref: null, problem: null,
+      },
+      headers: {},
+    };
+    const request = vi.fn()
+      .mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: {} })
+      .mockResolvedValueOnce(statusResponse);
+    const runtime = new SessionRuntime(createAdapter({ request }));
+    await runtime.login({ email: 'sales@example.test', password: 'password' });
+    await runtime.executeCommand({
+      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder',
+      body: { note: 'original' }, idempotencyKey: 'plan-original-key', etag: '"v1"',
+    });
+    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    const shouldReplay = vi.fn(() => false);
+
+    await expect(runtime.recoverPendingCommand(commandId, { shouldReplay })).rejects.toMatchObject({
+      name: 'PendingCommandRecoveryContextChangedError',
+    });
+    expect(shouldReplay).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+      status: 'in-flight', state: 'result-unknown', idempotencyKey: 'plan-original-key', etag: '"v1"',
+    });
+  });
+
   it('does not grant command-not-found replay to a plain problem-shaped error', async () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ status: 202, data: { accepted: true }, headers: {} })

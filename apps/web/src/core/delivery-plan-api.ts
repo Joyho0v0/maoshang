@@ -22,7 +22,7 @@ export interface DeliveryPlanPendingResult {
   readonly operationId: 'updateDeliveryV2';
   readonly idempotencyKey: string;
   readonly state: 'IN_PROGRESS' | 'RESULT_UNKNOWN';
-  readonly recover: () => Promise<DeliveryPlanResult>;
+  readonly recover: (options?: { readonly shouldReplay?: () => boolean }) => Promise<DeliveryPlanResult>;
 }
 
 export type DeliveryPlanResult = DeliveryPlanResourceResult | DeliveryPlanPendingResult | SucceededReceipt;
@@ -127,9 +127,12 @@ function pendingFromCommand(
     operationId: 'updateDeliveryV2',
     idempotencyKey: command.idempotencyKey,
     state: command.state === 'result-unknown' ? 'RESULT_UNKNOWN' : 'IN_PROGRESS',
-    recover: async () => {
+    recover: async (options) => {
       assertSessionUpdatePermission(runtime.snapshot);
-      const response = await runtime.recoverPendingCommand(command.id, { shouldHydrateResult: () => false });
+      const response = await runtime.recoverPendingCommand(command.id, {
+        shouldHydrateResult: () => false,
+        ...(options?.shouldReplay === undefined ? {} : { shouldReplay: options.shouldReplay }),
+      });
       if (response.status === 202) return pendingFromCommand(command.id, deliveryId, runtime);
       return resultFromResponse(response, deliveryId, true);
     },
