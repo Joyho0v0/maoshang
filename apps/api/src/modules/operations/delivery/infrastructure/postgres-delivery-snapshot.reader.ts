@@ -63,6 +63,9 @@ interface EventRow extends Row {
   readonly source_event_id: unknown;
   readonly created_at: unknown;
   readonly payload: unknown;
+  readonly source_event_type: unknown;
+  readonly source_aggregate_type: unknown;
+  readonly source_aggregate_id: unknown;
 }
 
 export class PostgresDeliverySnapshotReader implements DeliverySnapshotReader {
@@ -119,16 +122,21 @@ export class PostgresDeliverySnapshotReader implements DeliverySnapshotReader {
       const exceptions = exceptionResult.rows.map((exception) => decodeException(exception, organizationId, deliveryId));
 
       const eventResult = await this.client.query<EventRow>(`
-        SELECT id::text AS id,
-               organization_id::text AS organization_id,
-               delivery_id::text AS delivery_id,
-               event_type,
-               source_event_id::text AS source_event_id,
-               to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
-               payload
-          FROM operations.delivery_event
-         WHERE organization_id = $1::uuid AND delivery_id = $2::uuid
-         ORDER BY created_at ASC, id ASC`, [organizationId, deliveryId]);
+        SELECT de.id::text AS id,
+               de.organization_id::text AS organization_id,
+               de.delivery_id::text AS delivery_id,
+               de.event_type,
+               de.source_event_id::text AS source_event_id,
+               to_char(de.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+               de.payload,
+               source.event_type AS source_event_type,
+               source.aggregate_type AS source_aggregate_type,
+               source.aggregate_id::text AS source_aggregate_id
+          FROM operations.delivery_event de
+          LEFT JOIN integration.outbox_event source
+            ON source.organization_id=de.organization_id AND source.id=de.source_event_id
+         WHERE de.organization_id = $1::uuid AND de.delivery_id = $2::uuid
+         ORDER BY de.created_at ASC, de.id ASC`, [organizationId, deliveryId]);
 
       const { fob, events } = decodeEvents(eventResult.rows, header, organizationId, deliveryId);
       validateFobMilestoneConsistency(fob, milestones);
@@ -176,7 +184,7 @@ function decodeMilestone(row: MilestoneRow, organizationId: string, deliveryId: 
   const code = oneOf(row.code, MILESTONE_CODES);
   const sequence = integer(row.sequence_no);
   if (sequence !== MILESTONE_CODES.indexOf(code) + 1) throw internalError();
-  const status = oneOf(row.status, ['PENDING', 'COMPLETED'] as const);
+  const status = oneOf(row.status, ['PENDING', 'COMPLETED', 'SKIPPED'] as const);
   return {
     code,
     sequence,
@@ -231,8 +239,15 @@ function decodeEvents(rows: readonly EventRow[], header: Omit<DeliverySnapshot, 
       continue;
     }
     if (eventType !== common.eventType || !EVENT_TYPES.includes(eventType as typeof EVENT_TYPES[number])) throw internalError();
-    if (row.source_event_id !== null) throw internalError();
     const event = decodeDomainEvent(common.payload.event, header, deliveryId);
+    const sourceEventId = nullableUuid(row.source_event_id);
+    if (sourceEventId === null) {
+      if (row.source_event_type !== null || row.source_aggregate_type !== null || row.source_aggregate_id !== null) throw internalError();
+    } else if (event.type !== 'DELIVERY_MILESTONE_COMPLETED' || event.milestone !== 'RECEIVED' || event.status !== 'COMPLETED'
+      || row.source_event_type !== 'delivery.milestone.completed' || row.source_aggregate_type !== 'DELIVERY'
+      || uuid(row.source_aggregate_id) !== deliveryId) {
+      throw internalError();
+    }
     events.push({ id: uuid(row.id), event });
   }
 

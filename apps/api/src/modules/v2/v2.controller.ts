@@ -18,6 +18,7 @@ import { OrdersService } from '../orders/application/orders.service.js';
 import { TasksService } from '../operations/tasks/application/tasks.service.js';
 import { DeliveryPlanService } from '../operations/delivery/application/delivery-plan.service.js';
 import { DeliveryExceptionService } from '../operations/delivery/application/delivery-exception.service.js';
+import { DeliveryProgressService } from '../operations/delivery/application/delivery-progress.service.js';
 import type { BusinessContractProfile } from './local-business-contract.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../integration/idempotency/in-memory-idempotency-store.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, isPostgresTimeoutError, type PostgresClaim, type PostgresIdempotencyRepository } from '../integration/idempotency/postgres-idempotency-repository.js';
@@ -29,6 +30,7 @@ type JsonObject = Record<string, unknown>;
 const TASK_COMMAND_OPERATION_IDS = new Set(['createTaskV2', 'updateTaskV2', 'startTaskV2', 'completeTaskV2', 'cancelTaskV2', 'reopenTaskV2', 'reassignTaskV2', 'addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
 const TASK_SCOPED_WRITE_OPERATION_IDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
 const DELIVERY_EXCEPTION_COMMAND_OPERATION_IDS = new Set(['reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2']);
+const DELIVERY_PROGRESS_COMMAND_OPERATION_IDS = new Set(['startDeliveryV2', 'completeDeliveryMilestoneV2', 'skipDeliveryMilestoneV2']);
 type Stage = 'INITIAL_CONTACT' | 'QUOTING' | 'QUOTE_FOLLOW_UP' | 'DEPOSIT_PENDING' | 'DEPOSIT_CONFIRMED' | 'FULFILLMENT' | 'FOB_COMPLETED' | 'CLOSED';
 type Status = 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED';
 
@@ -90,6 +92,7 @@ export class V2Controller {
     @Optional() private readonly tasks?: TasksService,
     @Optional() private readonly deliveryPlans?: DeliveryPlanService,
     @Optional() private readonly deliveryExceptions?: DeliveryExceptionService,
+    @Optional() private readonly deliveryProgress?: DeliveryProgressService,
     @Optional() @Inject('LOCAL_BUSINESS_CONTRACT') private readonly localBusinessContract?: BusinessContractProfile,
   ) {}
 
@@ -116,7 +119,7 @@ export class V2Controller {
     const key = header(request, 'idempotency-key');
     const operationId = header(request, 'x-command-operation');
     if (key === undefined || operationId === undefined) throw this.problem(400, 'VALIDATION_FAILED', 'Idempotency-Key and X-Command-Operation are required', request);
-    if ((operationId === 'updateDeliveryV2' || DELIVERY_EXCEPTION_COMMAND_OPERATION_IDS.has(operationId))
+    if ((operationId === 'updateDeliveryV2' || DELIVERY_EXCEPTION_COMMAND_OPERATION_IDS.has(operationId) || DELIVERY_PROGRESS_COMMAND_OPERATION_IDS.has(operationId))
       && this.localBusinessContract !== 'JOYHO40_LOCAL') {
       throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
     }
@@ -199,6 +202,31 @@ export class V2Controller {
           requestId: requestId(request),
           retryable: true,
         }));
+      }
+      if (deliveryAuthorization === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+      taskScopedWriteStatus = undefined;
+      status = deliveryAuthorization.status;
+    } else if (DELIVERY_PROGRESS_COMMAND_OPERATION_IDS.has(operationId)) {
+      if (this.deliveryProgress === undefined) throw this.problem(500, 'INTERNAL_ERROR', 'Local Delivery security provider is unavailable', request);
+      const sessionToken = request.cookies?.session_id;
+      if (typeof sessionToken !== 'string' || sessionToken.length === 0) throw this.problem(401, 'AUTHENTICATION_REQUIRED', 'Authentication required', request);
+      let deliveryAuthorization: Awaited<ReturnType<PostgresIdempotencyRepository['statusByKeyV2ForAuthorization']>>;
+      try {
+        deliveryAuthorization = await this.idempotency.withTransaction(async (client) => {
+          const found = await this.idempotency.statusByKeyV2ForAuthorization(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key });
+          if (found === undefined) return undefined;
+          try {
+            await this.deliveryProgress?.authorizeCommandStatus({ client, principal, sessionToken, authorizationResource: found.authorizationResource });
+          } catch (error) {
+            if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+            throw error;
+          }
+          return found;
+        });
+      } catch (error) {
+        if (!isPostgresTimeoutError(error)) throw error;
+        reply.header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status').header('retry-after', '1');
+        throw new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Command status temporarily unavailable', requestId: requestId(request), retryable: true }));
       }
       if (deliveryAuthorization === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
       taskScopedWriteStatus = undefined;

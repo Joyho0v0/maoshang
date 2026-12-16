@@ -1,6 +1,6 @@
 export type DeliveryStatus = 'PLANNED' | 'IN_PROGRESS' | 'BLOCKED' | 'COMPLETED' | 'CANCELLED';
 export type DeliveryMilestoneCode = 'FOB_COMPLETED' | 'SHIPPED' | 'ARRIVED_PORT' | 'RECEIVED';
-export type DeliveryMilestoneStatus = 'PENDING' | 'COMPLETED';
+export type DeliveryMilestoneStatus = 'PENDING' | 'COMPLETED' | 'SKIPPED';
 export type DeliveryExceptionSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type DeliveryExceptionStatus = 'OPEN' | 'RESOLVED';
 
@@ -47,6 +47,9 @@ export type DeliveryDomainErrorCode =
   | 'BLOCKING_EXCEPTION'
   | 'MILESTONE_OUT_OF_ORDER'
   | 'MILESTONE_ALREADY_COMPLETED'
+  | 'MILESTONE_ALREADY_SKIPPED'
+  | 'MILESTONE_NOT_SKIPPABLE'
+  | 'INVALID_SKIP_REASON'
   | 'INVALID_ACTUAL_AT';
 
 export interface DeliverySnapshot {
@@ -67,6 +70,11 @@ export interface DeliverySnapshot {
 export interface DeliveryTransition {
   readonly snapshot: DeliverySnapshot;
   readonly event: DeliveryEvent;
+}
+
+export interface DeliverySkipTransition {
+  readonly snapshot: DeliverySnapshot;
+  readonly milestone: DeliveryMilestoneCode;
 }
 
 export class DeliveryDomainError extends Error {
@@ -151,6 +159,39 @@ export class Delivery {
     };
     return { snapshot: this.snapshot(), event: { ...event } };
   }
+
+  skipMilestone(code: DeliveryMilestoneCode, input: { readonly reason: string }): DeliverySkipTransition {
+    if (typeof input?.reason !== 'string' || input.reason.trim() === '' || [...input.reason].length > 2048) {
+      throw new DeliveryDomainError('INVALID_SKIP_REASON');
+    }
+    if (code !== 'SHIPPED' && code !== 'ARRIVED_PORT') throw new DeliveryDomainError('MILESTONE_NOT_SKIPPABLE');
+    if (this.state.status !== 'IN_PROGRESS') throw new DeliveryDomainError('INVALID_STATE');
+    assertNoBlockingException(this.state);
+
+    const nextIndex = this.state.milestones.findIndex((milestone) => milestone.status === 'PENDING');
+    if (nextIndex < 0) throw new DeliveryDomainError('INVALID_STATE');
+    const nextMilestone = this.state.milestones[nextIndex];
+    if (nextMilestone === undefined) throw new DeliveryDomainError('INVALID_STATE');
+    if (nextMilestone.code !== code) {
+      if (this.state.milestones.some((milestone) => milestone.code === code && milestone.status === 'SKIPPED')) {
+        throw new DeliveryDomainError('MILESTONE_ALREADY_SKIPPED');
+      }
+      if (this.state.milestones.some((milestone) => milestone.code === code && milestone.status === 'COMPLETED')) {
+        throw new DeliveryDomainError('MILESTONE_ALREADY_COMPLETED');
+      }
+      throw new DeliveryDomainError('MILESTONE_OUT_OF_ORDER');
+    }
+
+    const milestones = this.state.milestones.map((milestone, index) => index === nextIndex
+      ? { ...milestone, status: 'SKIPPED' as const, actualAt: null, location: null, note: null }
+      : { ...milestone });
+    this.state = {
+      ...this.state,
+      milestones,
+      version: this.state.version + 1,
+    };
+    return { snapshot: this.snapshot(), milestone: code };
+  }
 }
 
 const ORDERED_MILESTONES: readonly DeliveryMilestoneCode[] = ['FOB_COMPLETED', 'SHIPPED', 'ARRIVED_PORT', 'RECEIVED'];
@@ -183,15 +224,18 @@ function validateSnapshot(snapshot: DeliverySnapshot): void {
       || !hasOwn(milestone, 'note') || !nullableString(milestone, 'note')) {
       throw new DeliveryDomainError('INCOMPLETE_INPUT');
     }
-    if (milestone.status !== 'PENDING' && milestone.status !== 'COMPLETED') throw new DeliveryDomainError('INVALID_SNAPSHOT');
-    if (milestone.status === 'PENDING' && milestone.actualAt !== null) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    if (milestone.status !== 'PENDING' && milestone.status !== 'COMPLETED' && milestone.status !== 'SKIPPED') throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    if ((milestone.status === 'PENDING' || milestone.status === 'SKIPPED') && milestone.actualAt !== null) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+    if (milestone.status === 'SKIPPED' && (milestone.code === 'FOB_COMPLETED' || milestone.code === 'RECEIVED' || milestone.location !== null || milestone.note !== null)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
     if (milestone.status === 'COMPLETED' && !validDate(milestone.actualAt)) throw new DeliveryDomainError('INVALID_SNAPSHOT');
   });
   if (snapshot.milestones[0].status !== 'COMPLETED') throw new DeliveryDomainError('MISSING_FOB_SOURCE');
   const lastCompletedIndex = snapshot.milestones.reduce((last, milestone, index) => milestone.status === 'COMPLETED' ? index : last, -1);
-  if (snapshot.milestones.slice(0, lastCompletedIndex + 1).some((milestone) => milestone.status !== 'COMPLETED')) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+  if (snapshot.milestones.some((milestone, index) => index <= lastCompletedIndex && milestone.status === 'PENDING')) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+  const firstPendingIndex = snapshot.milestones.findIndex((milestone) => milestone.status === 'PENDING');
+  if (firstPendingIndex >= 0 && snapshot.milestones.some((milestone, index) => index > firstPendingIndex && milestone.status !== 'PENDING')) throw new DeliveryDomainError('INVALID_SNAPSHOT');
   if (snapshot.currentMilestone !== ORDERED_MILESTONES[lastCompletedIndex]) throw new DeliveryDomainError('INVALID_SNAPSHOT');
-  if (snapshot.status === 'PLANNED' && lastCompletedIndex !== 0) throw new DeliveryDomainError('INVALID_SNAPSHOT');
+  if (snapshot.status === 'PLANNED' && (lastCompletedIndex !== 0 || snapshot.milestones.some((milestone) => milestone.status === 'SKIPPED'))) throw new DeliveryDomainError('INVALID_SNAPSHOT');
   if (lastCompletedIndex === ORDERED_MILESTONES.length - 1 && snapshot.status !== 'COMPLETED') throw new DeliveryDomainError('INVALID_SNAPSHOT');
   if (snapshot.status === 'COMPLETED' && snapshot.currentMilestone !== 'RECEIVED') throw new DeliveryDomainError('INVALID_SNAPSHOT');
   validateExceptions(snapshot.exceptions);

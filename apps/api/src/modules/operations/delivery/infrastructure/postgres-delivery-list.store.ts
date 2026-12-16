@@ -194,6 +194,26 @@ function project(row: ListRow, milestones: readonly MilestoneRow[], exceptions: 
   if (exceptions.some((item) => !SEVERITIES.has(item.severity) || !['DELAY', 'DAMAGE', 'CUSTOMS', 'DOCUMENTATION', 'CARRIER', 'OTHER'].includes(item.category) || item.summary.trim() === '' || item.summary.length > 256 || (item.details !== null && item.details.length > 4096) || (item.resolution !== null && item.resolution.length > 2048))) throw new DomainProblemError('INTERNAL_ERROR', 500);
   const resource = { organizationId: row.organization_id, resourceType: 'ORDER', ownerUserId: row.order_owner_user_id, ...(row.order_business_group_id === null ? {} : { businessGroupId: row.order_business_group_id }) };
   const orderVisible = authorize(principal, 'order.read', resource);
+  const capabilities = ['delivery.readActivity'];
+  const allowedTransitions: Array<Record<string, unknown>> = [];
+  const progressResource = { organizationId: row.organization_id, resourceType: 'DELIVERY', ...(row.owner_user_id === null ? {} : { ownerUserId: row.owner_user_id }), ...(row.owner_group_id === null ? {} : { businessGroupId: row.owner_group_id }) };
+  const blockedByException = exceptions.some((item) => item.severity === 'HIGH' || item.severity === 'CRITICAL');
+  if (authorize(principal, 'delivery.progress', progressResource) && row.status !== 'BLOCKED' && !blockedByException) {
+    if (row.status === 'PLANNED') {
+      capabilities.push('delivery.start');
+      allowedTransitions.push({ action: 'START', operationId: 'startDeliveryV2', targetStatus: 'IN_PROGRESS', targetMilestone: null, requirements: { reason: false, note: false, evidence: false } });
+    } else if (row.status === 'IN_PROGRESS') {
+      const next = milestones.find((item) => item.status === 'PENDING');
+      if (next !== undefined) {
+        capabilities.push('delivery.completeMilestone');
+        allowedTransitions.push({ action: 'COMPLETE_MILESTONE', operationId: 'completeDeliveryMilestoneV2', targetStatus: next.code === 'RECEIVED' ? 'COMPLETED' : 'IN_PROGRESS', targetMilestone: next.code, requirements: { reason: false, note: false, evidence: false } });
+        if (next.code === 'SHIPPED' || next.code === 'ARRIVED_PORT') {
+          capabilities.push('delivery.skipMilestone');
+          allowedTransitions.push({ action: 'SKIP_MILESTONE', operationId: 'skipDeliveryMilestoneV2', targetStatus: 'IN_PROGRESS', targetMilestone: next.code, requirements: { reason: true, note: false, evidence: false } });
+        }
+      }
+    }
+  }
   return {
     id: row.id, organizationId: row.organization_id,
     order: orderVisible ? { visibility: 'VISIBLE', type: 'ORDER', id: row.order_id, label: row.order_no, href: `/api/v2/orders/${row.order_id}` } : { visibility: 'REDACTED', type: 'ORDER', id: null, label: null, href: null },
@@ -202,7 +222,7 @@ function project(row: ListRow, milestones: readonly MilestoneRow[], exceptions: 
     status: row.status, currentMilestone: row.current_milestone,
     milestones: milestones.map((item) => ({ code: item.code, status: item.status, plannedAt: item.planned_at, actualAt: item.actual_at, location: item.location, note: item.note })),
     openExceptions: exceptions.map((item) => ({ id: item.id, category: item.category, severity: item.severity, summary: item.summary, details: item.details, status: 'OPEN', resolution: item.resolution, openedAt: item.opened_at, resolvedAt: item.resolved_at })),
-    evidence, capabilities: ['delivery.readActivity'], allowedTransitions: [],
+    evidence, capabilities, allowedTransitions,
     audit: { createdBy: scopedPrincipal(row.created_by, row.created_by_label, visibleUsers), createdAt: row.created_at, updatedBy: scopedPrincipal(row.updated_by, row.updated_by_label, visibleUsers), updatedAt: row.updated_at },
     version: Number(row.version),
   };

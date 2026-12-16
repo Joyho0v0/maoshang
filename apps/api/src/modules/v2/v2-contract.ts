@@ -16,7 +16,7 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
   const path = route.replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
   if (profile === 'JOYHO40_LOCAL' && request.method.toUpperCase() === 'GET' && path === '/commands/status') {
     const commandOperation = findHeader(request.headers as Record<string, unknown>, 'x-command-operation');
-    if (['updateDeliveryV2', 'reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2'].includes(commandOperation ?? '')) {
+    if (['updateDeliveryV2', 'reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2', 'startDeliveryV2', 'completeDeliveryMilestoneV2', 'skipDeliveryMilestoneV2'].includes(commandOperation ?? '')) {
       return localOperations.getCommandStatusV2 as unknown as V2Operation;
     }
   }
@@ -36,6 +36,9 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
     'updateDeliveryV2',
     'reportDeliveryExceptionV2',
     'resolveDeliveryExceptionV2',
+    'startDeliveryV2',
+    'completeDeliveryMilestoneV2',
+    'skipDeliveryMilestoneV2',
     ...LOCAL_WORKBENCH_OPERATION_IDS,
   ] as const;
   return localOperationIds.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);

@@ -64,6 +64,8 @@ interface DeliveryActivityRow extends QueryResultRow {
   readonly actor_label: string | null;
   readonly request_id: string;
   readonly occurred_at: string;
+  readonly reason: string | null;
+  readonly note: string | null;
 }
 
 interface ActivityCursor { readonly occurredAt: string; readonly id: string; }
@@ -72,12 +74,13 @@ const EXCEPTION_CATEGORIES = new Set(['DELAY', 'DAMAGE', 'CUSTOMS', 'DOCUMENTATI
 const EXCEPTION_MUTABLE_STATUSES = new Set(['IN_PROGRESS', 'BLOCKED']);
 const UTC_TEXT = `YYYY-MM-DD"T"HH24:MI:SS.US"Z"`;
 const DELIVERY_EVENT_ACTIVITY_TYPES = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'] as const;
-const DELIVERY_AUDIT_ACTIVITY_ACTIONS = ['delivery.plan.updated', 'delivery.exception.reported', 'delivery.exception.resolved'] as const;
+const DELIVERY_AUDIT_ACTIVITY_ACTIONS = ['delivery.plan.updated', 'delivery.exception.reported', 'delivery.exception.resolved', 'delivery.milestone.skipped'] as const;
 const ACTIVITY_TYPES = [
   ...DELIVERY_EVENT_ACTIVITY_TYPES,
   'DELIVERY_PLAN_UPDATED',
   'DELIVERY_EXCEPTION_REPORTED',
   'DELIVERY_EXCEPTION_RESOLVED',
+  'DELIVERY_MILESTONE_SKIPPED',
 ] as const;
 const ACTIVITY_SORTS = new Set(['-occurredAt,-id', 'occurredAt,id']);
 const DEFAULT_ACTIVITY_SORT = '-occurredAt,-id';
@@ -89,15 +92,19 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
   }
 
   async getDelivery(principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
-    return this.readDelivery(principal, { deliveryId }, undefined, 'delivery.read', true, true);
+    return this.readDelivery(principal, { deliveryId }, undefined, 'delivery.read', true, true, true);
   }
 
   async getOrderDelivery(principal: AuthorizationPrincipal, orderId: string): Promise<DeliveryDetailApi | undefined> {
-    return this.readDelivery(principal, { orderId });
+    return this.readDelivery(principal, { orderId }, undefined, 'delivery.read', false, false, true);
   }
 
   async getDeliveryForUpdate(client: PoolClient, principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
     return this.readDelivery(principal, { deliveryId }, client, 'delivery.update');
+  }
+
+  async getDeliveryForProgressCommand(client: PoolClient, principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
+    return this.readDelivery(principal, { deliveryId }, client, 'delivery.progress', false, false, true);
   }
 
   async getDeliveryForExceptionCommand(client: PoolClient, principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
@@ -111,6 +118,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
     permission = 'delivery.read',
     includeUpdateCapability = false,
     includeExceptionCapabilities = false,
+    includeProgressCapabilities = false,
   ): Promise<DeliveryDetailApi | undefined> {
     const scope = buildScopePredicate(principal, {
       organizationColumn: 'd.organization_id',
@@ -244,6 +252,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         ? { visibility: 'VISIBLE' as const, type: 'ORDER' as const, id: row.order_id, label: boundedText(row.order_no, 256), href: `/api/v2/orders/${row.order_id}` }
         : { visibility: 'REDACTED' as const, type: 'ORDER' as const, id: null, label: null, href: null };
       const capabilities: DeliveryDetailApi['capabilities'][number][] = ['delivery.readActivity'];
+      const allowedTransitions: DeliveryDetailApi['allowedTransitions'][number][] = [];
       if (includeUpdateCapability && authorize(principal, 'delivery.update', deliveryResource(snapshot))) {
         capabilities.push('delivery.update');
       }
@@ -251,6 +260,24 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         && authorize(principal, 'delivery.exception', deliveryResource(snapshot))) {
         if (openExceptions.length < 100) capabilities.push('delivery.reportException');
         if (openExceptions.length > 0) capabilities.push('delivery.resolveException');
+      }
+      if (includeProgressCapabilities && authorize(principal, 'delivery.progress', deliveryResource(snapshot))
+        && snapshot.status !== 'BLOCKED'
+        && !snapshot.exceptions.some((item) => item.status === 'OPEN' && (item.severity === 'HIGH' || item.severity === 'CRITICAL'))) {
+        if (snapshot.status === 'PLANNED') {
+          capabilities.push('delivery.start');
+          allowedTransitions.push({ action: 'START', operationId: 'startDeliveryV2', targetStatus: 'IN_PROGRESS', targetMilestone: null, requirements: { reason: false, note: false, evidence: false } });
+        } else if (snapshot.status === 'IN_PROGRESS') {
+          const next = snapshot.milestones.find((item) => item.status === 'PENDING');
+          if (next !== undefined) {
+            capabilities.push('delivery.completeMilestone');
+            allowedTransitions.push({ action: 'COMPLETE_MILESTONE', operationId: 'completeDeliveryMilestoneV2', targetStatus: next.code === 'RECEIVED' ? 'COMPLETED' : 'IN_PROGRESS', targetMilestone: next.code, requirements: { reason: false, note: false, evidence: false } });
+            if (next.code === 'SHIPPED' || next.code === 'ARRIVED_PORT') {
+              capabilities.push('delivery.skipMilestone');
+              allowedTransitions.push({ action: 'SKIP_MILESTONE', operationId: 'skipDeliveryMilestoneV2', targetStatus: 'IN_PROGRESS', targetMilestone: next.code, requirements: { reason: true, note: false, evidence: false } });
+            }
+          }
+        }
       }
 
       const body: DeliveryDetailApi = {
@@ -265,7 +292,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         openExceptions,
         evidence,
         capabilities,
-        allowedTransitions: [],
+        allowedTransitions,
         audit: {
           createdBy: principalReference(row.created_by, row.created_by_label, visibleUsers),
           createdAt: requiredTimestamp(row.created_at),
@@ -336,9 +363,16 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       const result = await client.query<DeliveryActivityRow>(
         `SELECT e.id::text AS id,e.event_type,e.actor_user_id::text AS actor_user_id,
                 u.display_name AS actor_label,e.request_id::text AS request_id,
-                to_char(e.created_at AT TIME ZONE 'UTC','${UTC_TEXT}') AS occurred_at
+                to_char(e.created_at AT TIME ZONE 'UTC','${UTC_TEXT}') AS occurred_at,e.reason,e.note
            FROM (
-             SELECT de.organization_id,de.delivery_id,de.id,de.event_type,de.actor_user_id,de.request_id,de.created_at
+             SELECT de.organization_id,de.delivery_id,de.id,de.event_type,de.actor_user_id,de.request_id,de.created_at,
+                    NULL::text AS reason,
+                    (SELECT ae.after_summary->>'note' FROM audit.audit_event ae
+                      WHERE ae.organization_id=de.organization_id AND ae.resource_type='DELIVERY'
+                        AND ae.resource_id=de.delivery_id AND ae.request_id=de.request_id
+                        AND ae.trace_id=de.trace_id
+                        AND ae.action IN ('delivery.started','delivery.milestone.completed')
+                        AND ae.outcome='SUCCEEDED' ORDER BY ae.created_at DESC,ae.id DESC LIMIT 1) AS note
                FROM operations.delivery_event de
               WHERE de.organization_id=$1::uuid AND de.delivery_id=$2::uuid
                 AND de.request_id IS NOT NULL AND de.event_type=ANY($3::text[])
@@ -348,8 +382,10 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
                       WHEN 'delivery.plan.updated' THEN 'DELIVERY_PLAN_UPDATED'
                       WHEN 'delivery.exception.reported' THEN 'DELIVERY_EXCEPTION_REPORTED'
                       WHEN 'delivery.exception.resolved' THEN 'DELIVERY_EXCEPTION_RESOLVED'
+                      WHEN 'delivery.milestone.skipped' THEN 'DELIVERY_MILESTONE_SKIPPED'
                     END::text,
-                    ae.actor_user_id,ae.request_id,ae.created_at
+                    ae.actor_user_id,ae.request_id,ae.created_at,
+                    ae.after_summary->>'reason' AS reason,ae.after_summary->>'note' AS note
                FROM audit.audit_event ae
               WHERE ae.organization_id=$1::uuid AND ae.resource_type='DELIVERY'
                 AND ae.resource_id=$2::uuid AND ae.action=ANY($4::text[])
@@ -474,8 +510,8 @@ function projectActivity(row: DeliveryActivityRow, visibleUsers: ReadonlySet<str
     actor: actorVisible
       ? { visibility: 'VISIBLE', id: row.actor_user_id!, label: row.actor_label === null ? row.actor_user_id! : boundedText(row.actor_label, 256) }
       : { visibility: 'REDACTED', id: null, label: null },
-    reason: null,
-    note: null,
+    reason: nullableBoundedText(row.reason, 2048),
+    note: nullableBoundedText(row.note, 2048),
     occurredAt: row.occurred_at,
     requestId: row.request_id,
   };

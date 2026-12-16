@@ -142,7 +142,7 @@ const DEFAULT_LOCK_TIMEOUT_MS = 1_000;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 5_000;
 const MAX_DEADLOCK_RETRIES = 2;
 const TASK_SCOPED_COMMANDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
-const DELIVERY_SCOPED_COMMANDS = new Set(['updateDeliveryV2', 'reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2']);
+const DELIVERY_SCOPED_COMMANDS = new Set(['updateDeliveryV2', 'reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2', 'startDeliveryV2', 'completeDeliveryMilestoneV2', 'skipDeliveryMilestoneV2']);
 
 export class PostgresIdempotencyRepository {
   private readonly options: Required<PostgresIdempotencyOptions>;

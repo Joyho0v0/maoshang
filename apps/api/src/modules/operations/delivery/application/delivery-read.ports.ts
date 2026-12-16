@@ -46,7 +46,7 @@ export type DeliveryDetailApi = Omit<DeliveryDetailResponseApi, 'order' | 'owner
   readonly order: DeliveryDetailResponseApi['order'];
   readonly owner: DeliveryDetailResponseApi['owner'];
   readonly ownerGroup: DeliveryDetailResponseApi['ownerGroup'];
-  readonly capabilities: readonly (DeliveryDetailResponseApi['capabilities'][number] | 'delivery.reportException' | 'delivery.resolveException')[];
+  readonly capabilities: readonly (DeliveryDetailResponseApi['capabilities'][number] | 'delivery.start' | 'delivery.completeMilestone' | 'delivery.skipMilestone' | 'delivery.reportException' | 'delivery.resolveException')[];
   readonly status: DeliverySnapshot['status'];
   readonly currentMilestone: DeliverySnapshot['currentMilestone'];
   readonly milestones: readonly DeliveryMilestoneApi[];

@@ -99,6 +99,9 @@ function capture(overrides: Record<string, unknown> = {}): Row {
     delivery_id: DELIVERY_ID,
     event_type: 'DELIVERY_FOB_CAPTURED',
     source_event_id: SOURCE_EVENT_ID,
+    source_event_type: null,
+    source_aggregate_type: null,
+    source_aggregate_id: null,
     created_at: '2026-12-04T00:05:00.000001Z',
     payload: {
       profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'FOB_CAPTURE',
@@ -117,6 +120,9 @@ function event(id: string, eventValue: Record<string, unknown>, overrides: Recor
     delivery_id: DELIVERY_ID,
     event_type: eventValue.type,
     source_event_id: null,
+    source_event_type: null,
+    source_aggregate_type: null,
+    source_aggregate_id: null,
     created_at: '2026-12-04T02:02:00.000001Z',
     payload: {
       profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'DOMAIN_EVENT',

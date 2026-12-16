@@ -7,6 +7,7 @@ import { principalOf, problemForBackend, requestIdOf, type BackendRequest } from
 import { DeliveryReadService } from '../application/delivery-read.service.js';
 import { DeliveryPlanService, type DeliveryPlanUpdateInput } from '../application/delivery-plan.service.js';
 import { DeliveryExceptionService, type DeliveryExceptionCreateInput, type DeliveryExceptionResolveInput } from '../application/delivery-exception.service.js';
+import { DeliveryProgressService, type DeliveryStartBody, type DeliveryCompleteBody, type DeliverySkipBody } from '../application/delivery-progress.service.js';
 import type { DeliveryActivityQuery, DeliveryDetailApi } from '../application/delivery-read.ports.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOutcomeUnavailableError, IdempotencyOwnershipLostError, isPostgresTimeoutError, type PostgresIdempotencyRepository } from '../../../integration/idempotency/postgres-idempotency-repository.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../../../integration/idempotency/in-memory-idempotency-store.js';
@@ -36,6 +37,7 @@ export class DeliveryV2Controller {
     @Inject(IDEMPOTENCY_REPOSITORY) private readonly idempotency: PostgresIdempotencyRepository,
     private readonly deliveryPlans: DeliveryPlanService,
     private readonly deliveryExceptions: DeliveryExceptionService,
+    private readonly deliveryProgress: DeliveryProgressService,
     @Optional() @Inject('V2_CONTRACT_VALIDATOR') private readonly v2Validator?: V2RuntimeValidator,
   ) {}
 
@@ -170,6 +172,41 @@ export class DeliveryV2Controller {
     return outcome.body;
   }
 
+  @Post('deliveries/:deliveryId/start')
+  async startDelivery(
+    @Req() request: DeliveryRequest,
+    @Param('deliveryId') deliveryId: string,
+    @Body() body: DeliveryStartBody,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<unknown> {
+    return this.executeDeliveryCommand(request, reply, deliveryId, undefined, 'startDeliveryV2', body,
+      (context) => this.deliveryProgress.start({ ...context, body, requestId: requestIdOf(request) }), '/start', true);
+  }
+
+  @Post('deliveries/:deliveryId/milestones/:milestoneCode/complete')
+  async completeDeliveryMilestone(
+    @Req() request: DeliveryRequest,
+    @Param('deliveryId') deliveryId: string,
+    @Param('milestoneCode') milestoneCode: string,
+    @Body() body: DeliveryCompleteBody,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<unknown> {
+    return this.executeDeliveryCommand(request, reply, deliveryId, undefined, 'completeDeliveryMilestoneV2', body,
+      (context) => this.deliveryProgress.complete({ ...context, milestoneCode, body, requestId: requestIdOf(request) }), `/milestones/${milestoneCode}/complete`, true);
+  }
+
+  @Post('deliveries/:deliveryId/milestones/:milestoneCode/skip')
+  async skipDeliveryMilestone(
+    @Req() request: DeliveryRequest,
+    @Param('deliveryId') deliveryId: string,
+    @Param('milestoneCode') milestoneCode: string,
+    @Body() body: DeliverySkipBody,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<unknown> {
+    return this.executeDeliveryCommand(request, reply, deliveryId, undefined, 'skipDeliveryMilestoneV2', body,
+      (context) => this.deliveryProgress.skip({ ...context, milestoneCode, body, requestId: requestIdOf(request) }), `/milestones/${milestoneCode}/skip`, true);
+  }
+
   @Post('deliveries/:deliveryId/exceptions')
   async reportException(
     @Req() request: DeliveryRequest,
@@ -177,7 +214,7 @@ export class DeliveryV2Controller {
     @Body() body: DeliveryExceptionCreateInput,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<unknown> {
-    return this.executeExceptionCommand(
+    return this.executeDeliveryCommand(
       request,
       reply,
       deliveryId,
@@ -201,7 +238,7 @@ export class DeliveryV2Controller {
     @Body() body: DeliveryExceptionResolveInput,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<unknown> {
-    return this.executeExceptionCommand(
+    return this.executeDeliveryCommand(
       request,
       reply,
       deliveryId,
@@ -218,19 +255,22 @@ export class DeliveryV2Controller {
     );
   }
 
-  private async executeExceptionCommand(
+  private async executeDeliveryCommand(
     request: DeliveryRequest,
     reply: FastifyReply,
     deliveryId: string,
     exceptionId: string | undefined,
-    operationId: 'reportDeliveryExceptionV2' | 'resolveDeliveryExceptionV2',
-    body: DeliveryExceptionCreateInput | DeliveryExceptionResolveInput,
+    operationId: 'reportDeliveryExceptionV2' | 'resolveDeliveryExceptionV2' | 'startDeliveryV2' | 'completeDeliveryMilestoneV2' | 'skipDeliveryMilestoneV2',
+    body: DeliveryExceptionCreateInput | DeliveryExceptionResolveInput | DeliveryStartBody | DeliveryCompleteBody | DeliverySkipBody,
     mutate: (context: ExceptionMutationContext & { readonly deliveryId: string; readonly exceptionId?: string }) => Promise<DeliveryDetailApi>,
+    mutationPathSuffix?: string,
+    progress = false,
   ): Promise<unknown> {
     const principal = principalOf(request);
     const normalizedDeliveryId = deliveryId.toLowerCase();
     try {
-      assertDeliveryExceptionPermission(principal);
+      if (progress) assertDeliveryProgressPermission(principal);
+      else assertDeliveryExceptionPermission(principal);
     } catch (error) {
       throw projectV2Problem(error, request);
     }
@@ -249,9 +289,9 @@ export class DeliveryV2Controller {
     }
     const normalizedExceptionId = exceptionId?.toLowerCase();
     const href = `/api/v2/deliveries/${normalizedDeliveryId}`;
-    const mutationPath = normalizedExceptionId === undefined
-      ? `${href}/exceptions`
-      : `${href}/exceptions/${normalizedExceptionId}/resolve`;
+    const mutationPath = mutationPathSuffix === undefined
+      ? normalizedExceptionId === undefined ? `${href}/exceptions` : `${href}/exceptions/${normalizedExceptionId}/resolve`
+      : `${href}${mutationPathSuffix}`;
     const authorizationResource: ResourceReference = { type: 'DELIVERY', id: normalizedDeliveryId, href };
     reply.header('content-type', successContentType);
     setMutationHeaders(reply, request);
@@ -303,7 +343,8 @@ export class DeliveryV2Controller {
             || !isDeliveryResource(stored.resource, normalizedDeliveryId, href)) {
             throw problem(request, 500, 'INTERNAL_ERROR', 'Stored Delivery exception receipt is inconsistent');
           }
-          const current = await this.idempotency.withTransaction((client) => this.deliveryExceptions.readCurrentAuthorized({
+          const readCurrent = progress ? this.deliveryProgress.readCurrentAuthorized.bind(this.deliveryProgress) : this.deliveryExceptions.readCurrentAuthorized.bind(this.deliveryExceptions);
+          const current = await this.idempotency.withTransaction((client) => readCurrent({
             client,
             principal,
             sessionToken: token,
@@ -381,7 +422,14 @@ export class DeliveryV2Controller {
           sessionToken: token,
           authorizationResource: authorization.authorizationResource,
         })
-        : this.deliveryExceptions.authorizeCommandStatus({
+        : isDeliveryProgressOperation(operationId)
+          ? this.deliveryProgress.authorizeCommandStatus({
+            client,
+            principal,
+            sessionToken: token,
+            authorizationResource: authorization.authorizationResource,
+          })
+          : this.deliveryExceptions.authorizeCommandStatus({
           client,
           principal,
           sessionToken: token,
@@ -565,6 +613,19 @@ function assertDeliveryExceptionPermission(principal: AuthorizationPrincipal): v
   }
   const scope = principal.scopes.get('DELIVERY');
   if (scope?.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+}
+
+function assertDeliveryProgressPermission(principal: AuthorizationPrincipal): void {
+  if (principal.status !== 'ACTIVE' || !principal.permissions.has('delivery.progress')
+    || principal.scopes.get('DELIVERY')?.resourceType !== 'DELIVERY') {
+    throw new DomainProblemError('PERMISSION_DENIED', 403);
+  }
+  const scope = principal.scopes.get('DELIVERY');
+  if (scope?.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+}
+
+function isDeliveryProgressOperation(operationId: string): boolean {
+  return operationId === 'startDeliveryV2' || operationId === 'completeDeliveryMilestoneV2' || operationId === 'skipDeliveryMilestoneV2';
 }
 
 function header(request: FastifyRequest, name: string): string | undefined {

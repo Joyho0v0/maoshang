@@ -132,6 +132,39 @@ describe('Delivery domain DLV-DOM-01', () => {
     expect(delivery.snapshot()).toEqual(completed);
   });
 
+  it('skips the first pending middle milestone without inventing actual facts and continues in order', () => {
+    const delivery = Delivery.fromSnapshot(snapshot({ status: 'IN_PROGRESS', version: 2 }));
+
+    const skipped = delivery.skipMilestone('SHIPPED', { reason: 'Carrier cancelled the sailing.' });
+    expect(skipped.snapshot.milestones[1]).toMatchObject({
+      code: 'SHIPPED', status: 'SKIPPED', actualAt: null, location: null, note: null,
+    });
+    expect(skipped.snapshot.currentMilestone).toBe('FOB_COMPLETED');
+    expect(skipped.snapshot.version).toBe(3);
+    expect(skipped.snapshot.events).toEqual([]);
+
+    const arrived = delivery.completeMilestone('ARRIVED_PORT', { actualAt: '2026-12-04T03:00:00.000Z' });
+    expect(arrived.snapshot.milestones.map(({ status }) => status)).toEqual(['COMPLETED', 'SKIPPED', 'COMPLETED', 'PENDING']);
+    expect(arrived.snapshot.currentMilestone).toBe('ARRIVED_PORT');
+    expect(arrived.snapshot.version).toBe(4);
+  });
+
+  it.each(['FOB_COMPLETED', 'RECEIVED'] as const)('rejects skipping %s without changing the aggregate', (code) => {
+    const delivery = Delivery.fromSnapshot(snapshot({ status: 'IN_PROGRESS', version: 2 }));
+    const before = delivery.snapshot();
+
+    domainError(() => delivery.skipMilestone(code, { reason: 'Not allowed.' }), 'MILESTONE_NOT_SKIPPABLE');
+    expect(delivery.snapshot()).toEqual(before);
+  });
+
+  it('rejects a blank skip reason without changing the aggregate', () => {
+    const delivery = Delivery.fromSnapshot(snapshot({ status: 'IN_PROGRESS', version: 2 }));
+    const before = delivery.snapshot();
+
+    domainError(() => delivery.skipMilestone('SHIPPED', { reason: ' \t ' }), 'INVALID_SKIP_REASON');
+    expect(delivery.snapshot()).toEqual(before);
+  });
+
   it('requires the FOB source and complete ordered milestone input', () => {
     domainError(() => Delivery.fromSnapshot(snapshot({ fob: null })), 'MISSING_FOB_SOURCE');
     domainError(() => Delivery.fromSnapshot(snapshot({ milestones: [milestone('FOB_COMPLETED', 'COMPLETED')] })), 'INCOMPLETE_INPUT');

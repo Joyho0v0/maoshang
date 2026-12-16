@@ -8,6 +8,7 @@ import { createApp } from '../../apps/api/src/main.js';
 import { loadRuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { DeliveryApplicationService } from '../../apps/api/src/modules/operations/delivery/application/delivery.service.js';
 import { DeliveryPlanService } from '../../apps/api/src/modules/operations/delivery/application/delivery-plan.service.js';
+import { DeliveryProgressService } from '../../apps/api/src/modules/operations/delivery/application/delivery-progress.service.js';
 import type { AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
 import { hashToken } from '../../apps/api/src/modules/identity/application/session.service.js';
@@ -1199,6 +1200,330 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(await planWriteCounts(testPool, deliveryId)).toEqual(writesBefore);
   });
 
+  it('starts, completes, and skips milestones with RECEIVED as the unique linked Tasks source event', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const progressDeliveryId = randomUUID();
+    const progressOrderId = randomUUID();
+    const fullDeliveryId = randomUUID();
+    const fullOrderId = randomUUID();
+    const ownDeliveryId = randomUUID();
+    const ownOrderId = randomUUID();
+    const roleResult = await testPool.query<{ role_id: string }>(
+      'SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid',
+      [organizationId, orderContextViewerId],
+    );
+    const roleId = roleResult.rows[0]?.role_id;
+    expect(roleId).toBeDefined();
+    const ownRoleResult = await testPool.query<{ role_id: string }>(
+      'SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid',
+      [organizationId, outOfScopeId],
+    );
+    const ownRoleId = ownRoleResult.rows[0]?.role_id;
+    expect(ownRoleId).toBeDefined();
+    dynamicDeliveryFixtureCleanup = async () => {
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id='00000000-0000-4000-8000-000000001884'::uuid`);
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id='00000000-0000-4000-8000-000000001884'::uuid`);
+      await testPool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=ANY($1::uuid[]) AND rp.permission_id=p.id AND p.code IN ('delivery.progress','delivery.exception')`, [[roleId, ownRoleId]]);
+      const deliveryIds = [progressDeliveryId, fullDeliveryId];
+      const allDeliveryIds = [...deliveryIds, ownDeliveryId, foreignDeliveryId];
+      await testPool.query(`DELETE FROM integration.idempotency_record WHERE organization_id=$1::uuid AND actor_user_id=ANY($2::uuid[]) AND resource_type='DELIVERY' AND resource_id=ANY($3::uuid[])`, [organizationId, [orderContextViewerId, outOfScopeId], allDeliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, ownDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, allDeliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, allDeliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=ANY($2::uuid[])`, [organizationId, allDeliveryIds]);
+      await testPool.query(`DELETE FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=ANY($2::uuid[])`, [organizationId, allDeliveryIds]);
+      await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=ANY($2::uuid[])`, [organizationId, [progressOrderId, fullOrderId, ownOrderId]]);
+    };
+
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,'DELIVERY-PROGRESS-01',$4,$5,'USD','FULFILLED','CLOSED',0,1)`,
+      [progressOrderId, organizationId, customerId, ownerId, groupId],
+    );
+    await seedDelivery(testPool, organizationId, progressDeliveryId, progressOrderId, ownerId, groupId, 'delivery-progress-http');
+    await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.progress','Progress Delivery',true) ON CONFLICT (code) DO NOTHING`, [randomUUID()]);
+    await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.exception','Manage delivery exceptions',true) ON CONFLICT (code) DO NOTHING`, [randomUUID()]);
+    await testPool.query(
+      `INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1::uuid,id FROM iam.permission WHERE code IN ('delivery.progress','delivery.exception') ON CONFLICT DO NOTHING`,
+      [roleId],
+    );
+    await testPool.query(
+      `INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.exception' ON CONFLICT DO NOTHING`,
+      [ownRoleId],
+    );
+
+    const plannedFacts = await deliveryFacts(testPool, progressDeliveryId);
+    const readOnlyDetail = await request(client, 'GET', `/api/v2/deliveries/${progressDeliveryId}`, requireSession(viewer));
+    expect(readOnlyDetail.statusCode).toBe(200);
+    expect(readOnlyDetail.body.capabilities).not.toContain('delivery.start');
+    const noProgressPermission = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, requireSession(viewer),
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, {});
+    expect(noProgressPermission.statusCode).toBe(403);
+    const planAndExceptionOnly = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, requireSession(outOfScope),
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, {});
+    expect(planAndExceptionOnly.statusCode).toBe(403);
+    await testPool.query(
+      `INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.progress' ON CONFLICT DO NOTHING`,
+      [ownRoleId],
+    );
+    const ownScopeHidden = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, requireSession(outOfScope),
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, {});
+    expect(ownScopeHidden.statusCode).toBe(404);
+    const foreignFacts = await deliveryFacts(testPool, foreignDeliveryId);
+    const crossOrganizationProgress = await request(client, 'POST', `/api/v2/deliveries/${foreignDeliveryId}/start`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, {});
+    expect(crossOrganizationProgress.statusCode).toBe(404);
+    expect(await deliveryFacts(testPool, progressDeliveryId)).toEqual(plannedFacts);
+    expect(await deliveryFacts(testPool, foreignDeliveryId)).toEqual(foreignFacts);
+
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+      [ownOrderId, organizationId, customerId, `DELIVERY-OWN-${randomUUID()}`, outOfScopeId, groupId],
+    );
+    await seedDelivery(testPool, organizationId, ownDeliveryId, ownOrderId, outOfScopeId, groupId, 'delivery-progress-own-scope');
+    const ownStart = await request(client, 'POST', `/api/v2/deliveries/${ownDeliveryId}/start`, requireSession(outOfScope),
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, {});
+    expect(ownStart.statusCode, JSON.stringify(ownStart.body)).toBe(200);
+    expect(ownStart.body).toMatchObject({ status: 'IN_PROGRESS', version: 2 });
+
+    const allOrganizationDetail = await request(client, 'GET', `/api/v2/deliveries/${progressDeliveryId}`, session);
+    expect(allOrganizationDetail.statusCode).toBe(200);
+    expect(allOrganizationDetail.body.capabilities).toContain('delivery.start');
+    const progressScopeId = '00000000-0000-4000-8000-000000001884';
+    await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [progressScopeId]);
+    const emptyGroupDetail = await request(client, 'GET', `/api/v2/deliveries/${progressDeliveryId}`, session);
+    const emptyGroupStart = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, {});
+    expect(emptyGroupDetail.statusCode).toBe(404);
+    expect(emptyGroupStart.statusCode).toBe(404);
+    await testPool.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1::uuid,$2::uuid,$3::uuid)`, [progressScopeId, organizationId, groupId]);
+
+    const initial = await request(client, 'GET', `/api/v2/deliveries/${progressDeliveryId}`, session);
+    expect(initial.statusCode).toBe(200);
+    expect(initial.body.capabilities).toContain('delivery.start');
+    expect(initial.body.allowedTransitions).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'START', operationId: 'startDeliveryV2' })]));
+    const listed = await request(client, 'GET', `/api/v2/deliveries?filter%5BorderId%5D=${progressOrderId}`, session);
+    expect(listed.statusCode, JSON.stringify(listed.body)).toBe(200);
+    expect(listed.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: progressDeliveryId,
+        capabilities: expect.arrayContaining(['delivery.start']),
+        allowedTransitions: expect.arrayContaining([expect.objectContaining({ action: 'START', operationId: 'startDeliveryV2' })]),
+      }),
+    ]));
+    const clientTimeStart = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, { actualAt: '2026-12-04T01:00:00Z' });
+    expect(clientTimeStart.statusCode).toBe(400);
+    for (const milestoneCode of ['FOB_COMPLETED', 'ARRIVED_PORT', 'RECEIVED']) {
+      const forbiddenSkip = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/${milestoneCode}/skip`, session,
+        { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, { reason: 'Forbidden target.' });
+      expect(forbiddenSkip.statusCode).toBe(409);
+    }
+    const blankSkip = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/SHIPPED/skip`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, { reason: ' \t ' });
+    expect(blankSkip.statusCode).toBe(400);
+    expect(await deliveryFacts(testPool, progressDeliveryId)).toEqual(plannedFacts);
+
+    const startKey = randomUUID();
+    const startBody = { note: 'Carrier accepted the shipment.' };
+    const start = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, session,
+      { 'idempotency-key': startKey, 'if-match': '"v1"' }, startBody);
+    expect(start.statusCode, JSON.stringify(start.body)).toBe(200);
+    expect(start.body).toMatchObject({ status: 'IN_PROGRESS', version: 2 });
+    expect(start.body.capabilities).toContain('delivery.completeMilestone');
+    const startReplay = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, session,
+      { 'idempotency-key': startKey, 'if-match': '"v1"' }, startBody);
+    expect(startReplay.statusCode).toBe(200);
+    expect(startReplay.headers.get('idempotent-replay')).toBe('true');
+
+    const highException = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/exceptions`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v2"' }, { category: 'DELAY', severity: 'HIGH', summary: 'Carrier hold' });
+    expect(highException.statusCode).toBe(200);
+    expect(highException.body).toMatchObject({ status: 'BLOCKED', version: 3 });
+    const highExceptionId = stringField((highException.body.openExceptions as JsonRecord[])[0] ?? {}, 'id');
+    const factsAfterBlocker = await deliveryFacts(testPool, progressDeliveryId);
+    const staleBlockedProgress = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/SHIPPED/complete`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v2"' }, { actualAt: '2026-12-04T10:00:00.123456+08:00', note: 'Loaded.' });
+    expect(staleBlockedProgress.statusCode).toBe(412);
+    expect(await deliveryFacts(testPool, progressDeliveryId)).toEqual(factsAfterBlocker);
+    const blockedProgress = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/SHIPPED/complete`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v3"' }, { actualAt: '2026-12-04T10:00:00.123456+08:00', note: 'Loaded.' });
+    expect(blockedProgress.statusCode, JSON.stringify(blockedProgress.body)).toBe(409);
+    expect(blockedProgress.body).toMatchObject({ code: 'STATE_CONFLICT' });
+    expect(await deliveryFacts(testPool, progressDeliveryId)).toEqual(factsAfterBlocker);
+    const resolvedException = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/exceptions/${highExceptionId}/resolve`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v3"' }, { resolution: 'Carrier cleared the hold.' });
+    expect(resolvedException.statusCode).toBe(200);
+    expect(resolvedException.body).toMatchObject({ status: 'IN_PROGRESS', version: 4 });
+
+    const staleProgress = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/SHIPPED/complete`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v3"' }, { actualAt: '2026-12-04T10:00:00.123456+08:00', note: 'Loaded.' });
+    expect(staleProgress.statusCode).toBe(412);
+    const outOfOrderProgress = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/ARRIVED_PORT/complete`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v4"' }, { actualAt: '2026-12-04T11:00:00.123456+08:00' });
+    expect(outOfOrderProgress.statusCode).toBe(409);
+    expect(await deliveryFacts(testPool, progressDeliveryId)).toMatchObject({ delivery: expect.objectContaining({ version: 4 }) });
+
+    const shipped = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/SHIPPED/complete`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v4"' }, { actualAt: '2026-12-04T10:00:00.123456+08:00', note: 'Loaded.' });
+    expect(shipped.statusCode, JSON.stringify(shipped.body)).toBe(200);
+    expect(shipped.body).toMatchObject({ status: 'IN_PROGRESS', currentMilestone: 'SHIPPED', version: 5 });
+    expect(shipped.body.milestones).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'SHIPPED', status: 'COMPLETED', actualAt: '2026-12-04T02:00:00.123456Z', note: 'Loaded.' })]));
+    const shippedAgain = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/SHIPPED/complete`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v5"' }, { actualAt: '2026-12-04T10:00:00.123456+08:00' });
+    expect(shippedAgain.statusCode).toBe(409);
+
+    const skipped = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/ARRIVED_PORT/skip`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v5"' }, { reason: 'Port call was omitted.' });
+    expect(skipped.statusCode, JSON.stringify(skipped.body)).toBe(200);
+    expect(skipped.body).toMatchObject({ status: 'IN_PROGRESS', currentMilestone: 'SHIPPED', version: 6 });
+    expect(skipped.body.milestones).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'ARRIVED_PORT', status: 'SKIPPED', actualAt: null, location: null, note: null })]));
+    const skipOutbox = await testPool.query<{ id: string; payload: JsonRecord }>(
+      `SELECT id::text AS id,payload FROM integration.outbox_event
+        WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.skipped'`,
+      [organizationId, progressDeliveryId],
+    );
+    expect(skipOutbox.rows).toHaveLength(1);
+    expect(skipOutbox.rows[0]?.payload).toMatchObject({
+      eventId: skipOutbox.rows[0]?.id, organizationId, deliveryId: progressDeliveryId, orderId: progressOrderId,
+      actorUserId: orderContextViewerId, milestone: 'ARRIVED_PORT', reason: 'Port call was omitted.', version: 6,
+    });
+
+    const skipAgain = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/ARRIVED_PORT/skip`, session,
+      { 'idempotency-key': randomUUID(), 'if-match': '"v6"' }, { reason: 'Repeated skip attempt.' });
+    expect(skipAgain.statusCode).toBe(409);
+    expect(JSON.stringify(await deliveryFacts(testPool, progressDeliveryId))).not.toContain('Repeated skip attempt.');
+
+    const receivedKey = randomUUID();
+    const receivedBody = { actualAt: '2026-12-05T03:04:05.9999999Z' };
+    const received = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/RECEIVED/complete`, session,
+      { 'idempotency-key': receivedKey, 'if-match': '"v6"' }, receivedBody);
+    expect(received.statusCode, JSON.stringify(received.body)).toBe(200);
+    expect(received.body).toMatchObject({ status: 'COMPLETED', currentMilestone: 'RECEIVED', version: 7 });
+    const receivedReplay = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/milestones/RECEIVED/complete`, session,
+      { 'idempotency-key': receivedKey, 'if-match': '"v6"' }, receivedBody);
+    expect(receivedReplay.statusCode).toBe(200);
+    expect(receivedReplay.headers.get('idempotent-replay')).toBe('true');
+    expect(receivedReplay.headers.get('etag')).toBe(received.headers.get('etag'));
+    expect(receivedReplay.body).toEqual(received.body);
+    const linked = await testPool.query<{ count: string; source_event_id: string; outbox_id: string; event_type: string; payload: JsonRecord }>(
+      `SELECT count(*) OVER()::text AS count,de.source_event_id::text AS source_event_id,oe.id::text AS outbox_id,oe.event_type,oe.payload
+         FROM operations.delivery_event de JOIN integration.outbox_event oe
+           ON oe.organization_id=de.organization_id AND oe.id=de.source_event_id
+        WHERE de.organization_id=$1::uuid AND de.delivery_id=$2::uuid AND de.event_type='DELIVERY_MILESTONE_COMPLETED'
+          AND de.payload->'event'->>'milestone'='RECEIVED'`,
+      [organizationId, progressDeliveryId],
+    );
+    expect(linked.rows).toHaveLength(1);
+    expect(linked.rows[0]).toMatchObject({ count: '1', source_event_id: linked.rows[0]?.outbox_id, event_type: 'delivery.milestone.completed' });
+    expect(linked.rows[0]?.payload).toMatchObject({
+      eventId: linked.rows[0]?.outbox_id, organizationId, deliveryId: progressDeliveryId, orderId: progressOrderId,
+      milestone: 'RECEIVED', version: 7, requestId: expect.any(String), traceId: expect.any(String), actualAt: '2026-12-05T03:04:06.000000Z',
+    });
+
+    const activity = await request(client, 'GET', `/api/v2/deliveries/${progressDeliveryId}/activity`, session);
+    expect(activity.statusCode).toBe(200);
+    expect(activity.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'DELIVERY_STARTED', note: 'Carrier accepted the shipment.' }),
+      expect.objectContaining({ action: 'DELIVERY_MILESTONE_COMPLETED', note: 'Loaded.' }),
+      expect.objectContaining({ action: 'DELIVERY_MILESTONE_SKIPPED', reason: 'Port call was omitted.' }),
+    ]));
+
+    await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id=$1::uuid`, [progressScopeId]);
+    await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [progressScopeId]);
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+      [fullOrderId, organizationId, customerId, `DELIVERY-FULL-${randomUUID()}`, ownerId, groupId],
+    );
+    await seedDelivery(testPool, organizationId, fullDeliveryId, fullOrderId, ownerId, groupId, 'delivery-progress-full');
+    const fullStartKey = randomUUID();
+    const fullStartPath = `/api/v2/deliveries/${fullDeliveryId}/start`;
+    const fullStartBody = {};
+    const fullStartResource = { type: 'DELIVERY' as const, id: fullDeliveryId, href: `/api/v2/deliveries/${fullDeliveryId}` };
+    const fullStartHash = canonicalRequestHash({ method: 'POST', path: fullStartPath, query: {}, body: fullStartBody, ifMatch: '"v1"' });
+    const idempotency = app!.get<PostgresIdempotencyRepository>(IDEMPOTENCY_REPOSITORY);
+    await idempotency.withTransaction((databaseClient) => idempotency.claim(databaseClient, {
+      actorId: orderContextViewerId, organizationId, operationId: 'startDeliveryV2', idempotencyKey: fullStartKey,
+      requestHash: fullStartHash, authorizationResource: fullStartResource,
+    }));
+    const fullStartHeaders = { 'idempotency-key': fullStartKey, 'if-match': '"v1"' };
+    const claimedObserver = await request(client, 'POST', fullStartPath, session, fullStartHeaders, fullStartBody);
+    expect(claimedObserver.statusCode).toBe(202);
+    expect(claimedObserver.body).toMatchObject({ operationId: 'startDeliveryV2', state: 'IN_PROGRESS' });
+    const claimedStatus = await request(client, 'GET', '/api/v2/commands/status', session, {
+      'idempotency-key': fullStartKey, 'x-command-operation': 'startDeliveryV2',
+    });
+    expect(claimedStatus.statusCode).toBe(200);
+    expect(claimedStatus.body).toMatchObject({ operationId: 'startDeliveryV2', state: 'IN_PROGRESS' });
+    await testPool.query(
+      `UPDATE integration.idempotency_record SET lease_expires_at=clock_timestamp()-INTERVAL '1 second'
+        WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND operation_id='startDeliveryV2' AND key_hash=$3`,
+      [organizationId, orderContextViewerId, createHash('sha256').update(fullStartKey).digest()],
+    );
+    const emptyStart = await request(client, 'POST', fullStartPath, session, fullStartHeaders, fullStartBody);
+    expect(emptyStart.statusCode, JSON.stringify(emptyStart.body)).toBe(200);
+    expect(emptyStart.body).toMatchObject({ status: 'IN_PROGRESS', version: 2 });
+    const emptyStartReplay = await request(client, 'POST', fullStartPath, session, fullStartHeaders, fullStartBody);
+    expect(emptyStartReplay.statusCode).toBe(200);
+    expect(emptyStartReplay.headers.get('idempotent-replay')).toBe('true');
+    expect(emptyStartReplay.headers.get('etag')).toBe(emptyStart.headers.get('etag'));
+    expect(emptyStartReplay.body).toEqual(emptyStart.body);
+    const successStatus = await request(client, 'GET', '/api/v2/commands/status', session, {
+      'idempotency-key': fullStartKey, 'x-command-operation': 'startDeliveryV2',
+    });
+    expect(successStatus.statusCode).toBe(200);
+    expect(successStatus.body).toMatchObject({ operationId: 'startDeliveryV2', state: 'SUCCEEDED', httpStatus: 200 });
+    const factsAfterStart = await deliveryFacts(testPool, fullDeliveryId);
+    const conflictingReplay = await request(client, 'POST', fullStartPath, session, fullStartHeaders, { note: 'Different intent.' });
+    expect(conflictingReplay.statusCode).toBe(409);
+    expect(conflictingReplay.body).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+    expect(await deliveryFacts(testPool, fullDeliveryId)).toEqual(factsAfterStart);
+    const hiddenStatus = await request(client, 'GET', '/api/v2/commands/status', requireSession(viewer), {
+      'idempotency-key': fullStartKey, 'x-command-operation': 'startDeliveryV2',
+    });
+    expect(hiddenStatus.statusCode).toBe(404);
+    const originalSession = await testPool.query<{ id: string; revoked_at: Date | null }>(
+      'SELECT id::text AS id,revoked_at FROM iam.session WHERE token_hash=$1', [sessionTokenHash(session)],
+    );
+    expect(originalSession.rows).toHaveLength(1);
+    try {
+      await testPool.query('UPDATE iam.session SET revoked_at=clock_timestamp() WHERE token_hash=$1', [sessionTokenHash(session)]);
+      const revokedStatus = await request(client, 'GET', '/api/v2/commands/status', session, {
+        'idempotency-key': fullStartKey, 'x-command-operation': 'startDeliveryV2',
+      });
+      const revokedReplay = await request(client, 'POST', fullStartPath, session, fullStartHeaders, fullStartBody);
+      expect(revokedStatus.statusCode).toBe(401);
+      expect(revokedReplay.statusCode).toBe(401);
+      expect(await deliveryFacts(testPool, fullDeliveryId)).toEqual(factsAfterStart);
+    } finally {
+      await testPool.query('UPDATE iam.session SET revoked_at=$2 WHERE id=$1::uuid', [originalSession.rows[0]!.id, originalSession.rows[0]!.revoked_at]);
+    }
+    const fullMilestones = [
+      ['SHIPPED', '2026-12-06T10:00:00.000001Z', 3],
+      ['ARRIVED_PORT', '2026-12-07T10:00:00.000002Z', 4],
+      ['RECEIVED', '2026-12-08T10:00:00.000003Z', 5],
+    ] as const;
+    for (const [milestoneCode, actualAt, version] of fullMilestones) {
+      const completed = await request(client, 'POST', `/api/v2/deliveries/${fullDeliveryId}/milestones/${milestoneCode}/complete`, session,
+        { 'idempotency-key': randomUUID(), 'if-match': `\"v${version - 1}\"` }, { actualAt });
+      expect(completed.statusCode, JSON.stringify(completed.body)).toBe(200);
+      expect(completed.body.version).toBe(version);
+    }
+    const fullReceived = await testPool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM operations.delivery_event de
+         JOIN integration.outbox_event oe ON oe.organization_id=de.organization_id AND oe.id=de.source_event_id
+        WHERE de.organization_id=$1::uuid AND de.delivery_id=$2::uuid AND de.event_type='DELIVERY_MILESTONE_COMPLETED'
+          AND de.payload->'event'->>'milestone'='RECEIVED' AND oe.event_type='delivery.milestone.completed'`,
+      [organizationId, fullDeliveryId],
+    );
+    expect(fullReceived.rows[0]?.count).toBe('1');
+  });
+
   it('reports and resolves Delivery exceptions under one versioned, authorized, idempotent aggregate', async () => {
     const testPool = requirePool(pool);
     const client = requireHttp(baseUrl);
@@ -1855,6 +2180,420 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       const cleanup = dynamicDeliveryFixtureCleanup;
       dynamicDeliveryFixtureCleanup = undefined;
       await cleanup?.();
+    }
+  });
+
+  it('serializes HTTP milestone progress and exception reports in both lock orders', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const progressFirstDeliveryId = randomUUID();
+    const progressFirstOrderId = randomUUID();
+    const reportFirstDeliveryId = randomUUID();
+    const reportFirstOrderId = randomUUID();
+    const roleResult = await testPool.query<{ role_id: string }>(
+      'SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid',
+      [organizationId, orderContextViewerId],
+    );
+    const roleId = roleResult.rows[0]?.role_id;
+    expect(roleId).toBeDefined();
+    await testPool.query(
+      `INSERT INTO iam.permission (id,code,description,is_system)
+       VALUES ($1,'delivery.exception','Manage delivery exceptions',true),($2,'delivery.progress','Progress Delivery milestones',true)
+       ON CONFLICT (code) DO NOTHING`,
+      [randomUUID(), randomUUID()],
+    );
+    await testPool.query(
+      `INSERT INTO iam.role_permission (role_id,permission_id)
+       SELECT $1::uuid,id FROM iam.permission WHERE code IN ('delivery.exception','delivery.progress') ON CONFLICT DO NOTHING`,
+      [roleId],
+    );
+    dynamicDeliveryFixtureCleanup = async () => {
+      const deliveryIds = [progressFirstDeliveryId, reportFirstDeliveryId];
+      await testPool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=$1::uuid AND rp.permission_id=p.id AND p.code IN ('delivery.exception','delivery.progress')`, [roleId]);
+      await testPool.query(`DELETE FROM integration.idempotency_record WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND resource_type='DELIVERY' AND resource_id=ANY($3::uuid[])`, [organizationId, orderContextViewerId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=ANY($2::uuid[])`, [organizationId, [progressFirstOrderId, reportFirstOrderId]]);
+    };
+
+    for (const [id, orderId, suffix] of [
+      [progressFirstDeliveryId, progressFirstOrderId, 'http-progress-first'],
+      [reportFirstDeliveryId, reportFirstOrderId, 'http-report-first'],
+    ] as const) {
+      await testPool.query(
+        `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+         VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+        [orderId, organizationId, customerId, `DELIVERY-${randomUUID()}`, ownerId, groupId],
+      );
+      await seedInProgressDelivery(testPool, organizationId, id, orderId, ownerId, groupId, suffix);
+    }
+
+    const progressBody = { actualAt: '2026-12-09T10:00:00.000123Z', note: 'Reached the port.' };
+    const reportBody = { category: 'DELAY', severity: 'HIGH', summary: 'Carrier hold' };
+    for (const first of ['progress', 'report'] as const) {
+      const delivery = first === 'progress' ? progressFirstDeliveryId : reportFirstDeliveryId;
+      const lockOwner = await testPool.connect();
+      let transactionOpen = false;
+      try {
+        await lockOwner.query('BEGIN');
+        transactionOpen = true;
+        await lockOwner.query('SELECT id FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid FOR UPDATE', [organizationId, delivery]);
+
+        const progressCall = () => request(client, 'POST', `/api/v2/deliveries/${delivery}/milestones/ARRIVED_PORT/complete`, session, {
+          'idempotency-key': randomUUID(), 'if-match': '"v3"', 'x-request-id': randomUUID(),
+        }, progressBody);
+        const reportCall = () => request(client, 'POST', `/api/v2/deliveries/${delivery}/exceptions`, session, {
+          'idempotency-key': randomUUID(), 'if-match': '"v3"', 'x-request-id': randomUUID(),
+        }, reportBody);
+        const firstRequest = first === 'progress' ? progressCall() : reportCall();
+        await waitForDeliveryLockWait(testPool, 1);
+        const secondRequest = first === 'progress' ? reportCall() : progressCall();
+        await waitForQueryLock(testPool, 'iam.session');
+        await lockOwner.query('COMMIT');
+        transactionOpen = false;
+
+        const [firstResponse, secondResponse] = await Promise.all([firstRequest, secondRequest]);
+        const progress = first === 'progress' ? firstResponse : secondResponse;
+        const report = first === 'report' ? firstResponse : secondResponse;
+        if (first === 'progress') {
+          expect(progress.statusCode, JSON.stringify(progress.body)).toBe(200);
+          expect(progress.headers.get('etag')).toBe('"v4"');
+          expect(report.statusCode).toBe(412);
+          expect(report.body).toMatchObject({ code: 'PRECONDITION_FAILED', meta: { currentVersion: 4 } });
+          expect(progress.body).toMatchObject({ status: 'IN_PROGRESS', version: 4, currentMilestone: 'ARRIVED_PORT' });
+          expect(await exceptionCommandWriteCounts(testPool, delivery)).toEqual({ exception_count: '0', audit_count: '0', outbox_count: '0' });
+        } else {
+          expect(report.statusCode, JSON.stringify(report.body)).toBe(200);
+          expect(report.headers.get('etag')).toBe('"v4"');
+          expect(report.body).toMatchObject({ status: 'BLOCKED', version: 4 });
+          expect(progress.statusCode).toBe(412);
+          expect(progress.body).toMatchObject({ code: 'PRECONDITION_FAILED', meta: { currentVersion: 4 } });
+          const beforeBlockedRetry = await deliveryFacts(testPool, delivery);
+          const freshBlocked = await request(client, 'POST', `/api/v2/deliveries/${delivery}/milestones/ARRIVED_PORT/complete`, session, {
+            'idempotency-key': randomUUID(), 'if-match': '"v4"',
+          }, progressBody);
+          expect(freshBlocked.statusCode).toBe(409);
+          expect(freshBlocked.body).toMatchObject({ code: 'STATE_CONFLICT' });
+          expect(await deliveryFacts(testPool, delivery)).toEqual(beforeBlockedRetry);
+          const blockerId = stringField((report.body.openExceptions as JsonRecord[])[0] ?? {}, 'id');
+          const resolved = await request(client, 'POST', `/api/v2/deliveries/${delivery}/exceptions/${blockerId}/resolve`, session, {
+            'idempotency-key': randomUUID(), 'if-match': '"v4"',
+          }, { resolution: 'Carrier hold cleared.' });
+          expect(resolved.statusCode).toBe(200);
+          expect(resolved.body).toMatchObject({ status: 'IN_PROGRESS', version: 5, openExceptions: [] });
+          const resumed = await request(client, 'POST', `/api/v2/deliveries/${delivery}/milestones/ARRIVED_PORT/complete`, session, {
+            'idempotency-key': randomUUID(), 'if-match': '"v5"',
+          }, progressBody);
+          expect(resumed.statusCode, JSON.stringify(resumed.body)).toBe(200);
+          expect(resumed.body).toMatchObject({ currentMilestone: 'ARRIVED_PORT', version: 6 });
+        }
+      } finally {
+        if (transactionOpen) await lockOwner.query('ROLLBACK');
+        lockOwner.release();
+      }
+    }
+  });
+
+  it('commits only one of two distinct-key progress commands carrying the same ETag', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const progressDeliveryId = randomUUID();
+    const progressOrderId = randomUUID();
+    const roleResult = await testPool.query<{ role_id: string }>(
+      'SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid',
+      [organizationId, orderContextViewerId],
+    );
+    const roleId = roleResult.rows[0]?.role_id;
+    expect(roleId).toBeDefined();
+    await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.progress','Progress Delivery milestones',true) ON CONFLICT (code) DO NOTHING`, [randomUUID()]);
+    await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.progress' ON CONFLICT DO NOTHING`, [roleId]);
+    dynamicDeliveryFixtureCleanup = async () => {
+      await testPool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=$1::uuid AND rp.permission_id=p.id AND p.code='delivery.progress'`, [roleId]);
+      await testPool.query(`DELETE FROM integration.idempotency_record WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND resource_type='DELIVERY' AND resource_id=$3::uuid`, [organizationId, orderContextViewerId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, progressOrderId]);
+    };
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+      [progressOrderId, organizationId, customerId, `DELIVERY-${randomUUID()}`, ownerId, groupId],
+    );
+    await seedInProgressDelivery(testPool, organizationId, progressDeliveryId, progressOrderId, ownerId, groupId, 'delivery-progress-two-keys');
+
+    const service = app!.get(DeliveryProgressService);
+    const complete = service.complete.bind(service);
+    let signalOwnerReached!: () => void;
+    let releaseOwnerGate!: () => void;
+    const ownerReached = new Promise<void>((resolve) => { signalOwnerReached = resolve; });
+    const ownerGate = new Promise<void>((resolve) => { releaseOwnerGate = resolve; });
+    const holdOwner = vi.spyOn(service, 'complete').mockImplementation(async (input) => {
+      const result = await complete(input);
+      if (input.deliveryId === progressDeliveryId) {
+        signalOwnerReached();
+        await ownerGate;
+      }
+      return result;
+    });
+    const path = `/api/v2/deliveries/${progressDeliveryId}/milestones/ARRIVED_PORT/complete`;
+    const body = { actualAt: '2026-12-10T10:00:00.000456Z', note: 'Single winning progress.' };
+    const ownerRequest = request(client, 'POST', path, session, { 'idempotency-key': randomUUID(), 'if-match': '"v3"' }, body);
+    let observerRequest: Promise<HttpResult> | undefined;
+    const autoRelease = setTimeout(releaseOwnerGate, 3_500);
+    try {
+      await Promise.race([ownerReached, new Promise((_, reject) => setTimeout(() => reject(new Error('progress owner did not reach its locked write')), 2_000))]);
+      observerRequest = request(client, 'POST', path, session, { 'idempotency-key': randomUUID(), 'if-match': '"v3"' }, body);
+      await waitForQueryLock(testPool, 'iam.session');
+      releaseOwnerGate();
+      const [owner, observer] = await Promise.all([ownerRequest, observerRequest]);
+      expect(owner.statusCode, JSON.stringify(owner.body)).toBe(200);
+      expect(owner.headers.get('etag')).toBe('"v4"');
+      expect(observer.statusCode).toBe(412);
+      expect(observer.body).toMatchObject({ code: 'PRECONDITION_FAILED', meta: { currentVersion: 4 } });
+      const counts = await testPool.query<{ progress_events: string; progress_audits: string; progress_outbox: string; completed: string }>(
+        `SELECT
+           (SELECT count(*)::text FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND event_type='DELIVERY_MILESTONE_COMPLETED' AND payload->'event'->>'milestone'='ARRIVED_PORT') AS progress_events,
+           (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_id=$2::uuid AND action='delivery.milestone.completed') AS progress_audits,
+           (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.completed') AS progress_outbox,
+           (SELECT count(*)::text FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND code='ARRIVED_PORT' AND status='COMPLETED') AS completed`,
+        [organizationId, progressDeliveryId],
+      );
+      expect(counts.rows[0]).toEqual({ progress_events: '1', progress_audits: '1', progress_outbox: '0', completed: '1' });
+    } finally {
+      clearTimeout(autoRelease);
+      releaseOwnerGate();
+      await Promise.allSettled([ownerRequest, observerRequest]);
+      holdOwner.mockRestore();
+    }
+  });
+
+  it('recovers RECEIVED commands after audit/outbox failures and rolls back invalid success receipts', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const deliveryIds = [randomUUID(), randomUUID(), randomUUID()];
+    const orderIds = [randomUUID(), randomUUID(), randomUUID()];
+    const roleResult = await testPool.query<{ role_id: string }>(
+      'SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid',
+      [organizationId, orderContextViewerId],
+    );
+    const roleId = roleResult.rows[0]?.role_id;
+    expect(roleId).toBeDefined();
+    await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.progress','Progress Delivery milestones',true) ON CONFLICT (code) DO NOTHING`, [randomUUID()]);
+    await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.progress' ON CONFLICT DO NOTHING`, [roleId]);
+    dynamicDeliveryFixtureCleanup = async () => {
+      await testPool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=$1::uuid AND rp.permission_id=p.id AND p.code='delivery.progress'`, [roleId]);
+      await testPool.query(`DELETE FROM integration.idempotency_record WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND resource_type='DELIVERY' AND resource_id=ANY($3::uuid[])`, [organizationId, orderContextViewerId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=ANY($2::uuid[])`, [organizationId, deliveryIds]);
+      await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=ANY($2::uuid[])`, [organizationId, orderIds]);
+    };
+    for (const [index, deliveryIdValue] of deliveryIds.entries()) {
+      const orderIdValue = orderIds[index]!;
+      await testPool.query(
+        `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+         VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+        [orderIdValue, organizationId, customerId, `DELIVERY-ROLLBACK-${randomUUID()}`, ownerId, groupId],
+      );
+      await seedInProgressDelivery(testPool, organizationId, deliveryIdValue, orderIdValue, ownerId, groupId, `delivery-progress-rollback-${index}`);
+      const arrived = await request(client, 'POST', `/api/v2/deliveries/${deliveryIdValue}/milestones/ARRIVED_PORT/complete`, session, {
+        'idempotency-key': randomUUID(), 'if-match': '"v3"',
+      }, { actualAt: `2026-12-${12 + index}T10:00:00.000789Z`, note: 'Port arrival.' });
+      expect(arrived.statusCode, JSON.stringify(arrived.body)).toBe(200);
+      expect(arrived.body).toMatchObject({ status: 'IN_PROGRESS', currentMilestone: 'ARRIVED_PORT', version: 4 });
+    }
+
+    const failures = [
+      { index: 0, functionName: `reject_delivery_progress_audit_${randomUUID().replaceAll('-', '')}`, triggerName: `reject_delivery_progress_audit_${randomUUID().replaceAll('-', '')}`, table: 'audit.audit_event', predicate: "NEW.action='delivery.milestone.completed'" },
+      { index: 1, functionName: `reject_delivery_progress_outbox_${randomUUID().replaceAll('-', '')}`, triggerName: `reject_delivery_progress_outbox_${randomUUID().replaceAll('-', '')}`, table: 'integration.outbox_event', predicate: "NEW.event_type='delivery.milestone.completed'" },
+    ] as const;
+    for (const failure of failures) {
+      const deliveryIdValue = deliveryIds[failure.index]!;
+      const key = randomUUID();
+      const body = { actualAt: '2026-12-20T10:00:00.000987Z', note: 'Received at warehouse.' };
+      const factsBefore = await deliveryFacts(testPool, deliveryIdValue);
+      const writesBefore = await testPool.query<{ event_count: string; audit_count: string; outbox_count: string }>(
+        `SELECT
+           (SELECT count(*)::text FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND event_type='DELIVERY_MILESTONE_COMPLETED' AND payload->'event'->>'milestone'='RECEIVED') AS event_count,
+           (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_id=$2::uuid AND action='delivery.milestone.completed') AS audit_count,
+           (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.completed') AS outbox_count`,
+        [organizationId, deliveryIdValue],
+      );
+      await testPool.query(
+        `CREATE FUNCTION public.${failure.functionName}() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN IF ${failure.predicate} THEN RAISE EXCEPTION 'injected progress persistence failure' USING ERRCODE='XX000'; END IF; RETURN NEW; END $$`,
+      );
+      await testPool.query(`CREATE TRIGGER ${failure.triggerName} BEFORE INSERT ON ${failure.table} FOR EACH ROW EXECUTE FUNCTION public.${failure.functionName}()`);
+      try {
+        const failed = await request(client, 'POST', `/api/v2/deliveries/${deliveryIdValue}/milestones/RECEIVED/complete`, session, {
+          'idempotency-key': key, 'if-match': '"v4"', 'x-request-id': randomUUID(),
+        }, body);
+        expect(failed.statusCode).toBe(503);
+        expect(failed.body).toMatchObject({ code: 'DEPENDENCY_UNAVAILABLE', retryable: true });
+        expect(await deliveryFacts(testPool, deliveryIdValue)).toEqual(factsBefore);
+        const writesAfter = await testPool.query(
+          `SELECT
+             (SELECT count(*)::text FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND event_type='DELIVERY_MILESTONE_COMPLETED' AND payload->'event'->>'milestone'='RECEIVED') AS event_count,
+             (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_id=$2::uuid AND action='delivery.milestone.completed') AS audit_count,
+             (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.completed') AS outbox_count`,
+          [organizationId, deliveryIdValue],
+        );
+        expect(writesAfter.rows[0]).toEqual(writesBefore.rows[0]);
+      } finally {
+        await testPool.query(`DROP TRIGGER IF EXISTS ${failure.triggerName} ON ${failure.table}`);
+        await testPool.query(`DROP FUNCTION IF EXISTS public.${failure.functionName}()`);
+      }
+      const recovered = await request(client, 'POST', `/api/v2/deliveries/${deliveryIdValue}/milestones/RECEIVED/complete`, session, {
+        'idempotency-key': key, 'if-match': '"v4"', 'x-request-id': randomUUID(),
+      }, body);
+      expect(recovered.statusCode, JSON.stringify(recovered.body)).toBe(200);
+      expect(recovered.body).toMatchObject({ status: 'COMPLETED', currentMilestone: 'RECEIVED', version: 5 });
+      const completedCounts = await testPool.query<{ event_count: string; audit_count: string; outbox_count: string }>(
+        `SELECT
+           (SELECT count(*)::text FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND event_type='DELIVERY_MILESTONE_COMPLETED' AND payload->'event'->>'milestone'='RECEIVED') AS event_count,
+           (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_id=$2::uuid AND action='delivery.milestone.completed') AS audit_count,
+           (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.completed') AS outbox_count`,
+        [organizationId, deliveryIdValue],
+      );
+      expect(completedCounts.rows[0]).toEqual({ event_count: '1', audit_count: '2', outbox_count: '1' });
+    }
+
+    const receiptDeliveryId = deliveryIds[2]!;
+    const receiptKey = randomUUID();
+    const receiptPath = `/api/v2/deliveries/${receiptDeliveryId}/milestones/RECEIVED/complete`;
+    const receiptBody = { actualAt: '2026-12-21T10:00:00.000654Z', note: 'Receipt contract rollback.' };
+    const receiptFactsBefore = await deliveryFacts(testPool, receiptDeliveryId);
+    const receiptOutboxBefore = await testPool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.completed'`,
+      [organizationId, receiptDeliveryId],
+    );
+    const progressService = app!.get(DeliveryProgressService);
+    const complete = progressService.complete.bind(progressService);
+    const invalidReceipt = vi.spyOn(progressService, 'complete').mockImplementation(async (input) => ({
+      ...await complete(input), ...(input.deliveryId === receiptDeliveryId ? { unexpectedContractField: true } : {}),
+    } as Awaited<ReturnType<DeliveryProgressService['complete']>>));
+    try {
+      const failed = await request(client, 'POST', receiptPath, session, { 'idempotency-key': receiptKey, 'if-match': '"v4"' }, receiptBody);
+      expect(failed.statusCode).toBe(500);
+      expect(failed.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+      expect(await deliveryFacts(testPool, receiptDeliveryId)).toEqual(receiptFactsBefore);
+      const receiptOutboxAfter = await testPool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.completed'`,
+        [organizationId, receiptDeliveryId],
+      );
+      expect(receiptOutboxAfter.rows).toEqual(receiptOutboxBefore.rows);
+      const failedCommand = await testPool.query<{ state: string }>(
+        `SELECT state FROM integration.idempotency_record WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid
+          AND operation_id='completeDeliveryMilestoneV2' AND resource_id=$3::uuid AND key_hash=$4`,
+        [organizationId, orderContextViewerId, receiptDeliveryId, createHash('sha256').update(receiptKey).digest()],
+      );
+      expect(failedCommand.rows).toHaveLength(1);
+      expect(failedCommand.rows[0]?.state).toBe('FAILED');
+    } finally {
+      invalidReceipt.mockRestore();
+    }
+  });
+
+  it('rejects progress when the session expires on the Delivery lock or is revoked before the Identity lock', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const progressDeliveryId = randomUUID();
+    const progressOrderId = randomUUID();
+    const roleResult = await testPool.query<{ role_id: string }>(
+      'SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid',
+      [organizationId, orderContextViewerId],
+    );
+    const roleId = roleResult.rows[0]?.role_id;
+    expect(roleId).toBeDefined();
+    await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.progress','Progress Delivery milestones',true) ON CONFLICT (code) DO NOTHING`, [randomUUID()]);
+    await testPool.query(`INSERT INTO iam.role_permission (role_id,permission_id) SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.progress' ON CONFLICT DO NOTHING`, [roleId]);
+    const sessionState = await testPool.query<{ id: string; expires_at: Date; revoked_at: Date | null }>(
+      'SELECT id::text AS id,expires_at,revoked_at FROM iam.session WHERE token_hash=$1', [sessionTokenHash(session)],
+    );
+    expect(sessionState.rows).toHaveLength(1);
+    dynamicDeliveryFixtureCleanup = async () => {
+      await testPool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=$1::uuid AND rp.permission_id=p.id AND p.code='delivery.progress'`, [roleId]);
+      await testPool.query('UPDATE iam.session SET expires_at=$2,revoked_at=$3 WHERE id=$1::uuid', [sessionState.rows[0]!.id, sessionState.rows[0]!.expires_at, sessionState.rows[0]!.revoked_at]);
+      await testPool.query(`DELETE FROM integration.idempotency_record WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND resource_type='DELIVERY' AND resource_id=$3::uuid`, [organizationId, orderContextViewerId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid`, [organizationId, progressDeliveryId]);
+      await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, progressOrderId]);
+    };
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+      [progressOrderId, organizationId, customerId, `DELIVERY-SESSION-${randomUUID()}`, ownerId, groupId],
+    );
+    await seedDelivery(testPool, organizationId, progressDeliveryId, progressOrderId, ownerId, groupId, 'delivery-progress-session-guard');
+    const before = await deliveryFacts(testPool, progressDeliveryId);
+    const locker = await testPool.connect();
+    let transactionOpen = false;
+    let responsePromise: Promise<HttpResult> | undefined;
+    const requestId = randomUUID();
+    const expiry = await testPool.query<{ expires_at: Date }>(
+      `UPDATE iam.session SET expires_at=clock_timestamp()+interval '900 milliseconds' WHERE token_hash=$1 RETURNING expires_at`,
+      [sessionTokenHash(session)],
+    );
+    const expiresAt = expiry.rows[0]?.expires_at;
+    expect(expiresAt).toBeInstanceOf(Date);
+    try {
+      await locker.query('BEGIN');
+      transactionOpen = true;
+      await locker.query('SELECT id FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid FOR UPDATE', [organizationId, progressDeliveryId]);
+      responsePromise = request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, session, {
+        'idempotency-key': randomUUID(), 'if-match': '"v1"', 'x-request-id': requestId,
+      }, {});
+      await waitForDeliveryLockWait(testPool);
+      const remaining = await testPool.query<{ milliseconds: number }>(
+        `SELECT GREATEST(0,ceil(extract(epoch FROM ($1::timestamptz-clock_timestamp()))*1000))::int AS milliseconds`, [expiresAt],
+      );
+      await new Promise((resolve) => setTimeout(resolve, Number(remaining.rows[0]?.milliseconds ?? 0) + 25));
+      await locker.query('COMMIT');
+      transactionOpen = false;
+      const expired = await responsePromise;
+      expect(expired.statusCode).toBe(401);
+      expect(expired.body).toMatchObject({ code: 'SESSION_EXPIRED', status: 401 });
+      expect(await deliveryFacts(testPool, progressDeliveryId)).toEqual(before);
+    } finally {
+      if (transactionOpen) await locker.query('ROLLBACK');
+      locker.release();
+      await responsePromise?.catch(() => undefined);
+      await testPool.query('UPDATE iam.session SET expires_at=$2 WHERE id=$1::uuid', [sessionState.rows[0]!.id, sessionState.rows[0]!.expires_at]);
+    }
+
+    const barrierId = randomUUID();
+    const barrier = requireBarrier(requestBarrier).block(barrierId);
+    let releaseBarrier: (() => void) | undefined = barrier.release;
+    try {
+      const revokedRequest = request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, session, {
+        'idempotency-key': randomUUID(), 'if-match': '"v1"', 'x-request-id': barrierId,
+      }, {});
+      await barrier.reached;
+      await testPool.query('UPDATE iam.session SET revoked_at=clock_timestamp() WHERE id=$1::uuid', [sessionState.rows[0]!.id]);
+      releaseBarrier();
+      releaseBarrier = undefined;
+      const revoked = await revokedRequest;
+      expect(revoked.statusCode).toBe(401);
+      expect(revoked.body).toMatchObject({ code: 'SESSION_EXPIRED', status: 401 });
+      expect(await deliveryFacts(testPool, progressDeliveryId)).toEqual(before);
+    } finally {
+      releaseBarrier?.();
+      await testPool.query('UPDATE iam.session SET expires_at=$2,revoked_at=$3 WHERE id=$1::uuid', [sessionState.rows[0]!.id, sessionState.rows[0]!.expires_at, sessionState.rows[0]!.revoked_at]);
     }
   });
 
