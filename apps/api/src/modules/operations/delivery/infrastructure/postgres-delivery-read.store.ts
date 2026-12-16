@@ -82,7 +82,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
   }
 
   async getDelivery(principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
-    return this.readDelivery(principal, { deliveryId });
+    return this.readDelivery(principal, { deliveryId }, undefined, 'delivery.read', true);
   }
 
   async getOrderDelivery(principal: AuthorizationPrincipal, orderId: string): Promise<DeliveryDetailApi | undefined> {
@@ -98,6 +98,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
     selector: { readonly deliveryId?: string; readonly orderId?: string },
     existingClient?: PoolClient,
     permission = 'delivery.read',
+    includeUpdateCapability = false,
   ): Promise<DeliveryDetailApi | undefined> {
     const scope = buildScopePredicate(principal, {
       organizationColumn: 'd.organization_id',
@@ -228,6 +229,10 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       const order = orderVisible
         ? { visibility: 'VISIBLE' as const, type: 'ORDER' as const, id: row.order_id, label: boundedText(row.order_no, 256), href: `/api/v2/orders/${row.order_id}` }
         : { visibility: 'REDACTED' as const, type: 'ORDER' as const, id: null, label: null, href: null };
+      const capabilities: DeliveryDetailApi['capabilities'][number][] = ['delivery.readActivity'];
+      if (includeUpdateCapability && authorize(principal, 'delivery.update', deliveryResource(snapshot))) {
+        capabilities.push('delivery.update');
+      }
 
       const body: DeliveryDetailApi = {
         id: snapshot.id,
@@ -240,7 +245,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         milestones: projectMilestones(snapshot),
         openExceptions,
         evidence,
-        capabilities: ['delivery.readActivity'],
+        capabilities,
         allowedTransitions: [],
         audit: {
           createdBy: principalReference(row.created_by, row.created_by_label, visibleUsers),
