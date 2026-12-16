@@ -584,8 +584,7 @@ async function recoverPlan(): Promise<void> {
       planNotice.value = '页面或详情权限已变化；原命令保持待确认，请在当前详情中重新查询。';
       return;
     }
-    if (error instanceof PendingCommandFailedError) pendingPlan.value = undefined;
-    await handleDeliveryPlanFailure(error, expected, currentId, generation);
+    await handleDeliveryPlanFailure(error, expected, currentId, generation, pending.commandId);
   } finally {
     if (isCurrentPlan(expected, currentId, generation)) recoveringPlan.value = false;
   }
@@ -665,12 +664,14 @@ async function handleDeliveryPlanFailure(
   commandId?: string,
 ): Promise<void> {
   const problem = error instanceof PendingCommandFailedError ? error.problem : toDomainApiError(error).problem;
+  const commandFailed = commandId !== undefined
+    && sessionRuntime.pendingCommands.get(commandId)?.status === 'failed';
+  if (commandFailed) {
+    settlePlanLifecycle(currentDeliveryId, expected);
+    planLifecycleRecord.value = undefined;
+    pendingPlan.value = undefined;
+  }
   if (problem.status === 409 || problem.status === 412) {
-    if (commandId !== undefined && sessionRuntime.pendingCommands.get(commandId)?.status === 'failed') {
-      settlePlanLifecycle(currentDeliveryId, expected);
-      planLifecycleRecord.value = undefined;
-      pendingPlan.value = undefined;
-    }
     planConflictPending.value = true;
     planConflictMilestoneCode.value = firstPendingMilestone.value?.code;
     planConflictRead.value = {

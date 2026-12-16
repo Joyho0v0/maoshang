@@ -809,7 +809,79 @@ describe('DeliveryDetailRoute', () => {
     wrapper.unmount();
   });
 
-  it('clears the failed command gate after a real 412 and allows one explicit save with the refreshed ETag', async () => {
+  it.each([[409, 'VERSION_CONFLICT'], [412, 'PRECONDITION_FAILED']] as const)(
+    'clears the failed command gate after a real %s and allows one explicit save with the refreshed ETag',
+    async (status, code) => {
+      const editable: DeliveryV2 = {
+        ...deliveryDetailFixture,
+        status: 'BLOCKED',
+        capabilities: ['delivery.readActivity', 'delivery.update'],
+      };
+      const readApi: DeliveryReadApi = {
+        getDelivery: vi.fn().mockResolvedValue(editable),
+        getDeliveryWithEtag: vi.fn()
+          .mockResolvedValueOnce({ data: editable, etag: '"v5"' })
+          .mockResolvedValueOnce({ data: editable, etag: '"v6"' })
+          .mockResolvedValueOnce({ data: editable, etag: '"v7"' }),
+        getOrderDelivery: vi.fn(),
+        listDeliveries: vi.fn(),
+        listDeliveryActivity: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
+      };
+      const requests: Parameters<ContractAdapter['request']>[0][] = [];
+      let patchCount = 0;
+      const request: ContractAdapter['request'] = async (input) => {
+        requests.push(input);
+        if (input.method !== 'PATCH') return { status: 200, data: {}, headers: {} };
+        patchCount += 1;
+        if (patchCount === 1) {
+          throw new ApiProblemError(status, {
+            type: status === 412 ? 'urn:autoflow:problem:precondition-failed' : 'urn:autoflow:problem:version-conflict',
+            title: status === 412 ? 'Precondition failed' : 'Version conflict',
+            status,
+            code,
+            requestId: 'delivery-plan-real-conflict',
+            retryable: false,
+          });
+        }
+        return { status: 200, data: editable, headers: { ETag: '"v7"' } };
+      };
+      const mounted = createMountedPage(
+        readApi,
+        ['delivery.read', 'delivery.update'],
+        (runtime) => createDeliveryPlanApi(runtime),
+        undefined,
+        request,
+      );
+      const wrapper = await mounted.mount();
+
+      await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+      await wrapper.get('button').trigger('click');
+      await wrapper.get('input[type="text"]').setValue('真实冲突后的新计划');
+      await wrapper.get('form').trigger('submit');
+      await wrapper.get('button.button--primary').trigger('click');
+
+      await vi.waitFor(() => expect(wrapper.text()).toContain('确认使用新版本保存'));
+      expect(wrapper.text()).not.toContain('存在尚未确认的计划更新');
+      expect((wrapper.get('button.button--primary').element as HTMLButtonElement).disabled).toBe(false);
+      await wrapper.get('button.button--primary').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('计划已保存，详情和活动已重新读取。'));
+
+      const patches = requests.filter((input) => input.method === 'PATCH');
+      expect(patches).toHaveLength(2);
+      expect(patches[0]?.headers?.['If-Match']).toBe('"v5"');
+      expect(patches[1]?.headers?.['If-Match']).toBe('"v6"');
+      expect(patches[1]?.headers?.['Idempotency-Key']).toEqual(expect.any(String));
+      expect(patches[1]?.headers?.['Idempotency-Key']).not.toBe(patches[0]?.headers?.['Idempotency-Key']);
+      expect(patches[1]?.body).toContain('真实冲突后的新计划');
+      wrapper.unmount();
+    },
+  );
+
+  it.each([
+    { state: 'FAILED' as const, firstStatus: 202, replayStatus: undefined },
+    { state: 'RECOVERY_REQUIRED' as const, firstStatus: 503, replayStatus: 409 },
+    { state: 'RECOVERY_REQUIRED' as const, firstStatus: 503, replayStatus: 412 },
+  ])('clears a terminal $state command gate after recovery and allows explicit re-confirmation', async ({ state, firstStatus, replayStatus }) => {
     const editable: DeliveryV2 = {
       ...deliveryDetailFixture,
       status: 'BLOCKED',
@@ -827,21 +899,52 @@ describe('DeliveryDetailRoute', () => {
     };
     const requests: Parameters<ContractAdapter['request']>[0][] = [];
     let patchCount = 0;
+    const conflictStatus = replayStatus ?? 412;
+    const conflictCode = conflictStatus === 412 ? 'PRECONDITION_FAILED' : 'VERSION_CONFLICT';
+    const failure = {
+      type: conflictStatus === 412 ? 'urn:autoflow:problem:precondition-failed' : 'urn:autoflow:problem:version-conflict',
+      title: conflictStatus === 412 ? 'Precondition failed' : 'Version conflict',
+      status: conflictStatus,
+      code: conflictCode,
+      retryable: false,
+    };
     const request: ContractAdapter['request'] = async (input) => {
       requests.push(input);
-      if (input.method !== 'PATCH') return { status: 200, data: {}, headers: {} };
-      patchCount += 1;
-      if (patchCount === 1) {
-        throw new ApiProblemError(412, {
-          type: 'urn:autoflow:problem:precondition-failed',
-          title: 'Precondition failed',
-          status: 412,
-          code: 'PRECONDITION_FAILED',
-          requestId: 'delivery-plan-real-412',
-          retryable: false,
-        });
+      if (input.method === 'PATCH') {
+        patchCount += 1;
+        if (patchCount === 1 && firstStatus === 503) {
+          throw new ApiProblemError(503, {
+            type: 'urn:autoflow:problem:dependency-unavailable',
+            title: 'Temporary unavailable',
+            status: 503,
+            code: 'DEPENDENCY_UNAVAILABLE',
+            retryable: true,
+          });
+        }
+        if (patchCount === 1) return { status: 202, data: { accepted: true }, headers: {} };
+        if (patchCount === 2 && replayStatus !== undefined) throw new ApiProblemError(replayStatus, failure);
+        return { status: 200, data: editable, headers: { ETag: '"v7"' } };
       }
-      return { status: 200, data: editable, headers: { ETag: '"v7"' } };
+      if (input.href.endsWith('/api/v2/commands/status')) {
+        return {
+          status: 200,
+          data: {
+            commandId: 'delivery-plan-recovery-command',
+            operationId: 'updateDeliveryV2',
+            state,
+            startedAt: '2026-12-16T12:00:00.000Z',
+            completedAt: state === 'FAILED' ? '2026-12-16T12:00:01.000Z' : null,
+            expiresAt: '2030-01-01T00:05:00.000Z',
+            retryAfterMs: 0,
+            httpStatus: state === 'FAILED' ? conflictStatus : null,
+            resource: null,
+            resultHref: null,
+            problem: state === 'FAILED' ? failure : null,
+          },
+          headers: {},
+        };
+      }
+      return { status: 200, data: {}, headers: {} };
     };
     const mounted = createMountedPage(
       readApi,
@@ -851,30 +954,50 @@ describe('DeliveryDetailRoute', () => {
       request,
     );
     const wrapper = await mounted.mount();
-
     await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
     await wrapper.get('button').trigger('click');
-    await wrapper.get('input[type="text"]').setValue('真实 412 后的新计划');
+    await wrapper.get('input[type="text"]').setValue('恢复后待确认地点');
     await wrapper.get('form').trigger('submit');
     await wrapper.get('button.button--primary').trigger('click');
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('确认使用新版本保存'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询原计划命令状态'));
+    const original = mounted.runtime.pendingCommands.list()[0];
+    if (original === undefined) throw new Error('Expected the original delivery plan command in the runtime ledger.');
+    await wrapper.get('.delivery-plan-pending button').trigger('click');
+
+    await vi.waitFor(() => {
+      expect(mounted.runtime.pendingCommands.get(original.id)).toMatchObject({ status: 'failed', state: 'failed-stable' });
+      expect(wrapper.text()).toContain('确认使用新版本保存');
+    });
     expect(wrapper.text()).not.toContain('存在尚未确认的计划更新');
-    expect((wrapper.get('button.button--primary').element as HTMLButtonElement).disabled).toBe(false);
-    await wrapper.get('button.button--primary').trigger('click');
+    expect(wrapper.get('input[type="text"]').element).toHaveProperty('value', '恢复后待确认地点');
+    expect(readApi.getDeliveryWithEtag).toHaveBeenCalledTimes(2);
+    expect(readApi.listDeliveryActivity).toHaveBeenCalledTimes(2);
+    const confirmation = wrapper.get('button.button--primary');
+    expect((confirmation.element as HTMLButtonElement).disabled).toBe(false);
+    await confirmation.trigger('click');
     await vi.waitFor(() => expect(wrapper.text()).toContain('计划已保存，详情和活动已重新读取。'));
 
     const patches = requests.filter((input) => input.method === 'PATCH');
-    expect(patches).toHaveLength(2);
+    expect(patches).toHaveLength(replayStatus === undefined ? 2 : 3);
     expect(patches[0]?.headers?.['If-Match']).toBe('"v5"');
-    expect(patches[1]?.headers?.['If-Match']).toBe('"v6"');
-    expect(patches[1]?.headers?.['Idempotency-Key']).toEqual(expect.any(String));
-    expect(patches[1]?.headers?.['Idempotency-Key']).not.toBe(patches[0]?.headers?.['Idempotency-Key']);
-    expect(patches[1]?.body).toContain('真实 412 后的新计划');
+    if (replayStatus !== undefined) {
+      expect(patches[1]?.headers?.['If-Match']).toBe('"v5"');
+      expect(patches[1]?.headers?.['Idempotency-Key']).toBe(patches[0]?.headers?.['Idempotency-Key']);
+      expect(patches[1]?.body).toEqual(patches[0]?.body);
+      expect(mounted.runtime.pendingCommands.get(original.id)).toMatchObject({ problem: { status: replayStatus, code: conflictCode } });
+      expect(patches[2]?.headers?.['If-Match']).toBe('"v6"');
+      expect(patches[2]?.headers?.['Idempotency-Key']).not.toBe(patches[0]?.headers?.['Idempotency-Key']);
+      expect(patches[2]?.body).toEqual(patches[0]?.body);
+    } else {
+      expect(patches[1]?.headers?.['If-Match']).toBe('"v6"');
+      expect(patches[1]?.headers?.['Idempotency-Key']).not.toBe(patches[0]?.headers?.['Idempotency-Key']);
+      expect(patches[1]?.body).toEqual(patches[0]?.body);
+    }
     wrapper.unmount();
   });
 
-  it('unlocks explicit re-confirmation after the original command reaches a failed 412 terminal state', async () => {
+  it('keeps the pending gate when a mocked failure is not backed by a failed runtime ledger entry', async () => {
     const editable: DeliveryV2 = {
       ...deliveryDetailFixture,
       status: 'BLOCKED',
@@ -918,11 +1041,9 @@ describe('DeliveryDetailRoute', () => {
 
     await vi.waitFor(() => expect(wrapper.text()).toContain('确认使用新版本保存'));
     const confirmation = wrapper.get('button.button--primary');
-    expect((confirmation.element as HTMLButtonElement).disabled).toBe(false);
-    await confirmation.trigger('click');
-    await vi.waitFor(() => expect(wrapper.text()).toContain('计划已保存，详情和活动已重新读取。'));
-    expect(planApi.updateDelivery).toHaveBeenCalledTimes(2);
-    expect(planApi.updateDelivery).toHaveBeenNthCalledWith(2, editable, '"v2"', { location: '待确认地点' });
+    expect((confirmation.element as HTMLButtonElement).disabled).toBe(true);
+    expect(wrapper.text()).toContain('存在尚未确认的计划更新');
+    expect(planApi.updateDelivery).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
 
