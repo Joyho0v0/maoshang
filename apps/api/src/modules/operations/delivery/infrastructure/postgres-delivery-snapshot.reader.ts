@@ -1,5 +1,7 @@
 import type { PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError, internalError } from '../../../../common/http/domain-error.js';
+import { isRetryableTransactionError } from '../../../../common/transaction-retry.js';
+import { isPostgresTimeoutError } from '../../../integration/idempotency/postgres-idempotency-repository.js';
 import { Delivery } from '../domain/delivery.js';
 import type {
   DeliveryEvent,
@@ -152,6 +154,7 @@ export class PostgresDeliverySnapshotReader implements DeliverySnapshotReader {
       return snapshot;
     } catch (error) {
       if (error instanceof DomainProblemError) throw error;
+      if (isRetryableTransactionError(error) || isPostgresTimeoutError(error)) throw error;
       throw internalError();
     }
   }

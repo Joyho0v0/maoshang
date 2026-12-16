@@ -124,8 +124,8 @@ function assertStartBody(body: DeliveryStartBody): void {
 function assertCompleteBody(body: DeliveryCompleteBody): void {
   if (!isObject(body) || Object.keys(body).some((key) => !['actualAt', 'location', 'note'].includes(key))
     || typeof body.actualAt !== 'string' || !Number.isFinite(Date.parse(body.actualAt))
-    || (body.location !== undefined && body.location !== null && !validText(body.location, 256))
-    || (body.note !== undefined && body.note !== null && !validText(body.note, 2048))) throw validationError();
+    || (body.location !== undefined && body.location !== null && !validLengthText(body.location, 256))
+    || (body.note !== undefined && body.note !== null && !validLengthText(body.note, 2048))) throw validationError();
 }
 
 function assertSkipBody(body: DeliverySkipBody): void {
@@ -134,6 +134,10 @@ function assertSkipBody(body: DeliverySkipBody): void {
 
 function validText(value: unknown, max: number): value is string {
   return typeof value === 'string' && Array.from(value).length > 0 && Array.from(value).length <= max && /\S/.test(value);
+}
+
+function validLengthText(value: unknown, max: number): value is string {
+  return typeof value === 'string' && Array.from(value).length > 0 && Array.from(value).length <= max;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value); }

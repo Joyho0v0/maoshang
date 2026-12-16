@@ -96,10 +96,14 @@ export class Delivery {
     return cloneSnapshot(this.state);
   }
 
-  start(input: { readonly actualAt: string }): DeliveryTransition {
-    assertActualAt(input?.actualAt);
+  assertCanStart(): void {
     if (this.state.status !== 'PLANNED') throw new DeliveryDomainError('INVALID_STATE');
     assertNoBlockingException(this.state);
+  }
+
+  start(input: { readonly actualAt: string }): DeliveryTransition {
+    assertActualAt(input?.actualAt);
+    this.assertCanStart();
 
     const event: DeliveryEvent = {
       type: 'DELIVERY_STARTED',

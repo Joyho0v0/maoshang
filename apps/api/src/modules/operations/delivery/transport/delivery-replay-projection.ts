@@ -20,6 +20,11 @@ export function projectDeliveryReplayReceipt(stored: DeliveryDetailApi, current:
       updatedBy: projectIdentityReference(stored.audit.updatedBy, visibleIdentityIds),
     },
     capabilities: stored.capabilities.filter((capability) => current.capabilities.includes(capability)),
+    allowedTransitions: stored.allowedTransitions.filter((transition) => current.allowedTransitions.some((live) =>
+      live.action === transition.action
+      && live.operationId === transition.operationId
+      && live.targetStatus === transition.targetStatus
+      && live.targetMilestone === transition.targetMilestone)),
     evidence: stored.evidence.filter(({ id }) => currentlyVisibleFiles.has(id)),
   };
 }

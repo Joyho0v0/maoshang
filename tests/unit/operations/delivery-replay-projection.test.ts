@@ -3,6 +3,43 @@ import type { DeliveryDetailApi } from '../../../apps/api/src/modules/operations
 import { projectDeliveryReplayReceipt } from '../../../apps/api/src/modules/operations/delivery/transport/delivery-replay-projection.js';
 
 describe('Delivery replay receipt projection', () => {
+  it('removes historical transitions when the current delivery is blocked or its pending milestone moved', () => {
+    const shippedTransition: DeliveryDetailApi['allowedTransitions'][number] = {
+      action: 'COMPLETE_MILESTONE', operationId: 'completeDeliveryMilestoneV2',
+      targetStatus: 'IN_PROGRESS', targetMilestone: 'SHIPPED',
+      requirements: { reason: false, note: false, evidence: false },
+    };
+    const stored = {
+      version: 4,
+      status: 'IN_PROGRESS',
+      currentMilestone: 'FOB_COMPLETED',
+      capabilities: ['delivery.completeMilestone'],
+      allowedTransitions: [shippedTransition],
+      milestones: [], evidence: [],
+      order: { visibility: 'REDACTED', type: 'ORDER', id: null, label: null, href: null },
+      owner: null, ownerGroup: { visibility: 'REDACTED', id: null, label: null },
+      audit: { createdBy: { visibility: 'REDACTED', id: null, label: null }, updatedBy: { visibility: 'REDACTED', id: null, label: null } },
+    } as unknown as DeliveryDetailApi;
+
+    const blocked = projectDeliveryReplayReceipt(stored, {
+      ...stored, status: 'BLOCKED', capabilities: [], allowedTransitions: [], version: 5,
+    }, new Set());
+    expect(blocked.capabilities).toEqual([]);
+    expect(blocked.allowedTransitions).toEqual([]);
+    expect(blocked.version).toBe(4);
+    expect(blocked.status).toBe('IN_PROGRESS');
+
+    const movedPendingTarget = projectDeliveryReplayReceipt(stored, {
+      ...stored,
+      status: 'IN_PROGRESS', version: 5,
+      capabilities: ['delivery.completeMilestone'],
+      allowedTransitions: [{ ...shippedTransition, targetMilestone: 'ARRIVED_PORT' }],
+    }, new Set());
+    expect(movedPendingTarget.capabilities).toEqual(['delivery.completeMilestone']);
+    expect(movedPendingTarget.allowedTransitions).toEqual([]);
+    expect(movedPendingTarget.version).toBe(4);
+  });
+
   it('keeps the stored business receipt while intersecting current order, identity, and file visibility', () => {
     const stored = {
       version: 2,
@@ -15,6 +52,7 @@ describe('Delivery replay receipt projection', () => {
         updatedBy: { visibility: 'VISIBLE', id: 'editor-1', label: 'Editor 1' },
       },
       capabilities: ['delivery.reportException', 'delivery.resolveException'],
+      allowedTransitions: [],
       evidence: [{ id: 'file-1', name: 'first.pdf' }, { id: 'file-2', name: 'second.pdf' }],
     } as unknown as DeliveryDetailApi;
     const current = {
@@ -28,6 +66,7 @@ describe('Delivery replay receipt projection', () => {
         updatedBy: { visibility: 'VISIBLE', id: 'editor-1', label: 'Editor 1' },
       },
       capabilities: ['delivery.reportException'],
+      allowedTransitions: [],
       evidence: [{ id: 'file-2', name: 'second.pdf-current' }],
     } as unknown as DeliveryDetailApi;
 
@@ -55,6 +94,7 @@ describe('Delivery replay receipt projection', () => {
         updatedBy: { visibility: 'VISIBLE', id: 'original-editor', label: 'Original editor' },
       },
       capabilities: ['delivery.reportException', 'delivery.resolveException'],
+      allowedTransitions: [],
       evidence: [],
     } as unknown as DeliveryDetailApi;
     const current = {

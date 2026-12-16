@@ -369,10 +369,14 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
                     NULL::text AS reason,
                     (SELECT ae.after_summary->>'note' FROM audit.audit_event ae
                       WHERE ae.organization_id=de.organization_id AND ae.resource_type='DELIVERY'
-                        AND ae.resource_id=de.delivery_id AND ae.request_id=de.request_id
-                        AND ae.trace_id=de.trace_id
+                        AND ae.resource_id=de.delivery_id
+                        AND (
+                          ae.after_summary->>'deliveryEventId'=de.id::text
+                          OR (ae.after_summary->>'deliveryEventId' IS NULL AND ae.request_id=de.request_id AND ae.trace_id=de.trace_id)
+                        )
                         AND ae.action IN ('delivery.started','delivery.milestone.completed')
-                        AND ae.outcome='SUCCEEDED' ORDER BY ae.created_at DESC,ae.id DESC LIMIT 1) AS note
+                        AND ae.outcome='SUCCEEDED'
+                      ORDER BY (ae.after_summary->>'deliveryEventId'=de.id::text) DESC,ae.created_at DESC,ae.id DESC LIMIT 1) AS note
                FROM operations.delivery_event de
               WHERE de.organization_id=$1::uuid AND de.delivery_id=$2::uuid
                 AND de.request_id IS NOT NULL AND de.event_type=ANY($3::text[])
@@ -468,8 +472,8 @@ function projectMilestones(snapshot: DeliverySnapshot): DeliveryMilestoneApi[] {
     status,
     plannedAt,
     actualAt,
-    location: nullableBoundedText(location, 256),
-    note: nullableBoundedText(note, 2048),
+    location: nullableLengthText(location, 256),
+    note: nullableLengthText(note, 2048),
   }));
 }
 
@@ -511,7 +515,7 @@ function projectActivity(row: DeliveryActivityRow, visibleUsers: ReadonlySet<str
       ? { visibility: 'VISIBLE', id: row.actor_user_id!, label: row.actor_label === null ? row.actor_user_id! : boundedText(row.actor_label, 256) }
       : { visibility: 'REDACTED', id: null, label: null },
     reason: nullableBoundedText(row.reason, 2048),
-    note: nullableBoundedText(row.note, 2048),
+    note: nullableLengthText(row.note, 2048),
     occurredAt: row.occurred_at,
     requestId: row.request_id,
   };
@@ -592,6 +596,13 @@ function boundedText(value: string, maxLength: number): string {
 
 function nullableBoundedText(value: string | null, maxLength: number): string | null {
   return value === null ? null : boundedText(value, maxLength);
+}
+
+function nullableLengthText(value: string | null, maxLength: number): string | null {
+  if (value === null) return null;
+  const length = typeof value === 'string' ? Array.from(value).length : 0;
+  if (length < 1 || length > maxLength) throw internalError();
+  return value;
 }
 
 function redactedPrincipal(): ScopedPrincipalReferenceApi {

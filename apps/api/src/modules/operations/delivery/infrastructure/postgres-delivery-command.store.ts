@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError, internalError } from '../../../../common/http/domain-error.js';
+import { isRetryableTransactionError } from '../../../../common/transaction-retry.js';
 import { authorize, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import { hashToken } from '../../../identity/application/session.service.js';
 import type { IdentityUser, StoredSession } from '../../../identity/application/types.js';
@@ -18,6 +19,7 @@ import type { DeliveryDetailApi } from '../application/delivery-read.ports.js';
 import { Delivery, DeliveryDomainError, type DeliveryMilestoneCode, type DeliveryTransition } from '../domain/delivery.js';
 import { PostgresDeliverySnapshotReader } from './postgres-delivery-snapshot.reader.js';
 import type { DeliveryProgressStore, DeliveryStartBody, DeliveryCompleteBody, DeliverySkipBody } from '../application/delivery-progress.service.js';
+import { isPostgresTimeoutError } from '../../../integration/idempotency/postgres-idempotency-repository.js';
 
 interface DeliveryRow extends QueryResultRow {
   readonly organization_id: string;
@@ -532,6 +534,7 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
       `SELECT id FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid ORDER BY id FOR UPDATE`,
       [principal.organizationId, input.deliveryId],
     );
+    await this.assertSessionLive(input.client, live.session.expiresAt);
     const snapshot = await new PostgresDeliverySnapshotReader(input.client).load(principal.organizationId, input.deliveryId);
     if (snapshot === undefined) return undefined;
 
@@ -539,6 +542,7 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
     try {
       const aggregate = Delivery.fromSnapshot(snapshot);
       if (kind === 'START') {
+        aggregate.assertCanStart();
         const clock = await input.client.query<{ actual_at: string }>(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS actual_at`);
         const actualAt = clock.rows[0]?.actual_at;
         if (actualAt === undefined) throw internalError();
@@ -558,6 +562,7 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
     } catch (error) {
       if (error instanceof DeliveryDomainError) throw mapProgressDomainError(error, input.deliveryId, snapshot.status);
       if (error instanceof DomainProblemError) throw error;
+      if (isRetryableTransactionError(error) || isPostgresTimeoutError(error)) throw error;
       throw internalError();
     }
 
@@ -596,15 +601,17 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
     );
     if (requireNextVersion(updated.rows[0]?.version, currentVersion) !== nextVersion) throw internalError();
 
+    let startDeliveryEventId: string | null = null;
     if (transition !== undefined) {
       const event = transition.event;
       let sourceEventId: string | null = null;
-      if (event.type === 'DELIVERY_MILESTONE_COMPLETED' && event.milestone === 'RECEIVED') {
-        sourceEventId = randomUUID();
+      if (event.type === 'DELIVERY_MILESTONE_COMPLETED') {
+        sourceEventId = event.milestone === 'RECEIVED' ? randomUUID() : null;
+        const outboxEventId = sourceEventId ?? randomUUID();
         await input.client.query(
           `INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload)
            VALUES ($1,$2,'DELIVERY',$3,'delivery.milestone.completed',$4::jsonb)`,
-          [sourceEventId, principal.organizationId, input.deliveryId, JSON.stringify({ eventId: sourceEventId, organizationId: principal.organizationId, deliveryId: input.deliveryId, orderId: snapshot.orderId, milestone: 'RECEIVED', actualAt: event.actualAt, version: event.version, requestId: input.requestId, traceId: input.commandId })],
+          [outboxEventId, principal.organizationId, input.deliveryId, JSON.stringify({ eventId: outboxEventId, organizationId: principal.organizationId, deliveryId: input.deliveryId, orderId: snapshot.orderId, milestone: event.milestone, actualAt: event.actualAt, version: event.version, requestId: input.requestId, traceId: input.commandId })],
         );
       }
       const payload = {
@@ -612,12 +619,14 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
         organizationId: principal.organizationId, deliveryId: input.deliveryId, orderId: snapshot.orderId,
         event: { type: event.type, deliveryId: event.deliveryId, status: event.status, milestone: event.milestone, actualAt: event.actualAt, version: event.version },
       };
+      const deliveryEventId = randomUUID();
       await input.client.query(
         `INSERT INTO operations.delivery_event
           (id,organization_id,delivery_id,event_type,source_event_id,payload,actor_user_id,request_id,trace_id,created_at)
          VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,clock_timestamp())`,
-        [randomUUID(), principal.organizationId, input.deliveryId, event.type, sourceEventId, JSON.stringify(payload), principal.userId, input.requestId, input.commandId],
+        [deliveryEventId, principal.organizationId, input.deliveryId, event.type, sourceEventId, JSON.stringify(payload), principal.userId, input.requestId, input.commandId],
       );
+      if (kind === 'START') startDeliveryEventId = deliveryEventId;
     }
 
     if (kind === 'SKIP') {
@@ -633,9 +642,10 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
       );
     }
 
+    if (kind === 'START' && startDeliveryEventId === null) throw internalError();
     const action = kind === 'START' ? 'delivery.started' : kind === 'SKIP' ? 'delivery.milestone.skipped' : 'delivery.milestone.completed';
     const afterSummary = kind === 'START'
-      ? { note: (input.body as DeliveryStartBody).note ?? null, version: nextVersion }
+      ? { deliveryEventId: startDeliveryEventId, note: (input.body as DeliveryStartBody).note ?? null, version: nextVersion }
       : kind === 'SKIP'
         ? { milestoneCode: input.milestoneCode, reason: (input.body as DeliverySkipBody).reason, version: nextVersion }
         : { milestoneCode: input.milestoneCode, note: (input.body as DeliveryCompleteBody).note ?? null, version: nextVersion };
