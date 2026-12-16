@@ -1,3 +1,4 @@
+import { isRecord } from '../is-record.js';
 import { Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { catchError, firstValueFrom, from, map, throwError, type Observable } from 'rxjs';
@@ -151,7 +152,7 @@ function isCommandResult(value: CommandResult<unknown> | CommandStatus): value i
 }
 
 function publicCommandStatus(value: CommandStatus, operation: GeneratedOperation): CommandStatus {
-  const publicValue = Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'claimRole' && key !== 'ownerToken' && key !== 'attemptCount')) as CommandStatus;
+  const publicValue = Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'claimRole' && key !== 'ownerToken' && key !== 'attemptCount' && key !== 'authorizationResource')) as CommandStatus;
   if (publicValue.state === 'IN_PROGRESS' || operation.responses['202']?.schema !== 'CommandStatusInProgress') return publicValue;
   return {
     ...publicValue,
@@ -313,8 +314,4 @@ function replayableResponseHeaders(response: FastifyReply): Record<string, strin
 function asCanonicalQuery(value: unknown): Record<string, string | string[] | undefined> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, Array.isArray(item) ? item.map(String) : typeof item === 'string' ? item : item === undefined ? undefined : String(item)]));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

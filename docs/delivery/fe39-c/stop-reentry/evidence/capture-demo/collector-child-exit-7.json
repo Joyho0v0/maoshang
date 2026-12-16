@@ -1,0 +1,57 @@
+{
+  "label": "collector-child-exit-7",
+  "scope": "collector-demo",
+  "actorRole": "frontend developer / self-test",
+  "runId": "01a2568d-7059-72fc-85cc-2575d7675609",
+  "sourceRevision": "f4ff3e6a8b1fccc22829494b6c4c7dfe1fa98a74",
+  "sourceTree": "e89f2ee4a2f355e4c4273784f17f484b37a9cc4e",
+  "argv": [
+    "python3",
+    "-c",
+    "import sys; sys.exit(7)"
+  ],
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree",
+  "inputs": [
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "bytes": 6746,
+      "sha256": "a6842e28f12d0037eaf579d19cda09c121cf8c303946795c45c6cb6c975d3e89",
+      "repositoryPath": "docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "gitBlob": "b28d78f41883d34552d164822b153b37002c59da"
+    }
+  ],
+  "utcStart": "2026-12-08T16:51:45.032681+00:00",
+  "collectorPython": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "requestedCpuAffinity": [
+    0,
+    1
+  ],
+  "env": {},
+  "rssLimitBytes": 4294967296,
+  "rssSamplePeriodSeconds": 0.05,
+  "resourceMethod": "process-group /proc samples; not a kernel hard limit; CPU time from child resource accounting",
+  "rawStream": "stdout and stderr combined in exact emitted bytes",
+  "state": "COMPLETE",
+  "utcEnd": "2026-12-08T16:51:45.085812+00:00",
+  "durationSeconds": 0.05300289500155486,
+  "childExitCode": 7,
+  "signal": null,
+  "observedCpuAffinity": [
+    0,
+    1
+  ],
+  "rssSamples": 1,
+  "peakGroupRssBytes": 6520832,
+  "cpuUserSeconds": 0.004378,
+  "cpuSystemSeconds": 0.0017509999999999995,
+  "raw": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/evidence/capture-demo/collector-child-exit-7.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "statistics": null,
+  "statisticsFile": null,
+  "statisticsReason": "not a test command; no test counts inferred",
+  "collectionErrors": [],
+  "wrapperExitCode": 7
+}

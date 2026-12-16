@@ -1,0 +1,65 @@
+{
+  "final": "8ec2bfb438858121f3d4577d9454687c3e98bed3",
+  "parent": "afc2a18f60c03fc794e74cb3dca0ff0188a50b60",
+  "tree": "6bb62b0bc05ec68ff53e7e06a8d1935fcad31a19",
+  "archiveVsFinal": [
+    {
+      "path": "docs/architecture/fe39-c-validation-r1-design/gi-ready-package.md",
+      "bytes": 15842,
+      "sha256": "5b882e51670bdefac8335218660e9ac74a645a80db448789358f71634af0b211",
+      "blob": "10220847315ca5b285131d69586132babd344e00"
+    },
+    {
+      "path": "docs/architecture/fe39-c-validation-r1-design/delivery-index.json",
+      "bytes": 3182,
+      "sha256": "a76194f4191972d11d58fdaa117ec9b293ffcc43f20f2db9aa6654242f15d13c",
+      "blob": "574d93ca43cf15733920017121c918672aaf0364"
+    },
+    {
+      "path": "docs/architecture/fe39-c-validation-r1-design/README.md",
+      "bytes": 7532,
+      "sha256": "e67ffa78fe45a98e6bdf60d873b4cb15063f39beb61d93c7c8ac7c7e81b339fb",
+      "blob": "a66a92421948ce2e96f8682381b0a43f711dd39a"
+    },
+    {
+      "path": "docs/architecture/fe39-c-validation-r1-design/generation-and-verification.md",
+      "bytes": 12115,
+      "sha256": "5f5e54f96de303dbb6fbbaf38e46c97276ceb64a4a6f7690392460c1a04cc06f",
+      "blob": "808eecb7e253c0aa6adfb994aa4977b54c338760"
+    },
+    {
+      "path": "docs/architecture/fe39-c-validation-r1-design/manifest-contract.md",
+      "bytes": 13675,
+      "sha256": "f423cd1cbf063f0fdc1a45c7c1b0fdb3841592ec99a8250088ae9950da05c559",
+      "blob": "f07296794f90c6a2ab2eecaeaca5e9bb4d9eb9e1"
+    },
+    {
+      "path": "docs/architecture/fe39-c-validation-r1-design/evidence/input-identities.json",
+      "bytes": 34810,
+      "sha256": "48ab3a23ff18a18aeac64260a1ba5e437bea2d04e2e27844a9ee34f718229223",
+      "blob": "00e381a659a1d242b42f05f6b4bde45bdaa60ce0"
+    },
+    {
+      "path": "docs/architecture/fe39-c-validation-r1-design/evidence/static-validation.json",
+      "bytes": 1562,
+      "sha256": "d8a961a7517d73fb16e728ffb43a95126243e92553540ea91ff2c6c1d20fc530",
+      "blob": "95b237e17541855bfae671c985060160554bfc63"
+    }
+  ],
+  "changedPaths": [
+    "docs/architecture/fe39-c-validation-r1-design/README.md",
+    "docs/architecture/fe39-c-validation-r1-design/delivery-index.json",
+    "docs/architecture/fe39-c-validation-r1-design/evidence/input-identities.json",
+    "docs/architecture/fe39-c-validation-r1-design/evidence/static-validation.json",
+    "docs/architecture/fe39-c-validation-r1-design/generation-and-verification.md",
+    "docs/architecture/fe39-c-validation-r1-design/gi-ready-package.md",
+    "docs/architecture/fe39-c-validation-r1-design/manifest-contract.md"
+  ],
+  "designIndexEntriesVerified": 6,
+  "keyInputsVerified": 35,
+  "oldCandidateFilesVerified": 20,
+  "legacyBundleEntriesVerified": 21,
+  "legacyBundleSha256": "a90018a10a447253a5ecbea635df39c05bad9274a56d1659be893a566c4b3f67",
+  "bundleVerified": true,
+  "scope": "static identity / design acceptance; no runtime generation or implementation PASS"
+}

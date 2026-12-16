@@ -92,6 +92,7 @@ export function isAllowedFileLink(resourceType: string, purpose: string): boolea
   const normalizedPurpose = purpose.trim().toUpperCase();
   return FILE_LINK_RESOURCE_TYPES.has(normalizedType)
     && (FILE_LINK_PURPOSES.has(normalizedPurpose)
+      || (normalizedType === 'TASK' && normalizedPurpose === 'COMMENT_ATTACHMENT')
       || normalizedPurpose === `${normalizedType}_ATTACHMENT`
       || normalizedPurpose === `${normalizedType}_EVIDENCE`
       || normalizedPurpose === `${normalizedType}_PROOF`);

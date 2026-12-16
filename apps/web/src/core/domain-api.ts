@@ -1,4 +1,5 @@
-import { ApiProblemError } from '../../../../packages/contracts/openapi/client.js';
+import { isObject as isRecord } from './is-record';
+import { ApiProblemError } from './web-contract-runtime';
 import type { components } from '../../../../packages/contracts/openapi/generated.js';
 
 import type { SessionRuntime } from './session-runtime';
@@ -300,6 +301,7 @@ function customerOperation(action: CustomerCommandInput['action']): string {
   return operation[action];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
+export function readPageStateForError(error: unknown): DomainPageState {
+  if (toDomainApiError(error).problem.status === 404) return 'empty';
+  return pageStateForError(error);
 }

@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "joyho-114-fourth-fail-reentry-command-ledger-v1",
+  "issue": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "branch": "agent/web/joyho-114",
+  "startRevision": "33fd507f586cabad37b359a9b24e4467d825ff14",
+  "redInputRevision": "50655e83b94d7afb81858006fd65232c6bb40666",
+  "implementationRevision": "682db1b216fb5438e0b01580690070f57bc8a928",
+  "implementationTree": "26ac1dc91f9ac58fc61586d1cd77208868b97553",
+  "toolchain": {
+    "node": "v22.22.3",
+    "npm": "11.6.2",
+    "python": "3.10.12",
+    "workers": 1,
+    "requestedCpuAffinity": [0, 1],
+    "rssLimitBytes": 4294967296,
+    "nodeOptionsForHeavyChecks": "--max-old-space-size=3072"
+  },
+  "commands": [
+    {
+      "label": "f4-red-focused",
+      "result": "CAPTURE_ERROR; retained, not counted",
+      "exit": 1,
+      "metadata": "evidence/red/f4-red-focused.json",
+      "raw": "evidence/red/f4-red-focused.log",
+      "collectionErrors": ["statistics unavailable because the first Vitest output path was relative to apps/web"]
+    },
+    {
+      "label": "f4-red-focused-r2",
+      "result": "six product RED signatures",
+      "exit": 1,
+      "statistics": {"files": 1, "cases": 44, "passed": 0, "failed": 6, "skippedOrPending": 38, "todo": 0},
+      "metadata": "evidence/red/f4-red-focused-r2.json",
+      "raw": "evidence/red/f4-red-focused-r2.log",
+      "statsJson": "evidence/red/f4-red-focused-r2-results.json",
+      "rawSha256": "375ae91ead34ca546b2f81edad49bd3ed8fe782a2695c8a19fc1a400ffa661f4"
+    },
+    {
+      "label": "f4-green-focused-r2",
+      "result": "PASS",
+      "exit": 0,
+      "statistics": {"files": 4, "cases": 77, "passed": 77, "failed": 0, "skippedOrPending": 0, "todo": 0},
+      "metadata": "evidence/green/f4-green-focused-r2.json",
+      "raw": "evidence/green/f4-green-focused-r2.log",
+      "statsJson": "evidence/green/f4-green-focused-r2-results.json",
+      "rawSha256": "45acf5b6ce02b2f988de0d4fbd3d99d94a7f06a71b40b4f1c6290815fbf32e22"
+    },
+    {
+      "label": "f4-web-full-r2",
+      "result": "PASS",
+      "exit": 0,
+      "statistics": {"files": 46, "cases": 345, "passed": 345, "failed": 0, "skippedOrPending": 0, "todo": 0},
+      "metadata": "evidence/full/f4-web-full-r2.json",
+      "raw": "evidence/full/f4-web-full-r2.log",
+      "statsJson": "evidence/full/f4-web-full-r2-results.json",
+      "rawSha256": "ca3f3363a2d24ac836411b9943a8f198ccaccd82a6685adeffbb96fa03c64e32"
+    },
+    {"label": "f4-typecheck-r2", "result": "PASS", "exit": 0, "metadata": "evidence/engineering/f4-typecheck-r2.json", "raw": "evidence/engineering/f4-typecheck-r2.log", "rawSha256": "0dc69470e54fa5a7aff67f1795ffbc7a8d4482dfd30b17a41f672b723dd6c342"},
+    {"label": "f4-lint-r2", "result": "PASS", "exit": 0, "metadata": "evidence/engineering/f4-lint-r2.json", "raw": "evidence/engineering/f4-lint-r2.log", "rawSha256": "cf2489cb484b5270858a185f6d6db0ed8097275b25827f5722d6a7ff86dc6a9e"},
+    {"label": "f4-build-r2", "result": "PASS", "exit": 0, "metadata": "evidence/engineering/f4-build-r2.json", "raw": "evidence/engineering/f4-build-r2.log", "rawSha256": "809b87da5b4bde57eaa6ec514685f73bd7e085f3416855bbb8ce6b83e6910bb0"},
+    {"label": "f4-boundary-r2", "result": "PASS; 47 bundle files", "exit": 0, "metadata": "evidence/engineering/f4-boundary-r2.json", "raw": "evidence/engineering/f4-boundary-r2.log", "rawSha256": "b0089e69603625279abd1d52492adaad9ae0e36171cbdde36dd904c7212a0cb6"},
+    {"label": "f4-production-modules-r3", "result": "PASS; 47-file manifest", "exit": 0, "metadata": "evidence/engineering/f4-production-modules-r3.json", "raw": "evidence/engineering/f4-production-modules-r3.log", "manifest": "evidence/engineering/f4-production-modules-r3-manifest.json", "manifestBytes": 8300, "manifestSha256": "00ede4100fd599542ba2d3e6bde89804488ab4fd7561126f12408cf4aaf89bb2", "rawSha256": "28c3552453ec6f27bd6d16f3fe10e11446bcf6f3a0a2d5d096b6d82477657845"}
+  ],
+  "capturePolicy": "All valid labels use the existing capture.py; the first label's missing relative statistics binding is preserved as a collection error and excluded from acceptance.",
+  "protectedSurface": ["types", "client/validator", "adapter", "generated/formal/v1/candidate", "package/lock", "pages/routes/global config", "old Review/oracle/r2/preflight evidence"]
+}

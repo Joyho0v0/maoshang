@@ -1,4 +1,4 @@
-import { ApiProblemError } from '../../../../packages/contracts/openapi/client.js';
+import { ApiProblemError } from './web-contract-runtime';
 
 import {
   createProductionDomainApi,

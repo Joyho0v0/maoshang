@@ -238,6 +238,80 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
     });
   }
 
+  async findSessionForUpdate(client: PoolClient, tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined> {
+    const decodedHash = decodeHash(tokenHash);
+    const identityResult = await client.query<{ organization_id: string; user_id: string }>(
+      `SELECT organization_id::text AS organization_id,user_id::text AS user_id
+         FROM iam.session
+        WHERE token_hash=$1
+        ORDER BY id
+        LIMIT 1`,
+      [decodedHash],
+    );
+    const identity = identityResult.rows[0];
+    if (identity === undefined) return undefined;
+
+    const organization = await client.query<{ id: string }>(
+      'SELECT id::text AS id FROM org.organization WHERE id=$1::uuid FOR UPDATE',
+      [identity.organization_id],
+    );
+    if (organization.rows[0] === undefined) return undefined;
+
+    const account = await client.query<{ id: string }>(
+      'SELECT id::text AS id FROM iam.user_account WHERE organization_id=$1::uuid AND id=$2::uuid FOR UPDATE',
+      [identity.organization_id, identity.user_id],
+    );
+    if (account.rows[0] === undefined) return undefined;
+
+    const result = await client.query<SessionRow>(
+      `SELECT s.id AS session_id, s.organization_id AS session_organization_id,
+              s.user_id AS session_user_id, s.token_hash,
+              s.authz_version AS session_authz_version,
+              s.session_epoch AS session_epoch_value, s.expires_at,
+              s.created_at AS session_created_at,
+              u.id, u.organization_id, o.status AS organization_status, u.username_normalized, u.display_name,
+              u.status, u.version, u.authz_version, u.session_epoch,
+              u.created_at, u.updated_at
+         FROM iam.session AS s
+         JOIN iam.user_account AS u
+           ON u.organization_id=s.organization_id AND u.id=s.user_id
+         JOIN org.organization AS o ON o.id=s.organization_id
+        WHERE s.token_hash=$1 AND s.organization_id=$2::uuid AND s.user_id=$3::uuid
+          AND s.revoked_at IS NULL
+        ORDER BY s.id
+        LIMIT 1
+        FOR UPDATE OF s`,
+      [decodedHash, identity.organization_id, identity.user_id],
+    );
+    const row = result.rows[0];
+    if (row === undefined) return undefined;
+
+    const primary = await client.query<{ business_group_id: string }>(
+      `SELECT business_group_id
+         FROM org.membership
+        WHERE organization_id=$1 AND user_id=$2
+          AND status='ACTIVE' AND valid_to IS NULL
+        ORDER BY is_primary DESC,id
+        LIMIT 1`,
+      [row.organization_id, row.id],
+    );
+    row.primary_business_group_id = primary.rows[0]?.business_group_id ?? null;
+    const user = await this.loadUser(client, row);
+    return {
+      session: {
+        id: row.session_id,
+        tokenHash: row.token_hash.toString('hex'),
+        userId: row.session_user_id,
+        organizationId: row.session_organization_id,
+        authzVersion: toPositiveInteger(row.session_authz_version),
+        sessionEpoch: toPositiveInteger(row.session_epoch_value),
+        expiresAt: row.expires_at.toISOString(),
+        createdAt: row.session_created_at.toISOString(),
+      },
+      user,
+    };
+  }
+
   async revokeSession(tokenHash: string): Promise<void> {
     await this.withClient(async (client) => {
       await client.query('UPDATE iam.session SET revoked_at = clock_timestamp() WHERE token_hash = $1 AND revoked_at IS NULL', [decodeHash(tokenHash)]);
