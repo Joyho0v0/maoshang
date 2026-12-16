@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "fe39-consumer-composition/v1",
+  "state": "BACKEND_REVIEWED",
+  "content": {
+    "inputSourceRevision": "9c41b0f6d279a3c0a4c2b0f47e7f4ebc91f706fb",
+    "legacyCandidate": {
+      "version": "2.2.0-review",
+      "manifest": {
+        "path": "packages/contracts/openapi/v2/review/2.2.0-review/manifest.json",
+        "bytes": 6566,
+        "sha256": "453a756fbf33089479e5b49ff07f9c192bcc4341630b04adae03e6651c941ab0"
+      },
+      "bundleSha256": "a90018a10a447253a5ecbea635df39c05bad9274a56d1659be893a566c4b3f67"
+    },
+    "validationSidecar": {
+      "version": "2.2.0-review-validation-r1",
+      "artifactRevision": "9055b3cc2f762e5e79996eef1a9e839e822453c5",
+      "generatorRevision": "896180c287c41b3683723a9fd6b9d82588d818c2",
+      "buildId": "sha256:219e405135b0cc27be4a2b0dd12834f330815fc6e7853453271a86505e05b82b",
+      "manifest": {
+        "path": "packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/manifest.json",
+        "bytes": 219231,
+        "sha256": "0e77b5db0b0f5be321c3a41910ea58290bce7e2d16f5fabe04fc12529b2d0b25"
+      },
+      "runtimeDocument": {
+        "path": "packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/runtime-document.json",
+        "bytes": 429829,
+        "sha256": "e1bb01cedad2ccd8b35a86a495956595a2e807146d6d023b54364ef8fa721ac1"
+      }
+    }
+  },
+  "compositionId": "sha256:25170c6adfb5ae1b6394251d06d1c13d375ee6518d58a23262b0ed1e450d2fd1",
+  "backendReview": {
+    "state": "PASS",
+    "record": {
+      "path": "docs/delivery/joyho-144/g5-rebind/backend-review.json",
+      "bytes": 2775,
+      "sha256": "373394f6e05d45aaa231ddd385cfda4ef5cc7a2e259b5a80802125a2bdca543e"
+    }
+  }
+}

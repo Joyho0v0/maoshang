@@ -1,0 +1,232 @@
+diff --git a/apps/web/src/core/session-runtime.test.ts b/apps/web/src/core/session-runtime.test.ts
+index b2828a0..14cafd3 100644
+--- a/apps/web/src/core/session-runtime.test.ts
++++ b/apps/web/src/core/session-runtime.test.ts
+@@ -1108,4 +1108,227 @@ describe('SessionRuntime', () => {
+       vi.useRealTimers();
+     }
+   });
++
++  type I1RequestInput = {
++    apiVersion?: 'v1' | 'v2';
++    method: string;
++    href: string;
++    body?: unknown;
++    headers?: Record<string, string>;
++    idempotencyKey?: string;
++    etag?: string;
++    operationId?: string;
++  };
++
++  const i1CommandFields = [
++    'id', 'idempotencyKey', 'sessionEpoch', 'operationId', 'apiVersion', 'method', 'href',
++    'canonicalBody', 'etag', 'createdAt', 'recoveryDeadline', 'recoveryAttempts', 'requestId',
++    'status', 'state', 'problem',
++  ] as const;
++
++  function i1Field(value: unknown, present: boolean): unknown {
++    if (!present) return { presence: 'absent' };
++    if (value === undefined) return { presence: 'undefined' };
++    return { presence: 'value', value };
++  }
++
++  function i1CommandSnapshot(command: unknown): Record<string, unknown> {
++    const record = command !== null && typeof command === 'object' ? command as Record<string, unknown> : {};
++    return Object.fromEntries(i1CommandFields.map((field) => [
++      field,
++      i1Field(record[field], Object.prototype.hasOwnProperty.call(record, field)),
++    ]));
++  }
++
++  function i1PendingSnapshot(runtime: SessionRuntime): unknown[] {
++    return runtime.pendingCommands.list().map(i1CommandSnapshot);
++  }
++
++  async function i1RequestSnapshot(request: I1RequestInput): Promise<Record<string, unknown>> {
++    const canonicalBody = request.body === undefined
++      ? undefined
++      : (typeof request.body === 'string' ? request.body : JSON.stringify(request.body));
++    const bodyDigest = canonicalBody === undefined
++      ? undefined
++      : (await import('node:crypto')).createHash('sha256').update(canonicalBody).digest('hex');
++    return {
++      apiVersion: request.apiVersion ?? 'v1',
++      method: request.method,
++      href: request.href,
++      operationId: request.operationId,
++      idempotencyKey: request.idempotencyKey,
++      etag: request.etag,
++      body: i1Field(request.body, Object.prototype.hasOwnProperty.call(request, 'body')),
++      canonicalBody,
++      canonicalBodySha256: bodyDigest,
++      headers: request.headers,
++    };
++  }
++
++  async function i1Dispatch(
++    trace: Array<Record<string, unknown>>,
++    runtime: SessionRuntime,
++    request: I1RequestInput,
++  ): Promise<void> {
++    trace.push({
++      phase: 'dispatch',
++      request: await i1RequestSnapshot(request),
++      pendingBefore: i1PendingSnapshot(runtime),
++    });
++  }
++
++  async function i1EmitEvidence(
++    signature: string,
++    intent: Record<string, unknown>,
++    trace: Array<Record<string, unknown>>,
++    runtime: SessionRuntime,
++  ): Promise<void> {
++    const evidence = {
++      schema: 'fe39-c-f4-i1-diagnostic-v1',
++      signature,
++      intent,
++      requests: trace.filter((entry) => entry.phase === 'dispatch'),
++      settles: trace.filter((entry) => entry.phase === 'settle'),
++      finalPending: i1PendingSnapshot(runtime),
++    };
++    console.log(`F4_I1_EVIDENCE ${JSON.stringify(evidence)}`);
++  }
++
++  it('F4-I1-D1 records the full status-503 expiry trace before asserting the deadline guard', async () => {
++    let now = 99;
++    const trace: Array<Record<string, unknown>> = [];
++    const request = vi.fn(async (requestInput: I1RequestInput) => {
++      await i1Dispatch(trace, runtime, requestInput);
++      if (requestInput.operationId === 'createOrder') {
++        return { status: 202, data: { accepted: true }, headers: { 'X-Request-ID': 'i1-d1-post' } };
++      }
++      now = 101;
++      throw new ApiProblemError(503, {
++        type: 'about:blank', title: 'Status unavailable', status: 503, code: 'STATUS_UNAVAILABLE',
++      });
++    });
++    const runtime = new SessionRuntime(createAdapter({ request }), { now: () => now, recoveryWindowMs: 1 });
++    await runtime.login({ email: 'sales@example.test', password: 'password' });
++    await runtime.executeCommand({
++      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
++      idempotencyKey: 'f4-i1-d1', etag: '"v1"',
++    });
++    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
++    const failure = await runtime.recoverPendingCommand(commandId).catch((error: unknown) => error);
++    trace.push({ phase: 'settle', failure: i1Field(failure, failure !== undefined), pending: i1PendingSnapshot(runtime) });
++    await i1EmitEvidence('F4-I1-D1', {
++      nowBefore: 99, recoveryDeadline: 100, statusError: 'ApiProblemError:503', target: 'expiry',
++    }, trace, runtime);
++
++    expect(failure).toMatchObject({ message: 'The pending command recovery window has expired.' });
++    expect(request).toHaveBeenCalledTimes(2);
++    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
++      idempotencyKey: 'f4-i1-d1', sessionEpoch: 1, operationId: 'createOrder',
++      method: 'POST', href: '/api/v1/orders', canonicalBody: '{"order":"draft"}', etag: '"v1"',
++      recoveryDeadline: 100, status: 'failed', state: 'failed-stable',
++      problem: { status: 409, code: 'RECOVERY_WINDOW_EXPIRED' },
++    });
++    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).apiVersion).toEqual({ presence: 'absent' });
++    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).recoveryAttempts).toEqual({ presence: 'absent' });
++    expect(trace.filter((entry) => entry.phase === 'dispatch').map((entry) => (entry.request as Record<string, unknown>).method)).toEqual(['POST', 'GET']);
++  });
++
++  it('F4-I1-D2 records the full IN_PROGRESS sleep-expiry trace before asserting the deadline guard', async () => {
++    let now = 99;
++    const trace: Array<Record<string, unknown>> = [];
++    const request = vi.fn(async (requestInput: I1RequestInput) => {
++      await i1Dispatch(trace, runtime, requestInput);
++      if (requestInput.operationId === 'createOrder') {
++        return { status: 202, data: { accepted: true }, headers: { 'X-Request-ID': 'i1-d2-post' } };
++      }
++      return {
++        status: 200,
++        data: {
++          commandId: 'i1-d2', operationId: 'createOrder', state: 'IN_PROGRESS',
++          startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
++          retryAfterMs: 1, httpStatus: null, resource: null, resultHref: null, problem: null,
++        },
++        headers: { 'X-Request-ID': 'i1-d2-status' },
++      };
++    });
++    const runtime = new SessionRuntime(createAdapter({ request }), {
++      now: () => now,
++      recoveryWindowMs: 1,
++      sleep: async () => {
++        now = 101;
++        throw new Error('sleep interrupted after deadline');
++      },
++    });
++    await runtime.login({ email: 'sales@example.test', password: 'password' });
++    await runtime.executeCommand({
++      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
++      idempotencyKey: 'f4-i1-d2', etag: '"v1"',
++    });
++    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
++    const failure = await runtime.recoverPendingCommand(commandId).catch((error: unknown) => error);
++    trace.push({ phase: 'settle', failure: i1Field(failure, failure !== undefined), pending: i1PendingSnapshot(runtime) });
++    await i1EmitEvidence('F4-I1-D2', {
++      nowBefore: 99, recoveryDeadline: 100, status: 'IN_PROGRESS', sleepAt: 101, target: 'expiry',
++    }, trace, runtime);
++
++    expect(failure).toMatchObject({ message: 'The pending command recovery window has expired.' });
++    expect(request).toHaveBeenCalledTimes(2);
++    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
++      idempotencyKey: 'f4-i1-d2', sessionEpoch: 1, operationId: 'createOrder',
++      recoveryDeadline: 100, status: 'failed', state: 'failed-stable',
++      problem: { status: 409, code: 'RECOVERY_WINDOW_EXPIRED' },
++    });
++    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).recoveryAttempts).toEqual({ presence: 'absent' });
++    expect(trace.filter((entry) => entry.phase === 'dispatch').map((entry) => (entry.request as Record<string, unknown>).method)).toEqual(['POST', 'GET']);
++  });
++
++  it.each([['F4-I1-D3', 201], ['F4-I1-D4', 202]] as const)('%s records the full late replay trace before asserting the deadline guard', async (signature, lateStatus) => {
++    let now = 99;
++    const trace: Array<Record<string, unknown>> = [];
++    const request = vi.fn(async (requestInput: I1RequestInput) => {
++      await i1Dispatch(trace, runtime, requestInput);
++      if (requestInput.operationId === 'createOrder') {
++        if (request.mock.calls.length === 1) {
++          return { status: 202, data: { accepted: true }, headers: { 'X-Request-ID': `${signature}-post` } };
++        }
++        now = 101;
++        return { status: lateStatus, data: { accepted: true }, headers: { 'X-Request-ID': `${signature}-replay` } };
++      }
++      return {
++        status: 200,
++        data: {
++          commandId: signature, operationId: 'createOrder', state: 'RECOVERY_REQUIRED',
++          startedAt: '2030-01-01T00:00:00.000Z', completedAt: null, expiresAt: '2030-01-01T00:05:00.000Z',
++          retryAfterMs: 0, httpStatus: null, resource: null, resultHref: null, problem: null,
++        },
++        headers: { 'X-Request-ID': `${signature}-status` },
++      };
++    });
++    const runtime = new SessionRuntime(createAdapter({ request }), { now: () => now, recoveryWindowMs: 1 });
++    await runtime.login({ email: 'sales@example.test', password: 'password' });
++    await runtime.executeCommand({
++      method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' },
++      idempotencyKey: signature, etag: '"v1"',
++    });
++    const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
++    const failure = await runtime.recoverPendingCommand(commandId).catch((error: unknown) => error);
++    trace.push({ phase: 'settle', failure: i1Field(failure, failure !== undefined), pending: i1PendingSnapshot(runtime) });
++    await i1EmitEvidence(signature, {
++      nowBefore: 99, recoveryDeadline: 100, status: 'RECOVERY_REQUIRED', replayStatus: lateStatus,
++      target: 'expiry', replayIntent: { method: 'POST', href: '/api/v1/orders', operationId: 'createOrder', body: { order: 'draft' }, etag: '"v1"' },
++    }, trace, runtime);
++
++    expect(failure).toMatchObject({ message: 'The pending command recovery window has expired.' });
++    expect(request).toHaveBeenCalledTimes(3);
++    expect(runtime.pendingCommands.get(commandId)).toMatchObject({
++      idempotencyKey: signature, sessionEpoch: 1, operationId: 'createOrder',
++      method: 'POST', href: '/api/v1/orders', canonicalBody: '{"order":"draft"}', etag: '"v1"',
++      recoveryDeadline: 100, status: 'failed', state: 'failed-stable',
++      problem: { status: 409, code: 'RECOVERY_WINDOW_EXPIRED' },
++    });
++    expect(i1CommandSnapshot(runtime.pendingCommands.get(commandId)).recoveryAttempts).toEqual({ presence: 'absent' });
++    expect(trace.filter((entry) => entry.phase === 'dispatch').map((entry) => (entry.request as Record<string, unknown>).method)).toEqual(['POST', 'GET', 'POST']);
++    expect((trace[2]?.request as Record<string, unknown>).canonicalBody).toBe('{"order":"draft"}');
++    expect((trace[2]?.request as Record<string, unknown>).etag).toBe('"v1"');
++  });
+ });

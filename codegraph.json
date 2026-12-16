@@ -1,0 +1,3 @@
+{
+  "exclude": ["docs/delivery/**", ".multica/**", "**/node_modules/**", "**/dist/**", "**/coverage/**"]
+}

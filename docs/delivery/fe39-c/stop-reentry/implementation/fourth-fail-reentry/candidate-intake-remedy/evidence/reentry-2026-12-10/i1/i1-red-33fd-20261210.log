@@ -1,0 +1,50 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run src/core/session-runtime.test.ts --maxWorkers=1 --no-file-parallelism -t F4-I1-D[1-4] --reporter=verbose --reporter=json --outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/i1-red-33fd-20261210-results.json
+
+▲ [WARNING] Cannot find base config file "../../tsconfig.base.json" [tsconfig.json]
+
+    tsconfig.json:2:13:
+      2 │   "extends": "../../tsconfig.base.json",
+        ╵              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/apps/web
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/core/session-runtime.test.ts [ src/core/session-runtime.test.ts ]
+TSConfckParseError: failed to resolve "extends":"../../tsconfig.base.json" in /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/apps/web/tsconfig.json
+  Plugin: vite:esbuild
+  File: /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/apps/web/src/test/setup.ts
+ ❯ resolveExtends node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:8739:8
+ ❯ parseExtends node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:8674:24
+ ❯ parse$e node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:8531:23
+ ❯ loadTsconfigJsonForFile node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:9360:38
+ ❯ transformWithEsbuild node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:9088:60
+ ❯ TransformPluginContext.transform node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:9199:24
+ ❯ EnvironmentPluginContainer.transform node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:42641:18
+ ❯ loadAndTransform node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:36053:27
+
+Caused by: Error: Cannot find module '../../tsconfig.base.json'
+Require stack:
+- /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/apps/web/tsconfig.json
+ ❯ resolveExtends node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:8727:14
+ ❯ parseExtends node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:8674:24
+ ❯ parse$e node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:8531:23
+ ❯ loadTsconfigJsonForFile node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:9360:38
+ ❯ transformWithEsbuild node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:9088:60
+ ❯ TransformPluginContext.transform node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:9199:24
+ ❯ EnvironmentPluginContainer.transform node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:42641:18
+ ❯ loadAndTransform node_modules/vite/dist/node/chunks/dep-CkSfqg8D.js:36053:27
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  22:00:44
+   Duration  369ms (transform 0ms, setup 0ms, import 0ms, tests 0ms, environment 234ms)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/i1-red-33fd-20261210-results.json

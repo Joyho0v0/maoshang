@@ -1,0 +1,30 @@
+started_at=2026-12-12T02:38:46Z
+cwd=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree
+argv=node docs/delivery/fe39-c/r2-joyho-114-g5/evidence/verify-consumer-composition.mjs
+environment=G source tree/blob identities read from included record because scratch attachment gitdir was removed
+{"sourceTrees":{"A":"1ae17538541839ce78d4dcc6fda5ebf8efcd343c","F":"711944d937d9207cf68750f587bd93e63cf3079e","G":"88c432484a8dd72da5f620c901e981fd77a1115c","R":"95dc73f83494c126b32bef44208792603ef6b7a5"},"contentFileCount":24,"frontendCompositionSha256":"655ec284c164517ef028b25ca4ae39d3531dff514f3e90f7b27d914a706c57c6","legacyBundleSha256":"a90018a10a447253a5ecbea635df39c05bad9274a56d1659be893a566c4b3f67","backendBuildId":"sha256:219e405135b0cc27be4a2b0dd12834f330815fc6e7853453271a86505e05b82b","backendCompositionId":"sha256:25170c6adfb5ae1b6394251d06d1c13d375ee6518d58a23262b0ed1e450d2fd1","signatureFileCount":2,"result":"PASS"}
+	Command being timed: "/home/dongli911/.nvm/versions/node/v22.22.3/bin/node docs/delivery/fe39-c/r2-joyho-114-g5/evidence/verify-consumer-composition.mjs"
+	User time (seconds): 0.11
+	System time (seconds): 0.06
+	Percent of CPU this job got: 102%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.17
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 75928
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 33101
+	Voluntary context switches: 631
+	Involuntary context switches: 10
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 32
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+finished_at=2026-12-12T02:38:46Z
+exit_code=0

@@ -1,0 +1,96 @@
+{
+  "schema": "fe39-c-f4-p2-difference-source-manifest-v1",
+  "baselineRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+  "restorationSourceRevision": "db7ed288f8c20351b11a704167cae1658a237900",
+  "coverage": "old original, ce8 intermediate and ce8 r4 identities for both diagnostic lanes; manifest intentionally does not self-index",
+  "testFileVersions": [
+    {
+      "sourceRevision": "db7ed288f8c20351b11a704167cae1658a237900",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "cd890ca159c6ba2674716ee345bfb8254e1243c0",
+      "gitMode": "100644",
+      "bytes": 45667,
+      "sha256": "5f9bb9e30453d01a60a7d7d1a6eff3d7b2eaa62e3c3a199c4a65c24d3b6c9972",
+      "versionRole": "restored-old-original",
+      "deliveredPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/apps/web/src/core/session-runtime.test.ts"
+    },
+    {
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd/apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "0104c55758ca92b9e2f0d59b09ebcfa81fef2bb3",
+      "gitMode": "100644",
+      "bytes": 67262,
+      "sha256": "7901eecc7c369b591c5a44537fade413097640f384ecc3d71e09712306df6b27",
+      "versionRole": "archived-ce8-intermediate",
+      "deliveredPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/p2-errata/intermediate/subject-33fd-session-runtime.test.ts"
+    },
+    {
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd-r4/apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "0b92c765c595d6ed72c790fd004bec5515c0f83a",
+      "gitMode": "100644",
+      "bytes": 67731,
+      "sha256": "e4c0087d6c0628560c280d000f55460eaeeaa39ff3bb579403d12c0b4a8be4da",
+      "versionRole": "preserved-r4",
+      "deliveredPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd-r4/apps/web/src/core/session-runtime.test.ts"
+    },
+    {
+      "sourceRevision": "db7ed288f8c20351b11a704167cae1658a237900",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682/apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "b2828a00c376b818c03830bfe0e4dc54028ae9c9",
+      "gitMode": "100644",
+      "bytes": 53281,
+      "sha256": "05be2aeec252f57ceab2672cccdbe6dfecac3f0521f5ab3b04c15aeb6e0aa8e0",
+      "versionRole": "restored-old-original",
+      "deliveredPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682/apps/web/src/core/session-runtime.test.ts"
+    },
+    {
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682/apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "6cea313ce53dfcb0663878cf37ef672f2caf6a86",
+      "gitMode": "100644",
+      "bytes": 74876,
+      "sha256": "95cb5cf58a9246db5fa482018de611d2dbe35f4c9a78bc0c9e269e19935d14b3",
+      "versionRole": "archived-ce8-intermediate",
+      "deliveredPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/p2-errata/intermediate/candidate-682-session-runtime.test.ts"
+    },
+    {
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "bb5425edf693f3e038c9d67cd2e30dfea9113f3d",
+      "gitMode": "100644",
+      "bytes": 75345,
+      "sha256": "327614c8f2bcc4c35e606db32c6f16c529ff2970fdc210ad4846ebaed3d0ad3b",
+      "versionRole": "preserved-r4",
+      "deliveredPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/session-runtime.test.ts"
+    }
+  ],
+  "correctionSourceLedgers": [
+    {
+      "label": "original-I2-ledger",
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i2/i2-correction-ledger.json",
+      "gitBlob": "eed51070669a6393a146502a5c9d64c714abd47a",
+      "gitMode": "100644",
+      "bytes": 9474,
+      "sha256": "f8e402a77b04e28a36cc052776d2b29412c4146ca3875a7984ef60563e658a78",
+      "preservedUnmodified": true
+    },
+    {
+      "label": "original-I4-ledger",
+      "sourceRevision": "ce8e3431f51dd2828dedd84c6e329e7604912518",
+      "sourcePath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i4/i4-phase-ledger.json",
+      "gitBlob": "5349509610aaf695b596b333cdee62a1df950d32",
+      "gitMode": "100644",
+      "bytes": 79567,
+      "sha256": "a97c2f459e2205ba80b62d604676b8a32ce8b9f579a52cf408d5500a403d02cd",
+      "preservedUnmodified": true
+    }
+  ],
+  "protectedFiles": [
+    "delivery-index.json (ce8 historical snapshot)",
+    "all original capture logs/statistics and evidence inputs",
+    "both r4 session-runtime.test.ts diagnostic files",
+    "application source, production/test oracle inputs, collector, build and boundary evidence"
+  ]
+}

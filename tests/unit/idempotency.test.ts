@@ -2,11 +2,20 @@ import {
   CommandFailureError,
   IdempotencyConflictError,
   InMemoryIdempotencyStore,
+  isResourceReference,
 } from '../../apps/api/src/modules/integration/idempotency/in-memory-idempotency-store.js';
 
 const customerResource = { type: 'CUSTOMER', id: 'f8b6e3a9-3a0a-4c1c-b3e3-5d65d08c17e2', href: '/api/v1/customers/f8b6e3a9-3a0a-4c1c-b3e3-5d65d08c17e2' };
 
 describe('idempotency claim and replay foundation', () => {
+  it('accepts a Delivery reference for a persisted update command', () => {
+    expect(isResourceReference({
+      type: 'DELIVERY',
+      id: '0000000c-0000-4000-8000-00000000182c',
+      href: '/api/v2/deliveries/0000000c-0000-4000-8000-00000000182c',
+    })).toBe(true);
+  });
+
   it('executes one business callback for concurrent identical commands', async () => {
     const store = new InMemoryIdempotencyStore({ leaseMs: 250 });
     let executions = 0;

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "fe39-c-stop-reentry-implementation-command-ledger-v1",
+  "issue": "01a25590-4ed6-7299-ab66-ed055e6de2c7",
+  "branch": "agent/web/joyho-114",
+  "startRevision": "42d7d3496151c6e54a5b5e0a93a8d24093321c5d",
+  "implementationSourceRevision": "756b46bf6679629e024834936faa94985f84a07f",
+  "implementationSourceTree": "28b8336da6ef25c64aae31eac876a7a2711df31a",
+  "toolchain": { "node": "v22.22.3", "npm": "11.6.2", "python": "3.10.12", "workers": 1, "cpuAffinity": [0, 1], "rssLimitBytes": 4294967296 },
+  "commands": [
+    { "label": "red-focused", "result": "product RED", "exit": 1, "statistics": { "files": 4, "cases": 70, "passed": 63, "failed": 7, "skippedOrPending": 0, "todo": 0 }, "metadata": "evidence/red/red-focused.json", "raw": "evidence/red/red-focused.log", "statsJson": "evidence/red/red-focused-results.json", "rawSha256": "8039df1ef560280d7de9d4c783c6e6a81173c4afec0fcdcdb6932b694a2a3c6b" },
+    { "label": "green-focused", "result": "focused GREEN at implementation revision", "exit": 0, "statistics": { "files": 4, "cases": 70, "passed": 70, "failed": 0, "skippedOrPending": 0, "todo": 0 }, "metadata": "evidence/green/green-focused.json", "raw": "evidence/green/green-focused.log", "statsJson": "evidence/green/green-focused-results.json", "rawSha256": "4b5ca4f2e836d47fc9d2982c9bb347be17dd01f66e9a0ffcde0a4beba899521e" },
+    { "label": "focused-final", "result": "PASS", "exit": 0, "statistics": { "files": 4, "cases": 70, "passed": 70, "failed": 0, "skippedOrPending": 0, "todo": 0 }, "metadata": "evidence/final/focused-final.json", "raw": "evidence/final/focused-final.log", "statsJson": "evidence/final/focused-final-results.json", "rawSha256": "7686ae4b0a16f594051897ed14fc8615d2241ef850e06040ecf33e9b9f7828dc" },
+    { "label": "web-full", "result": "PASS", "exit": 0, "statistics": { "files": 46, "cases": 338, "passed": 338, "failed": 0, "skippedOrPending": 0, "todo": 0 }, "metadata": "evidence/final/web-full.json", "raw": "evidence/final/web-full.log", "statsJson": "evidence/final/web-full-results.json", "rawSha256": "6b4af2b6928e6f889b15354174acdd28b397bd4e87e970a8d957e38b158baa58" },
+    { "label": "typecheck", "result": "PASS", "exit": 0, "statistics": null, "metadata": "evidence/final/typecheck.json", "raw": "evidence/final/typecheck.log", "rawSha256": "0dc69470e54fa5a7aff67f1795ffbc7a8d4482dfd30b17a41f672b723dd6c342" },
+    { "label": "lint", "result": "PASS", "exit": 0, "statistics": null, "metadata": "evidence/final/lint.json", "raw": "evidence/final/lint.log", "rawSha256": "cf2489cb484b5270858a185f6d6db0ed8097275b25827f5722d6a7ff86dc6a9e" },
+    { "label": "production-build", "result": "PASS", "exit": 0, "statistics": null, "metadata": "evidence/final/production-build.json", "raw": "evidence/final/production-build.log", "rawSha256": "2dcd9089a98876b2db5082bfe65d9c5fb14869867b6310239fa0e119afd46ab2" },
+    { "label": "production-boundary", "result": "PASS", "exit": 0, "statistics": null, "metadata": "evidence/final/production-boundary.json", "raw": "evidence/final/production-boundary.log", "rawSha256": "b0089e69603625279abd1d52492adaad9ae0e36171cbdde36dd904c7212a0cb6" },
+    { "label": "production-modules-final", "result": "PASS; observer manifest retained", "exit": 0, "statistics": null, "metadata": "evidence/final/production-modules-final.json", "raw": "evidence/final/production-modules-final.log", "manifest": "evidence/final/production-modules-manifest.json", "manifestBytes": 137704, "manifestSha256": "fa714f3ba6abfd828e8e42b9441c09256662808c27c37085a466e2c2564ebc00", "rawSha256": "262752d2071f019c757857f87a2a5eec125ca8ee04929cedc31b578674e5ea4f" },
+    { "label": "observer-boundary-final", "result": "PASS", "exit": 0, "statistics": null, "metadata": "evidence/final/observer-boundary-final.json", "raw": "evidence/final/observer-boundary-final.log", "rawSha256": "b0089e69603625279abd1d52492adaad9ae0e36171cbdde36dd904c7212a0cb6" }
+  ]
+}

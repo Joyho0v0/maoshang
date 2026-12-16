@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildWorker, closeWorkerResources, runInventoryLifecycleOnce, validateInventoryExpiryEnvironment } from '../../apps/worker/src/main.js';
 import { OutboxRetryAtError, OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
 import { INVENTORY_LIFECYCLE_SERVICE_CODE, serviceCommandActor } from '../../apps/api/src/common/security/command-actor.js';
-import type { RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
+import { loadRuntimeConfig, type RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { EmailInventoryLifecycleAlertSink } from '../../apps/worker/src/inventory-email-alert-sink.js';
 
 describe('transactional outbox worker entry point', () => {
@@ -160,6 +160,21 @@ describe('transactional outbox worker entry point', () => {
     const built = buildWorker(config, {} as never);
     expect(built.alertSink).toBeInstanceOf(EmailInventoryLifecycleAlertSink);
     if ('close' in built.alertSink) await built.alertSink.close();
+  });
+
+  it('constructs with the existing shared short cursor key', () => {
+    const config = loadRuntimeConfig({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgres://localhost/db',
+      SESSION_SECRET: 's'.repeat(32),
+      V2_CURSOR_SECRET: 'legacy-short-key',
+    });
+    const pool = {} as never;
+
+    const built = buildWorker(config, pool);
+
+    expect(built.worker).toBeInstanceOf(OutboxWorker);
+    expect(built.pool).toBe(pool);
   });
 
   it('always ends the database pool when the alert sink close fails', async () => {

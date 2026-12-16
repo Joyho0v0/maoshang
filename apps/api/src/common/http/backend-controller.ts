@@ -1,3 +1,4 @@
+import { isRecord } from '../is-record.js';
 import { buildProblem, normalizeRequestId, ProblemError, RecoverableProblemError } from './problem.js';
 import { parseEtag } from './etag.js';
 import { DomainProblemError } from './domain-error.js';
@@ -85,9 +86,6 @@ function normalizeLegacyProblemMeta(request: FastifyRequest, code: string, meta:
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function titleFor(code: string): string {
   if (code === 'PERMISSION_DENIED') return 'Permission denied';

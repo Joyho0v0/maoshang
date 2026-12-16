@@ -1,4 +1,6 @@
-import { inject } from 'vue';
+import type { PageStateKind } from '../ui/PageState.vue';
+import { isRecord } from '../core/is-record';
+import { inject, type Ref } from 'vue';
 
 import {
   DOMAIN_API_KEY,
@@ -45,9 +47,6 @@ export function problemRequestId(error: unknown): string {
   return toDomainApiError(error).problem.requestId ?? '';
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export function problemCurrentVersion(error: unknown): number | undefined {
   const meta = toDomainApiError(error).problem.meta;
@@ -134,4 +133,18 @@ export function displayStatus(status: string): string {
 
 export function readName(value: unknown): string {
   return typeof value === 'string' && value.length > 0 ? value : '未授权字段';
+}
+
+export function emptyWhenReady(value: DomainPageState): PageStateKind {
+  return value === 'ready' ? 'empty' : value;
+}
+
+export function pendingRecovery<T>(result: Readonly<Ref<T | undefined>>, saving: Readonly<Ref<boolean>>, complete: (value: T) => Promise<void>) {
+  let recoveryInFlight = false;
+  return () => {
+    const pending = result.value;
+    if (!pending || saving.value || recoveryInFlight) return;
+    recoveryInFlight = true;
+    void complete(pending).finally(() => { recoveryInFlight = false; });
+  };
 }

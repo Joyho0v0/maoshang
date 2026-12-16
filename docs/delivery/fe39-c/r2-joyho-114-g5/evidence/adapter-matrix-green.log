@@ -1,0 +1,36 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run --run src/core/stage9-review-adapter.test.ts --maxWorkers=1 --no-file-parallelism
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-84edb6fafe09/worktree/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  327 passed (327)
+   Start at  10:05:02
+   Duration  21.64s (transform 814ms, setup 16ms, import 1.25s, tests 20.07s, environment 217ms)
+
+	Command being timed: "taskset -c 0,1 python3 /media/dongli911/Software2/ZhuYunhao/ops/maoshang-flow/execution_lease.py run --key maoshang/fe/joyho-114/9055b3cc-fib/validation --owner 01a267d0-c11b-74be-b0dd-84edb6fafe09 --expected-generation 7 -- npm --prefix apps/web test -- --run src/core/stage9-review-adapter.test.ts --maxWorkers=1 --no-file-parallelism"
+	User time (seconds): 5.02
+	System time (seconds): 0.41
+	Percent of CPU this job got: 24%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:22.13
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 577108
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 265770
+	Voluntary context switches: 5524
+	Involuntary context switches: 873
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 63864
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
