@@ -184,6 +184,17 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         code: 'PRECONDITION_FAILED', status: 412, meta: { kind: 'VERSION_CONFLICT', currentVersion: 2 },
       });
 
+      const factsBeforeDetailRead = await deliveryFacts(testPool, planDeliveryId);
+      const writesBeforeDetailRead = await planWriteCounts(testPool, planDeliveryId);
+      const detailAfterPatch = await request(base, 'GET', planPath, session);
+      expect(detailAfterPatch.statusCode).toBe(200);
+      expect(detailAfterPatch.headers.get('etag')).toBe('"v2"');
+      expect(detailAfterPatch.headers.get('cache-control')).toBe('no-store');
+      expect(detailAfterPatch.body).toMatchObject({ id: planDeliveryId, version: 2, capabilities: ['delivery.readActivity', 'delivery.update'] });
+      expect(detailAfterPatch.body.milestones).toEqual(winnerResponse?.body.milestones);
+      expect(await deliveryFacts(testPool, planDeliveryId)).toEqual(factsBeforeDetailRead);
+      expect(await planWriteCounts(testPool, planDeliveryId)).toEqual(writesBeforeDetailRead);
+
       const milestonesAfterRace = await testPool.query<JsonRecord>(
         `SELECT id::text AS id,code,status,planned_at,actual_at,location,note,completed_by::text AS completed_by
            FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid ORDER BY sequence_no,id`,
@@ -198,6 +209,12 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect(winnerReplay.headers.get('idempotent-replay')).toBe('true');
       expect(winnerReplay.headers.get('etag')).toBe('"v2"');
       expect(winnerReplay.body.version).toBe(2);
+      const detailAfterReplay = await request(base, 'GET', planPath, session);
+      expect(detailAfterReplay.statusCode).toBe(200);
+      expect(detailAfterReplay.headers.get('etag')).toBe('"v2"');
+      expect(detailAfterReplay.body).toEqual(detailAfterPatch.body);
+      expect(await deliveryFacts(testPool, planDeliveryId)).toEqual(factsBeforeDetailRead);
+      expect(await planWriteCounts(testPool, planDeliveryId)).toEqual(writesBeforeDetailRead);
 
       const status = await request(base, 'GET', '/api/v2/commands/status', session, {
         'idempotency-key': winner!.key,
@@ -907,6 +924,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-request-id')).toBe(requestId);
     expect(response.body).toMatchObject({ id: deliveryId, order: { visibility: 'VISIBLE', id: orderId } });
+    expect(response.body.capabilities).toEqual(['delivery.readActivity']);
 
     const noOrderPermission = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery`, requireSession(viewer));
     const unknownOrderQuery = await request(client, 'GET', `/api/v2/orders/${orderId}/delivery?unexpected=1`, requireSession(orderContextViewer));
@@ -1060,6 +1078,112 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, activityDeliveryId]);
       await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, activityOrderId]);
     }
+  });
+
+  it('projects delivery.update on direct detail reads only for the current permission and matching Delivery scope', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(viewer);
+    const scopeId = '00000000-0000-4000-8000-000000001880';
+    const factsBefore = await deliveryFacts(testPool, deliveryId);
+    const writesBefore = await planWriteCounts(testPool, deliveryId);
+    const roleResult = await testPool.query<{ role_id: string }>(
+      `SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid`,
+      [organizationId, viewerId],
+    );
+    expect(roleResult.rows).toHaveLength(1);
+    const roleId = roleResult.rows[0]!.role_id;
+
+    const readOnly = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+    expect(readOnly.statusCode).toBe(200);
+    expect(readOnly.body.capabilities).toEqual(['delivery.readActivity']);
+
+    try {
+      await testPool.query(
+        `INSERT INTO iam.role_permission (role_id,permission_id)
+         SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.update' ON CONFLICT DO NOTHING`,
+        [roleId],
+      );
+      const allOrganization = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+      expect(allOrganization.statusCode).toBe(200);
+      expect(allOrganization.headers.get('etag')).toBe('"v1"');
+      expect(allOrganization.headers.get('cache-control')).toBe('no-store');
+      expect(allOrganization.body.capabilities).toEqual(['delivery.readActivity', 'delivery.update']);
+
+      await testPool.query(
+        `DELETE FROM iam.role_permission rp USING iam.permission p
+          WHERE rp.permission_id=p.id AND rp.role_id=$1::uuid AND p.code='delivery.update'`,
+        [roleId],
+      );
+      const revokedUpdate = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+      expect(revokedUpdate.statusCode).toBe(200);
+      expect(revokedUpdate.body.capabilities).toEqual(['delivery.readActivity']);
+
+      await testPool.query(
+        `INSERT INTO iam.role_permission (role_id,permission_id)
+         SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.update' ON CONFLICT DO NOTHING`,
+        [roleId],
+      );
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [scopeId]);
+      const outsideOwn = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+      expect(outsideOwn.statusCode).toBe(404);
+      expect(outsideOwn.headers.get('etag')).toBeNull();
+      expect(outsideOwn.body).not.toHaveProperty('id');
+
+      await testPool.query(
+        `UPDATE operations.delivery SET owner_user_id=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`,
+        [organizationId, deliveryId, viewerId],
+      );
+      const ownMatch = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+      expect(ownMatch.statusCode).toBe(200);
+      expect(ownMatch.body.capabilities).toEqual(['delivery.readActivity', 'delivery.update']);
+      await testPool.query(
+        `UPDATE operations.delivery SET owner_user_id=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`,
+        [organizationId, deliveryId, ownerId],
+      );
+
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET' WHERE id=$1::uuid`, [scopeId]);
+      await testPool.query(
+        `INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1::uuid,$2::uuid,$3::uuid)`,
+        [scopeId, organizationId, groupId],
+      );
+      const matchingGroup = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+      expect(matchingGroup.statusCode).toBe(200);
+      expect(matchingGroup.body.capabilities).toEqual(['delivery.readActivity', 'delivery.update']);
+
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id=$1::uuid`, [scopeId]);
+      const emptyGroup = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+      expect(emptyGroup.statusCode).toBe(404);
+
+      await testPool.query(
+        `INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) VALUES ($1::uuid,$2::uuid,$3::uuid)`,
+        [scopeId, organizationId, staleGroupId],
+      );
+      const wrongGroup = await request(client, 'GET', `/api/v2/deliveries/${deliveryId}`, session);
+      expect(wrongGroup.statusCode).toBe(404);
+
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE scope_id=$1::uuid`, [scopeId]);
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [scopeId]);
+      const crossOrganization = await request(client, 'GET', `/api/v2/deliveries/${foreignDeliveryId}`, session);
+      expect(crossOrganization.statusCode).toBe(404);
+      expect(crossOrganization.headers.get('etag')).toBeNull();
+      expect(crossOrganization.body).not.toHaveProperty('id');
+    } finally {
+      await testPool.query(`DELETE FROM iam.data_scope_group WHERE organization_id=$1::uuid AND scope_id=$2::uuid`, [organizationId, scopeId]);
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id=$1::uuid`, [scopeId]);
+      await testPool.query(
+        `UPDATE operations.delivery SET owner_user_id=$3::uuid WHERE organization_id=$1::uuid AND id=$2::uuid`,
+        [organizationId, deliveryId, ownerId],
+      );
+      await testPool.query(
+        `DELETE FROM iam.role_permission rp USING iam.permission p
+          WHERE rp.permission_id=p.id AND rp.role_id=$1::uuid AND p.code='delivery.update'`,
+        [roleId],
+      );
+    }
+
+    expect(await deliveryFacts(testPool, deliveryId)).toEqual(factsBefore);
+    expect(await planWriteCounts(testPool, deliveryId)).toEqual(writesBefore);
   });
 
   it('returns a closed DeliveryV2 projection with read-only capabilities and representation headers', async () => {
