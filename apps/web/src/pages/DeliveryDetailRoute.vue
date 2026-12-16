@@ -46,8 +46,9 @@ const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>(
 const api = requireDeliveryReadApi(inject<DeliveryReadApi | undefined>(DELIVERY_READ_API_KEY));
 const planApi = inject<DeliveryPlanApi | undefined>(DELIVERY_PLAN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
-const awaitingFreshPlanDetail = shallowRef(false);
 const planProjectionIsolated = shallowRef(false);
+const planRefreshBarrierPrefix = ['v2', 'deliveries', 'plan-refresh-barrier'] as const;
+sessionRuntime.queryClient.setQueryDefaults(planRefreshBarrierPrefix, { gcTime: Infinity });
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   sessionSnapshot.value = snapshot;
 });
@@ -82,6 +83,12 @@ const deliveryQuery = useQuery({
 });
 
 const deliveryForCurrentSession = computed(() => currentSessionData(deliveryQuery.data.value));
+interface DeliveryPlanRefreshBarrier extends DeliveryReadSessionContext {
+  readonly deliveryId: string;
+}
+
+const planRefreshBarrier = shallowRef<DeliveryPlanRefreshBarrier | undefined>(readPlanRefreshBarrier(lookupId.value, sessionContext.value));
+const awaitingFreshPlanDetail = shallowRef(planRefreshBarrier.value !== undefined);
 const state = computed<DomainPageState>(() => {
   if (lookupId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
@@ -118,6 +125,13 @@ interface ScopedActivityPage extends DeliveryReadSessionContext {
   readonly data: DeliveryActivityPageV2;
 }
 
+const planConflictPending = shallowRef(false);
+const planConflictRead = shallowRef<{
+  readonly expected: DeliveryReadSessionContext;
+  readonly deliveryId: string;
+  readonly generation: number;
+}>();
+
 const activityQuery = useQuery({
   queryKey: computed(() => [
     ...deliveryActivityQueryKey(delivery.value?.id ?? '', activityRequest.value, queryContext.value),
@@ -133,6 +147,7 @@ watch(() => activityQuery.data.value, (page) => {
   const pages = new Map(activityPages.value);
   pages.set(cursorKey(page.cursor), page.data);
   activityPages.value = pages;
+  if (planConflictPending.value) completePendingPlanConflict();
 }, { immediate: true });
 
 const currentActivityPage = computed(() => {
@@ -198,20 +213,15 @@ const planDraft = ref<DeliveryPlanDraft>({ plannedAt: '', location: '', note: ''
 const planConfirmation = shallowRef<DeliveryPlanConfirmation>();
 const pendingPlan = shallowRef<DeliveryPlanPendingResult>();
 const planProblem = shallowRef<ProblemDetails>();
-const planNotice = shallowRef('');
+const planNotice = shallowRef(planRefreshBarrier.value === undefined ? '' : '计划已保存，最新详情尚未确认；读取成功前不能再次编辑。');
 const savingPlan = shallowRef(false);
 const recoveringPlan = shallowRef(false);
 const refreshingPlanDetail = shallowRef(false);
-const planReceiptConfirmed = shallowRef(false);
+const planReceiptConfirmed = shallowRef(planRefreshBarrier.value !== undefined);
 const planGeneration = shallowRef(0);
 const planReadRetryState = shallowRef<DomainPageState>();
 const planRebasedConfirmation = shallowRef(false);
 const planConflictMilestoneCode = shallowRef<DeliveryV2['milestones'][number]['code']>();
-const planConflictRead = shallowRef<{
-  readonly expected: DeliveryReadSessionContext;
-  readonly deliveryId: string;
-  readonly generation: number;
-}>();
 let controlledPlanDetailReadDepth = 0;
 
 const hasDeliveryUpdatePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
@@ -224,6 +234,8 @@ const planActionAvailable = computed(() => lookupKind.value === 'delivery'
   && isDeliveryPlanEditable(delivery.value)
   && firstPendingMilestone.value !== undefined
   && isStrongDeliveryEtag(deliveryEtag.value)
+  && planRefreshBarrier.value === undefined
+  && !deliveryQuery.isFetching.value
   && pendingPlan.value === undefined
   && !awaitingFreshPlanDetail.value
   && !refreshingPlanDetail.value
@@ -289,6 +301,16 @@ watch([
 ], () => {
   planGeneration.value += 1;
   clearDeliveryPlanState();
+  const current = sessionContext.value;
+  const barrier = lookupKind.value === 'delivery'
+    ? readPlanRefreshBarrier(lookupId.value, current)
+    : undefined;
+  planRefreshBarrier.value = barrier;
+  if (barrier !== undefined) {
+    awaitingFreshPlanDetail.value = true;
+    planReceiptConfirmed.value = true;
+    planNotice.value = '计划已保存，最新详情尚未确认；读取成功前不能再次编辑。';
+  }
 }, { flush: 'sync' });
 
 watch(() => deliveryForCurrentSession.value, (scopedDelivery) => {
@@ -315,17 +337,49 @@ watch(() => deliveryForCurrentSession.value, (scopedDelivery) => {
       }
     }
   }
-});
+}, { immediate: true });
 
 watch(planProjectionSignature, (signature, previous) => {
   if (signature === undefined || previous === undefined || signature === previous || controlledPlanDetailReadDepth > 0) return;
+  if (planRefreshBarrier.value !== undefined) {
+    const scoped = deliveryForCurrentSession.value;
+    const expected = sessionContext.value;
+    const barrier = planRefreshBarrier.value;
+    if (scoped !== undefined && expected !== undefined && lookupKind.value === 'delivery'
+      && scoped.data.id === barrier.deliveryId && sameDeliveryReadContext(scoped, barrier)
+      && sameDeliveryReadContext(expected, barrier) && deliveryQuery.error.value === null) {
+      removePlanRefreshBarrier(barrier.deliveryId, barrier);
+      planRefreshBarrier.value = undefined;
+      planGeneration.value += 1;
+      planEditing.value = false;
+      planDraftBaseline.value = undefined;
+      planDraft.value = { plannedAt: '', location: '', note: '' };
+      planConfirmation.value = undefined;
+      pendingPlan.value = undefined;
+      planProblem.value = undefined;
+      savingPlan.value = false;
+      recoveringPlan.value = false;
+      refreshingPlanDetail.value = false;
+      awaitingFreshPlanDetail.value = false;
+      planReceiptConfirmed.value = true;
+      planNotice.value = '计划已保存，最新详情已读取。';
+      planConflictPending.value = false;
+      planRebasedConfirmation.value = false;
+      planConflictMilestoneCode.value = undefined;
+      planConflictRead.value = undefined;
+      return;
+    }
+  }
   planGeneration.value += 1;
   planEditing.value = false;
   planDraftBaseline.value = undefined;
   planDraft.value = { plannedAt: '', location: '', note: '' };
   planConfirmation.value = undefined;
+  const hadReceipt = planReceiptConfirmed.value;
   planProblem.value = undefined;
-  planNotice.value = '交付详情或权限已更新；旧计划草稿已清除，请检查当前详情后重新编辑。';
+  planNotice.value = hadReceipt
+    ? '计划已保存；交付详情或权限已更新，请检查当前详情后重新编辑。'
+    : '交付详情或权限已更新；旧计划草稿已清除，请检查当前详情后重新编辑。';
   savingPlan.value = false;
   recoveringPlan.value = false;
   awaitingFreshPlanDetail.value = false;
@@ -343,6 +397,8 @@ watch(() => deliveryQuery.error.value, (error) => {
   const deliveryId = lookupId.value;
   planGeneration.value += 1;
   planProjectionIsolated.value = true;
+  if (current !== undefined) removePlanRefreshBarrier(deliveryId, current);
+  planRefreshBarrier.value = undefined;
   if (current !== undefined && deliveryId !== undefined) discardPlanProjectionCaches(deliveryId, current);
   planReadRetryState.value = problem.status === 403 ? 'forbidden' : 'empty';
   planEditing.value = false;
@@ -383,8 +439,6 @@ function clearDeliveryPlanState(): void {
   planConflictMilestoneCode.value = undefined;
   planConflictRead.value = undefined;
 }
-
-const planConflictPending = shallowRef(false);
 
 function beginPlanEdit(): void {
   const current = delivery.value;
@@ -516,6 +570,7 @@ async function applyDeliveryPlanResult(
   planEditing.value = false;
   planDraftBaseline.value = undefined;
   planConfirmation.value = undefined;
+  storePlanRefreshBarrier(currentDeliveryId, expected);
   awaitingFreshPlanDetail.value = true;
   planReceiptConfirmed.value = true;
   planNotice.value = '计划更新已确认，正在刷新当前详情和活动。';
@@ -547,6 +602,8 @@ async function applyDeliveryPlanResult(
   }
   const refreshed = currentSessionData(detailResult.data);
   if (refreshed === undefined || refreshed.data.id !== currentDeliveryId) return;
+  removePlanRefreshBarrier(currentDeliveryId, expected);
+  planRefreshBarrier.value = undefined;
   awaitingFreshPlanDetail.value = false;
   if (activityResult?.isError) {
     planProblem.value = toDomainApiError(activityResult.error).problem;
@@ -599,6 +656,8 @@ async function refreshPlanDetail(
       planProblem.value = toDomainApiError(result.error).problem;
       if (planProblem.value.status === 403 || planProblem.value.status === 404) {
         planProjectionIsolated.value = true;
+        removePlanRefreshBarrier(currentDeliveryId, expected);
+        planRefreshBarrier.value = undefined;
         await discardPlanProjectionCaches(currentDeliveryId, expected);
         if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
         planReadRetryState.value = planProblem.value.status === 403 ? 'forbidden' : 'empty';
@@ -632,10 +691,14 @@ async function refreshPlanDetail(
       }
       completePendingPlanConflict();
     } else {
+      removePlanRefreshBarrier(currentDeliveryId, expected);
+      planRefreshBarrier.value = undefined;
       awaitingFreshPlanDetail.value = false;
       planProjectionIsolated.value = false;
       planReadRetryState.value = undefined;
-      planNotice.value = '已按当前权限重新读取交付详情。';
+      planNotice.value = planReceiptConfirmed.value
+        ? '计划已保存，最新详情已读取。'
+        : '已按当前权限重新读取交付详情。';
     }
   } catch (error) {
     if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
@@ -643,6 +706,8 @@ async function refreshPlanDetail(
     planProblem.value = current.problem;
     if (current.problem.status === 403 || current.problem.status === 404) {
       planProjectionIsolated.value = true;
+      removePlanRefreshBarrier(currentDeliveryId, expected);
+      planRefreshBarrier.value = undefined;
       await discardPlanProjectionCaches(currentDeliveryId, expected);
       if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
       planReadRetryState.value = current.problem.status === 403 ? 'forbidden' : 'empty';
@@ -760,6 +825,8 @@ async function isolateDeliveryPlanProjection(
   generation: number,
 ): Promise<void> {
   planProjectionIsolated.value = true;
+  removePlanRefreshBarrier(currentDeliveryId, expected);
+  planRefreshBarrier.value = undefined;
   planReadRetryState.value = undefined;
   planProblem.value = toDomainApiError(error).problem;
   planEditing.value = false;
@@ -905,6 +972,42 @@ function currentSessionData(value: ScopedDelivery | undefined): ScopedDelivery |
     && value.authzVersion === context.authzVersion
     ? value
     : undefined;
+}
+
+function deliveryPlanRefreshBarrierQueryKey(
+  deliveryId: string,
+  context: DeliveryReadSessionContext,
+): readonly unknown[] {
+  return [
+    ...planRefreshBarrierPrefix,
+    deliveryId,
+    context.scopeFingerprint,
+    context.authzVersion,
+    context.sessionEpoch,
+  ];
+}
+
+function readPlanRefreshBarrier(
+  deliveryId: string,
+  context: DeliveryReadSessionContext | undefined,
+): DeliveryPlanRefreshBarrier | undefined {
+  if (deliveryId.length === 0 || context === undefined) return undefined;
+  return sessionRuntime.queryClient.getQueryData<DeliveryPlanRefreshBarrier>(
+    deliveryPlanRefreshBarrierQueryKey(deliveryId, context),
+  );
+}
+
+function storePlanRefreshBarrier(deliveryId: string, context: DeliveryReadSessionContext): void {
+  const barrier: DeliveryPlanRefreshBarrier = { deliveryId, ...context };
+  sessionRuntime.queryClient.setQueryData(deliveryPlanRefreshBarrierQueryKey(deliveryId, context), barrier);
+  planRefreshBarrier.value = barrier;
+}
+
+function removePlanRefreshBarrier(deliveryId: string, context: DeliveryReadSessionContext): void {
+  sessionRuntime.queryClient.removeQueries({
+    queryKey: deliveryPlanRefreshBarrierQueryKey(deliveryId, context),
+    exact: true,
+  });
 }
 
 function isCurrentSession(context: DeliveryReadSessionContext): boolean {
@@ -1137,6 +1240,14 @@ function timestamp(value: string | null): string {
               >
                 {{ planNotice }}
               </p>
+              <button
+                v-if="awaitingFreshPlanDetail && !refreshingPlanDetail && !planProjectionIsolated"
+                class="button button--quiet"
+                type="button"
+                @click="retryPlanDetail"
+              >
+                重试读取最新详情
+              </button>
               <div
                 v-if="planProblem && !planProjectionIsolated"
                 class="inline-error"
@@ -1239,14 +1350,6 @@ function timestamp(value: string | null): string {
                   @click="cancelPlanEdit"
                 >
                   取消
-                </button>
-                <button
-                  v-if="awaitingFreshPlanDetail && !refreshingPlanDetail"
-                  class="button button--quiet"
-                  type="button"
-                  @click="retryPlanDetail"
-                >
-                  重试读取最新详情
                 </button>
               </form>
             </template>
