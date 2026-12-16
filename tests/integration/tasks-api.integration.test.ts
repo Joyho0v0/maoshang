@@ -25,6 +25,7 @@ const otherOrgUserId = '00000000-0000-4000-8000-000000001714';
 const futureUserId = '00000000-0000-4000-8000-000000001715';
 const expiredUserId = '00000000-0000-4000-8000-000000001716';
 const commentWriterId = '00000000-0000-4000-8000-000000001718';
+const dueBucketTaskType = 'LB01_DUE_BUCKET';
 
 type Session = { cookie: string; csrf: string };
 type JsonRecord = Record<string, unknown>;
@@ -50,7 +51,7 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
     process.env.TASK_ORGANIZATION_TIMEZONES_JSON = JSON.stringify({ [organizationId]: 'Asia/Shanghai', [otherOrganizationId]: 'Asia/Shanghai' });
     process.env.TASK_FIXED_NOW = '2026-11-23T00:00:00.000Z';
     app = await createApp({
-      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 's'.repeat(32) },
+      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 's'.repeat(32), v2CursorSecret: 'v'.repeat(32) },
       authenticationProvider: new ControlledAuthenticationProvider([
         { username: 'lb01-admin@example.test', subject: 'lb01-admin-subject', passwordHash: hashControlledPassword('pw') },
         { username: 'lb01-scoped@example.test', subject: 'lb01-scoped-subject', passwordHash: hashControlledPassword('pw') },
@@ -1184,7 +1185,267 @@ describe('LB-01 Tasks real HTTP and PostgreSQL boundary', () => {
       await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='TASK'`, [organizationId, adminId]);
     }
   });
+
+  it.skipIf(databaseUrl === undefined)('serves only the scoped organization user list with nullable email and keyset pagination', async () => {
+    const client = requireState(http, admin, pool);
+    const first = await client.inject({
+      method: 'GET',
+      url: `/api/v2/organizations/${organizationId}/users?page[size]=2`,
+      headers: sessionHeaders(requireSession(admin)),
+    });
+    expect(first.statusCode, JSON.stringify(first.json<JsonRecord>())).toBe(200);
+    expect(first.headers['cache-control']).toBe('no-store');
+    const firstBody = first.json<JsonRecord>();
+    const firstRows = firstBody.data as JsonRecord[];
+    expect(firstRows).toHaveLength(2);
+    expect(firstRows.every((row) => row.email === null)).toBe(true);
+    expect(firstBody.page).toMatchObject({ hasNext: true, nextCursor: expect.any(String) });
+
+    const cursor = stringField(firstBody.page as JsonRecord, 'nextCursor');
+    const second = await client.inject({
+      method: 'GET',
+      url: `/api/v2/organizations/${organizationId}/users?page[size]=2&page[after]=${encodeURIComponent(cursor)}`,
+      headers: sessionHeaders(requireSession(admin)),
+    });
+    expect(second.statusCode, JSON.stringify(second.json<JsonRecord>())).toBe(200);
+    const secondRows = second.json<JsonRecord>().data as JsonRecord[];
+    expect(secondRows).toHaveLength(2);
+    expect(secondRows.every((row) => row.email === null)).toBe(true);
+    expect(secondRows.some((row) => firstRows.some((firstRow) => firstRow.id === row.id))).toBe(false);
+
+    const database = requirePool(pool);
+    await database.query(`UPDATE iam.user_data_scope SET scope_type='GROUP_SET',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, scopedId]);
+    await database.query(`INSERT INTO iam.data_scope_group (scope_id,organization_id,group_id) SELECT s.id,$1,$3 FROM iam.user_data_scope s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.resource_type='USER' ON CONFLICT DO NOTHING`, [organizationId, scopedId, groupA]);
+    try {
+      const groupScoped = await client.inject({
+        method: 'GET',
+        url: `/api/v2/organizations/${organizationId}/users?page[size]=20`,
+        headers: sessionHeaders(requireSession(scoped)),
+      });
+      expect(groupScoped.statusCode, JSON.stringify(groupScoped.json<JsonRecord>())).toBe(200);
+      const groupScopedRows = groupScoped.json<JsonRecord>().data as JsonRecord[];
+      expect(groupScopedRows.length).toBeGreaterThan(0);
+      expect(groupScopedRows.every((row) => {
+        const groups = row.groups as JsonRecord[];
+        return groups.some((group) => group.id === groupA) && groups.every((group) => group.id === groupA);
+      })).toBe(true);
+
+      await database.query(`DELETE FROM iam.data_scope_group WHERE scope_id IN (SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER')`, [organizationId, scopedId]);
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='OWN',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, scopedId]);
+      const ownScoped = await client.inject({
+        method: 'GET',
+        url: `/api/v2/organizations/${organizationId}/users?page[size]=20`,
+        headers: sessionHeaders(requireSession(scoped)),
+      });
+      expect(ownScoped.statusCode, JSON.stringify(ownScoped.json<JsonRecord>())).toBe(200);
+      expect((ownScoped.json<JsonRecord>().data as JsonRecord[]).map((row) => row.id)).toEqual([scopedId]);
+
+      await database.query(`DELETE FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, adminId]);
+      try {
+        const noUserScope = await client.inject({ method: 'GET', url: `/api/v2/organizations/${organizationId}/users`, headers: sessionHeaders(requireSession(admin)) });
+        expect(noUserScope.statusCode).toBe(403);
+      } finally {
+        await database.query(`INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type) VALUES ($1,$2,$3,'USER','ALL_ORG') ON CONFLICT (organization_id,user_id,resource_type) DO NOTHING`, ['00000000-0000-4000-8000-000000001755', organizationId, adminId]);
+      }
+
+      const denied = await client.inject({ method: 'GET', url: `/api/v2/organizations/${organizationId}/users`, headers: sessionHeaders(requireSession(editor)) });
+      expect(denied.statusCode).toBe(403);
+      const hiddenOrganization = await client.inject({ method: 'GET', url: `/api/v2/organizations/${otherOrganizationId}/users`, headers: sessionHeaders(requireSession(admin)) });
+      expect(hiddenOrganization.statusCode).toBe(404);
+    } finally {
+      await database.query(`DELETE FROM iam.data_scope_group WHERE scope_id IN (SELECT id FROM iam.user_data_scope WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER')`, [organizationId, scopedId]);
+      await database.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG',version=version+1 WHERE organization_id=$1 AND user_id=$2 AND resource_type='USER'`, [organizationId, scopedId]);
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('filters due buckets against the organization day in different PostgreSQL session time zones', async () => {
+    const client = requireState(http, admin, pool);
+    const database = requirePool(pool);
+    const headers = sessionHeaders(requireSession(admin), true);
+    await seedPagingTasks(database, adminId);
+    const seeded = await seedDueBucketTasks(database, adminId);
+    const oracle = await database.query<{ id: string }>(`SELECT id FROM operations.task
+      WHERE organization_id=$1 AND task_type=$2
+        AND due_at >= '2026-11-22 16:00:00+00'::timestamptz
+        AND due_at < '2026-11-23 16:00:00+00'::timestamptz
+      ORDER BY due_at,id`, [organizationId, dueBucketTaskType]);
+    const todayIds = oracle.rows.map((row) => row.id);
+    expect(todayIds).toHaveLength(22);
+    const noDueQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'NO_DUE' });
+    const noDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${noDueQuery}`, headers });
+    expect(noDue.statusCode, JSON.stringify(noDue.json<JsonRecord>())).toBe(200);
+    expect((noDue.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual(seeded.noDueIds);
+
+    const completedNoDueQuery = new URLSearchParams(noDueQuery);
+    completedNoDueQuery.set('filter[status]', 'COMPLETED');
+    const completedNoDue = await client.inject({ method: 'GET', url: `/api/v2/tasks?${completedNoDueQuery}`, headers });
+    expect(completedNoDue.statusCode).toBe(200);
+    expect((completedNoDue.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual(seeded.completedNoDueIds);
+
+    const unionQuery = new URLSearchParams({ 'page[size]': '20', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[status]': 'COMPLETED' });
+    unionQuery.append('filter[dueBucket]', 'NO_DUE');
+    unionQuery.append('filter[dueBucket]', 'TODAY');
+    const union = await client.inject({ method: 'GET', url: `/api/v2/tasks?${unionQuery}`, headers });
+    expect(union.statusCode, JSON.stringify(union.json<JsonRecord>())).toBe(200);
+    expect((union.json<JsonRecord>().data as JsonRecord[]).map((row) => stringField(row, 'id'))).toEqual([todayIds[0], ...seeded.completedNoDueIds]);
+
+    const firstPageQuery = new URLSearchParams({ 'page[size]': '4', sort: 'dueAt,id', 'filter[taskType]': dueBucketTaskType, 'filter[dueBucket]': 'TODAY' });
+    const firstPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${firstPageQuery}`, headers });
+    expect(firstPage.statusCode, JSON.stringify(firstPage.json<JsonRecord>())).toBe(200);
+    const firstBody = firstPage.json<JsonRecord>();
+    const firstIds = (firstBody.data as JsonRecord[]).map((row) => stringField(row, 'id'));
+    expect(firstIds).toEqual(todayIds.slice(0, 4));
+    const firstPageInfo = firstBody.page as JsonRecord;
+    expect(firstPageInfo.hasNext).toBe(true);
+    const allPagedIds = [...firstIds];
+    let pageInfo = firstPageInfo;
+    while (pageInfo.hasNext === true) {
+      const nextPageQuery = new URLSearchParams(firstPageQuery);
+      nextPageQuery.set('page[after]', stringField(pageInfo, 'nextCursor'));
+      const nextPage = await client.inject({ method: 'GET', url: `/api/v2/tasks?${nextPageQuery}`, headers });
+      expect(nextPage.statusCode, JSON.stringify(nextPage.json<JsonRecord>())).toBe(200);
+      const nextBody = nextPage.json<JsonRecord>();
+      const nextIds = (nextBody.data as JsonRecord[]).map((row) => stringField(row, 'id'));
+      expect(nextIds.some((id) => allPagedIds.includes(id))).toBe(false);
+      allPagedIds.push(...nextIds);
+      pageInfo = nextBody.page as JsonRecord;
+    }
+    expect(allPagedIds).toEqual(todayIds);
+    expect(new Set(allPagedIds).size).toBe(todayIds.length);
+    expect(pageInfo).toMatchObject({ hasNext: false, nextCursor: null });
+
+    const policy: TaskTimePolicy = { timeZoneForOrganization: async () => 'Asia/Shanghai', nowForOrganization: async () => '2026-11-23T00:00:00.000Z' };
+    const pgSession = await database.connect();
+    try {
+      for (const sessionTimeZone of ['UTC', 'America/Los_Angeles']) {
+        await pgSession.query(`SET TIME ZONE '${sessionTimeZone}'`);
+        const store = new PostgresTasksStore(pgSession as unknown as pg.Pool, policy);
+        const page = await store.listTasks(principalForAdmin(), { size: 100, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: [dueBucketTaskType] });
+        expect(page.data.map((task) => task.id)).toEqual(todayIds);
+      }
+
+      await pgSession.query(`SET TIME ZONE 'America/New_York'`);
+      const springPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/New_York', nowForOrganization: async () => '2026-03-08T12:00:00.000Z' };
+      const springPage = await new PostgresTasksStore(pgSession as unknown as pg.Pool, springPolicy).listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DST_SPRING'] });
+      expect(springPage.data.map((task) => task.title)).toEqual(['NY spring start', 'NY spring end']);
+
+      await pgSession.query(`SET TIME ZONE 'America/New_York'`);
+      const autumnPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/New_York', nowForOrganization: async () => '2026-11-01T12:00:00.000Z' };
+      const autumnPage = await new PostgresTasksStore(pgSession as unknown as pg.Pool, autumnPolicy).listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DST_AUTUMN'] });
+      expect(autumnPage.data.map((task) => task.title)).toEqual(['NY autumn start', 'NY autumn end']);
+    } finally {
+      pgSession.release();
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('keeps both occurrences of Havana midnight in the same organization day', async () => {
+    const database = requirePool(pool);
+    await seedHavanaMidnightTasks(database, adminId);
+    const client = await database.connect();
+    try {
+      for (const sessionTimeZone of ['UTC', 'America/Los_Angeles']) {
+        await client.query(`SET TIME ZONE '${sessionTimeZone}'`);
+        const previousDayPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/Havana', nowForOrganization: async () => '2025-11-01T16:00:00.000Z' };
+        const previousDayStore = new PostgresTasksStore(client as unknown as pg.Pool, previousDayPolicy);
+        const previousDayUpcoming = await previousDayStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['UPCOMING'], taskTypes: ['LB01_DUE_HAVANA'] });
+        expect(previousDayUpcoming.data.map((task) => task.id)).toEqual([
+          '00000000-0000-4000-8000-001000000301',
+          '00000000-0000-4000-8000-001000000302',
+          '00000000-0000-4000-8000-001000000304',
+        ]);
+
+        const midnightPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/Havana', nowForOrganization: async () => '2025-11-02T05:00:00.000Z' };
+        const midnightStore = new PostgresTasksStore(client as unknown as pg.Pool, midnightPolicy);
+        const today = await midnightStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DUE_HAVANA'] });
+        const overdue = await midnightStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['OVERDUE'], taskTypes: ['LB01_DUE_HAVANA'] });
+        const upcoming = await midnightStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['UPCOMING'], taskTypes: ['LB01_DUE_HAVANA'] });
+        expect(today.data.map((task) => task.id)).toEqual([
+          '00000000-0000-4000-8000-001000000301',
+          '00000000-0000-4000-8000-001000000302',
+        ]);
+        expect(overdue.data.map((task) => task.id)).toEqual(['00000000-0000-4000-8000-001000000303']);
+        expect(upcoming.data.map((task) => task.id)).toEqual(['00000000-0000-4000-8000-001000000304']);
+      }
+    } finally {
+      client.release();
+    }
+  });
+
+  it.skipIf(databaseUrl === undefined)('classifies St Johns due dates by local date when a midnight rollback returns to the previous day', async () => {
+    const database = requirePool(pool);
+    await seedStJohnsMidnightTasks(database, adminId);
+    const client = await database.connect();
+    try {
+      for (const sessionTimeZone of ['UTC', 'America/Los_Angeles']) {
+        await client.query(`SET TIME ZONE '${sessionTimeZone}'`);
+
+        const previousDayPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/St_Johns', nowForOrganization: async () => '2010-11-07T02:29:00.000Z' };
+        const previousDayStore = new PostgresTasksStore(client as unknown as pg.Pool, previousDayPolicy);
+        const previousDayToday = await previousDayStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DUE_ST_JOHNS'] });
+        const previousDayUpcoming = await previousDayStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['UPCOMING'], taskTypes: ['LB01_DUE_ST_JOHNS'] });
+        expect(previousDayToday.data.map((task) => task.id)).toEqual(['00000000-0000-4000-8000-001000000306']);
+        expect(previousDayUpcoming.data.map((task) => task.id)).toEqual([
+          '00000000-0000-4000-8000-001000000305',
+          '00000000-0000-4000-8000-001000000307',
+        ]);
+
+        const currentDayPolicy: TaskTimePolicy = { timeZoneForOrganization: async () => 'America/St_Johns', nowForOrganization: async () => '2010-11-07T04:00:00.000Z' };
+        const currentDayStore = new PostgresTasksStore(client as unknown as pg.Pool, currentDayPolicy);
+        const currentDayToday = await currentDayStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['TODAY'], taskTypes: ['LB01_DUE_ST_JOHNS'] });
+        const currentDayOverdue = await currentDayStore.listTasks(principalForAdmin(), { size: 20, sort: 'dueAt,id', dueBuckets: ['OVERDUE'], taskTypes: ['LB01_DUE_ST_JOHNS'] });
+        expect(currentDayToday.data.map((task) => task.id)).toEqual([
+          '00000000-0000-4000-8000-001000000305',
+          '00000000-0000-4000-8000-001000000307',
+        ]);
+        expect(currentDayOverdue.data.map((task) => task.id)).toEqual(['00000000-0000-4000-8000-001000000306']);
+      }
+    } finally {
+      client.release();
+    }
+  });
+
 });
+
+async function seedDueBucketTasks(pool: pg.Pool, actorId: string): Promise<{ noDueIds: string[]; completedNoDueIds: string[] }> {
+  const rows: Array<{ id: string; dueAt: string | null; status: 'TODO' | 'COMPLETED' }> = [];
+  for (let index = 0; index < 22; index += 1) {
+    const dueAt = index === 0 ? '2026-11-22T16:00:00.000Z' : index === 1 ? '2026-11-22T16:00:00.000001Z' : index < 4 ? '2026-11-22T16:00:01.000Z' : `2026-11-22T16:00:${String(index).padStart(2, '0')}.000Z`;
+    rows.push({ id: `00000000-0000-4000-8000-001000000${String(201 + index).padStart(3, '0')}`, dueAt, status: index === 0 ? 'COMPLETED' : 'TODO' });
+  }
+  rows.push(
+    { id: '00000000-0000-4000-8000-001000000230', dueAt: '2026-11-22T15:59:59.999999Z', status: 'TODO' },
+    { id: '00000000-0000-4000-8000-001000000231', dueAt: '2026-11-23T16:00:00.000Z', status: 'TODO' },
+  );
+  for (let index = 0; index < 4; index += 1) {
+    rows.push({ id: `00000000-0000-4000-8000-001000000${String(232 + index).padStart(3, '0')}`, dueAt: null, status: index < 2 ? 'COMPLETED' : 'TODO' });
+  }
+  for (const row of rows) {
+    const progress = row.status === 'COMPLETED' ? 100 : 0;
+    await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,assignee_user_id,due_at,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by,updated_at) VALUES ($1,$2,$3,'MANUAL',$4,$5,$6,$7,'Asia/Shanghai','MEDIUM',$8,$9,'MANUAL_ACTION',1,$6,$6,'2026-01-01T00:00:00.000Z') ON CONFLICT (id) DO NOTHING`, [row.id, organizationId, groupA, dueBucketTaskType, `due bucket ${row.id}`, actorId, row.dueAt, row.status, progress]);
+  }
+  return { noDueIds: rows.filter((row) => row.dueAt === null).map((row) => row.id), completedNoDueIds: rows.filter((row) => row.dueAt === null && row.status === 'COMPLETED').map((row) => row.id) };
+}
+async function seedHavanaMidnightTasks(pool: pg.Pool, actorId: string): Promise<void> {
+  const rows = [
+    ['00000000-0000-4000-8000-001000000301', 'Havana first 00:30', '2025-11-02T04:30:00.000Z'],
+    ['00000000-0000-4000-8000-001000000302', 'Havana second 00:30', '2025-11-02T05:30:00.000Z'],
+    ['00000000-0000-4000-8000-001000000303', 'Havana previous day end', '2025-11-02T03:59:59.999999Z'],
+    ['00000000-0000-4000-8000-001000000304', 'Havana next day start', '2025-11-03T05:00:00.000Z'],
+  ] as const;
+  for (const [id, title, dueAt] of rows) {
+    await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,assignee_user_id,due_at,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by) VALUES ($1,$2,$3,'MANUAL','LB01_DUE_HAVANA',$4,$5,$6,'America/Havana','MEDIUM','TODO',0,'MANUAL_ACTION',1,$5,$5) ON CONFLICT (id) DO NOTHING`, [id, organizationId, groupA, title, actorId, dueAt]);
+  }
+}
+async function seedStJohnsMidnightTasks(pool: pg.Pool, actorId: string): Promise<void> {
+  const rows = [
+    ['00000000-0000-4000-8000-001000000305', 'St Johns first 00:00:30', '2010-11-07T02:30:30.000Z'],
+    ['00000000-0000-4000-8000-001000000306', 'St Johns rollback to previous day', '2010-11-07T02:31:00.000Z'],
+    ['00000000-0000-4000-8000-001000000307', 'St Johns second 00:00:30', '2010-11-07T03:30:30.000Z'],
+  ] as const;
+  for (const [id, title, dueAt] of rows) {
+    await pool.query(`INSERT INTO operations.task (id,organization_id,owner_group_id,origin,task_type,title,assignee_user_id,due_at,time_zone,priority,status,progress,completion_mode,version,created_by,updated_by) VALUES ($1,$2,$3,'MANUAL','LB01_DUE_ST_JOHNS',$4,$5,$6,'America/St_Johns','MEDIUM','TODO',0,'MANUAL_ACTION',1,$5,$5) ON CONFLICT (id) DO NOTHING`, [id, organizationId, groupA, title, actorId, dueAt]);
+  }
+}
 
 async function seedIdentity(pool: pg.Pool): Promise<void> {
   await pool.query(`INSERT INTO org.organization (id, code, name) VALUES ($1, 'lb01-http', 'LB-01 HTTP'), ($2, 'lb01-other', 'LB-01 Other') ON CONFLICT (id) DO NOTHING`, [organizationId, otherOrganizationId]);

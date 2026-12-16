@@ -18,6 +18,15 @@ interface ActivityRow extends QueryResultRow {
   id: string; action: string; actor_user_id: string | null; actor_label: string | null; reason: string | null; note: string | null; occurred_at: Date; request_id: string;
 }
 
+interface TaskKeysetRow extends TaskRow {
+  cursor_updated_at_utc: string;
+  cursor_due_at_utc: string | null;
+}
+
+interface ActivityKeysetRow extends ActivityRow {
+  cursor_occurred_at_utc: string;
+}
+
 interface TaskCommentRow extends QueryResultRow {
   id: string;
   task_id: string;
@@ -148,14 +157,18 @@ export class PostgresTasksStore implements TaskStore {
     const asOf = recoveredAsOf ?? await this.nowForOrganization(principal.organizationId);
     if (query.dueBuckets !== undefined && query.dueBuckets.length > 0) {
       if (query.dueBuckets.some((bucket) => !['OVERDUE', 'TODAY', 'UPCOMING', 'NO_DUE'].includes(bucket))) throw new DomainProblemError('VALIDATION_FAILED', 400);
-      values.push(timeZone);
-      const timeZoneParam = `$${values.length}`;
-      values.push(asOf);
-      const asOfParam = `$${values.length}`;
-      const localDate = `((${asOfParam}::timestamptz AT TIME ZONE ${timeZoneParam})::date)`;
-      const today = `(${localDate} AT TIME ZONE ${timeZoneParam})`;
-      const tomorrow = `(((${localDate} + 1) AT TIME ZONE ${timeZoneParam}))`;
-      const dueConditions = query.dueBuckets.map((bucket) => bucket === 'NO_DUE' ? 't.due_at IS NULL' : bucket === 'OVERDUE' ? `t.due_at < ${today}` : bucket === 'TODAY' ? `(t.due_at >= ${today} AND t.due_at < ${tomorrow})` : `t.due_at >= ${tomorrow}`);
+      const dueConditions: string[] = query.dueBuckets.includes('NO_DUE') ? ['t.due_at IS NULL'] : [];
+      const calendarBuckets = query.dueBuckets.filter((bucket) => bucket !== 'NO_DUE');
+      if (calendarBuckets.length > 0) {
+        values.push(timeZone);
+        const timeZoneParam = `$${values.length}`;
+        values.push(asOf);
+        const asOfParam = `$${values.length}`;
+        const localDate = `((${asOfParam}::timestamptz AT TIME ZONE ${timeZoneParam})::date)`;
+        // A rollback across midnight can split one local date into separate UTC ranges.
+        const dueLocalDate = `(t.due_at AT TIME ZONE ${timeZoneParam})::date`;
+        dueConditions.push(...calendarBuckets.map((bucket) => bucket === 'OVERDUE' ? `${dueLocalDate} < ${localDate}` : bucket === 'TODAY' ? `${dueLocalDate} = ${localDate}` : `${dueLocalDate} > ${localDate}`));
+      }
       conditions.push(`(${dueConditions.join(' OR ')})`);
     }
     const effectiveQuery = normalizeTaskListQuery(query, size, sort);
@@ -165,7 +178,7 @@ export class PostgresTasksStore implements TaskStore {
     const priorityExpression = `(CASE t.priority WHEN 'LOW' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'HIGH' THEN 3 WHEN 'URGENT' THEN 4 END)`;
     const order = sort.includes('dueAt') ? `t.due_at ${sort.startsWith('-') ? 'DESC NULLS LAST' : 'ASC NULLS LAST'}, t.id ${sort.startsWith('-') ? 'DESC' : 'ASC'}` : sort.includes('priority') ? `${priorityExpression} ${sort.startsWith('-') ? 'DESC' : 'ASC'}, t.id ${sort.startsWith('-') ? 'DESC' : 'ASC'}` : `t.updated_at ${sort.startsWith('-') ? 'DESC' : 'ASC'}, t.id ${sort.startsWith('-') ? 'DESC' : 'ASC'}`;
     values.push(size + 1);
-    const result = await this.pool.query<TaskRow>(`${taskSelect()} WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT $${values.length}`, values);
+    const result = await this.pool.query<TaskKeysetRow>(`${taskSelect(true)} WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT $${values.length}`, values);
     const rows = result.rows.slice(0, size);
     const data = await Promise.all(rows.map((row) => this.projectRow(this.pool, principal, row)));
     const last = rows.at(-1);
@@ -185,7 +198,8 @@ export class PostgresTasksStore implements TaskStore {
     const values: unknown[] = [principal.organizationId, taskId];
     const conditions = ['a.organization_id=$1', 'a.task_id=$2'];
     if (cursor !== undefined) appendActivityCursorCondition(conditions, values, sort, cursor);
-    const result = await executor.query<ActivityRow>(`SELECT a.id,a.action,a.actor_user_id,u.display_name AS actor_label,a.reason,a.note,a.occurred_at,a.request_id
+    const result = await executor.query<ActivityKeysetRow>(`SELECT a.id,a.action,a.actor_user_id,u.display_name AS actor_label,a.reason,a.note,a.occurred_at,a.request_id,
+      to_char(a.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_occurred_at_utc
       FROM operations.task_activity a LEFT JOIN iam.user_account u ON u.organization_id=a.organization_id AND u.id=a.actor_user_id
       WHERE ${conditions.join(' AND ')} ORDER BY a.occurred_at ${sort.startsWith('-') ? 'DESC' : 'ASC'},a.id ${sort.startsWith('-') ? 'DESC' : 'ASC'} LIMIT $${values.length + 1}`, [...values, size + 1]);
     const rows = result.rows.slice(0, size);
@@ -205,7 +219,7 @@ export class PostgresTasksStore implements TaskStore {
         requestId: row.request_id,
       };
     }));
-    return { data, page: { hasNext, nextCursor: hasNext && last !== undefined ? encodeTaskCursor(sort, binding, last.occurred_at.toISOString(), last.id) : null } } as ActivityPageApi;
+    return { data, page: { hasNext, nextCursor: hasNext && last !== undefined ? encodeTaskCursor(sort, binding, requireUtcMicrosecondCursor(last.cursor_occurred_at_utc, 'cursor_occurred_at_utc'), last.id) : null } } as ActivityPageApi;
   }
 
   async updateTask(client: PoolClient, principal: AuthorizationPrincipal, taskId: string, expectedVersion: number, input: TaskUpdateInput, requestId: string, commandId: string): Promise<TaskApi> {
@@ -593,8 +607,11 @@ async function lockTaskGraph(client: PoolClient, organizationId: string): Promis
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [`TASK_GRAPH:${organizationId}`]);
 }
 
-function taskSelect(): string {
-  return `SELECT t.*,g.name AS owner_group_label,au.display_name AS assignee_label,cu.display_name AS created_by_label,uu.display_name AS updated_by_label,(SELECT count(*)::int FROM operations.task_comment c WHERE c.organization_id=t.organization_id AND c.task_id=t.id) AS comments_count FROM operations.task t JOIN org.business_group g ON g.organization_id=t.organization_id AND g.id=t.owner_group_id LEFT JOIN iam.user_account au ON au.organization_id=t.organization_id AND au.id=t.assignee_user_id JOIN iam.user_account cu ON cu.organization_id=t.organization_id AND cu.id=t.created_by JOIN iam.user_account uu ON uu.organization_id=t.organization_id AND uu.id=t.updated_by`;
+function taskSelect(includeCursorKeys = false): string {
+  const cursorColumns = includeCursorKeys
+    ? `,to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_updated_at_utc,CASE WHEN t.due_at IS NULL THEN NULL ELSE to_char(t.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS cursor_due_at_utc`
+    : '';
+  return `SELECT t.*,g.name AS owner_group_label,au.display_name AS assignee_label,cu.display_name AS created_by_label,uu.display_name AS updated_by_label,(SELECT count(*)::int FROM operations.task_comment c WHERE c.organization_id=t.organization_id AND c.task_id=t.id) AS comments_count${cursorColumns} FROM operations.task t JOIN org.business_group g ON g.organization_id=t.organization_id AND g.id=t.owner_group_id LEFT JOIN iam.user_account au ON au.organization_id=t.organization_id AND au.id=t.assignee_user_id JOIN iam.user_account cu ON cu.organization_id=t.organization_id AND cu.id=t.created_by JOIN iam.user_account uu ON uu.organization_id=t.organization_id AND uu.id=t.updated_by`;
 }
 
 function toSnapshot(row: TaskRow): TaskSnapshot {
@@ -731,10 +748,16 @@ function cursorSecret(): string {
   return process.env.V2_CURSOR_SECRET ?? 'local-v2-cursor-secret';
 }
 
-function cursorValue(row: TaskRow, sort: string): string | number | null {
-  if (sort.includes('dueAt')) return row.due_at?.toISOString() ?? null;
+function cursorValue(row: TaskKeysetRow, sort: string): string | number | null {
+  if (sort.includes('dueAt')) {
+    if (row.due_at === null) {
+      if (row.cursor_due_at_utc !== null) throw new Error('Expected a null cursor_due_at_utc for a task without due_at.');
+      return null;
+    }
+    return requireUtcMicrosecondCursor(row.cursor_due_at_utc, 'cursor_due_at_utc');
+  }
   if (sort.includes('priority')) return ({ LOW: 1, MEDIUM: 2, HIGH: 3, URGENT: 4 } as Record<string, number>)[row.priority] ?? null;
-  return row.updated_at.toISOString();
+  return requireUtcMicrosecondCursor(row.cursor_updated_at_utc, 'cursor_updated_at_utc');
 }
 
 function requireUtcMicrosecondCursor(value: unknown, field: string): string {

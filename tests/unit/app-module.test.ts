@@ -10,6 +10,7 @@ import { PostgresDocumentsReadStore } from '../../apps/api/src/modules/documents
 import { DocumentsV2Controller } from '../../apps/api/src/modules/documents/transport/documents-v2.controller.js';
 import { DeliveryV2Controller } from '../../apps/api/src/modules/operations/delivery/transport/delivery-v2.controller.js';
 import { PostgresTaskCommentFileAuthorizationResolver } from '../../apps/api/src/modules/v2/task-comment-file-authorization.resolver.js';
+import { LocalOrganizationUsersV2Controller } from '../../apps/api/src/modules/v2/local-organization-users-v2.controller.js';
 
 describe('API module provider wiring', () => {
   it('uses an explicit factory for the configurable in-memory test store', () => {
@@ -31,6 +32,8 @@ describe('API module provider wiring', () => {
     expect(local.controllers ?? []).toContain(DocumentsV2Controller);
     expect(formal.controllers ?? []).not.toContain(DeliveryV2Controller);
     expect(local.controllers ?? []).toContain(DeliveryV2Controller);
+    expect(formal.controllers ?? []).not.toContain(LocalOrganizationUsersV2Controller);
+    expect(local.controllers ?? []).toContain(LocalOrganizationUsersV2Controller);
   });
 
   it('provides the signed Documents read store and service in the host module', () => {
