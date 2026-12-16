@@ -73,6 +73,7 @@ interface ScopedDelivery extends DeliveryReadSessionContext {
   readonly lookupId: string;
   readonly data: DeliveryV2;
   readonly etag?: string;
+  readonly planDetailReadSequence: number;
 }
 
 const deliveryQuery = useQuery({
@@ -138,6 +139,8 @@ interface ScopedActivityPage extends DeliveryReadSessionContext {
   readonly deliveryId: string;
   readonly cursor: string | undefined;
   readonly generation: number;
+  readonly planDetailReadSequence: number;
+  readonly planDetailEtag?: string;
   readonly data: DeliveryActivityPageV2;
 }
 
@@ -309,7 +312,7 @@ const planProjectionSignature = computed(() => {
   });
 });
 
-const successfulPlanDetailReadSequence = shallowRef(readPlanDetailReadSequence(lookupId.value, sessionContext.value));
+const successfulPlanDetailReadSequence = shallowRef(0);
 const acceptedPlanDetailReadSequence = shallowRef(0);
 const unsubscribePlanQueryCache = sessionRuntime.queryClient.getQueryCache().subscribe((event) => {
   const current = sessionContext.value;
@@ -322,7 +325,10 @@ const unsubscribePlanQueryCache = sessionRuntime.queryClient.getQueryCache().sub
   const read = event.query.state.data;
   if (read !== undefined && isScopedDelivery(read) && read.data.id === lookupId.value
     && sameDeliveryReadContext(read, queryContext.value)) {
-    successfulPlanDetailReadSequence.value = incrementPlanDetailReadSequence(lookupId.value, queryContext.value);
+    successfulPlanDetailReadSequence.value = Math.max(
+      successfulPlanDetailReadSequence.value,
+      read.planDetailReadSequence,
+    );
   }
 });
 onUnmounted(unsubscribePlanQueryCache);
@@ -336,8 +342,8 @@ watch(successfulPlanDetailReadSequence, async (sequence) => {
   await nextTick();
   if (sequence <= acceptedPlanDetailReadSequence.value) return;
   const latest = currentSessionData(deliveryQuery.data.value);
-  if (latest !== undefined && deliveryQuery.error.value === null) {
-    await acceptFreshPlanDetailRead(latest, sequence);
+  if (latest !== undefined && latest.planDetailReadSequence === sequence && deliveryQuery.error.value === null) {
+    await acceptFreshPlanDetailRead(latest, latest.planDetailReadSequence);
   }
 }, { flush: 'post' });
 
@@ -351,8 +357,8 @@ watch([
   planGeneration.value += 1;
   clearDeliveryPlanState();
   const current = sessionContext.value;
-  successfulPlanDetailReadSequence.value = readPlanDetailReadSequence(lookupId.value, current);
-  acceptedPlanDetailReadSequence.value = successfulPlanDetailReadSequence.value;
+  successfulPlanDetailReadSequence.value = 0;
+  acceptedPlanDetailReadSequence.value = 0;
   const barrier = lookupKind.value === 'delivery'
     ? readPlanRefreshBarrier(lookupId.value, current)
     : undefined;
@@ -632,7 +638,7 @@ async function applyDeliveryPlanResult(
   }
   const refreshed = currentSessionData(detailResult.data);
   if (refreshed === undefined || refreshed.data.id !== currentDeliveryId) return;
-  await acceptFreshPlanDetailRead(refreshed, successfulPlanDetailReadSequence.value);
+  await acceptFreshPlanDetailRead(refreshed, refreshed.planDetailReadSequence);
   if (!isCurrentPlan(expected, currentDeliveryId, generation) || planRefreshBarrier.value !== undefined) return;
   if (activityResult?.isError) {
     planProblem.value = toDomainApiError(activityResult.error).problem;
@@ -652,6 +658,10 @@ async function handleDeliveryPlanFailure(
 ): Promise<void> {
   const problem = error instanceof PendingCommandFailedError ? error.problem : toDomainApiError(error).problem;
   if (problem.status === 409 || problem.status === 412) {
+    if (commandId !== undefined && sessionRuntime.pendingCommands.get(commandId)?.status === 'failed') {
+      settlePlanLifecycle(currentDeliveryId, expected);
+      planLifecycleRecord.value = undefined;
+    }
     planConflictPending.value = true;
     planConflictMilestoneCode.value = firstPendingMilestone.value?.code;
     planConflictRead.value = {
@@ -717,7 +727,7 @@ async function refreshPlanDetail(
     }
     const latest = currentSessionData(result.data);
     if (latest === undefined || latest.data.id !== currentDeliveryId) return;
-    await acceptFreshPlanDetailRead(latest, successfulPlanDetailReadSequence.value);
+    await acceptFreshPlanDetailRead(latest, latest.planDetailReadSequence);
   } catch (error) {
     if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
     const current = toDomainApiError(error);
@@ -766,6 +776,7 @@ async function acceptFreshPlanDetailRead(latest: ScopedDelivery, readSequence: n
   const shouldAnnounceFreshRead = planProjectionIsolated.value || awaitingFreshPlanDetail.value;
   if (expected === undefined || latest.lookupKind !== 'delivery' || latest.data.id !== currentDeliveryId
     || !sameDeliveryReadContext(latest, expected) || deliveryQuery.error.value !== null
+    || latest.planDetailReadSequence !== readSequence
     || !isCurrentPlan(expected, currentDeliveryId, generation)) return;
   if (readSequence <= acceptedPlanDetailReadSequence.value) return;
   if (planConflictPending.value && planConflictRead.value !== undefined
@@ -905,6 +916,9 @@ function completePendingPlanConflict(): void {
   const latest = deliveryForCurrentSession.value;
   const currentActivity = activityQuery.data.value;
   if (latest === undefined || latest.data.id !== conflict.deliveryId
+    || latest.planDetailReadSequence <= conflict.afterReadSequence
+    || !isStrongDeliveryEtag(latest.etag)
+    || deliveryQuery.error.value !== null
     || (activityContext.value !== undefined
       && (currentActivity === undefined || !isCurrentActivityPage(currentActivity)))) return;
   awaitingFreshPlanDetail.value = false;
@@ -1009,6 +1023,9 @@ async function readForQueryKey(queryKey: readonly unknown[]): Promise<ScopedDeli
     || !isCurrentSession(requestedContext) || lookupKind.value !== requestedKind || lookupId.value !== requestedId) {
     throw new SessionEpochChangedError();
   }
+  const planDetailReadSequence = requestedKind === 'delivery'
+    ? incrementPlanDetailReadSequence(requestedId, requestedContext)
+    : 0;
   const readResult = requestedKind === 'order' || api.getDeliveryWithEtag === undefined
     ? { data: requestedKind === 'order' ? await api.getOrderDelivery(requestedId) : await api.getDelivery(requestedId) }
     : await api.getDeliveryWithEtag(requestedId);
@@ -1020,6 +1037,7 @@ async function readForQueryKey(queryKey: readonly unknown[]): Promise<ScopedDeli
     lookupId: requestedId,
     data: readResult.data,
     ...(readResult.etag === undefined ? {} : { etag: readResult.etag }),
+    planDetailReadSequence,
     ...requestedContext,
   };
 }
@@ -1039,8 +1057,10 @@ async function readActivityForQueryKey(queryKey: readonly unknown[]): Promise<Sc
     }
     : undefined;
   const requestedGeneration = typeof queryKey[5] === 'number' ? queryKey[5] : -1;
+  const scopedDelivery = deliveryForCurrentSession.value;
   const resource = delivery.value;
   if (typeof requestedId !== 'string' || requestedContext === undefined || resource === null
+    || scopedDelivery === undefined
     || resource.id !== requestedId || activityCursor.value !== requestedCursor
     || requestedGeneration !== activityCacheGeneration.value
     || !isCurrentActivitySession(requestedContext, requestedId)) throw new SessionEpochChangedError();
@@ -1050,11 +1070,23 @@ async function readActivityForQueryKey(queryKey: readonly unknown[]): Promise<Sc
     sort: typeof identity?.sort === 'string' ? identity.sort as NonNullable<DeliveryActivityQuery['sort']> : '-occurredAt,-id',
   };
   const data = await api.listDeliveryActivity(resource, query);
+  const currentDeliveryRead = deliveryForCurrentSession.value;
   if (activityCursor.value !== requestedCursor || requestedGeneration !== activityCacheGeneration.value
+    || (planConflictPending.value
+      && (currentDeliveryRead?.planDetailReadSequence !== scopedDelivery.planDetailReadSequence
+        || currentDeliveryRead?.etag !== scopedDelivery.etag))
     || !isCurrentActivitySession(requestedContext, requestedId)) {
     throw new SessionEpochChangedError();
   }
-  return { deliveryId: requestedId, cursor: requestedCursor, data, generation: requestedGeneration, ...requestedContext };
+  return {
+    deliveryId: requestedId,
+    cursor: requestedCursor,
+    data,
+    generation: requestedGeneration,
+    planDetailReadSequence: scopedDelivery.planDetailReadSequence,
+    ...(scopedDelivery.etag === undefined ? {} : { planDetailEtag: scopedDelivery.etag }),
+    ...requestedContext,
+  };
 }
 
 function currentSessionData(value: ScopedDelivery | undefined): ScopedDelivery | undefined {
@@ -1077,6 +1109,7 @@ function isScopedDelivery(value: unknown): value is ScopedDelivery {
     && typeof candidate.lookupId === 'string'
     && typeof candidate.data === 'object' && candidate.data !== null
     && typeof candidate.data.id === 'string'
+    && typeof candidate.planDetailReadSequence === 'number'
     && typeof candidate.sessionEpoch === 'number'
     && typeof candidate.scopeFingerprint === 'string'
     && typeof candidate.authzVersion === 'number';
@@ -1205,7 +1238,12 @@ function restorePlanLifecycle(record: DeliveryPlanLifecycleRecord | undefined): 
     writePlanLifecycle(record.deliveryId, current, 'refresh-required', command.id, record.afterReadSequence);
     return;
   }
-  if (command.status === 'cancelled') return;
+  if (command.status === 'failed' || command.status === 'cancelled') {
+    pendingPlan.value = undefined;
+    planLifecycleRecord.value = undefined;
+    settlePlanLifecycle(record.deliveryId, current);
+    return;
+  }
   try {
     pendingPlan.value = pendingDeliveryPlanFromRuntime(command, sessionRuntime, record.deliveryId);
     planEditing.value = false;
@@ -1301,8 +1339,12 @@ function isCurrentActivitySession(context: DeliveryReadSessionContext, requested
 
 function isCurrentActivityPage(value: ScopedActivityPage): boolean {
   const context = activityContext.value;
+  const detail = deliveryForCurrentSession.value;
   return context !== undefined && value.deliveryId === delivery.value?.id && value.cursor === activityCursor.value
     && value.generation === activityCacheGeneration.value
+    && (!planConflictPending.value || (detail !== undefined
+      && value.planDetailReadSequence === detail.planDetailReadSequence
+      && value.planDetailEtag === detail.etag))
     && value.sessionEpoch === context.sessionEpoch && value.scopeFingerprint === context.scopeFingerprint
     && value.authzVersion === context.authzVersion;
 }
@@ -1421,16 +1463,24 @@ function timestamp(value: string | null): string {
 
 <template>
   <div class="page domain-page detail-page delivery-detail-page">
-    <PageState
-      v-if="planPageState !== 'ready' || !delivery"
-      :state="emptyWhenReady(planPageState)"
-      :heading="planProjectionIsolated ? (planReadRetryState === 'forbidden' ? '当前身份无权访问' : planReadRetryState === 'empty' ? '交付不可见' : planReadRetryState === 'offline' ? '交付服务暂时不可用' : planReadRetryState === 'error' ? '交付详情读取失败' : '正在重新读取交付') : pageStateCopy(state).heading"
-      :message="planProjectionIsolated ? (planNotice || '权限或资源可见性已变化；旧交付详情已清除。') : pageStateCopy(state).message"
-      :request-id="planProblem?.requestId ?? requestId"
-      :action-label="(planProjectionIsolated || awaitingFreshPlanDetail || pendingPlan) && !refreshingPlanDetail ? '重试读取交付详情' : ''"
-      :heading-level="1"
-      @action="retryPlanDetail"
-    />
+    <template v-if="planPageState !== 'ready' || !delivery">
+      <PageState
+        :state="emptyWhenReady(planPageState)"
+        :heading="planProjectionIsolated ? (planReadRetryState === 'forbidden' ? '当前身份无权访问' : planReadRetryState === 'empty' ? '交付不可见' : planReadRetryState === 'offline' ? '交付服务暂时不可用' : planReadRetryState === 'error' ? '交付详情读取失败' : '正在重新读取交付') : pageStateCopy(state).heading"
+        :message="planProjectionIsolated ? (planNotice || '权限或资源可见性已变化；旧交付详情已清除。') : pageStateCopy(state).message"
+        :request-id="planProblem?.requestId ?? requestId"
+        :action-label="(planProjectionIsolated || awaitingFreshPlanDetail || pendingPlan) && !refreshingPlanDetail ? '重试读取交付详情' : ''"
+        :heading-level="1"
+        @action="retryPlanDetail"
+      />
+      <p
+        v-if="planReceiptConfirmed"
+        class="inline-success"
+        role="status"
+      >
+        {{ planNotice || '计划已保存，最新详情尚未确认。' }}
+      </p>
+    </template>
     <template v-else>
       <header class="page-intro domain-page__intro">
         <div>
@@ -1447,6 +1497,14 @@ function timestamp(value: string | null): string {
           返回订单详情
         </RouterLink>
       </header>
+
+      <p
+        v-if="lookupKind === 'delivery' && planReceiptConfirmed && firstPendingMilestone === undefined && planNotice"
+        class="inline-success"
+        role="status"
+      >
+        {{ planNotice }}
+      </p>
 
       <section
         class="detail-card"
