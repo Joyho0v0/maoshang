@@ -1,5 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { describe, expect, it } from 'vitest';
+import { operations } from '../../packages/contracts/openapi/v2/client.js';
+import { operations as localOperations } from '../../packages/contracts/openapi/v2/review/2.2.5-review/client.js';
 import { v2OperationForRequest } from '../../apps/api/src/modules/v2/v2-contract.js';
 
 describe('Delivery local write contract routing', () => {
@@ -18,5 +20,18 @@ describe('Delivery local write contract routing', () => {
       path: '/deliveries/{deliveryId}',
     }));
     expect(v2OperationForRequest(request, 'FORMAL_V2')).toBeUndefined();
+  });
+
+  it('uses local command-status metadata only for a local Delivery command', () => {
+    const request = (operationId: string) => ({
+      method: 'GET',
+      url: '/api/v2/commands/status',
+      routeOptions: { url: '/api/v2/commands/status' },
+      headers: { 'x-command-operation': operationId },
+    } as unknown as FastifyRequest);
+
+    expect(v2OperationForRequest(request('updateDeliveryV2'), 'JOYHO40_LOCAL')).toBe(localOperations.getCommandStatusV2);
+    expect(v2OperationForRequest(request('createOrderV2'), 'JOYHO40_LOCAL')).toBe(operations.getCommandStatusV2);
+    expect(v2OperationForRequest(request('updateDeliveryV2'), 'FORMAL_V2')).toBe(operations.getCommandStatusV2);
   });
 });

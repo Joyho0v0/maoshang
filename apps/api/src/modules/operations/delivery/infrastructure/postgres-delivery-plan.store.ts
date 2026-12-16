@@ -52,6 +52,7 @@ export class PostgresDeliveryPlanStore implements DeliveryPlanUpdateStore {
     readonly expectedVersion: number;
     readonly body: DeliveryPlanUpdateInput;
     readonly requestId: string;
+    readonly commandId: string;
   }): Promise<DeliveryDetailApi | undefined> {
     const live = await this.revalidateSession(input.client, input.sessionToken, input.principal);
     const principal = live.principal;
@@ -127,14 +128,14 @@ export class PostgresDeliveryPlanStore implements DeliveryPlanUpdateStore {
     const summary = JSON.stringify({ milestoneId: updated.id, milestoneCode: updated.code, changedFields, version: nextVersion });
     await input.client.query(
       `INSERT INTO audit.audit_event
-        (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,before_summary,after_summary)
-       VALUES ($1,$2,$3,'delivery.plan.updated','DELIVERY',$4,'SUCCEEDED',$5,'{}'::jsonb,$6::jsonb)`,
-      [randomUUID(), principal.organizationId, principal.userId, input.deliveryId, input.requestId, summary],
+        (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,trace_id,before_summary,after_summary)
+       VALUES ($1,$2,$3,'delivery.plan.updated','DELIVERY',$4,'SUCCEEDED',$5,$6,'{}'::jsonb,$7::jsonb)`,
+      [randomUUID(), principal.organizationId, principal.userId, input.deliveryId, input.requestId, input.commandId, summary],
     );
     await input.client.query(
       `INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload)
        VALUES ($1,$2,'DELIVERY',$3,'delivery.plan.updated',$4::jsonb)`,
-      [randomUUID(), principal.organizationId, input.deliveryId, JSON.stringify({ requestId: input.requestId, milestoneId: updated.id, milestoneCode: updated.code, changedFields, version: nextVersion })],
+      [randomUUID(), principal.organizationId, input.deliveryId, JSON.stringify({ requestId: input.requestId, traceId: input.commandId, milestoneId: updated.id, milestoneCode: updated.code, changedFields, version: nextVersion })],
     );
 
     return this.reads.getDeliveryForUpdate(input.client, principal, input.deliveryId);

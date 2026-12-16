@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Patch, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Optional, Param, Patch, Query, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { formatEtag, parseEtag } from '../../../../common/http/etag.js';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
@@ -14,6 +14,9 @@ import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError
 import { projectV2Problem } from '../../../v2/v2.controller.js';
 import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import type { ResourceReference } from '../../../integration/idempotency/in-memory-idempotency-store.js';
+import type { RuntimeValidator as V2RuntimeValidator } from '../../../../../../../packages/contracts/openapi/v2/runtime-validator.js';
+import { validateV2Response, v2OperationForRequest, type V2Operation } from '../../../v2/v2-contract.js';
+import { projectDeliveryReplayReceipt } from './delivery-replay-projection.js';
 
 type DeliveryRequest = BackendRequest;
 
@@ -23,6 +26,7 @@ export class DeliveryV2Controller {
     @Inject(DeliveryReadService) private readonly deliveries: DeliveryReadService,
     @Inject(IDEMPOTENCY_REPOSITORY) private readonly idempotency: PostgresIdempotencyRepository,
     private readonly deliveryPlans: DeliveryPlanService,
+    @Optional() @Inject('V2_CONTRACT_VALIDATOR') private readonly v2Validator?: V2RuntimeValidator,
   ) {}
 
   @Patch('deliveries/:deliveryId')
@@ -48,6 +52,14 @@ export class DeliveryV2Controller {
     const operationId = 'updateDeliveryV2';
     const href = `/api/v2/deliveries/${normalizedId}`;
     const authorizationResource: ResourceReference = { type: 'DELIVERY', id: normalizedId, href };
+    const successOperation = v2OperationForRequest(request, 'JOYHO40_LOCAL');
+    const successContentType = successOperation?.responses['200']?.contentType;
+    if (this.v2Validator === undefined || successOperation === undefined
+      || String(successOperation.operationId) !== operationId || successContentType === undefined) {
+      throw problem(request, 500, 'INTERNAL_ERROR', 'Delivery success contract is unavailable');
+    }
+    reply.header('content-type', successContentType);
+    setMutationHeaders(reply, request);
 
     let outcome: Awaited<ReturnType<PostgresIdempotencyRepository['execute']>>;
     try {
@@ -60,13 +72,13 @@ export class DeliveryV2Controller {
           authorizationResource,
           requestHash: canonicalRequestHash({
             method: request.method,
-            path: request.url.split('?')[0] ?? request.url,
+            path: href,
             query: canonicalQuery(request),
             body: request.body,
             ...(header(request, 'if-match') === undefined ? {} : { ifMatch: header(request, 'if-match') as string }),
           }),
         },
-        async (client) => {
+        async (client, claim) => {
           try {
             const detail = await this.deliveryPlans.updatePlan({
               client,
@@ -76,13 +88,16 @@ export class DeliveryV2Controller {
               expectedVersion,
               body,
               requestId: requestIdOf(request),
+              commandId: claim.commandId,
             });
+            const etag = formatEtag(detail.version);
+            this.validateSuccessReceipt(successOperation, detail, etag, reply);
             return {
               status: 200,
               body: detail,
               resource: authorizationResource,
               resultHref: href,
-              responseHeaders: { etag: formatEtag(detail.version) },
+              responseHeaders: { etag },
             };
           } catch (error) {
             if (isRetryableTransactionError(error)) throw error;
@@ -99,13 +114,7 @@ export class DeliveryV2Controller {
             sessionToken: token,
             deliveryId: normalizedId,
           }));
-          return {
-            ...stored,
-            body: current,
-            resource: authorizationResource,
-            resultHref: href,
-            responseHeaders: { etag: formatEtag(current.version) },
-          };
+          return { ...stored, body: projectDeliveryReplayReceipt(stored.body, current) };
         },
       );
     } catch (error) {
@@ -168,6 +177,21 @@ export class DeliveryV2Controller {
       if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
       throw error;
     }
+  }
+
+  private validateSuccessReceipt(operation: V2Operation, body: DeliveryDetailApi, etag: string, reply: FastifyReply): void {
+    const contentType = headerValue(reply.getHeader('content-type'));
+    const declaredContentType = operation.responses['200']?.contentType;
+    if (contentType === undefined || declaredContentType === undefined || contentType.split(';', 1)[0] !== declaredContentType) {
+      throw new Error('Delivery success response content type violates the selected contract.');
+    }
+    const headers = new Map([
+      ['x-request-id', headerValue(reply.getHeader('x-request-id'))],
+      ['cache-control', headerValue(reply.getHeader('cache-control'))],
+      ['etag', etag],
+      ['content-type', contentType],
+    ]);
+    validateV2Response(operation, 200, body, { get: (name) => headers.get(name.toLowerCase()) ?? null }, this.v2Validator as V2RuntimeValidator);
   }
 
   @Get('deliveries')
@@ -310,6 +334,11 @@ function assertUpdatePermission(principal: AuthorizationPrincipal): void {
 function header(request: FastifyRequest, name: string): string | undefined {
   const value = request.headers[name.toLowerCase()];
   return Array.isArray(value) ? value[0] : value;
+}
+
+function headerValue(value: string | string[] | number | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0];
+  return typeof value === 'number' ? String(value) : value;
 }
 
 function canonicalQuery(request: FastifyRequest): Record<string, string | string[] | undefined> {

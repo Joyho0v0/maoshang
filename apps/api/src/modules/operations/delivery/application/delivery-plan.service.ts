@@ -19,6 +19,7 @@ export interface DeliveryPlanUpdateStore {
     readonly expectedVersion: number;
     readonly body: DeliveryPlanUpdateInput;
     readonly requestId: string;
+    readonly commandId: string;
   }): Promise<DeliveryDetailApi | undefined>;
   readCurrentAuthorized(input: {
     readonly client: PoolClient;
@@ -47,6 +48,7 @@ export class DeliveryPlanService {
     readonly expectedVersion: number;
     readonly body: DeliveryPlanUpdateInput;
     readonly requestId: string;
+    readonly commandId: string;
   }): Promise<DeliveryDetailApi> {
     assertUpdateCapability(input.principal);
     const deliveryId = normalizeDeliveryId(input.deliveryId);

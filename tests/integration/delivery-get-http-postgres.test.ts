@@ -3,9 +3,10 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common';
 import pg from 'pg';
 import type { Observable } from 'rxjs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
 import { loadRuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
+import { DeliveryPlanService } from '../../apps/api/src/modules/operations/delivery/application/delivery-plan.service.js';
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
 import { hashToken } from '../../apps/api/src/modules/identity/application/session.service.js';
 
@@ -97,11 +98,13 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const planOrderId = '00000000-0000-4000-8000-000000001837';
     const planDeliveryId = '0000000c-0000-4000-8000-00000000182c';
     const planPath = `/api/v2/deliveries/${planDeliveryId}`;
+    const mixedCasePlanPath = `/api/v2/deliveries/${planDeliveryId.toUpperCase()}`;
     const eventId = randomUUID();
+    const requestIdsByKey = new Map<string, string[]>();
     const headersFor = (key: string, version: number, requestId = randomUUID()) => ({
       'idempotency-key': key,
       'if-match': `"v${version}"`,
-      'x-request-id': requestId,
+      'x-request-id': recordRequestId(requestIdsByKey, key, requestId),
     });
     await testPool.query(
       `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
@@ -123,7 +126,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         { key: randomUUID(), body: { plannedAt: '2027-01-04T05:06:07.654321Z', location: 'Harbor B', note: 'Gate 2' } },
       ] as const;
       const competingResponses = await Promise.all(competingInputs.map(({ key, body }) => request(
-        base, 'PATCH', planPath, session, headersFor(key, 1), body,
+        base, 'PATCH', mixedCasePlanPath, session, headersFor(key, 1), body,
       )));
       expect(competingResponses.map(({ statusCode }) => statusCode).sort()).toEqual([200, 412]);
 
@@ -199,6 +202,46 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         code: 'SHIPPED', plannedAt: null, location: null, note: null, actualAt: null,
       })]));
 
+      const countsBeforeFirstReplay = await planWriteCounts(testPool, planDeliveryId);
+      const factsBeforeFirstReplay = await deliveryFacts(testPool, planDeliveryId);
+      const identityScopeId = randomUUID();
+      await testPool.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'user.list','List organization users',true) ON CONFLICT (code) DO NOTHING`, [randomUUID()]);
+      await testPool.query(
+        `INSERT INTO iam.role_permission (role_id,permission_id)
+         SELECT binding.role_id,permission.id FROM iam.user_role_binding binding CROSS JOIN iam.permission permission
+          WHERE binding.organization_id=$1::uuid AND binding.user_id=$2::uuid AND permission.code='user.list'
+         ON CONFLICT DO NOTHING`,
+        [organizationId, orderContextViewerId],
+      );
+      await testPool.query(
+        `INSERT INTO iam.user_data_scope (id,organization_id,user_id,resource_type,scope_type)
+         VALUES ($1,$2,$3,'USER','ALL_ORG')`,
+        [identityScopeId, organizationId, orderContextViewerId],
+      );
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id='00000000-0000-4000-8000-000000001885'::uuid`);
+      try {
+        const firstReplay = await request(base, 'PATCH', planPath, session, headersFor(winner!.key, 1), winner!.body);
+        expect(firstReplay.statusCode).toBe(200);
+        expect(firstReplay.headers.get('etag')).toBe('"v2"');
+        expect(firstReplay.headers.get('idempotent-replay')).toBe('true');
+        expect(firstReplay.body.version).toBe(2);
+        expect(firstReplay.body.milestones).toEqual(winnerResponse?.body.milestones);
+        expect(firstReplay.body.order).toMatchObject({ visibility: 'REDACTED', id: null, href: null });
+        expect(firstReplay.body.owner).toMatchObject({ visibility: 'REDACTED', id: null });
+        expect((firstReplay.body.audit as JsonRecord).createdBy).toMatchObject({ visibility: 'REDACTED', id: null });
+        expect(await planWriteCounts(testPool, planDeliveryId)).toEqual(countsBeforeFirstReplay);
+        expect(await deliveryFacts(testPool, planDeliveryId)).toEqual(factsBeforeFirstReplay);
+      } finally {
+        await testPool.query(`UPDATE iam.user_data_scope SET scope_type='ALL_ORG' WHERE id='00000000-0000-4000-8000-000000001885'::uuid`);
+        await testPool.query(`DELETE FROM iam.user_data_scope WHERE id=$1::uuid`, [identityScopeId]);
+        await testPool.query(
+          `DELETE FROM iam.role_permission rp USING iam.permission p, iam.user_role_binding binding
+            WHERE rp.permission_id=p.id AND rp.role_id=binding.role_id AND p.code='user.list'
+              AND binding.organization_id=$1::uuid AND binding.user_id=$2::uuid`,
+          [organizationId, orderContextViewerId],
+        );
+      }
+
       const noPermission = await request(base, 'PATCH', planPath, requireSession(noRead), headersFor(randomUUID(), 4), { note: 'denied' });
       const hidden = await request(base, 'PATCH', planPath, requireSession(outOfScope), headersFor(randomUUID(), 4), { note: 'hidden' });
       expect([noPermission.statusCode, hidden.statusCode]).toEqual([403, 404]);
@@ -248,6 +291,19 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         [organizationId, planDeliveryId],
       );
       expect(counts.rows[0]).toEqual({ audit_count: '3', outbox_count: '3', event_count: '0' });
+      const correlations = await testPool.query<{ request_id: string; trace_id: string; command_id: string; outbox_trace_id: string }>(
+        `SELECT audit.request_id::text AS request_id,audit.trace_id::text AS trace_id,
+                command.id::text AS command_id,outbox.payload->>'traceId' AS outbox_trace_id
+           FROM audit.audit_event audit
+           JOIN integration.idempotency_record command ON command.id=audit.trace_id
+           JOIN integration.outbox_event outbox ON outbox.aggregate_id=audit.resource_id
+             AND outbox.event_type='delivery.plan.updated'
+             AND outbox.payload->>'traceId'=audit.trace_id::text
+          WHERE audit.organization_id=$1::uuid AND audit.resource_id=$2::uuid AND audit.action='delivery.plan.updated'`,
+        [organizationId, planDeliveryId],
+      );
+      expect(correlations.rows).toHaveLength(3);
+      expect(correlations.rows.every((row) => row.trace_id === row.command_id && row.trace_id === row.outbox_trace_id)).toBe(true);
       const activity = await request(base, 'GET', `/api/v2/deliveries/${planDeliveryId}/activity`, session);
       expect(activity.statusCode).toBe(200);
       expect((activity.body.data as JsonRecord[]).map(({ action }) => action)).toEqual(['DELIVERY_PLAN_UPDATED', 'DELIVERY_PLAN_UPDATED', 'DELIVERY_PLAN_UPDATED']);
@@ -259,6 +315,55 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, planDeliveryId]);
       await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, planDeliveryId]);
       await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, planOrderId]);
+    }
+  });
+
+  it('rolls back plan, audit, and outbox writes when the in-transaction success receipt violates the contract', async () => {
+    const testPool = requirePool(pool);
+    const base = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const planOrderId = randomUUID();
+    const planDeliveryId = randomUUID();
+    const key = randomUUID();
+    const planPath = `/api/v2/deliveries/${planDeliveryId}`;
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,'DELIVERY-PLAN-CONTRACT-FAILURE',$4,$5,'USD','FULFILLED','CLOSED',0,1)`,
+      [planOrderId, organizationId, customerId, ownerId, groupId],
+    );
+    await seedDelivery(testPool, organizationId, planDeliveryId, planOrderId, ownerId, groupId, 'delivery-plan-contract-failure-fixture');
+    const factsBefore = await deliveryFacts(testPool, planDeliveryId);
+    const countsBefore = await planWriteCounts(testPool, planDeliveryId);
+    const planService = app!.get(DeliveryPlanService);
+    const updatePlan = planService.updatePlan.bind(planService);
+    const invalidReceipt = vi.spyOn(planService, 'updatePlan').mockImplementation(async (input) => ({
+      ...await updatePlan(input),
+      unexpectedContractField: true,
+    } as Awaited<ReturnType<DeliveryPlanService['updatePlan']>>));
+
+    try {
+      const response = await request(base, 'PATCH', planPath, session, {
+        'idempotency-key': key,
+        'if-match': '"v1"',
+        'x-request-id': randomUUID(),
+      }, { note: 'must rollback when response contract fails' });
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+      expect(await deliveryFacts(testPool, planDeliveryId)).toEqual(factsBefore);
+      expect(await planWriteCounts(testPool, planDeliveryId)).toEqual(countsBefore);
+
+      const commandState = await testPool.query<{ state: string }>(
+        `SELECT state FROM integration.idempotency_record
+          WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND operation_id='updateDeliveryV2'
+            AND resource_type='DELIVERY' AND resource_id=$3::uuid`,
+        [organizationId, orderContextViewerId, planDeliveryId],
+      );
+      expect(commandState.rows).toHaveLength(1);
+      expect(commandState.rows[0]?.state).toBe('FAILED');
+      expect(commandState.rows[0]?.state).not.toBe('SUCCEEDED');
+    } finally {
+      invalidReceipt.mockRestore();
+      await cleanupDeliveryPlanFixture(testPool, planOrderId, planDeliveryId, orderContextViewerId);
     }
   });
 
@@ -1456,6 +1561,13 @@ async function cleanupDeliveryPlanFixture(pool: pg.Pool, orderIdValue: string, d
   await pool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, deliveryIdValue]);
   await pool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryIdValue]);
   await pool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, orderIdValue]);
+}
+
+function recordRequestId(requestIdsByKey: Map<string, string[]>, key: string, requestId: string): string {
+  const values = requestIdsByKey.get(key) ?? [];
+  values.push(requestId);
+  requestIdsByKey.set(key, values);
+  return requestId;
 }
 
 function cookieFrom(headers: Headers): string {

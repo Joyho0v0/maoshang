@@ -151,7 +151,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       // the same short transaction until the projection is complete.
       const deliveryId = scopedRow.id;
       const snapshot = await new PostgresDeliverySnapshotReader(client).load(principal.organizationId, deliveryId);
-      if (snapshot === undefined) return await finish(client, () => { transactionOpen = false; });
+      if (snapshot === undefined) return await finish(client, () => { transactionOpen = false; }, ownsClient);
       if (!authorize(principal, permission, deliveryResource(snapshot))) {
         return await finish(client, () => { transactionOpen = false; }, ownsClient);
       }
