@@ -1,3 +1,4 @@
+import { headerString } from '../http/request-operation.js';
 import { CanActivate, ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { RequestSafetyPipeline } from './request-safety-pipeline.js';
@@ -118,7 +119,7 @@ export class RequestSafetyGuard implements CanActivate {
     if (this.v2Validator === undefined) throw new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'V2 contract validator is unavailable.', requestId: normalizeRequestId(request.headers['x-request-id']), retryable: false }));
     const principal = request.user;
     const sessionId = request.cookies?.session_id;
-    const validateStructure = () => validateV2Request(request, operation, this.v2Validator as V2RuntimeValidator);
+    const validateStructure = () => validateV2Request(request, operation, this.v2Validator as V2RuntimeValidator, { deferPreconditions: unsafe && '428' in operation.responses });
     if (!unsafe) {
       if (principal === undefined && operation.operationId !== 'getCsrfTokenV2') {
         await this.recordSafetyRejection(request, 'AUTHENTICATION_REQUIRED');
@@ -173,10 +174,6 @@ export class RequestSafetyGuard implements CanActivate {
       }
     }
   }
-}
-
-function headerString(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
 }
 
 function asStringRecord(value: unknown): Record<string, string> {

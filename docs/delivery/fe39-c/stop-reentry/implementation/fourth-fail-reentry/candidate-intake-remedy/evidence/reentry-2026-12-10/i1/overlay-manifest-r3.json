@@ -1,0 +1,2575 @@
+{
+  "schema": "fe39-c-f4-i1-overlay-manifest-v1",
+  "overlaySourceRevision": "73d0ba15ab12e6e702d98ac54a0cc4f037ab9daa",
+  "overlaySourceTree": "834c19e29e0f1aa98eca272a29b880967ff4cf21",
+  "overlaySourcePath": "apps/web/src/core/session-runtime.test.ts",
+  "overlaySha256": "3ebeb4f152f08d163acd98b3f2efda81368677a3da5059a7267377cf3df24df4",
+  "diagnostics": [
+    {
+      "name": "subject-33fd",
+      "productionRevision": "33fd507f586cabad37b359a9b24e4467d825ff14",
+      "productionTree": "c02b8fc748b124737e6679bddf2024ed335a6719",
+      "copyPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd-r3",
+      "files": [
+        {
+          "path": "apps/web/.nvmrc",
+          "mode": "100644",
+          "gitBlob": "941d7c071de8dd8210596896807f83378f151078",
+          "bytes": 8,
+          "sha256": "9c579c4eab1d526e689fe7cda201a0ab2f39070304043bb55c459a3d90954250",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/eslint.config.mjs",
+          "mode": "100644",
+          "gitBlob": "0e2405b52314329e60c5e1d9eb5eb6bd927e1c45",
+          "bytes": 648,
+          "sha256": "94b8ba74e83616e15ad1fbc69ff6c9b92037a214315b56a0a91cffc8abba459c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/index.html",
+          "mode": "100644",
+          "gitBlob": "981030c759d7ac1b304d88e3281dbf9b1753a34f",
+          "bytes": 415,
+          "sha256": "2f9332c3f786e341c8bdbac9c942a35da76fa0e89c1a708962d49eca5d508f06",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/package-lock.json",
+          "mode": "100644",
+          "gitBlob": "09fa526187d37cde47fbcecf67c849937e71f9d0",
+          "bytes": 193874,
+          "sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/package.json",
+          "mode": "100644",
+          "gitBlob": "fed287c7f860ea0a1a4239854b39997418270373",
+          "bytes": 1327,
+          "sha256": "5ac748c6b6ba165bd22d7239ee6adcf80205ffa110d944d73d95fea2eb9b14e6",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/public/favicon.svg",
+          "mode": "100644",
+          "gitBlob": "9c12dc627f042ae876537ee9c62d571564817ac5",
+          "bytes": 296,
+          "sha256": "3536880b13d1ef836bfb21f56e3683dd0df782f24ab74ad532fe25a805f150e8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/scripts/chromium-harness.mjs",
+          "mode": "100644",
+          "gitBlob": "35ba73ca42cee65f68b3b2adf1ce4b84e3e761a2",
+          "bytes": 25603,
+          "sha256": "f9268c1661c9e726651dda8cd365a7f7550b27e76fa1e332314fffe44b9bcf36",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/scripts/verify-production-boundary.mjs",
+          "mode": "100644",
+          "gitBlob": "d515cb0e9be68a394ebef66b2d7d8fdd0525c2aa",
+          "bytes": 1314,
+          "sha256": "c62818c22bbc7276c2512e558e76cbb416fd890e7fc0a3aaeddaaf6e398ec4d4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/App.vue",
+          "mode": "100644",
+          "gitBlob": "6ae747254a8d3c89ba4af395c7ca2b8c37068b9e",
+          "bytes": 231,
+          "sha256": "781d88dc3ca0129f204007b46af36be209306be0989c1dae92fe636fd83b6d17",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "ffa07b23879b746eac981011e5a15620db5568d6",
+          "bytes": 1536,
+          "sha256": "ae2a97c0e5c4346bd9f97b8f5ed724ac60c9cb382b38a720cdeb3a42cf13edb8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/app-startup.test.ts",
+          "mode": "100644",
+          "gitBlob": "92889d0a390deb855e985c99a9da141a73b74bb2",
+          "bytes": 4113,
+          "sha256": "c2f196eb4cf2d057516b15474c959c6c5312e432eba531020610312e13096734",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/app-startup.ts",
+          "mode": "100644",
+          "gitBlob": "a073aced6dfba7f25f93447c337dd5cf788a7b6d",
+          "bytes": 1378,
+          "sha256": "7854b84439f52052dbe3fa1bc09651c05473cbbb75a9496ef7e0b89790f46310",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/audit-api.test.ts",
+          "mode": "100644",
+          "gitBlob": "90c68ccc0ba6c1e30e62abb184fd63b028fa26b8",
+          "bytes": 4733,
+          "sha256": "c5f038ea19fa4850991013bce3891da5f76f553ed93f27e5a1c17712f2c2a444",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/audit-api.ts",
+          "mode": "100644",
+          "gitBlob": "405de3a855785f357c24e67f005cdc27efe851c8",
+          "bytes": 4870,
+          "sha256": "f7dfb94260de7c8dbb00b2d21f345877a722b726aab69f7458176bf03803aabe",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/capabilities.ts",
+          "mode": "100644",
+          "gitBlob": "01295242bd0d03b908178c9a87ba1d85bf5f9cfd",
+          "bytes": 883,
+          "sha256": "f99d0f75829d067b734354a0e60a9f794d266a0d1d61837eb8099d46ec95db52",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/contract-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "164a30672aa5c2f3e378b45619845e4b9d23a336",
+          "bytes": 14718,
+          "sha256": "d96e728632e7590ad0803bc6336cba6630ccf42ce214cdf4b5140d8a1e8d85fe",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/contract-document.ts",
+          "mode": "100644",
+          "gitBlob": "3b2f651c0ae6360273862a5517a41dee90df60a9",
+          "bytes": 189,
+          "sha256": "a2e983aec033b88657f33f460d84f4b7f2ade526d99c974c6f7d0db777cdb6d9",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/domain-api.test.ts",
+          "mode": "100644",
+          "gitBlob": "241efe3bb438981ee8b931b991482945ece74b34",
+          "bytes": 11262,
+          "sha256": "12ce428a5868065e3ce873ee4832eef445d34ef1a8f85ee4eb78edfca68ad2f1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/domain-api.ts",
+          "mode": "100644",
+          "gitBlob": "6e1bd2367fb03438a7ab9c2c3752cde44e556601",
+          "bytes": 14610,
+          "sha256": "936e7dd726dd0996ed7effd744983a921144ab900074461b6e7dbb13331a7c3b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/domain-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "68029919632ae5a129eae3b8008dd2b687e4e6da",
+          "bytes": 21151,
+          "sha256": "ed02384115af7336c32e8bc7a03d0071ff9d27e40242eb1c76f670a17dcee375",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/formatters.test.ts",
+          "mode": "100644",
+          "gitBlob": "c31fcb1c2494738e5e0966ea8c80ad946daedc00",
+          "bytes": 1751,
+          "sha256": "988429308f36040f017c293b9fbfcc1ecff1199307dfabd2a1c1c073fbac41d1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/formatters.ts",
+          "mode": "100644",
+          "gitBlob": "07438df68ab7d291cc4747563763855a80f8d596",
+          "bytes": 1663,
+          "sha256": "639630a177646c33e9200c406d54050d4d1fef69ff1fc133bc707a78f8aba883",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/generated-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "18403a6b1d509ee0dec4fb7d28a455bf4421ade7",
+          "bytes": 17729,
+          "sha256": "12752249658d0d06ce511de520bd008b8e6763a38313463a3750711027a2d472",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api-lazy.test.ts",
+          "mode": "100644",
+          "gitBlob": "87a3b7384ea0646f9d552a2edfe705626860a156",
+          "bytes": 916,
+          "sha256": "f916cc51804a69110c4ed0e80b1377eed67f6841eb6d696cc7d5a2c945b27cfb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api-production.ts",
+          "mode": "100644",
+          "gitBlob": "550658c33f305fb4e1c84ae92812d19b923226aa",
+          "bytes": 7508,
+          "sha256": "3c0e1052ada788e1420e6dece90c7b5366e3539550c2fe28045f16624ce7155c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api.test.ts",
+          "mode": "100644",
+          "gitBlob": "ed5f77decf9fa3637be5aa8ccab4329135f4f6bd",
+          "bytes": 2896,
+          "sha256": "d6774603c07dc6a96623fd418f9b34ebb8578718009f32f64cd890ab92d73fa0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api.ts",
+          "mode": "100644",
+          "gitBlob": "18585c4881a0ff620c3d25d925e9f7e098e2a0d5",
+          "bytes": 8291,
+          "sha256": "ba248421cdd81a1e598e9f6b8df0a4b0117dccc7a8ecb8d33e38ac9da87fb213",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "0270b6b6c7e742441b4f9f0fe26ddb77a5a5f9fe",
+          "bytes": 11272,
+          "sha256": "5295af6f3463d8cf88bf332c42096fc8a1bd159b9f202947ebe388e1c4d87172",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/lazy-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "4385dff2affd23a51de59797f848e6a5190365e8",
+          "bytes": 991,
+          "sha256": "c8bd8c5907fead7b41bbfc8f206f1cd77f4b32aa03c1d00e517116ab12aefee3",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/lazy-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "438a07f03ca3eca30eac003354dd1fbb189d414f",
+          "bytes": 1404,
+          "sha256": "eaa5b55b86bc008e9291fb510776626b831d678732e584edffee30a138d1480b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/production-equivalent-startup.test.ts",
+          "mode": "100644",
+          "gitBlob": "ddce3ef1ac77a16dfb19c7999427c3e3552302a5",
+          "bytes": 15390,
+          "sha256": "0558a3e1e9d76878518c365ef6d6d2cc8b6d129043f0efd246375c01758ad1f8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/recovery-fixtures.test.ts",
+          "mode": "100644",
+          "gitBlob": "1b5a38527ed2bfae0626f1efb9e213d6d67dd523",
+          "bytes": 3334,
+          "sha256": "85ed864d2be2485df10474f6c123cbd0dbcf58ce7d8ff11311e39631abfca085",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/recovery-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "3993479e40730bae18ce90dabf57ccf8dec093da",
+          "bytes": 23227,
+          "sha256": "a835f91cc2e0ef7f3838ca5a97c2f37a608572ecd986f2cc9b05082655c1dc0e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/security.test.ts",
+          "mode": "100644",
+          "gitBlob": "d14da86a0fc16606fde7a6698d9494fe0fb4ee55",
+          "bytes": 5288,
+          "sha256": "d1a8c82ab39f72d3c83ee284f841f75e9753dd6006ae8a0fee4a8d1dacb39fa5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/security.ts",
+          "mode": "100644",
+          "gitBlob": "fed75962bb165b80d4c108b4d4b180f956c07daf",
+          "bytes": 4531,
+          "sha256": "21fad8ef578bb054c4015327f6a538c22d4685966dccdc5615d3c74350d69284",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/session-runtime.test.ts",
+          "mode": "100644",
+          "gitBlob": "cd890ca159c6ba2674716ee345bfb8254e1243c0",
+          "bytes": 45667,
+          "sha256": "5f9bb9e30453d01a60a7d7d1a6eff3d7b2eaa62e3c3a199c4a65c24d3b6c9972",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/session-runtime.ts",
+          "mode": "100644",
+          "gitBlob": "dd77fe7c6aa11cc161a5fac836dc4ad3329dd114",
+          "bytes": 38828,
+          "sha256": "b180a0a640b6b5483cc648ca66ad6e8fc710e133e49c903d12d8d997fdb983cd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/session-store.ts",
+          "mode": "100644",
+          "gitBlob": "f2ac212d16838c57c317859197f25197b763732e",
+          "bytes": 359,
+          "sha256": "b116004695a4fa70efe9be8eed3bb73baa390fdf1c9c857a654600cdf83de5fb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-cache.test.ts",
+          "mode": "100644",
+          "gitBlob": "6cfec973c288ad508cfcd5915df6027aac6814eb",
+          "bytes": 14861,
+          "sha256": "d7be6022d7c32f84dbaa06c07252a0a0d0aff102445b79d06f57c2e950dabdf4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-cache.ts",
+          "mode": "100644",
+          "gitBlob": "119bc4c3c67712b687455d24bae7b72a6e55bdbc",
+          "bytes": 15200,
+          "sha256": "774e42868c9d68a04ba04feb7471413a4fa6103f1a5f98be6429d1baf4d35aa9",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-contract.test.ts",
+          "mode": "100644",
+          "gitBlob": "ed5cd454af298a290348cccb4f7696c6d0d59aea",
+          "bytes": 4433,
+          "sha256": "584731cdbf3b5804ffbd954f461149817e3847e6748c342c86c9523d3a451d54",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-contract.ts",
+          "mode": "100644",
+          "gitBlob": "81f1da56928052bdd6221545308d7abe8c1d6feb",
+          "bytes": 12440,
+          "sha256": "51c3dbb5d65c738b2e0a0cf55e5d76f53bac5add59c7ca9a9e9cbb4d24ecb8fa",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-fixtures.test.ts",
+          "mode": "100644",
+          "gitBlob": "6cd744c6563a1ee5bf3bc94553cddf3bafe7e24b",
+          "bytes": 1427,
+          "sha256": "9d6147bd1fc2722b33202041de95a7d093967f5e8c46929f9e701d056b4fcf8e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "08cd3594839e6665821820358a024c98f2ce5b46",
+          "bytes": 5843,
+          "sha256": "5fe6723b6931e0b81c2dfccd6761d4efeba9783fe712042cc596afaf8cac5315",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-l1-r1.test.ts",
+          "mode": "100644",
+          "gitBlob": "042bcf6a733282c6a330fb94c16f60ce94374341",
+          "bytes": 6748,
+          "sha256": "31000212db9e637cb6f7587cdf4d941099d6eb227ef09776e883589523ac8b75",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-review-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "24e5ba9971471bd7d449b3da06596e7385a9077c",
+          "bytes": 2040,
+          "sha256": "5d7ab1428d35bcb093ac70ada386659a9faa3e2a2febfe9f2e88ccf3df2f2265",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-review-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "fd424e3ec3eb98b2c25edcca3909d085270152ae",
+          "bytes": 7410,
+          "sha256": "ede2dbcce8750148508bbcf2ead227f2afc655138b3255880d30652631ad5cbe",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/types.ts",
+          "mode": "100644",
+          "gitBlob": "fa0eb0b872bbf0a9603477ef4238009cb6579c5a",
+          "bytes": 3403,
+          "sha256": "d2ae3b4b66169876b40134631f03ba436f010a61f012379de60affaef47942ce",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/url-state.test.ts",
+          "mode": "100644",
+          "gitBlob": "670f5b43d9f2872e45758989088644cfd4b35c8c",
+          "bytes": 3457,
+          "sha256": "1f72188fd6644ff4f17dd8702fee102b3d4a5bd1bb4ca84b9086e14a107a437c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/url-state.ts",
+          "mode": "100644",
+          "gitBlob": "54a790f50dc9fe3d9ad62fbaae6e0b5a603a7136",
+          "bytes": 5747,
+          "sha256": "9150f61fcd5e2dc97d716e1217ed67aa32bd6f780b62a34bfa4c465f7d03d889",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "c594aa326cb9a7b9d22591409faed0ebde925f97",
+          "bytes": 3631,
+          "sha256": "e3ff704be53248ad6d7e7c47499f42a42ae78f6d24b89233c10c9e4ef3d41e89",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-authoritative-descriptors.test.ts",
+          "mode": "100644",
+          "gitBlob": "71fab7cfcae4d7f82dedd27f5a7a3d523888c9d1",
+          "bytes": 1982,
+          "sha256": "427266d8ea8333e7b20b92b22edd27b67f298dbe6005cd079d241d3d2f3807dd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-authoritative-descriptors.ts",
+          "mode": "100644",
+          "gitBlob": "35938e312648c52e7c103f3fb6c080ec58ebb7b7",
+          "bytes": 6660,
+          "sha256": "dea8a0d2fad1757598e0ebf8e0771fb9e54dfd321b4ec919b11167e615f05325",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-cache.test.ts",
+          "mode": "100644",
+          "gitBlob": "5817af4f507be6946934d26d13da54fd6f338fd9",
+          "bytes": 2258,
+          "sha256": "8048400f4f8ae8527cbd4f56d0c423c68aa9453a17251f0586aae5006101c95e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-cache.ts",
+          "mode": "100644",
+          "gitBlob": "446a39bf82720a6fefc945421de25995d9798333",
+          "bytes": 3606,
+          "sha256": "fd1fd06bdcc0de0248d452637aff3ae71be4961a8103a2ca89b6db79173c52ea",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-contract.test.ts",
+          "mode": "100644",
+          "gitBlob": "3117d04fc56bd69f24ed1fc3edef11776e137aee",
+          "bytes": 1819,
+          "sha256": "abbd3c50ab1eee0da4e21457fb3c41743a5f4635b30871ef9070b34c45e54e18",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-contract.ts",
+          "mode": "100644",
+          "gitBlob": "ffb009df5297b6f50e6856a10897b7a5066d640c",
+          "bytes": 4828,
+          "sha256": "e6a95808255821dd10fbc6c888e097ebe7184d7c826e9107f9c72ef5d43821ec",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-runtime-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "08255c7d80ed9d8fc6a1575d745a9ddd6191461a",
+          "bytes": 4728,
+          "sha256": "84a03eff69c2a8871b06cfb3b99403977e8420a24708c8af585a29949549fd76",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-session-runtime.test.ts",
+          "mode": "100644",
+          "gitBlob": "8dc98b433aee8413456de9f21ce3b0538b4c3574",
+          "bytes": 15438,
+          "sha256": "b8c0367b8fbe49cb069ab6cafde61cf5aac73260b1aa99099ae84a7e2a646b0d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/web-contract-runtime.ts",
+          "mode": "100644",
+          "gitBlob": "62139ca9e022d2ecd9c79569a73ce7b2a3cba78c",
+          "bytes": 22673,
+          "sha256": "bd2a62b36a53cfa4f83e59de3720533efe81f027a797d6443eeff50636b2bec1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/web-v1-client.ts",
+          "mode": "100644",
+          "gitBlob": "d3c9aeefb00c55cb1876dd3ef1abad649abb0b10",
+          "bytes": 15189,
+          "sha256": "dfca88cbea9246247fdd52293a0fea6c0f2c29c5f193bf796d14f40a415738bd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/web-v2-client.ts",
+          "mode": "100644",
+          "gitBlob": "1823b85c12f379dc52dd5d9404b1cf2b274ee24e",
+          "bytes": 2044,
+          "sha256": "2f4e56fe3c45de05380bacf05bb3af66c708c8a61d8120365e157a63f9337524",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/env.d.ts",
+          "mode": "100644",
+          "gitBlob": "54455684ee9e25fdf15a1f6a583bea4efd165491",
+          "bytes": 81,
+          "sha256": "aa85edacead6b09b0ecaf8a8ea0e740fe943ffc2924ee9dfeaf05a894377f912",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/index-html.test.ts",
+          "mode": "100644",
+          "gitBlob": "99bf1c65fad41697af319affc04eb37148a6f54a",
+          "bytes": 530,
+          "sha256": "789ab95a6b7e2c0c674ddcefbe1d36ac9089ea0ad4ba40f4a97e7e016671716a",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/main.ts",
+          "mode": "100644",
+          "gitBlob": "1cc41690ae0b0760ebadc392d437696617761b52",
+          "bytes": 2564,
+          "sha256": "e119374b3b8b0e25f44d90fd78366186f19adda1dab4b776da9b767dacc881ba",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/AuditEventsPage.vue",
+          "mode": "100644",
+          "gitBlob": "558d0e43eab9843783b5edef48316b883c0dce6b",
+          "bytes": 16698,
+          "sha256": "0df28147d7a48af81842becb0dc03af6513998078f8130b4008cbb13b63bd6f3",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CatalogFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "3283654591aaf34c284166cd42856dc7b7384557",
+          "bytes": 14599,
+          "sha256": "65c89c4c0054a609475119c35b02e2ecba79e79bf46878a62e341eb716dd100d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CatalogPage.vue",
+          "mode": "100644",
+          "gitBlob": "627e0d91ea675de9372885058054281dac12ac10",
+          "bytes": 8347,
+          "sha256": "0f657c07eeb963416b052b562f10c5ac446a048d9da3b05d303a3db8d17ff124",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CustomerDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "e24916ddd47c7310d07e8e98317c6be171f5948a",
+          "bytes": 13131,
+          "sha256": "03474203e2f780dedc7b3af8e663c53bd32dd6b6c23d561c49615918ef5e39c2",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CustomerFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "b7a84f1183f68d95891a08b9cd2029743d13332a",
+          "bytes": 7742,
+          "sha256": "1463f5a926793e07d22bfac7818fcd300829a734187121249008b24b5ebc84f0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CustomersPage.vue",
+          "mode": "100644",
+          "gitBlob": "973593976159c36eb40fbfb3ec03a8c984fa8a97",
+          "bytes": 6543,
+          "sha256": "523fbee5f4adc38a08c004b348c9bac3845c1c46f73e2b6fcbfffeef19ee65b0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/EmptyPage.vue",
+          "mode": "100644",
+          "gitBlob": "22a75cafabd16403097930c0e0484b71d0e42e0e",
+          "bytes": 349,
+          "sha256": "1d01622406893a42970a7fe446a55760045d7b9d84e9aaab4bec2b7317c5a1a6",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/ErrorPage.vue",
+          "mode": "100644",
+          "gitBlob": "1265f6d6d799b4a484579aaf8ad717392d7fbbf3",
+          "bytes": 1542,
+          "sha256": "08d6cb6fe2b583c72456f75f0715f83838c72f48ef14ca4d4e74750333c0dedc",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryObservationDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "7b458e61b965560c66bb06bad24aac0912130c0b",
+          "bytes": 2214,
+          "sha256": "eaadb05943b92d6d17ae4264e881a9511e126192afbe3c47a1031995423ce03e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryObservationFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "1536c48237d1119080302ed663f248273f882168",
+          "bytes": 4499,
+          "sha256": "6f39fbd719423e58e71ced37bb51b4bceede756273e9408118ef55855a24e600",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryOperationDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "83e99f10f0429f129e7e2cd6f4b697155c6fb348",
+          "bytes": 6628,
+          "sha256": "a588874aeb8b9aa2999b509203abab6577e5a29777bcd4d42c7e485619698b7f",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryOperationFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "017cd4fbdb336acc39a0c43a8782a695f87a1be8",
+          "bytes": 19473,
+          "sha256": "f749a2436a602cd662f067f91ca3033ace79196ba3496a0ec375162a751ed0eb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryPage.vue",
+          "mode": "100644",
+          "gitBlob": "a57821efff9bdd91ec00f9a19ecb1d7bbdb00466",
+          "bytes": 20974,
+          "sha256": "93938ff79eca27c0fe86d881c7d4446be6e1d4c3549cc774ab6cf6fdad80a4c5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryReservationDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "522b75572a5cb2c73617fcf38cab027ab24f5630",
+          "bytes": 13296,
+          "sha256": "1dd8d618ac8af1c9c378283dee9324e4b2c09a9e408b5c2eadbd3dd104544e1c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/LoadingPage.vue",
+          "mode": "100644",
+          "gitBlob": "bd8cdde99d79208f93b63558c61e693c2538240b",
+          "bytes": 315,
+          "sha256": "da1ba0147ca815809c143646e00e3b111757ce43781fa75d4ba9fd395025af32",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/OrderDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "34ca3f95e5fa5955e9c198a3c4ae4d43c0ce243f",
+          "bytes": 9511,
+          "sha256": "62d201f7b7e93dc97a907e7f66e65c2f618b65ca7cbc447a8c418b1e22f96c18",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/OrderFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "00b3c513acfbc07ecd4f3613cba441d854134612",
+          "bytes": 16003,
+          "sha256": "0070d34b7e2a5cac372ebb778d97788f9b154534ef5b563f069a4345ce34de9d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/OrdersPage.vue",
+          "mode": "100644",
+          "gitBlob": "ab5b9564698ce3c7c970a46d931ec4c9b438bdbe",
+          "bytes": 6545,
+          "sha256": "56ed1f38ff323bb50ea6c42b4e426350a5e3fbbde4ae11296a7b47cbe6b4a6e9",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/PaymentDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "8fac773e2e4b123e7b4a0bc1dce2cc24fc85629a",
+          "bytes": 10937,
+          "sha256": "a68a3a21934fbb399ae004ba96dd8c1061ce56c344c5146b58aca9dc9583374e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/PaymentFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "5c3a616d9d88214dc088f2b8ad64f1d0e7283b85",
+          "bytes": 4976,
+          "sha256": "d7a24455cf6e8056b842cc1539821ebe12a291cea04aa70103de9c2ec2ca93b4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/PaymentsPage.vue",
+          "mode": "100644",
+          "gitBlob": "4a9a089cfb6aa73164c9588c732f0cb0bf50294e",
+          "bytes": 8177,
+          "sha256": "88477121377b8a02d9cc604740c7243824d47ac2972f122f9a8e35fe385f0770",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/ProductDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "3d82c847440ebbe65e3cad830857f89b75754a80",
+          "bytes": 2402,
+          "sha256": "651473ae7ea36b9d367df9df8b6459cb2936414450c42b1652f689c948685472",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/SkuDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "9c4c8a829c42ab9ce220af6a5d2815e9ac4ea7d3",
+          "bytes": 2967,
+          "sha256": "ef992d3389aa438700a0746af4d946f83eb43b92cd631d64c649944a179ed8f2",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/UiHarnessPage.vue",
+          "mode": "100644",
+          "gitBlob": "1aadbf1635c4a468f61ad9e675b37301de4b8222",
+          "bytes": 3460,
+          "sha256": "70b9e2dbb7ff5f529b346426de190679514d29bf6297d6b1e15ddaf3d7f77392",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/WorkspacePage.vue",
+          "mode": "100644",
+          "gitBlob": "1f50394aa77ca6677dcdc0a9ac74840d047aede7",
+          "bytes": 779,
+          "sha256": "6a31742dbc7f5c73e2842abfab4532ed7195f83fea9784c43cb1807afdab519b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/audit-page.test.ts",
+          "mode": "100644",
+          "gitBlob": "2189d2b2df90bab84c190bd821cafed6865f0915",
+          "bytes": 16861,
+          "sha256": "be82095841661d9b3e21967aa9de8bc80b51579b31b36810106c1b46169e6665",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/domain-page-helpers.ts",
+          "mode": "100644",
+          "gitBlob": "98b88ddf9a64ab9f6fd3b612e6b6791798e91e58",
+          "bytes": 5992,
+          "sha256": "ee8c68f0ca0ac3565ee1d0308446dc0fee2aba7e7daa4d9c8fa486b9908ea0ed",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/domain-pages.test.ts",
+          "mode": "100644",
+          "gitBlob": "18fc773438497cb32db4573524f8dde9db5515af",
+          "bytes": 23354,
+          "sha256": "b4ae4340d779e7a6970f1083752c6625589c49620d51bc658563611ec77d45ef",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/error-page.test.ts",
+          "mode": "100644",
+          "gitBlob": "445f5684e901844677dbb2b7e9bbad4a304267c1",
+          "bytes": 481,
+          "sha256": "02a58ea10fe7cc3adc19f047cb468ce7bb5649eddccc266ba7fca92a1c81edc9",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/inventory-detail-pages.test.ts",
+          "mode": "100644",
+          "gitBlob": "bbb3e7b3bc253a11e74930dd029718f88a70e71f",
+          "bytes": 6315,
+          "sha256": "94caf573a25a7ee226094239e704fca07483bc419b655c1291cb7f4c57d737cb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/inventory-operation-form.test.ts",
+          "mode": "100644",
+          "gitBlob": "0b44c18e8b87351db862ee8e1dee4c838190e24f",
+          "bytes": 26290,
+          "sha256": "d82b4097044ff333215ba071bacf4f0110ef265f5eefde4257d3f35f842625c5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/inventory-page-accessibility.test.ts",
+          "mode": "100644",
+          "gitBlob": "ed5cb0cc34069123db79e98145c386f2edf32c11",
+          "bytes": 3048,
+          "sha256": "bbe50f8022feb1a1ff194b9faa93db2d3234cf632efb76407b6ce6fc5ff881e0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/write-only-receipts.test.ts",
+          "mode": "100644",
+          "gitBlob": "33b67658a4f27fc28fd09e6e2ff9de4692623232",
+          "bytes": 4939,
+          "sha256": "d7ece3dc3eafba19b1b0d9cc5a3838d612c5b6962ff4f442c0cf6fa129cfe496",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/router.test.ts",
+          "mode": "100644",
+          "gitBlob": "30923f7e74dd730f0ed9f23ac0b582a81b068d98",
+          "bytes": 7653,
+          "sha256": "b2b0c9b37f848325fbf7e73e341be3272238ca8f2c692e1eae25c9f854833750",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/router.ts",
+          "mode": "100644",
+          "gitBlob": "3e454f5a974b438daac3079280da1417ced945b5",
+          "bytes": 8391,
+          "sha256": "e3e3c0b06ba7198048b512241115aefbab1cc392342c46f3c30a26bd2bae26a8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/styles.css",
+          "mode": "100644",
+          "gitBlob": "5ad6c366cd7b6dff7faebe2666e002590ada5cf6",
+          "bytes": 16608,
+          "sha256": "1ed3d03a34ea5cf4f2be7abdd31e3e92f6357a314efc1a176aec9219ed48364d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/test/setup.ts",
+          "mode": "100644",
+          "gitBlob": "5ed26fa90db4b3ad48fa10dcbb4093e5f3c07994",
+          "bytes": 155,
+          "sha256": "cff2dc54a7ae576b8a42f2efa53d7308d566f3c1d68349c5f0be6a3dfd372d6b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/toolchain.test.ts",
+          "mode": "100644",
+          "gitBlob": "58667af3a1adb429ea0483ce5610e76fbb9404cf",
+          "bytes": 2661,
+          "sha256": "c7543e09c560ad068dc04f6d2bb41ae4c7097fb581c0b66451faef86dc164916",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/AppShell.vue",
+          "mode": "100644",
+          "gitBlob": "2404434959576ec16a93db7dbfe1d9f99ca05d76",
+          "bytes": 5516,
+          "sha256": "ae3939d99e01ddd1eabe10c76d713605bc5153df9cd6424011ba2ef6b4258cbd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/AppStateView.vue",
+          "mode": "100644",
+          "gitBlob": "cb87b654a16911977f4e7d0ea8e5062d48c33ef3",
+          "bytes": 547,
+          "sha256": "4d9ada0934ab5f454000ca5a7b0d9eae187293d0ea4464cade639f1c0283c631",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/CapabilityGate.vue",
+          "mode": "100644",
+          "gitBlob": "cce361adcef3119e7c23775199b755341f842edb",
+          "bytes": 1588,
+          "sha256": "1fcd82b3437f22549bea0ac928055a7ed0826975a0c5c620922f439e5b549634",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ConflictDialog.vue",
+          "mode": "100644",
+          "gitBlob": "eedfdc798a78d4aa4853f4a355ddebdf70a75397",
+          "bytes": 1268,
+          "sha256": "27f762eb339aafc9421961fe743e8b91e7ba28641731a2da518555951894fb44",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/CursorPager.vue",
+          "mode": "100644",
+          "gitBlob": "acf03a50638a9bfa68a445667f0563ff3c4db13c",
+          "bytes": 725,
+          "sha256": "648bdbbd76d19ad8be81626706381a205fd25f7cddd586af26a5dd038e00a5c6",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/DataTable.vue",
+          "mode": "100644",
+          "gitBlob": "b87f785c24841346cde2edf266cce7b78d29a3f0",
+          "bytes": 2598,
+          "sha256": "1b2d84b9f30ec5dc5c781f38c1dd6cef9594d85e609027c490532e6282eb9706",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/Dialog.vue",
+          "mode": "100644",
+          "gitBlob": "9e32274b328e829061813b08250accffde5d7afe",
+          "bytes": 2503,
+          "sha256": "e796557ef34f3f86a70ca7c2cb158098b449a4ee164c0152cab4331af0f75b75",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/Drawer.vue",
+          "mode": "100644",
+          "gitBlob": "e06de27077ec3db0d091c29588e3c49ab3011068",
+          "bytes": 2499,
+          "sha256": "fd84d6c58066e3373eafa39c784640be6799b3c20d3dab6d026311d30a5410f5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/FilterBar.vue",
+          "mode": "100644",
+          "gitBlob": "7991cb9225fe11752597f9f46bd9b6726bea8859",
+          "bytes": 1749,
+          "sha256": "9d27e5bb794f32210d5d825c08cfe416f43dae18a8c38722b7636a2822138661",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/FormErrorSummary.vue",
+          "mode": "100644",
+          "gitBlob": "75bc45e00819ae4bba70d55a764a250b01a8a86c",
+          "bytes": 1237,
+          "sha256": "c74d0d5429191c9deea4e1fafb47b977b1ef56479f435eba33d07b6f57542a61",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/GlobalErrorBoundary.vue",
+          "mode": "100644",
+          "gitBlob": "159a9cc544feeb693bcf5ed8b1a217be510ee750",
+          "bytes": 790,
+          "sha256": "463d3df89380b76ca8957e30725398ba51543e1a4d0936e929fc3f6e5eef4b54",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/MoneyText.vue",
+          "mode": "100644",
+          "gitBlob": "6ef43f1a76aa7b8b3d5de60a32ec1be5b35eb8b0",
+          "bytes": 312,
+          "sha256": "1a98190a34f6e8ce2972d10475fcbe31adfb0d0cf214be294a129f82c15b0f98",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/PageState.vue",
+          "mode": "100644",
+          "gitBlob": "3769fc5d6a343177efc72b0309237409126ade21",
+          "bytes": 1890,
+          "sha256": "27826521b1a8ef47981d2552bba822e7f27b88a0d72ba21ab7acab4cc6505b91",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ProblemSummary.vue",
+          "mode": "100644",
+          "gitBlob": "eebb97e6428b75101857e1c9efa238922d405a73",
+          "bytes": 955,
+          "sha256": "6fc837d10fb0ebf171ca15b10638101546e5f7af71ba2f45bfaaf42bc7c3f152",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/QuantityText.vue",
+          "mode": "100644",
+          "gitBlob": "59dee136b83d4348a048e3b69b529985bd750996",
+          "bytes": 313,
+          "sha256": "aee62b52b04f73fa035b4c8bb6b3483de3e6d883c48ab4da10527d9ae27e5bb8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/RecoveryFixturePanel.vue",
+          "mode": "100644",
+          "gitBlob": "583626e73f06be218431712054c4dbe0e844ad8e",
+          "bytes": 2616,
+          "sha256": "b57449fcf76a2393f8ebfb93418f0e628ec1cfe4a9f55f3fd43a7d923e002689",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ToastRegion.vue",
+          "mode": "100644",
+          "gitBlob": "8d35e99ffd9716d7c90ccb78d4b3eb1122f7383e",
+          "bytes": 807,
+          "sha256": "045d392b6f9380065e78f9eac43e39f8cec503e2e765a9da8bfde6b60cafd7fd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/app-shell.test.ts",
+          "mode": "100644",
+          "gitBlob": "f1d048591e6830ec0c96227e53a8ab7675a8be53",
+          "bytes": 2659,
+          "sha256": "9e93d7219a9ed9d35e63c10d375593d49f83c71fb3e8c4dd195e9e6e0b9e0368",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/capability-conflict.test.ts",
+          "mode": "100644",
+          "gitBlob": "414b93357433a4f6a9ac0c333308cfd0dcbf854f",
+          "bytes": 2290,
+          "sha256": "497a2d42f14deb18dc396c6959397314e36aeabf68420a6c7d644b22ca70cb12",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/fixture-capabilities.test.ts",
+          "mode": "100644",
+          "gitBlob": "2b7501ed71ad2505f90c573648e84834137fcee1",
+          "bytes": 651,
+          "sha256": "10c034d4a71129acb1cde6c16ad10534a7a1f86e86233977c86a17e998fc4c07",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/fixture-capabilities.ts",
+          "mode": "100644",
+          "gitBlob": "3eac16096e22499dd33c38cbbf938ff2c742e5a2",
+          "bytes": 621,
+          "sha256": "f6363f0ca8ebeaf7929c5929eaf6bd299f6962c6691cc867e8f2470bd1bdf983",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/focus-management.ts",
+          "mode": "100644",
+          "gitBlob": "ddb278f13c1eb50da614be445c3702542b3f3c64",
+          "bytes": 1653,
+          "sha256": "8befe1888dc0eda6d0ec4181ba8b2c525b08b97dbb257812cc65698566e3a93f",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/form-error-summary.test.ts",
+          "mode": "100644",
+          "gitBlob": "9f5553e901940d315318a09b61515aa0e61e336c",
+          "bytes": 1396,
+          "sha256": "f84512c7200644619ae5abed4e957241c7f6d09252d0948db22d00e2290781e1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/form-error.ts",
+          "mode": "100644",
+          "gitBlob": "8e677581b0a36c66abfb9e93f9c916c52fe91f79",
+          "bytes": 82,
+          "sha256": "b2dca4a70bff7272fe648ca94a9c891b5d0b835b861a5e9c8b69c9f389086b8b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/global-error-boundary.test.ts",
+          "mode": "100644",
+          "gitBlob": "a638dc7c4136cdd23068bfdab39546c92511098f",
+          "bytes": 756,
+          "sha256": "6da8f87e1818b26fd1ec6e1a8d8ad3ee88d7439b2f67077623a683e007f59289",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/harness.test.ts",
+          "mode": "100644",
+          "gitBlob": "1fae39befe959ed48033868175ddc102e461cfa2",
+          "bytes": 2438,
+          "sha256": "4f451b92b70a00abf0d5c87053e02f89fa6445981ab7fa4d1ec344d079a7a380",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/harness.ts",
+          "mode": "100644",
+          "gitBlob": "024e6288da93c79d4314999cde96e0308a626d95",
+          "bytes": 4199,
+          "sha256": "6162de61ad3dcd2b82621172dbf02494ab6ef07aeb390eae30c104fd73feb3d2",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/interactive-primitives.test.ts",
+          "mode": "100644",
+          "gitBlob": "cb04b9da4e497a264e435c8259644df5700f1e94",
+          "bytes": 4912,
+          "sha256": "334405589a75917d37a75b55c068597054a7a352d553c6c66b07a1c53e27c905",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/page-state.test.ts",
+          "mode": "100644",
+          "gitBlob": "e6f3fa39a6843035f225141c4759beb6cc6a7796",
+          "bytes": 1200,
+          "sha256": "ef669de52c99bef9f3701bd2a4a18000391763ae17e63b940833236bb2211dcf",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/problem-summary.test.ts",
+          "mode": "100644",
+          "gitBlob": "f83fa0f4199d4e5bc287878a97041ba7c4d066f2",
+          "bytes": 1009,
+          "sha256": "682a024c3d4e698d12fcb9605f0b7e178773b8277eb0cbf74e58d9be6ddf1da4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/state-views.test.ts",
+          "mode": "100644",
+          "gitBlob": "34239fe1e7ee60a33902682b461b6b60330de0df",
+          "bytes": 1543,
+          "sha256": "466355e00390ce35c845bf970429e0426f1363de745f642741c8fb3826aa43d5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/table-filter.test.ts",
+          "mode": "100644",
+          "gitBlob": "cba0f38eff80afd6eebc8d195febc7264ce5d510",
+          "bytes": 3551,
+          "sha256": "3d31ba1ef9c9750efbd2b1e1f5db221f018b4da7d12d091af2172cf88a01917d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/tokens.css",
+          "mode": "100644",
+          "gitBlob": "907c73cdb7a268cd8e7008f25d16f3a49717df55",
+          "bytes": 542,
+          "sha256": "f603741f417cd0b90a11a8bbf60def47d582248be36316372aaa0b161ac17805",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ui-harness-page.test.ts",
+          "mode": "100644",
+          "gitBlob": "ceb6278733f9536ba2670938a5fbddc5495288dd",
+          "bytes": 1072,
+          "sha256": "53c1cf822ad12391b280e5ecba8fa047535127195b3ad8340a9725cc6b53cdb3",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/vite-env.d.ts",
+          "mode": "100644",
+          "gitBlob": "11f02fe2a0061d6e6e1f271b21da95423b448b32",
+          "bytes": 38,
+          "sha256": "65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/tsconfig.json",
+          "mode": "100644",
+          "gitBlob": "4db0467dc0d0bc7d62f4e7f9dd1052c42f2082e3",
+          "bytes": 423,
+          "sha256": "e259cb6b1ee56b552bc64ec49b543392ef9a2da21de7bc56ba1040de1bf74405",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/vite.config.ts",
+          "mode": "100644",
+          "gitBlob": "4a1085f15d4fef64a9053b499f96e623088f44e7",
+          "bytes": 1105,
+          "sha256": "6258e5c6ea5a9567cc606f1abc17d9e7010b68f4e426c13f00195758f6fd8298",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        }
+      ],
+      "testOverlay": {
+        "sourceRevision": "73d0ba15ab12e6e702d98ac54a0cc4f037ab9daa",
+        "sourceTree": "834c19e29e0f1aa98eca272a29b880967ff4cf21",
+        "sourcePath": "apps/web/src/core/session-runtime.test.ts",
+        "sourceGitBlob": "3ddb6adfe25d4a994f5acec5235cfc52cf548981",
+        "path": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd-r3/apps/web/src/core/session-runtime.test.ts",
+        "helperImportsBytes": 90,
+        "helperImportsSha256": "69a73ce3c44d37fcd046f1502faa0d0fbd40f9b81b633b5f7388843e03311711",
+        "frozenBaseBytes": 45667,
+        "frozenBaseSha256": "5f9bb9e30453d01a60a7d7d1a6eff3d7b2eaa62e3c3a199c4a65c24d3b6c9972",
+        "overlayBytes": 21693,
+        "overlaySha256": "3ebeb4f152f08d163acd98b3f2efda81368677a3da5059a7267377cf3df24df4",
+        "compositeBytes": 67356,
+        "compositeSha256": "52bf444b9ff0e8fda99ba1ddb650ea5c79e2ad0216a3f08c7a8de8119b027910"
+      }
+    },
+    {
+      "name": "candidate-682",
+      "productionRevision": "682db1b216fb5438e0b01580690070f57bc8a928",
+      "productionTree": "26ac1dc91f9ac58fc61586d1cd77208868b97553",
+      "copyPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r3",
+      "files": [
+        {
+          "path": "apps/web/.nvmrc",
+          "mode": "100644",
+          "gitBlob": "941d7c071de8dd8210596896807f83378f151078",
+          "bytes": 8,
+          "sha256": "9c579c4eab1d526e689fe7cda201a0ab2f39070304043bb55c459a3d90954250",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/eslint.config.mjs",
+          "mode": "100644",
+          "gitBlob": "0e2405b52314329e60c5e1d9eb5eb6bd927e1c45",
+          "bytes": 648,
+          "sha256": "94b8ba74e83616e15ad1fbc69ff6c9b92037a214315b56a0a91cffc8abba459c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/index.html",
+          "mode": "100644",
+          "gitBlob": "981030c759d7ac1b304d88e3281dbf9b1753a34f",
+          "bytes": 415,
+          "sha256": "2f9332c3f786e341c8bdbac9c942a35da76fa0e89c1a708962d49eca5d508f06",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/package-lock.json",
+          "mode": "100644",
+          "gitBlob": "09fa526187d37cde47fbcecf67c849937e71f9d0",
+          "bytes": 193874,
+          "sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/package.json",
+          "mode": "100644",
+          "gitBlob": "fed287c7f860ea0a1a4239854b39997418270373",
+          "bytes": 1327,
+          "sha256": "5ac748c6b6ba165bd22d7239ee6adcf80205ffa110d944d73d95fea2eb9b14e6",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/public/favicon.svg",
+          "mode": "100644",
+          "gitBlob": "9c12dc627f042ae876537ee9c62d571564817ac5",
+          "bytes": 296,
+          "sha256": "3536880b13d1ef836bfb21f56e3683dd0df782f24ab74ad532fe25a805f150e8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/scripts/chromium-harness.mjs",
+          "mode": "100644",
+          "gitBlob": "35ba73ca42cee65f68b3b2adf1ce4b84e3e761a2",
+          "bytes": 25603,
+          "sha256": "f9268c1661c9e726651dda8cd365a7f7550b27e76fa1e332314fffe44b9bcf36",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/scripts/verify-production-boundary.mjs",
+          "mode": "100644",
+          "gitBlob": "d515cb0e9be68a394ebef66b2d7d8fdd0525c2aa",
+          "bytes": 1314,
+          "sha256": "c62818c22bbc7276c2512e558e76cbb416fd890e7fc0a3aaeddaaf6e398ec4d4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/App.vue",
+          "mode": "100644",
+          "gitBlob": "6ae747254a8d3c89ba4af395c7ca2b8c37068b9e",
+          "bytes": 231,
+          "sha256": "781d88dc3ca0129f204007b46af36be209306be0989c1dae92fe636fd83b6d17",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "ffa07b23879b746eac981011e5a15620db5568d6",
+          "bytes": 1536,
+          "sha256": "ae2a97c0e5c4346bd9f97b8f5ed724ac60c9cb382b38a720cdeb3a42cf13edb8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/app-startup.test.ts",
+          "mode": "100644",
+          "gitBlob": "92889d0a390deb855e985c99a9da141a73b74bb2",
+          "bytes": 4113,
+          "sha256": "c2f196eb4cf2d057516b15474c959c6c5312e432eba531020610312e13096734",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/app-startup.ts",
+          "mode": "100644",
+          "gitBlob": "a073aced6dfba7f25f93447c337dd5cf788a7b6d",
+          "bytes": 1378,
+          "sha256": "7854b84439f52052dbe3fa1bc09651c05473cbbb75a9496ef7e0b89790f46310",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/audit-api.test.ts",
+          "mode": "100644",
+          "gitBlob": "90c68ccc0ba6c1e30e62abb184fd63b028fa26b8",
+          "bytes": 4733,
+          "sha256": "c5f038ea19fa4850991013bce3891da5f76f553ed93f27e5a1c17712f2c2a444",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/audit-api.ts",
+          "mode": "100644",
+          "gitBlob": "405de3a855785f357c24e67f005cdc27efe851c8",
+          "bytes": 4870,
+          "sha256": "f7dfb94260de7c8dbb00b2d21f345877a722b726aab69f7458176bf03803aabe",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/capabilities.ts",
+          "mode": "100644",
+          "gitBlob": "01295242bd0d03b908178c9a87ba1d85bf5f9cfd",
+          "bytes": 883,
+          "sha256": "f99d0f75829d067b734354a0e60a9f794d266a0d1d61837eb8099d46ec95db52",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/contract-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "164a30672aa5c2f3e378b45619845e4b9d23a336",
+          "bytes": 14718,
+          "sha256": "d96e728632e7590ad0803bc6336cba6630ccf42ce214cdf4b5140d8a1e8d85fe",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/contract-document.ts",
+          "mode": "100644",
+          "gitBlob": "3b2f651c0ae6360273862a5517a41dee90df60a9",
+          "bytes": 189,
+          "sha256": "a2e983aec033b88657f33f460d84f4b7f2ade526d99c974c6f7d0db777cdb6d9",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/domain-api.test.ts",
+          "mode": "100644",
+          "gitBlob": "241efe3bb438981ee8b931b991482945ece74b34",
+          "bytes": 11262,
+          "sha256": "12ce428a5868065e3ce873ee4832eef445d34ef1a8f85ee4eb78edfca68ad2f1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/domain-api.ts",
+          "mode": "100644",
+          "gitBlob": "6e1bd2367fb03438a7ab9c2c3752cde44e556601",
+          "bytes": 14610,
+          "sha256": "936e7dd726dd0996ed7effd744983a921144ab900074461b6e7dbb13331a7c3b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/domain-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "68029919632ae5a129eae3b8008dd2b687e4e6da",
+          "bytes": 21151,
+          "sha256": "ed02384115af7336c32e8bc7a03d0071ff9d27e40242eb1c76f670a17dcee375",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/formatters.test.ts",
+          "mode": "100644",
+          "gitBlob": "c31fcb1c2494738e5e0966ea8c80ad946daedc00",
+          "bytes": 1751,
+          "sha256": "988429308f36040f017c293b9fbfcc1ecff1199307dfabd2a1c1c073fbac41d1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/formatters.ts",
+          "mode": "100644",
+          "gitBlob": "07438df68ab7d291cc4747563763855a80f8d596",
+          "bytes": 1663,
+          "sha256": "639630a177646c33e9200c406d54050d4d1fef69ff1fc133bc707a78f8aba883",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/generated-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "18403a6b1d509ee0dec4fb7d28a455bf4421ade7",
+          "bytes": 17729,
+          "sha256": "12752249658d0d06ce511de520bd008b8e6763a38313463a3750711027a2d472",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api-lazy.test.ts",
+          "mode": "100644",
+          "gitBlob": "87a3b7384ea0646f9d552a2edfe705626860a156",
+          "bytes": 916,
+          "sha256": "f916cc51804a69110c4ed0e80b1377eed67f6841eb6d696cc7d5a2c945b27cfb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api-production.ts",
+          "mode": "100644",
+          "gitBlob": "550658c33f305fb4e1c84ae92812d19b923226aa",
+          "bytes": 7508,
+          "sha256": "3c0e1052ada788e1420e6dece90c7b5366e3539550c2fe28045f16624ce7155c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api.test.ts",
+          "mode": "100644",
+          "gitBlob": "ed5f77decf9fa3637be5aa8ccab4329135f4f6bd",
+          "bytes": 2896,
+          "sha256": "d6774603c07dc6a96623fd418f9b34ebb8578718009f32f64cd890ab92d73fa0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-api.ts",
+          "mode": "100644",
+          "gitBlob": "18585c4881a0ff620c3d25d925e9f7e098e2a0d5",
+          "bytes": 8291,
+          "sha256": "ba248421cdd81a1e598e9f6b8df0a4b0117dccc7a8ecb8d33e38ac9da87fb213",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/inventory-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "0270b6b6c7e742441b4f9f0fe26ddb77a5a5f9fe",
+          "bytes": 11272,
+          "sha256": "5295af6f3463d8cf88bf332c42096fc8a1bd159b9f202947ebe388e1c4d87172",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/lazy-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "4385dff2affd23a51de59797f848e6a5190365e8",
+          "bytes": 991,
+          "sha256": "c8bd8c5907fead7b41bbfc8f206f1cd77f4b32aa03c1d00e517116ab12aefee3",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/lazy-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "438a07f03ca3eca30eac003354dd1fbb189d414f",
+          "bytes": 1404,
+          "sha256": "eaa5b55b86bc008e9291fb510776626b831d678732e584edffee30a138d1480b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/production-equivalent-startup.test.ts",
+          "mode": "100644",
+          "gitBlob": "ddce3ef1ac77a16dfb19c7999427c3e3552302a5",
+          "bytes": 15390,
+          "sha256": "0558a3e1e9d76878518c365ef6d6d2cc8b6d129043f0efd246375c01758ad1f8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/recovery-fixtures.test.ts",
+          "mode": "100644",
+          "gitBlob": "1b5a38527ed2bfae0626f1efb9e213d6d67dd523",
+          "bytes": 3334,
+          "sha256": "85ed864d2be2485df10474f6c123cbd0dbcf58ce7d8ff11311e39631abfca085",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/recovery-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "3993479e40730bae18ce90dabf57ccf8dec093da",
+          "bytes": 23227,
+          "sha256": "a835f91cc2e0ef7f3838ca5a97c2f37a608572ecd986f2cc9b05082655c1dc0e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/security.test.ts",
+          "mode": "100644",
+          "gitBlob": "d14da86a0fc16606fde7a6698d9494fe0fb4ee55",
+          "bytes": 5288,
+          "sha256": "d1a8c82ab39f72d3c83ee284f841f75e9753dd6006ae8a0fee4a8d1dacb39fa5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/security.ts",
+          "mode": "100644",
+          "gitBlob": "fed75962bb165b80d4c108b4d4b180f956c07daf",
+          "bytes": 4531,
+          "sha256": "21fad8ef578bb054c4015327f6a538c22d4685966dccdc5615d3c74350d69284",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/session-runtime.test.ts",
+          "mode": "100644",
+          "gitBlob": "b2828a00c376b818c03830bfe0e4dc54028ae9c9",
+          "bytes": 53281,
+          "sha256": "05be2aeec252f57ceab2672cccdbe6dfecac3f0521f5ab3b04c15aeb6e0aa8e0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/session-runtime.ts",
+          "mode": "100644",
+          "gitBlob": "15e4bf786416fc15bbbed041d13deb41299ae1e5",
+          "bytes": 39456,
+          "sha256": "8a261dbcfcad24556c43a73c27cf2744b8cf6b24ae4d971973e7eb9c23dd5ba6",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/session-store.ts",
+          "mode": "100644",
+          "gitBlob": "f2ac212d16838c57c317859197f25197b763732e",
+          "bytes": 359,
+          "sha256": "b116004695a4fa70efe9be8eed3bb73baa390fdf1c9c857a654600cdf83de5fb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-cache.test.ts",
+          "mode": "100644",
+          "gitBlob": "47b8604264f2c49ae1c0d230c3c05288cda066ee",
+          "bytes": 17217,
+          "sha256": "398efe91def9c6b600636fcbf8aa25de4f60baa7a2e3024a10f11cd6342cb126",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-cache.ts",
+          "mode": "100644",
+          "gitBlob": "18e4c1f99560f7677c67443ea409e7589f12a014",
+          "bytes": 16108,
+          "sha256": "6d4049c98156f6fc2ba3cc80b163d9b7b4929da7f8e11ac8c22dd09346279e6c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-contract.test.ts",
+          "mode": "100644",
+          "gitBlob": "ed5cd454af298a290348cccb4f7696c6d0d59aea",
+          "bytes": 4433,
+          "sha256": "584731cdbf3b5804ffbd954f461149817e3847e6748c342c86c9523d3a451d54",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-contract.ts",
+          "mode": "100644",
+          "gitBlob": "81f1da56928052bdd6221545308d7abe8c1d6feb",
+          "bytes": 12440,
+          "sha256": "51c3dbb5d65c738b2e0a0cf55e5d76f53bac5add59c7ca9a9e9cbb4d24ecb8fa",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-fixtures.test.ts",
+          "mode": "100644",
+          "gitBlob": "6cd744c6563a1ee5bf3bc94553cddf3bafe7e24b",
+          "bytes": 1427,
+          "sha256": "9d6147bd1fc2722b33202041de95a7d093967f5e8c46929f9e701d056b4fcf8e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-fixtures.ts",
+          "mode": "100644",
+          "gitBlob": "08cd3594839e6665821820358a024c98f2ce5b46",
+          "bytes": 5843,
+          "sha256": "5fe6723b6931e0b81c2dfccd6761d4efeba9783fe712042cc596afaf8cac5315",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-l1-r1.test.ts",
+          "mode": "100644",
+          "gitBlob": "042bcf6a733282c6a330fb94c16f60ce94374341",
+          "bytes": 6748,
+          "sha256": "31000212db9e637cb6f7587cdf4d941099d6eb227ef09776e883589523ac8b75",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-review-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "24e5ba9971471bd7d449b3da06596e7385a9077c",
+          "bytes": 2040,
+          "sha256": "5d7ab1428d35bcb093ac70ada386659a9faa3e2a2febfe9f2e88ccf3df2f2265",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/stage9-review-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "fd424e3ec3eb98b2c25edcca3909d085270152ae",
+          "bytes": 7410,
+          "sha256": "ede2dbcce8750148508bbcf2ead227f2afc655138b3255880d30652631ad5cbe",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/types.ts",
+          "mode": "100644",
+          "gitBlob": "fa0eb0b872bbf0a9603477ef4238009cb6579c5a",
+          "bytes": 3403,
+          "sha256": "d2ae3b4b66169876b40134631f03ba436f010a61f012379de60affaef47942ce",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/url-state.test.ts",
+          "mode": "100644",
+          "gitBlob": "670f5b43d9f2872e45758989088644cfd4b35c8c",
+          "bytes": 3457,
+          "sha256": "1f72188fd6644ff4f17dd8702fee102b3d4a5bd1bb4ca84b9086e14a107a437c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/url-state.ts",
+          "mode": "100644",
+          "gitBlob": "54a790f50dc9fe3d9ad62fbaae6e0b5a603a7136",
+          "bytes": 5747,
+          "sha256": "9150f61fcd5e2dc97d716e1217ed67aa32bd6f780b62a34bfa4c465f7d03d889",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-adapter.test.ts",
+          "mode": "100644",
+          "gitBlob": "c594aa326cb9a7b9d22591409faed0ebde925f97",
+          "bytes": 3631,
+          "sha256": "e3ff704be53248ad6d7e7c47499f42a42ae78f6d24b89233c10c9e4ef3d41e89",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-authoritative-descriptors.test.ts",
+          "mode": "100644",
+          "gitBlob": "71fab7cfcae4d7f82dedd27f5a7a3d523888c9d1",
+          "bytes": 1982,
+          "sha256": "427266d8ea8333e7b20b92b22edd27b67f298dbe6005cd079d241d3d2f3807dd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-authoritative-descriptors.ts",
+          "mode": "100644",
+          "gitBlob": "35938e312648c52e7c103f3fb6c080ec58ebb7b7",
+          "bytes": 6660,
+          "sha256": "dea8a0d2fad1757598e0ebf8e0771fb9e54dfd321b4ec919b11167e615f05325",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-cache.test.ts",
+          "mode": "100644",
+          "gitBlob": "5817af4f507be6946934d26d13da54fd6f338fd9",
+          "bytes": 2258,
+          "sha256": "8048400f4f8ae8527cbd4f56d0c423c68aa9453a17251f0586aae5006101c95e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-cache.ts",
+          "mode": "100644",
+          "gitBlob": "446a39bf82720a6fefc945421de25995d9798333",
+          "bytes": 3606,
+          "sha256": "fd1fd06bdcc0de0248d452637aff3ae71be4961a8103a2ca89b6db79173c52ea",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-contract.test.ts",
+          "mode": "100644",
+          "gitBlob": "3117d04fc56bd69f24ed1fc3edef11776e137aee",
+          "bytes": 1819,
+          "sha256": "abbd3c50ab1eee0da4e21457fb3c41743a5f4635b30871ef9070b34c45e54e18",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-contract.ts",
+          "mode": "100644",
+          "gitBlob": "ffb009df5297b6f50e6856a10897b7a5066d640c",
+          "bytes": 4828,
+          "sha256": "e6a95808255821dd10fbc6c888e097ebe7184d7c826e9107f9c72ef5d43821ec",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-runtime-adapter.ts",
+          "mode": "100644",
+          "gitBlob": "08255c7d80ed9d8fc6a1575d745a9ddd6191461a",
+          "bytes": 4728,
+          "sha256": "84a03eff69c2a8871b06cfb3b99403977e8420a24708c8af585a29949549fd76",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/v2-session-runtime.test.ts",
+          "mode": "100644",
+          "gitBlob": "8dc98b433aee8413456de9f21ce3b0538b4c3574",
+          "bytes": 15438,
+          "sha256": "b8c0367b8fbe49cb069ab6cafde61cf5aac73260b1aa99099ae84a7e2a646b0d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/web-contract-runtime.ts",
+          "mode": "100644",
+          "gitBlob": "62139ca9e022d2ecd9c79569a73ce7b2a3cba78c",
+          "bytes": 22673,
+          "sha256": "bd2a62b36a53cfa4f83e59de3720533efe81f027a797d6443eeff50636b2bec1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/web-v1-client.ts",
+          "mode": "100644",
+          "gitBlob": "d3c9aeefb00c55cb1876dd3ef1abad649abb0b10",
+          "bytes": 15189,
+          "sha256": "dfca88cbea9246247fdd52293a0fea6c0f2c29c5f193bf796d14f40a415738bd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/core/web-v2-client.ts",
+          "mode": "100644",
+          "gitBlob": "1823b85c12f379dc52dd5d9404b1cf2b274ee24e",
+          "bytes": 2044,
+          "sha256": "2f4e56fe3c45de05380bacf05bb3af66c708c8a61d8120365e157a63f9337524",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/env.d.ts",
+          "mode": "100644",
+          "gitBlob": "54455684ee9e25fdf15a1f6a583bea4efd165491",
+          "bytes": 81,
+          "sha256": "aa85edacead6b09b0ecaf8a8ea0e740fe943ffc2924ee9dfeaf05a894377f912",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/index-html.test.ts",
+          "mode": "100644",
+          "gitBlob": "99bf1c65fad41697af319affc04eb37148a6f54a",
+          "bytes": 530,
+          "sha256": "789ab95a6b7e2c0c674ddcefbe1d36ac9089ea0ad4ba40f4a97e7e016671716a",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/main.ts",
+          "mode": "100644",
+          "gitBlob": "1cc41690ae0b0760ebadc392d437696617761b52",
+          "bytes": 2564,
+          "sha256": "e119374b3b8b0e25f44d90fd78366186f19adda1dab4b776da9b767dacc881ba",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/AuditEventsPage.vue",
+          "mode": "100644",
+          "gitBlob": "558d0e43eab9843783b5edef48316b883c0dce6b",
+          "bytes": 16698,
+          "sha256": "0df28147d7a48af81842becb0dc03af6513998078f8130b4008cbb13b63bd6f3",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CatalogFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "3283654591aaf34c284166cd42856dc7b7384557",
+          "bytes": 14599,
+          "sha256": "65c89c4c0054a609475119c35b02e2ecba79e79bf46878a62e341eb716dd100d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CatalogPage.vue",
+          "mode": "100644",
+          "gitBlob": "627e0d91ea675de9372885058054281dac12ac10",
+          "bytes": 8347,
+          "sha256": "0f657c07eeb963416b052b562f10c5ac446a048d9da3b05d303a3db8d17ff124",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CustomerDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "e24916ddd47c7310d07e8e98317c6be171f5948a",
+          "bytes": 13131,
+          "sha256": "03474203e2f780dedc7b3af8e663c53bd32dd6b6c23d561c49615918ef5e39c2",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CustomerFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "b7a84f1183f68d95891a08b9cd2029743d13332a",
+          "bytes": 7742,
+          "sha256": "1463f5a926793e07d22bfac7818fcd300829a734187121249008b24b5ebc84f0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/CustomersPage.vue",
+          "mode": "100644",
+          "gitBlob": "973593976159c36eb40fbfb3ec03a8c984fa8a97",
+          "bytes": 6543,
+          "sha256": "523fbee5f4adc38a08c004b348c9bac3845c1c46f73e2b6fcbfffeef19ee65b0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/EmptyPage.vue",
+          "mode": "100644",
+          "gitBlob": "22a75cafabd16403097930c0e0484b71d0e42e0e",
+          "bytes": 349,
+          "sha256": "1d01622406893a42970a7fe446a55760045d7b9d84e9aaab4bec2b7317c5a1a6",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/ErrorPage.vue",
+          "mode": "100644",
+          "gitBlob": "1265f6d6d799b4a484579aaf8ad717392d7fbbf3",
+          "bytes": 1542,
+          "sha256": "08d6cb6fe2b583c72456f75f0715f83838c72f48ef14ca4d4e74750333c0dedc",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryObservationDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "7b458e61b965560c66bb06bad24aac0912130c0b",
+          "bytes": 2214,
+          "sha256": "eaadb05943b92d6d17ae4264e881a9511e126192afbe3c47a1031995423ce03e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryObservationFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "1536c48237d1119080302ed663f248273f882168",
+          "bytes": 4499,
+          "sha256": "6f39fbd719423e58e71ced37bb51b4bceede756273e9408118ef55855a24e600",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryOperationDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "83e99f10f0429f129e7e2cd6f4b697155c6fb348",
+          "bytes": 6628,
+          "sha256": "a588874aeb8b9aa2999b509203abab6577e5a29777bcd4d42c7e485619698b7f",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryOperationFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "017cd4fbdb336acc39a0c43a8782a695f87a1be8",
+          "bytes": 19473,
+          "sha256": "f749a2436a602cd662f067f91ca3033ace79196ba3496a0ec375162a751ed0eb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryPage.vue",
+          "mode": "100644",
+          "gitBlob": "a57821efff9bdd91ec00f9a19ecb1d7bbdb00466",
+          "bytes": 20974,
+          "sha256": "93938ff79eca27c0fe86d881c7d4446be6e1d4c3549cc774ab6cf6fdad80a4c5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/InventoryReservationDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "522b75572a5cb2c73617fcf38cab027ab24f5630",
+          "bytes": 13296,
+          "sha256": "1dd8d618ac8af1c9c378283dee9324e4b2c09a9e408b5c2eadbd3dd104544e1c",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/LoadingPage.vue",
+          "mode": "100644",
+          "gitBlob": "bd8cdde99d79208f93b63558c61e693c2538240b",
+          "bytes": 315,
+          "sha256": "da1ba0147ca815809c143646e00e3b111757ce43781fa75d4ba9fd395025af32",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/OrderDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "34ca3f95e5fa5955e9c198a3c4ae4d43c0ce243f",
+          "bytes": 9511,
+          "sha256": "62d201f7b7e93dc97a907e7f66e65c2f618b65ca7cbc447a8c418b1e22f96c18",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/OrderFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "00b3c513acfbc07ecd4f3613cba441d854134612",
+          "bytes": 16003,
+          "sha256": "0070d34b7e2a5cac372ebb778d97788f9b154534ef5b563f069a4345ce34de9d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/OrdersPage.vue",
+          "mode": "100644",
+          "gitBlob": "ab5b9564698ce3c7c970a46d931ec4c9b438bdbe",
+          "bytes": 6545,
+          "sha256": "56ed1f38ff323bb50ea6c42b4e426350a5e3fbbde4ae11296a7b47cbe6b4a6e9",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/PaymentDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "8fac773e2e4b123e7b4a0bc1dce2cc24fc85629a",
+          "bytes": 10937,
+          "sha256": "a68a3a21934fbb399ae004ba96dd8c1061ce56c344c5146b58aca9dc9583374e",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/PaymentFormPage.vue",
+          "mode": "100644",
+          "gitBlob": "5c3a616d9d88214dc088f2b8ad64f1d0e7283b85",
+          "bytes": 4976,
+          "sha256": "d7a24455cf6e8056b842cc1539821ebe12a291cea04aa70103de9c2ec2ca93b4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/PaymentsPage.vue",
+          "mode": "100644",
+          "gitBlob": "4a9a089cfb6aa73164c9588c732f0cb0bf50294e",
+          "bytes": 8177,
+          "sha256": "88477121377b8a02d9cc604740c7243824d47ac2972f122f9a8e35fe385f0770",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/ProductDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "3d82c847440ebbe65e3cad830857f89b75754a80",
+          "bytes": 2402,
+          "sha256": "651473ae7ea36b9d367df9df8b6459cb2936414450c42b1652f689c948685472",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/SkuDetailPage.vue",
+          "mode": "100644",
+          "gitBlob": "9c4c8a829c42ab9ce220af6a5d2815e9ac4ea7d3",
+          "bytes": 2967,
+          "sha256": "ef992d3389aa438700a0746af4d946f83eb43b92cd631d64c649944a179ed8f2",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/UiHarnessPage.vue",
+          "mode": "100644",
+          "gitBlob": "1aadbf1635c4a468f61ad9e675b37301de4b8222",
+          "bytes": 3460,
+          "sha256": "70b9e2dbb7ff5f529b346426de190679514d29bf6297d6b1e15ddaf3d7f77392",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/WorkspacePage.vue",
+          "mode": "100644",
+          "gitBlob": "1f50394aa77ca6677dcdc0a9ac74840d047aede7",
+          "bytes": 779,
+          "sha256": "6a31742dbc7f5c73e2842abfab4532ed7195f83fea9784c43cb1807afdab519b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/audit-page.test.ts",
+          "mode": "100644",
+          "gitBlob": "2189d2b2df90bab84c190bd821cafed6865f0915",
+          "bytes": 16861,
+          "sha256": "be82095841661d9b3e21967aa9de8bc80b51579b31b36810106c1b46169e6665",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/domain-page-helpers.ts",
+          "mode": "100644",
+          "gitBlob": "98b88ddf9a64ab9f6fd3b612e6b6791798e91e58",
+          "bytes": 5992,
+          "sha256": "ee8c68f0ca0ac3565ee1d0308446dc0fee2aba7e7daa4d9c8fa486b9908ea0ed",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/domain-pages.test.ts",
+          "mode": "100644",
+          "gitBlob": "18fc773438497cb32db4573524f8dde9db5515af",
+          "bytes": 23354,
+          "sha256": "b4ae4340d779e7a6970f1083752c6625589c49620d51bc658563611ec77d45ef",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/error-page.test.ts",
+          "mode": "100644",
+          "gitBlob": "445f5684e901844677dbb2b7e9bbad4a304267c1",
+          "bytes": 481,
+          "sha256": "02a58ea10fe7cc3adc19f047cb468ce7bb5649eddccc266ba7fca92a1c81edc9",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/inventory-detail-pages.test.ts",
+          "mode": "100644",
+          "gitBlob": "bbb3e7b3bc253a11e74930dd029718f88a70e71f",
+          "bytes": 6315,
+          "sha256": "94caf573a25a7ee226094239e704fca07483bc419b655c1291cb7f4c57d737cb",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/inventory-operation-form.test.ts",
+          "mode": "100644",
+          "gitBlob": "0b44c18e8b87351db862ee8e1dee4c838190e24f",
+          "bytes": 26290,
+          "sha256": "d82b4097044ff333215ba071bacf4f0110ef265f5eefde4257d3f35f842625c5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/inventory-page-accessibility.test.ts",
+          "mode": "100644",
+          "gitBlob": "ed5cb0cc34069123db79e98145c386f2edf32c11",
+          "bytes": 3048,
+          "sha256": "bbe50f8022feb1a1ff194b9faa93db2d3234cf632efb76407b6ce6fc5ff881e0",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/pages/write-only-receipts.test.ts",
+          "mode": "100644",
+          "gitBlob": "33b67658a4f27fc28fd09e6e2ff9de4692623232",
+          "bytes": 4939,
+          "sha256": "d7ece3dc3eafba19b1b0d9cc5a3838d612c5b6962ff4f442c0cf6fa129cfe496",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/router.test.ts",
+          "mode": "100644",
+          "gitBlob": "30923f7e74dd730f0ed9f23ac0b582a81b068d98",
+          "bytes": 7653,
+          "sha256": "b2b0c9b37f848325fbf7e73e341be3272238ca8f2c692e1eae25c9f854833750",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/router.ts",
+          "mode": "100644",
+          "gitBlob": "3e454f5a974b438daac3079280da1417ced945b5",
+          "bytes": 8391,
+          "sha256": "e3e3c0b06ba7198048b512241115aefbab1cc392342c46f3c30a26bd2bae26a8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/styles.css",
+          "mode": "100644",
+          "gitBlob": "5ad6c366cd7b6dff7faebe2666e002590ada5cf6",
+          "bytes": 16608,
+          "sha256": "1ed3d03a34ea5cf4f2be7abdd31e3e92f6357a314efc1a176aec9219ed48364d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/test/setup.ts",
+          "mode": "100644",
+          "gitBlob": "5ed26fa90db4b3ad48fa10dcbb4093e5f3c07994",
+          "bytes": 155,
+          "sha256": "cff2dc54a7ae576b8a42f2efa53d7308d566f3c1d68349c5f0be6a3dfd372d6b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/toolchain.test.ts",
+          "mode": "100644",
+          "gitBlob": "58667af3a1adb429ea0483ce5610e76fbb9404cf",
+          "bytes": 2661,
+          "sha256": "c7543e09c560ad068dc04f6d2bb41ae4c7097fb581c0b66451faef86dc164916",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/AppShell.vue",
+          "mode": "100644",
+          "gitBlob": "2404434959576ec16a93db7dbfe1d9f99ca05d76",
+          "bytes": 5516,
+          "sha256": "ae3939d99e01ddd1eabe10c76d713605bc5153df9cd6424011ba2ef6b4258cbd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/AppStateView.vue",
+          "mode": "100644",
+          "gitBlob": "cb87b654a16911977f4e7d0ea8e5062d48c33ef3",
+          "bytes": 547,
+          "sha256": "4d9ada0934ab5f454000ca5a7b0d9eae187293d0ea4464cade639f1c0283c631",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/CapabilityGate.vue",
+          "mode": "100644",
+          "gitBlob": "cce361adcef3119e7c23775199b755341f842edb",
+          "bytes": 1588,
+          "sha256": "1fcd82b3437f22549bea0ac928055a7ed0826975a0c5c620922f439e5b549634",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ConflictDialog.vue",
+          "mode": "100644",
+          "gitBlob": "eedfdc798a78d4aa4853f4a355ddebdf70a75397",
+          "bytes": 1268,
+          "sha256": "27f762eb339aafc9421961fe743e8b91e7ba28641731a2da518555951894fb44",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/CursorPager.vue",
+          "mode": "100644",
+          "gitBlob": "acf03a50638a9bfa68a445667f0563ff3c4db13c",
+          "bytes": 725,
+          "sha256": "648bdbbd76d19ad8be81626706381a205fd25f7cddd586af26a5dd038e00a5c6",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/DataTable.vue",
+          "mode": "100644",
+          "gitBlob": "b87f785c24841346cde2edf266cce7b78d29a3f0",
+          "bytes": 2598,
+          "sha256": "1b2d84b9f30ec5dc5c781f38c1dd6cef9594d85e609027c490532e6282eb9706",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/Dialog.vue",
+          "mode": "100644",
+          "gitBlob": "9e32274b328e829061813b08250accffde5d7afe",
+          "bytes": 2503,
+          "sha256": "e796557ef34f3f86a70ca7c2cb158098b449a4ee164c0152cab4331af0f75b75",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/Drawer.vue",
+          "mode": "100644",
+          "gitBlob": "e06de27077ec3db0d091c29588e3c49ab3011068",
+          "bytes": 2499,
+          "sha256": "fd84d6c58066e3373eafa39c784640be6799b3c20d3dab6d026311d30a5410f5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/FilterBar.vue",
+          "mode": "100644",
+          "gitBlob": "7991cb9225fe11752597f9f46bd9b6726bea8859",
+          "bytes": 1749,
+          "sha256": "9d27e5bb794f32210d5d825c08cfe416f43dae18a8c38722b7636a2822138661",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/FormErrorSummary.vue",
+          "mode": "100644",
+          "gitBlob": "75bc45e00819ae4bba70d55a764a250b01a8a86c",
+          "bytes": 1237,
+          "sha256": "c74d0d5429191c9deea4e1fafb47b977b1ef56479f435eba33d07b6f57542a61",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/GlobalErrorBoundary.vue",
+          "mode": "100644",
+          "gitBlob": "159a9cc544feeb693bcf5ed8b1a217be510ee750",
+          "bytes": 790,
+          "sha256": "463d3df89380b76ca8957e30725398ba51543e1a4d0936e929fc3f6e5eef4b54",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/MoneyText.vue",
+          "mode": "100644",
+          "gitBlob": "6ef43f1a76aa7b8b3d5de60a32ec1be5b35eb8b0",
+          "bytes": 312,
+          "sha256": "1a98190a34f6e8ce2972d10475fcbe31adfb0d0cf214be294a129f82c15b0f98",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/PageState.vue",
+          "mode": "100644",
+          "gitBlob": "3769fc5d6a343177efc72b0309237409126ade21",
+          "bytes": 1890,
+          "sha256": "27826521b1a8ef47981d2552bba822e7f27b88a0d72ba21ab7acab4cc6505b91",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ProblemSummary.vue",
+          "mode": "100644",
+          "gitBlob": "eebb97e6428b75101857e1c9efa238922d405a73",
+          "bytes": 955,
+          "sha256": "6fc837d10fb0ebf171ca15b10638101546e5f7af71ba2f45bfaaf42bc7c3f152",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/QuantityText.vue",
+          "mode": "100644",
+          "gitBlob": "59dee136b83d4348a048e3b69b529985bd750996",
+          "bytes": 313,
+          "sha256": "aee62b52b04f73fa035b4c8bb6b3483de3e6d883c48ab4da10527d9ae27e5bb8",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/RecoveryFixturePanel.vue",
+          "mode": "100644",
+          "gitBlob": "583626e73f06be218431712054c4dbe0e844ad8e",
+          "bytes": 2616,
+          "sha256": "b57449fcf76a2393f8ebfb93418f0e628ec1cfe4a9f55f3fd43a7d923e002689",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ToastRegion.vue",
+          "mode": "100644",
+          "gitBlob": "8d35e99ffd9716d7c90ccb78d4b3eb1122f7383e",
+          "bytes": 807,
+          "sha256": "045d392b6f9380065e78f9eac43e39f8cec503e2e765a9da8bfde6b60cafd7fd",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/app-shell.test.ts",
+          "mode": "100644",
+          "gitBlob": "f1d048591e6830ec0c96227e53a8ab7675a8be53",
+          "bytes": 2659,
+          "sha256": "9e93d7219a9ed9d35e63c10d375593d49f83c71fb3e8c4dd195e9e6e0b9e0368",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/capability-conflict.test.ts",
+          "mode": "100644",
+          "gitBlob": "414b93357433a4f6a9ac0c333308cfd0dcbf854f",
+          "bytes": 2290,
+          "sha256": "497a2d42f14deb18dc396c6959397314e36aeabf68420a6c7d644b22ca70cb12",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/fixture-capabilities.test.ts",
+          "mode": "100644",
+          "gitBlob": "2b7501ed71ad2505f90c573648e84834137fcee1",
+          "bytes": 651,
+          "sha256": "10c034d4a71129acb1cde6c16ad10534a7a1f86e86233977c86a17e998fc4c07",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/fixture-capabilities.ts",
+          "mode": "100644",
+          "gitBlob": "3eac16096e22499dd33c38cbbf938ff2c742e5a2",
+          "bytes": 621,
+          "sha256": "f6363f0ca8ebeaf7929c5929eaf6bd299f6962c6691cc867e8f2470bd1bdf983",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/focus-management.ts",
+          "mode": "100644",
+          "gitBlob": "ddb278f13c1eb50da614be445c3702542b3f3c64",
+          "bytes": 1653,
+          "sha256": "8befe1888dc0eda6d0ec4181ba8b2c525b08b97dbb257812cc65698566e3a93f",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/form-error-summary.test.ts",
+          "mode": "100644",
+          "gitBlob": "9f5553e901940d315318a09b61515aa0e61e336c",
+          "bytes": 1396,
+          "sha256": "f84512c7200644619ae5abed4e957241c7f6d09252d0948db22d00e2290781e1",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/form-error.ts",
+          "mode": "100644",
+          "gitBlob": "8e677581b0a36c66abfb9e93f9c916c52fe91f79",
+          "bytes": 82,
+          "sha256": "b2dca4a70bff7272fe648ca94a9c891b5d0b835b861a5e9c8b69c9f389086b8b",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/global-error-boundary.test.ts",
+          "mode": "100644",
+          "gitBlob": "a638dc7c4136cdd23068bfdab39546c92511098f",
+          "bytes": 756,
+          "sha256": "6da8f87e1818b26fd1ec6e1a8d8ad3ee88d7439b2f67077623a683e007f59289",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/harness.test.ts",
+          "mode": "100644",
+          "gitBlob": "1fae39befe959ed48033868175ddc102e461cfa2",
+          "bytes": 2438,
+          "sha256": "4f451b92b70a00abf0d5c87053e02f89fa6445981ab7fa4d1ec344d079a7a380",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/harness.ts",
+          "mode": "100644",
+          "gitBlob": "024e6288da93c79d4314999cde96e0308a626d95",
+          "bytes": 4199,
+          "sha256": "6162de61ad3dcd2b82621172dbf02494ab6ef07aeb390eae30c104fd73feb3d2",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/interactive-primitives.test.ts",
+          "mode": "100644",
+          "gitBlob": "cb04b9da4e497a264e435c8259644df5700f1e94",
+          "bytes": 4912,
+          "sha256": "334405589a75917d37a75b55c068597054a7a352d553c6c66b07a1c53e27c905",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/page-state.test.ts",
+          "mode": "100644",
+          "gitBlob": "e6f3fa39a6843035f225141c4759beb6cc6a7796",
+          "bytes": 1200,
+          "sha256": "ef669de52c99bef9f3701bd2a4a18000391763ae17e63b940833236bb2211dcf",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/problem-summary.test.ts",
+          "mode": "100644",
+          "gitBlob": "f83fa0f4199d4e5bc287878a97041ba7c4d066f2",
+          "bytes": 1009,
+          "sha256": "682a024c3d4e698d12fcb9605f0b7e178773b8277eb0cbf74e58d9be6ddf1da4",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/state-views.test.ts",
+          "mode": "100644",
+          "gitBlob": "34239fe1e7ee60a33902682b461b6b60330de0df",
+          "bytes": 1543,
+          "sha256": "466355e00390ce35c845bf970429e0426f1363de745f642741c8fb3826aa43d5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/table-filter.test.ts",
+          "mode": "100644",
+          "gitBlob": "cba0f38eff80afd6eebc8d195febc7264ce5d510",
+          "bytes": 3551,
+          "sha256": "3d31ba1ef9c9750efbd2b1e1f5db221f018b4da7d12d091af2172cf88a01917d",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/tokens.css",
+          "mode": "100644",
+          "gitBlob": "907c73cdb7a268cd8e7008f25d16f3a49717df55",
+          "bytes": 542,
+          "sha256": "f603741f417cd0b90a11a8bbf60def47d582248be36316372aaa0b161ac17805",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/ui/ui-harness-page.test.ts",
+          "mode": "100644",
+          "gitBlob": "ceb6278733f9536ba2670938a5fbddc5495288dd",
+          "bytes": 1072,
+          "sha256": "53c1cf822ad12391b280e5ecba8fa047535127195b3ad8340a9725cc6b53cdb3",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/src/vite-env.d.ts",
+          "mode": "100644",
+          "gitBlob": "11f02fe2a0061d6e6e1f271b21da95423b448b32",
+          "bytes": 38,
+          "sha256": "65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/tsconfig.json",
+          "mode": "100644",
+          "gitBlob": "4db0467dc0d0bc7d62f4e7f9dd1052c42f2082e3",
+          "bytes": 423,
+          "sha256": "e259cb6b1ee56b552bc64ec49b543392ef9a2da21de7bc56ba1040de1bf74405",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        },
+        {
+          "path": "apps/web/vite.config.ts",
+          "mode": "100644",
+          "gitBlob": "4a1085f15d4fef64a9053b499f96e623088f44e7",
+          "bytes": 1105,
+          "sha256": "6258e5c6ea5a9567cc606f1abc17d9e7010b68f4e426c13f00195758f6fd8298",
+          "filesystemMode": "0664",
+          "gitExecutableBitMatches": true
+        }
+      ],
+      "testOverlay": {
+        "sourceRevision": "73d0ba15ab12e6e702d98ac54a0cc4f037ab9daa",
+        "sourceTree": "834c19e29e0f1aa98eca272a29b880967ff4cf21",
+        "sourcePath": "apps/web/src/core/session-runtime.test.ts",
+        "sourceGitBlob": "3ddb6adfe25d4a994f5acec5235cfc52cf548981",
+        "path": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r3/apps/web/src/core/session-runtime.test.ts",
+        "helperImportsBytes": 90,
+        "helperImportsSha256": "69a73ce3c44d37fcd046f1502faa0d0fbd40f9b81b633b5f7388843e03311711",
+        "frozenBaseBytes": 53281,
+        "frozenBaseSha256": "05be2aeec252f57ceab2672cccdbe6dfecac3f0521f5ab3b04c15aeb6e0aa8e0",
+        "overlayBytes": 21693,
+        "overlaySha256": "3ebeb4f152f08d163acd98b3f2efda81368677a3da5059a7267377cf3df24df4",
+        "compositeBytes": 74970,
+        "compositeSha256": "e1ae3778e46fafd9323e3d188bd6ffede48edea9c86f8b6ce5ed2cf44afcb5d6"
+      }
+    }
+  ]
+}

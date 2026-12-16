@@ -23,32 +23,35 @@ const MIGRATION_FILES = [
   ['016', '016_inventory_lifecycle_observability_delivery_attempts.sql'],
   ['017', '017_documents_operations_expand.sql'],
   ['018', '018_documents_operations_integrity.sql'],
-  ['019', '019_tasks_comment_permission_and_length.sql'],
 ] as const;
 
-const FIXED_BOOTSTRAP_FILES = new Set([
+const DOCUMENTS_HTTP = 'documents-read-http-postgres.test.ts';
+const FOUNDATION_ONLY = new Set([
   'crm-catalog-orders-http-postgres.test.ts',
   'idempotency-postgres.test.ts',
   'outbox-postgres.test.ts',
+  'runtime-upgrade.test.ts',
+]);
+const FULL_BOOTSTRAP = new Set([
+  DOCUMENTS_HTTP,
   'v2-catalog-orders-http-postgres.test.ts',
   'service-principal-worker-postgres.test.ts',
   'inventory-receivables-http-postgres.test.ts',
   'api.test.ts',
-  'runtime-upgrade.test.ts',
   'tasks-api.integration.test.ts',
   'tasks-migrations-live-postgres.test.ts',
+  'delivery-get-http-postgres.test.ts',
+  'delivery-snapshot-reader.integration.test.ts',
+  'workbench-summary-http-postgres.test.ts',
 ]);
 
 export function bootstrapForIntegrationFile(fileName: string): string[] {
-  if (!FIXED_BOOTSTRAP_FILES.has(fileName)) return [];
-  if (fileName === 'tasks-migrations-live-postgres.test.ts') return [];
-  if (fileName === 'tasks-api.integration.test.ts') return MIGRATION_FILES.map(([number]) => number);
-  return fileName === 'v2-catalog-orders-http-postgres.test.ts' || fileName === 'inventory-receivables-http-postgres.test.ts' || fileName === 'api.test.ts' || fileName === 'service-principal-worker-postgres.test.ts'
-    ? MIGRATION_FILES.map(([number]) => number)
-    : MIGRATION_FILES.filter(([number]) => number !== '005' && number !== '006' && number !== '007' && number !== '008' && number !== '009' && number !== '010' && number !== '011' && number !== '012' && number !== '013' && number !== '014' && number !== '015' && number !== '016' && number !== '017' && number !== '018' && number !== '019').map(([number]) => number);
+  if (FOUNDATION_ONLY.has(fileName)) return MIGRATION_FILES.slice(0, 4).map(([number]) => number);
+  return FULL_BOOTSTRAP.has(fileName) ? MIGRATION_FILES.map(([number]) => number) : [];
 }
 
 export function databaseNameForIntegrationFile(fileName: string, index: number, pid: number, suffix: string): string {
+  if (fileName === DOCUMENTS_HTTP) return `joyho156_documents_i${index}_p${pid}_${suffix}`.slice(0, 63);
   const slug = fileName.replace(/\.test\.ts$/, '').replace(/[^a-z0-9]+/gi, '_').toLowerCase().slice(0, 18);
   return `be_imp_04_i${index}_p${pid}_${suffix}_${slug}`.slice(0, 63);
 }
@@ -57,6 +60,11 @@ export function databaseUrlForName(baseUrl: string, databaseName: string): strin
   const parsed = new URL(baseUrl);
   parsed.pathname = `/${databaseName}`;
   return parsed.toString();
+}
+
+export function integrationFilesForRequest(availableFiles: readonly string[], requestedFile: string | undefined): string[] {
+  if (requestedFile === undefined || requestedFile.trim() === '') return [...availableFiles];
+  return availableFiles.includes(requestedFile) ? [requestedFile] : [];
 }
 
 function maintenanceUrl(baseUrl: string): string {
@@ -149,7 +157,10 @@ export async function runIsolatedIntegration(): Promise<number> {
   const baseUrl = process.env.DATABASE_URL;
   if (baseUrl === undefined || baseUrl.length === 0) throw new Error('DATABASE_URL is required for isolated integration tests.');
   const adminUrl = maintenanceUrl(baseUrl);
-  const files = await integrationFiles();
+  const availableFiles = await integrationFiles();
+  const requestedFile = process.env.INTEGRATION_FILE;
+  const files = integrationFilesForRequest(availableFiles, requestedFile);
+  if (files.length === 0) throw new Error(requestedFile === undefined ? 'No integration test files were found.' : `Unknown INTEGRATION_FILE: ${requestedFile}`);
   const plans = files.map((fileName, index) => {
     const databaseName = databaseNameForIntegrationFile(fileName, index, process.pid, randomUUID().slice(0, 8));
     return { fileName, databaseName, databaseUrl: databaseUrlForName(baseUrl, databaseName), bootstrap: bootstrapForIntegrationFile(fileName) };

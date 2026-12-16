@@ -8,7 +8,7 @@ import type { AuthorizationPrincipal } from '../../apps/api/src/modules/identity
 
 const databaseUrl = process.env.DATABASE_URL;
 const root = new URL('../../packages/database/migrations/', import.meta.url);
-const migrationFiles = Array.from({ length: 19 }, (_, index) => `${String(index + 1).padStart(3, '0')}`);
+const migrationFiles = Array.from({ length: 18 }, (_, index) => `${String(index + 1).padStart(3, '0')}`);
 const organizationId = '00000000-0000-4000-8000-000000001801';
 const groupId = '00000000-0000-4000-8000-000000001802';
 const actorId = '00000000-0000-4000-8000-000000001803';
@@ -26,7 +26,7 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     await client?.end();
   });
 
-  it.skipIf(databaseUrl === undefined)('executes fresh 001 to 019 and verifies Tasks schema and an ungranted comment permission', async () => {
+  it.skipIf(databaseUrl === undefined)('executes fresh 001 to 018 and verifies tables, constraints, FK indexes, and permission matrix in catalog', async () => {
     const db = requireClient(client);
     await applyMigrations(db, migrationFiles);
     const tables = await db.query<{ table_name: string }>(`SELECT table_name FROM information_schema.tables WHERE table_schema IN ('documents','operations') AND table_type='BASE TABLE' ORDER BY table_schema,table_name`);
@@ -42,131 +42,10 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     expect(permissionMatrix.rows.map((row) => row.code)).toEqual(['access.grantable.read', 'delivery.evidence', 'delivery.progress', 'organization.tree.read', 'task.dependency', 'task.start', 'user.list']);
     const restrictedRole = await db.query<{ code: string }>(`SELECT p.code FROM iam.role_permission rp JOIN iam.permission p ON p.id=rp.permission_id JOIN iam.role r ON r.id=rp.role_id WHERE r.code IN ('GROUP_LEADER','SALES') AND p.code IN ('organization.tree.read','user.list') ORDER BY r.code,p.code`);
     expect(restrictedRole.rows.map((row) => row.code)).toEqual(['organization.tree.read', 'user.list', 'organization.tree.read', 'user.list']);
-    const commentPermission = await db.query<{ code: string; role_grants: number }>(`SELECT p.code,count(rp.role_id)::int AS role_grants FROM iam.permission p LEFT JOIN iam.role_permission rp ON rp.permission_id=p.id WHERE p.code='task.comment' GROUP BY p.code`);
-    expect(commentPermission.rows).toEqual([{ code: 'task.comment', role_grants: 0 }]);
-    const commentConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
-    expect(commentConstraint.rows[0]?.definition).toContain('10000');
-
-    await db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
-    expect((await db.query(`SELECT id FROM iam.permission WHERE code='task.comment'`)).rows).toEqual([]);
-    expect((await db.query<{ exists: boolean }>(`SELECT to_regclass('iam.permission_seed_019_task_comment') IS NOT NULL AS exists`)).rows[0]?.exists).toBe(false);
-    const rolledBackConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
-    expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
-    await db.query(await readMigration('019_tasks_comment_permission_and_length.sql'));
-  });
-
-  it.skipIf(databaseUrl === undefined)('preserves a legacy task.comment permission with a different UUID during upgrade and rollback', async () => {
-    if (databaseUrl === undefined) throw new Error('DATABASE_URL required');
-    const databaseName = `joyho159_mig_${process.pid}_${randomUUID().replaceAll('-', '').slice(0, 8)}`;
-    const maintenanceUrl = new URL(databaseUrl);
-    maintenanceUrl.pathname = '/postgres';
-    const maintenance = new pg.Client({ connectionString: maintenanceUrl.toString() });
-    let upgrade: pg.Client | undefined;
-    await maintenance.connect();
-    try {
-      await maintenance.query(`CREATE DATABASE ${databaseName}`);
-      const upgradeUrl = new URL(databaseUrl);
-      upgradeUrl.pathname = `/${databaseName}`;
-      upgrade = new pg.Client({ connectionString: upgradeUrl.toString() });
-      await upgrade.connect();
-      const db = upgrade;
-      await applyMigrations(db, migrationFiles.slice(0, 18));
-      await seedBaseRows(db);
-      const legacyPermission = { id: '00000000-0000-4000-8000-000000001814', code: 'task.comment', description: '018 legacy task comment permission', is_system: false };
-      await db.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,$2,$3,$4)`, [legacyPermission.id, legacyPermission.code, legacyPermission.description, legacyPermission.is_system]);
-      const [taskId] = await insertTasks(db, 1);
-      const shortCommentId = randomUUID();
-      await db.query(`INSERT INTO operations.task_comment (id,organization_id,task_id,author_user_id,body) VALUES ($1,$2,$3,$4,'existing short comment')`, [shortCommentId, organizationId, taskId, actorId]);
-
-      await db.query(await readMigration('019_tasks_comment_permission_and_length.sql'));
-
-      const permission = await db.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
-      expect(permission.rows).toEqual([legacyPermission]);
-      const grants = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM iam.role_permission rp JOIN iam.permission p ON p.id=rp.permission_id WHERE p.code='task.comment'`);
-      expect(grants.rows[0]?.count).toBe(0);
-      expect((await db.query(`SELECT id FROM operations.task_comment WHERE id=$1`, [shortCommentId])).rows).toHaveLength(1);
-
-      await db.query(`INSERT INTO iam.role_permission (role_id,permission_id) VALUES ('00000000-0000-4000-8000-000000001001',$1)`, [legacyPermission.id]);
-      await expect(db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'))).rejects.toMatchObject({ code: 'P0001' });
-      await db.query('ROLLBACK').catch(() => undefined);
-      const preservedGrant = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM iam.role_permission WHERE role_id='00000000-0000-4000-8000-000000001001' AND permission_id=$1`, [legacyPermission.id]);
-      expect(preservedGrant.rows[0]?.count).toBe(1);
-      const retainedConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
-      expect(retainedConstraint.rows[0]?.definition).toContain('10000');
-      await db.query(`DELETE FROM iam.role_permission WHERE role_id='00000000-0000-4000-8000-000000001001' AND permission_id=$1`, [legacyPermission.id]);
-
-      await db.query('BEGIN');
-      await db.query('SAVEPOINT comment_length_attempts');
-      for (const codepoints of [8192, 8193, 10_000]) {
-        await db.query(`INSERT INTO operations.task_comment (id,organization_id,task_id,author_user_id,body) VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), organizationId, taskId, actorId, '😀'.repeat(codepoints)]);
-      }
-      await expect(db.query(`INSERT INTO operations.task_comment (id,organization_id,task_id,author_user_id,body) VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), organizationId, taskId, actorId, '😀'.repeat(10_001)])).rejects.toMatchObject({ code: '23514' });
-      await db.query('ROLLBACK TO SAVEPOINT comment_length_attempts');
-      await db.query('SAVEPOINT unsafe_down_attempt');
-      await db.query(`INSERT INTO operations.task_comment (id,organization_id,task_id,author_user_id,body) VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), organizationId, taskId, actorId, '😀'.repeat(8193)]);
-      await expect(db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'))).rejects.toMatchObject({ code: 'P0001' });
-      await db.query('ROLLBACK TO SAVEPOINT unsafe_down_attempt');
-      const unchangedConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
-      expect(unchangedConstraint.rows[0]?.definition).toContain('10000');
-      expect((await db.query(`SELECT id FROM operations.task_comment WHERE id=$1`, [shortCommentId])).rows).toHaveLength(1);
-      await db.query('ROLLBACK');
-
-      await db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
-      const preservedLegacyPermission = await db.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
-      expect(preservedLegacyPermission.rows).toEqual([legacyPermission]);
-      const rolledBackConstraint = await db.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
-      expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
-    } finally {
-      await upgrade?.end();
-      await maintenance.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
-      await maintenance.end();
-    }
-  });
-
-  it.skipIf(databaseUrl === undefined)('preserves a legacy task.comment permission that collides with the 019 seed UUID', async () => {
-    if (databaseUrl === undefined) throw new Error('DATABASE_URL required');
-    const databaseName = `joyho159_seed_${process.pid}_${randomUUID().replaceAll('-', '').slice(0, 8)}`;
-    const maintenanceUrl = new URL(databaseUrl);
-    maintenanceUrl.pathname = '/postgres';
-    const maintenance = new pg.Client({ connectionString: maintenanceUrl.toString() });
-    let upgrade: pg.Client | undefined;
-    await maintenance.connect();
-    try {
-      await maintenance.query(`CREATE DATABASE ${databaseName}`);
-      const upgradeUrl = new URL(databaseUrl);
-      upgradeUrl.pathname = `/${databaseName}`;
-      upgrade = new pg.Client({ connectionString: upgradeUrl.toString() });
-      await upgrade.connect();
-      await applyMigrations(upgrade, migrationFiles.slice(0, 18));
-
-      const legacyPermission = {
-        id: '00000000-0000-4000-8000-000000002113',
-        code: 'task.comment',
-        description: '018 legacy permission with the later migration seed UUID',
-        is_system: false,
-      };
-      await upgrade.query(`INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,$2,$3,$4)`, [legacyPermission.id, legacyPermission.code, legacyPermission.description, legacyPermission.is_system]);
-      await upgrade.query(await readMigration('019_tasks_comment_permission_and_length.sql'));
-
-      const afterUpgrade = await upgrade.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
-      expect(afterUpgrade.rows).toEqual([legacyPermission]);
-
-      await upgrade.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
-
-      const afterRollback = await upgrade.query<{ id: string; code: string; description: string; is_system: boolean }>(`SELECT id,code,description,is_system FROM iam.permission WHERE code='task.comment'`);
-      expect(afterRollback.rows).toEqual([legacyPermission]);
-      const rolledBackConstraint = await upgrade.query<{ definition: string }>(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='operations.task_comment'::regclass AND conname='task_comment_body_check'`);
-      expect(rolledBackConstraint.rows[0]?.definition).toContain('8192');
-    } finally {
-      await upgrade?.end();
-      await maintenance.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
-      await maintenance.end();
-    }
   });
 
   it.skipIf(databaseUrl === undefined)('rehearses 016 upgrade, up/up, pre-data down/up, and down refusal with real rows', async () => {
     const db = requireClient(client);
-    await db.query(await readMigration('019_tasks_comment_permission_and_length.down.sql'));
     await db.query(await readMigration('018_documents_operations_integrity.down.sql'));
     await db.query(await readMigration('017_documents_operations_expand.down.sql'));
     expect((await db.query<{ exists: boolean }>(`SELECT to_regclass('operations.task') IS NOT NULL AS exists`)).rows[0]?.exists).toBe(false);
@@ -179,7 +58,6 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     await db.query(await readMigration('017_documents_operations_expand.down.sql'));
     expect((await db.query<{ exists: boolean }>(`SELECT to_regclass('operations.task') IS NOT NULL AS exists`)).rows[0]?.exists).toBe(false);
     await applyMigrations(db, ['017', '018']);
-    await applyMigrations(db, ['019']);
     await seedBaseRows(db);
     const [protectedTaskId] = await insertTasks(db, 1);
     await expect(db.query(await readMigration('017_documents_operations_expand.down.sql'))).rejects.toMatchObject({ code: 'P0001' });
@@ -190,7 +68,8 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     await db.query(`DELETE FROM iam.session WHERE user_id=$1`, [actorId]);
     await db.query(`DELETE FROM iam.user_account WHERE id=$1`, [actorId]);
     await db.query(`DELETE FROM org.business_group WHERE id=$1`, [groupId]);
-    await db.query(`DELETE FROM org.organization WHERE id=$1`, [organizationId]);
+    // The organization and its migration 011 service principal belong to the suite.
+    // seedBaseRows reuses them. The isolated database is discarded as a unit.
   });
 
   it.skipIf(databaseUrl === undefined)('checks the N-1 window, invalid status, append-only facts, and F-05 backfill/session idempotency with rows', async () => {
@@ -213,16 +92,16 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     const sessionId = randomUUID();
     await db.query(`INSERT INTO iam.user_role_binding (id,organization_id,user_id,role_id) VALUES ($1,$2,$3,'00000000-0000-4000-8000-000000001001')`, [randomUUID(), organizationId, actorId]);
     await db.query(`INSERT INTO iam.session (id,organization_id,user_id,token_hash,authz_version,session_epoch,expires_at) VALUES ($1,$2,$3,$4,1,1,clock_timestamp()+interval '1 day')`, [sessionId, organizationId, actorId, randomBytes(32)]);
-    const before = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version,session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
+    const before = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version::int AS authz_version,session_epoch::int AS session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
     await db.query(await readMigration('017_documents_operations_expand.sql'));
-    const after = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version,session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
-    const scope = await db.query<{ scope_type: string; version: number }>(`SELECT scope_type,version FROM iam.user_data_scope WHERE user_id=$1 AND resource_type='DELIVERY'`, [actorId]);
+    const after = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version::int AS authz_version,session_epoch::int AS session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
+    const scope = await db.query<{ scope_type: string; version: number }>(`SELECT scope_type,version::int AS version FROM iam.user_data_scope WHERE user_id=$1 AND resource_type='DELIVERY'`, [actorId]);
     expect(scope.rows).toEqual([{ scope_type: 'ALL_ORG', version: 1 }]);
     expect(after?.authz_version).toBe(Number(before?.authz_version) + 1);
     expect(after?.session_epoch).toBe(Number(before?.session_epoch) + 1);
     expect((await db.query<{ revoked: Date | null }>(`SELECT revoked_at AS revoked FROM iam.session WHERE id=$1`, [sessionId])).rows[0]?.revoked).not.toBeNull();
     await db.query(await readMigration('017_documents_operations_expand.sql'));
-    const stable = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version,session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
+    const stable = (await db.query<{ authz_version: number; session_epoch: number }>(`SELECT authz_version::int AS authz_version,session_epoch::int AS session_epoch FROM iam.user_account WHERE id=$1`, [actorId])).rows[0];
     expect(stable).toEqual(after);
 
     const matrix = await seedF05Matrix(db);
@@ -275,16 +154,17 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
     const [reopenTaskId] = await insertTasks(db, 1, 'COMPLETED', 100);
     const startComplete = await concurrentTransitions(startTaskId as string, ['START', 'COMPLETE'], 'TODO', 1);
     expect(startComplete.filter(Boolean)).toHaveLength(1);
-    const startRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version FROM operations.task WHERE id=$1`, [startTaskId])).rows[0];
+    const startRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version::int AS version FROM operations.task WHERE id=$1`, [startTaskId])).rows[0];
     expect(['IN_PROGRESS', 'COMPLETED']).toContain(startRow?.status);
     expect([1, 100]).toContain(Number(startRow?.progress));
     expect(Number(startRow?.version)).toBe(2);
     const reopenResult = await concurrentTransitions(reopenTaskId as string, ['REOPEN', 'REOPEN'], 'COMPLETED', 1);
     expect(reopenResult.filter(Boolean)).toHaveLength(1);
-    const reopenRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version FROM operations.task WHERE id=$1`, [reopenTaskId])).rows[0];
+    const reopenRow = (await db.query<{ status: string; progress: number; version: number }>(`SELECT status,progress,version::int AS version FROM operations.task WHERE id=$1`, [reopenTaskId])).rows[0];
     expect(reopenRow).toMatchObject({ status: 'TODO', progress: 0, version: 2 });
 
-    const [predecessorOne, dependentOne] = await insertTasks(db, 2, 'COMPLETED', 100);
+    const [predecessorOne] = await insertTasks(db, 1, 'COMPLETED', 100);
+    const [dependentOne] = await insertTasks(db, 1, 'TODO', 0);
     expect(await concurrentEdges([[dependentOne as string, predecessorOne as string]])).toEqual([true]);
     const firstConsumptionRace = await controlledConsumptionRace(predecessorOne as string, dependentOne as string, 'START', 'TODO', 'REOPEN', 'COMPLETED', 'DEPENDENT_FIRST');
     expect(firstConsumptionRace.filter((result) => result.ok)).toHaveLength(1);
@@ -307,7 +187,7 @@ describe.sequential('LB-01 live migration and PostgreSQL concurrency gates', () 
 
 async function readMigration(name: string): Promise<string> { return readFile(new URL(name, root), 'utf8'); }
 async function applyMigrations(client: pg.Client, numbers: readonly string[]): Promise<void> { for (const number of numbers) await client.query(await readMigration(`${number}_${migrationName(number)}.sql`)); }
-function migrationName(number: string): string { const names: Record<string, string> = { '001': 'foundation', '002': 'identity_authorization', '003': 'files', '004': 'crm_catalog_orders', '005': 'catalog_orders_v2_expand', '006': 'catalog_orders_v2_dual_version', '007': 'inventory_receivables', '008': 'inventory_receivables_integrity', '009': 'inventory_receivables_hardening', '010': 'inventory_receivables_facts', '011': 'inventory_service_principal_actor', '012': 'inventory_service_principal_actor_hardening', '013': 'inventory_lifecycle_observability', '014': 'inventory_lifecycle_observability_hardening', '015': 'inventory_lifecycle_observability_delivery_fencing', '016': 'inventory_lifecycle_observability_delivery_attempts', '017': 'documents_operations_expand', '018': 'documents_operations_integrity', '019': 'tasks_comment_permission_and_length' }; const name = names[number]; if (name === undefined) throw new Error(`Unknown migration ${number}`); return name; }
+function migrationName(number: string): string { const names: Record<string, string> = { '001': 'foundation', '002': 'identity_authorization', '003': 'files', '004': 'crm_catalog_orders', '005': 'catalog_orders_v2_expand', '006': 'catalog_orders_v2_dual_version', '007': 'inventory_receivables', '008': 'inventory_receivables_integrity', '009': 'inventory_receivables_hardening', '010': 'inventory_receivables_facts', '011': 'inventory_service_principal_actor', '012': 'inventory_service_principal_actor_hardening', '013': 'inventory_lifecycle_observability', '014': 'inventory_lifecycle_observability_hardening', '015': 'inventory_lifecycle_observability_delivery_fencing', '016': 'inventory_lifecycle_observability_delivery_attempts', '017': 'documents_operations_expand', '018': 'documents_operations_integrity' }; const name = names[number]; if (name === undefined) throw new Error(`Unknown migration ${number}`); return name; }
 function requireClient(value: pg.Client | undefined): pg.Client { if (value === undefined) throw new Error('No isolated PostgreSQL client.'); return value; }
 async function seedBaseRows(client: pg.Client): Promise<void> { await client.query(`INSERT INTO org.organization (id,code,name) VALUES ($1,'lb01-live','LB-01 live') ON CONFLICT DO NOTHING`, [organizationId]); await client.query(`INSERT INTO org.business_group (id,organization_id,code,name) VALUES ($1,$2,'lb01-live-group','LB-01 live group') ON CONFLICT DO NOTHING`, [groupId, organizationId]); await client.query(`INSERT INTO iam.user_account (id,organization_id,provider,provider_subject,username_normalized,display_name) VALUES ($1,$2,'LOCAL_PASSWORD','lb01-live-subject','lb01-live@example.test','LB-01 live actor') ON CONFLICT DO NOTHING`, [actorId, organizationId]); }
 type F05Matrix = { superAdmin: string; groupLeader: string; sales: string; inactive: string; custom: string };
@@ -344,8 +224,7 @@ async function concurrentEdges(edges: readonly [string, string][]): Promise<bool
     return await Promise.all(clients.map(async (client, index) => {
       await client.query('BEGIN'); ready += 1; if (ready === clients.length) open(); await gate;
       try {
-        const taskVersion = await client.query<{ version: number }>(`SELECT version FROM operations.task WHERE organization_id=$1 AND id=$2`, [organizationId, edges[index]![0]]);
-        await service.addDependency(principal, edges[index]![0], edges[index]![1], Number(taskVersion.rows[0]?.version), randomUUID(), client, randomUUID());
+        await service.addDependency(principal, edges[index]![0], edges[index]![1], client);
         await client.query('COMMIT');
         return true;
       } catch (error) {

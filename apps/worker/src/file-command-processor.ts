@@ -1,3 +1,4 @@
+import { isRecord } from '../../api/src/common/is-record.js';
 import { buildProblem } from '../../api/src/common/http/problem.js';
 import { FileDependencyUnavailableError, FileIntegrityError, FileObjectNotFoundError, validateUploadedObject } from '../../api/src/modules/files/domain/files.js';
 import { FileCommandFailureError, toApiFile } from '../../api/src/modules/files/application/files.service.js';
@@ -262,10 +263,6 @@ function parseScan(payload: Record<string, unknown>, eventOrganizationId?: strin
   if (!isString(organizationId)) throw new Error('Invalid file scan payload.');
   if (eventOrganizationId !== undefined && organizationId !== eventOrganizationId) throw new Error('File scan organization does not match its outbox envelope.');
   return { fileId: payload.fileId, organizationId, scanEventId: payload.scanEventId };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isString(value: unknown): value is string {

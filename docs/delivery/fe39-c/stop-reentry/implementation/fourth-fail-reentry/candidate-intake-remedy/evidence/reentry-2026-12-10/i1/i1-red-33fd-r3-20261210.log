@@ -1,0 +1,111 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run --config vite.config.ts src/core/session-runtime.test.ts --maxWorkers=1 --no-file-parallelism -t F4-I1-D[1-4] --reporter=verbose --reporter=json --outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/i1-red-33fd-r3-20261210-results.json
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/subject-33fd-r3/apps/web
+
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > cancels in-flight work and clears sensitive runtime state on epoch change
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > does not allow a response from an old epoch to refill the query cache
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > keeps csrf and pending command data in memory while supporting rotation
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > keeps identity context in the authenticated snapshot and does not clear on the same identity
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > publishes session transitions to the Pinia-facing provider seam
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > advances identity epoch and isolates in-flight work when server identity changes
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > advances one epoch and isolates old state when only organizationId changes
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > advances one epoch and isolates old state when only authzVersion increases changes
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > advances one epoch and isolates old state when only authzVersion decreases changes
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > advances one epoch and isolates old state when only serverSessionEpoch increases changes
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > advances one epoch and isolates old state when only serverSessionEpoch decreases changes
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > clears an authenticated session exactly once when an API request reports session expiry
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > aborts concurrent requests and rejects a late response after one request expires the session
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > does not treat login credentials failure as a session epoch change
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > ignores a stale login response that arrives after logout changed the epoch
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > fails closed for default and explicit csrf-required mutations but allows explicit opt-out
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > refreshes csrf once and replays the same command identity and canonical body
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > bounds the shared timeout across a stalled csrf refresh without replaying the business request
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > tracks a 202 command and recovers a terminal result with the same idempotency key
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > preserves the pending snapshot after a status 500 and recovers on a later legal status
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > preserves the pending snapshot after a status 403 and recovers on a later legal status
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > preserves the pending snapshot after a validator range error and recovers on a later legal status
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > preserves the pending snapshot after a invalid status payload and recovers on a later legal status
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > records stable replay failures as terminal failed commands
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > replays a command-not-found result with the exact original identity
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > does not grant command-not-found replay to a plain problem-shaped error
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > does not dispatch another status read after an in-progress sleep crosses the original deadline
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > stops before hydration when a terminal status arrives after the original deadline
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > keeps a newer successful reconciliation from being downgraded by an older status rejection
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > records a terminal recovery-window expiry without replaying a command
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > preserves the recovery-window terminal problem after actual in-progress polling expires
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > keeps an unavailable replay result recoverable while making a command failure terminal
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > keeps a connection reset result unknown until the command is reconciled
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > records idempotency key reuse as a stable replay failure without changing identity
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > requires an explicit operation identity for commands and bounds a stalled request
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > ignores a stale login rejection after logout changed the epoch
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > ignores a stale bootstrap rejection after logout changed the epoch
+ ↓ src/core/session-runtime.test.ts > SessionRuntime > bounds a stalled bootstrap with the request timeout and publishes a recoverable error
+ × src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D1', mode: 'status-reject' } preserves identity and stops at the original recovery deadline 8ms
+   → Unexpected request kind or scenario: unexpected-POST/status-reject
+ × src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D2', mode: 'sleep-reject' } preserves identity and stops at the original recovery deadline 1ms
+   → Unexpected request kind or scenario: unexpected-POST/sleep-reject
+ × src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D3', mode: 'replay-late-201' } preserves identity and stops at the original recovery deadline 1ms
+   → Unexpected request kind or scenario: unexpected-POST/replay-late-201
+ × src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D4', mode: 'replay-late-202' } preserves identity and stops at the original recovery deadline 1ms
+   → Unexpected request kind or scenario: unexpected-POST/replay-late-202
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D1', mode: 'status-reject' } preserves identity and stops at the original recovery deadline
+Error: Unexpected request kind or scenario: unexpected-POST/status-reject
+ ❯ Object.<anonymous> src/core/session-runtime.test.ts:1435:21
+    1433|         return response;
+    1434|       }
+    1435|       const error = new Error(`Unexpected request kind or scenario: ${…
+       |                     ^
+    1436|       i1Settle(entry, runtime, now, { error: { name: error.name, messa…
+    1437|       throw error;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D2', mode: 'sleep-reject' } preserves identity and stops at the original recovery deadline
+Error: Unexpected request kind or scenario: unexpected-POST/sleep-reject
+ ❯ Object.<anonymous> src/core/session-runtime.test.ts:1435:21
+    1433|         return response;
+    1434|       }
+    1435|       const error = new Error(`Unexpected request kind or scenario: ${…
+       |                     ^
+    1436|       i1Settle(entry, runtime, now, { error: { name: error.name, messa…
+    1437|       throw error;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D3', mode: 'replay-late-201' } preserves identity and stops at the original recovery deadline
+Error: Unexpected request kind or scenario: unexpected-POST/replay-late-201
+ ❯ Object.<anonymous> src/core/session-runtime.test.ts:1435:21
+    1433|         return response;
+    1434|       }
+    1435|       const error = new Error(`Unexpected request kind or scenario: ${…
+       |                     ^
+    1436|       i1Settle(entry, runtime, now, { error: { name: error.name, messa…
+    1437|       throw error;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > { signature: 'F4-I1-D4', mode: 'replay-late-202' } preserves identity and stops at the original recovery deadline
+Error: Unexpected request kind or scenario: unexpected-POST/replay-late-202
+ ❯ Object.<anonymous> src/core/session-runtime.test.ts:1435:21
+    1433|         return response;
+    1434|       }
+    1435|       const error = new Error(`Unexpected request kind or scenario: ${…
+       |                     ^
+    1436|       i1Settle(entry, runtime, now, { error: { name: error.name, messa…
+    1437|       throw error;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 38 skipped (42)
+   Start at  22:12:13
+   Duration  570ms (transform 136ms, setup 17ms, import 228ms, tests 12ms, environment 233ms)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/i1-red-33fd-r3-20261210-results.json

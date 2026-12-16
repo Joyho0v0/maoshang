@@ -1,0 +1,32 @@
+{
+  "from": {
+    "version": "2.1.0-review",
+    "status": "FROZEN",
+    "openapiSha256": "47d8bda9c8e364a61672a01b3db36c6b7a38c110d0a543edb73f591d65256eb7",
+    "documentSha256": "3b85150606259b8601884912b22e44a25572c0e02f1f90aa25851cc071f53287",
+    "typesSha256": "403de19cce6d993c0dfec87df52379208195c49028bcd062f44a2010190bce01",
+    "clientSha256": "bab50cc790f3d3a08b9080a4bbbb10c22cafbe4a2b2dc4e4b54a69eda08ac93f"
+  },
+  "to": { "version": "2.1.1-review", "status": "FROZEN" },
+  "oldV2": {
+    "version": "2.0.0-review",
+    "openapiSha256": "48028d048352d97266b8974c9f21279ea02b79ea1c9a1f3877d823ca23a445b6",
+    "typesSha256": "f1e4b47b471607a41f5823a5d4004c337a7e2e6dacd819b2f3a7edaa25699888",
+    "clientSha256": "22222f9dda47e73fc380df0bd94bd79c867c915a289fa2c047c5f3dfcc04064c"
+  },
+  "oldOperationCount": 39,
+  "newOperationCount": 39,
+  "preservedOperationIds": [
+    "getCsrfTokenV2", "getCurrentSessionV2", "getCommandStatusV2", "listProductsV2", "createProductV2", "getProductV2", "updateProductV2", "listSkusV2", "createSkuV2", "getSkuV2", "updateSkuV2", "listOrdersV2", "createOrderV2", "getOrderV2", "updateOrderV2", "transitionOrderV2", "getFileStatusV2", "createFileDownloadIntentV2", "listInventoryBalancesV2", "listInventoryMovementsV2", "listInventoryReservationsV2", "getInventoryReservationV2", "releaseInventoryReservationV2", "issueInventoryReservationV2", "listSimpleInventoryObservationsV2", "createSimpleInventoryObservationV2", "getSimpleInventoryObservationV2", "getInventoryOperationV2", "createInitialReceiptV2", "createInventoryReceiptV2", "createInventoryAdjustmentV2", "reverseInventoryOperationV2", "listPaymentsV2", "createPaymentV2", "getPaymentV2", "attachPaymentProofV2", "submitPaymentReviewV2", "reviewPaymentV2", "reversePaymentV2"
+  ],
+  "addedOperationIds": [],
+  "removedOperationIds": [],
+  "additivePaths": [],
+  "additiveSchemas": [],
+  "additiveComponents": { "headers": [], "parameters": [], "responses": [] },
+  "responseErrata": [{ "operationId": "createPaymentV2", "path": "/payments", "status": "404", "response": "Problem404Mutation" }],
+  "enumBranches": {},
+  "additiveHeaderRules": ["payment create 404 requires X-Request-ID and Cache-Control no-store", "payment create 404 optionally carries Idempotent-Replay on terminal replay", "payment create 404 forbids ETag, Location, Content-Location, and Retry-After"],
+  "compatibilityAssertions": { "existingOperationDeleted": false, "existingOperationRenamed": false, "existingRequiredParameterTightened": false, "existingResponseSemanticsChanged": false, "v1Modified": false, "oldV2BaselineModified": false },
+  "migrationImpact": "NONE"
+}

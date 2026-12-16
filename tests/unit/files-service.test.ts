@@ -54,6 +54,139 @@ function snapshot(expiresAt = new Date(Date.now() + 60_000)) {
 }
 
 describe('Files service security and command boundaries', () => {
+  it('projects Delivery evidence only at the intersection of live Delivery and FILE scopes', async () => {
+    const deliveryId = '00000000-0000-4000-8000-000000000010';
+    const targetId = '00000000-0000-4000-8000-000000000011';
+    const linkId = '00000000-0000-4000-8000-000000000012';
+    const fileIdForEvidence = '00000000-0000-4000-8000-000000000013';
+    const row = {
+      linkId, targetId, targetType: 'MILESTONE' as const, deliveryId, fileId: fileIdForEvidence, status: FileState.AVAILABLE,
+      targetDeliveryId: deliveryId, targetDeliveryOwnerId: null, targetDeliveryGroupId: null,
+      legacyDeliveryId: null, legacyDeliveryOwnerId: null, legacyDeliveryGroupId: null,
+      createdBy: '00000000-0000-4000-8000-000000000014', fileBusinessGroupId: null,
+      linkedOwnerId: '00000000-0000-4000-8000-000000000099', linkedGroupId: null,
+      linkedAt: '2026-12-13T00:00:00.000001Z',
+    };
+    const store = { findDeliveryEvidence: async () => [row] } as unknown as PostgresFilesStore;
+    const service = new FilesService(store, {} as ObjectStorageAdapter);
+    const scoped = {
+      ...principal(),
+      permissions: new Set(['delivery.read', 'file.read']),
+      scopes: new Map([
+        ['DELIVERY', { resourceType: 'DELIVERY', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+        ['FILE', { resourceType: 'FILE', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+      ]),
+    };
+
+    const result = await service.listDeliveryEvidence({} as never, scoped, [{ id: deliveryId, ownerUserId: null, ownerGroupId: null }]);
+
+    expect(result.get(deliveryId)).toEqual([{
+      id: linkId,
+      targetType: 'MILESTONE',
+      targetId,
+      file: {
+        fileId: fileIdForEvidence,
+        resourceType: 'DELIVERY',
+        purpose: 'MILESTONE_EVIDENCE',
+        status: FileState.AVAILABLE,
+        statusHref: `/api/v2/files/${fileIdForEvidence}`,
+        downloadIntentHref: `/api/v2/files/${fileIdForEvidence}/download-intents`,
+        authorizationMode: 'LIVE_RESOURCE_RESOLVER',
+      },
+    }]);
+  });
+
+  it('does not query or disclose Delivery evidence when file.read is absent', async () => {
+    let calls = 0;
+    const service = new FilesService({ findDeliveryEvidence: async () => { calls += 1; return []; } } as unknown as PostgresFilesStore, {} as ObjectStorageAdapter);
+    const current = { ...principal(), permissions: new Set(['delivery.read']) };
+
+    const result = await service.listDeliveryEvidence({} as never, current, [{ id: fileId, ownerUserId: null, ownerGroupId: null }]);
+
+    expect(result.get(fileId)).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
+  it.each([FileState.REJECTED, FileState.QUARANTINED])('retains a currently linked file in %s state in the evidence projection', async (status) => {
+    const deliveryId = '00000000-0000-4000-8000-000000000010';
+    const targetId = '00000000-0000-4000-8000-000000000011';
+    const row = {
+      linkId: '00000000-0000-4000-8000-000000000012', targetId, targetType: 'MILESTONE' as const, deliveryId,
+      targetDeliveryId: deliveryId, targetDeliveryOwnerId: null, targetDeliveryGroupId: null,
+      legacyDeliveryId: null, legacyDeliveryOwnerId: null, legacyDeliveryGroupId: null,
+      fileId: '00000000-0000-4000-8000-000000000013', status, createdBy: userId, fileBusinessGroupId: null,
+      linkedOwnerId: null, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z',
+    };
+    const scoped = {
+      ...principal(),
+      permissions: new Set(['delivery.read', 'file.read']),
+      scopes: new Map([
+        ['DELIVERY', { resourceType: 'DELIVERY', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+        ['FILE', { resourceType: 'FILE', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+      ]),
+    };
+    const service = new FilesService({ findDeliveryEvidence: async () => [row] } as unknown as PostgresFilesStore, {} as ObjectStorageAdapter);
+
+    const result = await service.listDeliveryEvidence({} as never, scoped, [{ id: deliveryId, ownerUserId: null, ownerGroupId: null }]);
+
+    expect(result.get(deliveryId)?.[0]).toMatchObject({ targetId, file: { status } });
+  });
+
+  it('fails closed on an authorized legacy parent link but hides it when FILE scope does not match', async () => {
+    const deliveryId = '00000000-0000-4000-8000-000000000010';
+    const legacy = {
+      linkId: '00000000-0000-4000-8000-000000000012', targetId: deliveryId, targetType: 'MILESTONE' as const,
+      deliveryId: null, targetDeliveryId: null, targetDeliveryOwnerId: null, targetDeliveryGroupId: null,
+      legacyDeliveryId: deliveryId, legacyDeliveryOwnerId: null, legacyDeliveryGroupId: null,
+      fileId: '00000000-0000-4000-8000-000000000013', status: FileState.AVAILABLE,
+      createdBy: '00000000-0000-4000-8000-000000000014', fileBusinessGroupId: null,
+      linkedOwnerId: userId, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z',
+    };
+    const service = new FilesService({ findDeliveryEvidence: async () => [legacy] } as unknown as PostgresFilesStore, {} as ObjectStorageAdapter);
+    const delivery = { id: deliveryId, ownerUserId: null, ownerGroupId: null };
+    const authorized = {
+      ...principal(), permissions: new Set(['delivery.read', 'file.read']),
+      scopes: new Map([
+        ['DELIVERY', { resourceType: 'DELIVERY', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+        ['FILE', { resourceType: 'FILE', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+      ]),
+    };
+    const disjoint = {
+      ...authorized,
+      scopes: new Map([
+        ['DELIVERY', { resourceType: 'DELIVERY', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+        ['FILE', { resourceType: 'FILE', scopeType: 'OWN' as const, groupIds: [] }],
+      ]),
+    };
+
+    await expect(service.listDeliveryEvidence({} as never, authorized, [delivery])).rejects.toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+    await expect(service.listDeliveryEvidence({} as never, disjoint, [delivery])).resolves.toEqual(new Map([[deliveryId, []]]));
+  });
+
+  it('does not project a valid child target when the same id has an unauthorized legacy-parent interpretation', async () => {
+    const childDeliveryId = '00000000-0000-4000-8000-000000000020';
+    const legacyParentId = '00000000-0000-4000-8000-000000000021';
+    const ambiguous = {
+      linkId: '00000000-0000-4000-8000-000000000022', targetId: legacyParentId, targetType: 'MILESTONE' as const,
+      deliveryId: childDeliveryId, targetDeliveryId: childDeliveryId, targetDeliveryOwnerId: userId, targetDeliveryGroupId: null,
+      legacyDeliveryId: legacyParentId, legacyDeliveryOwnerId: '00000000-0000-4000-8000-000000000099', legacyDeliveryGroupId: null,
+      fileId: '00000000-0000-4000-8000-000000000023', status: FileState.AVAILABLE, createdBy: userId,
+      fileBusinessGroupId: null, linkedOwnerId: null, linkedGroupId: null, linkedAt: '2026-12-13T00:00:00.000001Z',
+    };
+    const service = new FilesService({ findDeliveryEvidence: async () => [ambiguous] } as unknown as PostgresFilesStore, {} as ObjectStorageAdapter);
+    const childOnly = {
+      ...principal(), permissions: new Set(['delivery.read', 'file.read']),
+      scopes: new Map([
+        ['DELIVERY', { resourceType: 'DELIVERY', scopeType: 'OWN' as const, groupIds: [] }],
+        ['FILE', { resourceType: 'FILE', scopeType: 'ALL_ORG' as const, groupIds: [] }],
+      ]),
+    };
+
+    const result = await service.listDeliveryEvidence({} as never, childOnly, [{ id: childDeliveryId, ownerUserId: userId, ownerGroupId: null }]);
+
+    expect(result.get(childDeliveryId)).toEqual([]);
+  });
+
   it('re-derives a fresh bounded upload transfer from a resource-only replay projection', async () => {
     const transfers: string[] = [];
     const storage: ObjectStorageAdapter = {
@@ -111,59 +244,6 @@ describe('Files service security and command boundaries', () => {
     const service = new FilesService(store, storage);
 
     await expect(service.createDownloadIntent(downloadPrincipal(), fileId, 'request-1')).rejects.toThrow();
-  });
-
-  it('preserves independent FILE read and download access when a Task comment link exists', async () => {
-    const available = { ...snapshot().file, status: FileState.AVAILABLE };
-    const fileWithTaskLink = {
-      ...available,
-      links: [{ resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000004', purpose: 'COMMENT_ATTACHMENT' }],
-    };
-    const store = {
-      async findFileWithLinks() { return fileWithTaskLink; },
-      async recordDownloadIssued() {},
-    } as unknown as PostgresFilesStore;
-    const storage: ObjectStorageAdapter = {
-      async createUploadTransfer() { throw new Error('not used'); },
-      async createDownloadTransfer(input) { return { kind: 'HTTP_GET', method: 'GET', locator: 'https://controlled-object-storage.invalid/download', expiresAt: input.expiresAt.toISOString(), headers: {} }; },
-      async headObject() { return undefined; },
-    };
-    const service = new FilesService(store, storage);
-    const principalWithoutTaskAccess = downloadPrincipal();
-
-    await expect(service.getFile(principalWithoutTaskAccess, fileId)).resolves.toMatchObject({ id: fileId });
-    await expect(service.createDownloadIntent(principalWithoutTaskAccess, fileId, 'request-1')).resolves.toMatchObject({ file: { id: fileId } });
-  });
-
-  it('does not derive Task comment access from a link whose parent no longer resolves', async () => {
-    const linkedFile = {
-      ...snapshot().file,
-      createdBy: '00000000-0000-4000-8000-000000000007',
-      businessGroupId: '00000000-0000-4000-8000-000000000008',
-      status: FileState.AVAILABLE,
-      links: [{ resourceType: 'TASK', resourceId: '00000000-0000-4000-8000-000000000009', purpose: 'COMMENT_ATTACHMENT' }],
-    };
-    const store = {
-      async findFileWithLinks() { return linkedFile; },
-    } as unknown as PostgresFilesStore;
-    const storage: ObjectStorageAdapter = {
-      async createUploadTransfer() { throw new Error('not used'); },
-      async createDownloadTransfer() { throw new Error('must not sign a transfer for an unresolved parent'); },
-      async headObject() { return undefined; },
-    };
-    const principalWithNoDirectFileAccess = {
-      ...downloadPrincipal('OWN'),
-      permissions: new Set(['file.read', 'task.read']),
-      scopes: new Map([
-        ['FILE', { resourceType: 'FILE', scopeType: 'GROUP_SET' as const, groupIds: ['00000000-0000-4000-8000-000000000010'] }],
-        ['TASK', { resourceType: 'TASK', scopeType: 'ALL_ORG' as const, groupIds: [] }],
-      ]),
-    };
-    const resolver = { async resolveMany() { return new Map(); } };
-    const service = new FilesService(store, storage, undefined, resolver);
-
-    await expect(service.getFile(principalWithNoDirectFileAccess, fileId)).rejects.toThrow();
-    await expect(service.createDownloadIntent(principalWithNoDirectFileAccess, fileId, 'request-1')).rejects.toThrow();
   });
 
   it('returns a declared state conflict when an upload-intent replay targets a file already advanced by completion', async () => {

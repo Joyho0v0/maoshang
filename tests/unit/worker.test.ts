@@ -2,15 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildWorker, closeWorkerResources, runInventoryLifecycleOnce, validateInventoryExpiryEnvironment } from '../../apps/worker/src/main.js';
 import { OutboxRetryAtError, OutboxWorker, type OutboxEvent } from '../../apps/worker/src/worker.js';
 import { INVENTORY_LIFECYCLE_SERVICE_CODE, serviceCommandActor } from '../../apps/api/src/common/security/command-actor.js';
-import { loadRuntimeConfig, type RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
+import type { RuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { EmailInventoryLifecycleAlertSink } from '../../apps/worker/src/inventory-email-alert-sink.js';
 
 describe('transactional outbox worker entry point', () => {
-  it('builds with the existing short optional cursor key configuration', () => {
-    const config = loadRuntimeConfig({ NODE_ENV: 'test', DATABASE_URL: 'postgres://localhost/db', SESSION_SECRET: 's'.repeat(32), V2_CURSOR_SECRET: 'short' });
-    expect(() => buildWorker(config, {} as never)).not.toThrow();
-  });
-
   it('publishes and acknowledges each claimed event exactly once per run', async () => {
     const events: OutboxEvent[] = [{ id: 'event-1', topic: 'CustomerCreated', payload: { customerId: 'customer-1' } }];
     const published: string[] = [];

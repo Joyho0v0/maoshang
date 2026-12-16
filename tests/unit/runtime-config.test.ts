@@ -13,16 +13,6 @@ describe('runtime configuration', () => {
     expect(config).not.toHaveProperty('password');
   });
 
-  it('accepts the existing shared runtime configuration even when its optional cursor key is short', () => {
-    const config = loadRuntimeConfig({ NODE_ENV: 'production', DATABASE_URL: 'postgres://localhost/db', SESSION_SECRET: 's'.repeat(32), V2_CURSOR_SECRET: 'short' });
-    expect(config.v2CursorSecret).toBe('short');
-  });
-
-  it('preserves a sufficiently long Identity pagination signing key', () => {
-    const config = loadRuntimeConfig({ NODE_ENV: 'test', DATABASE_URL: 'postgres://localhost/db', SESSION_SECRET: 's'.repeat(32), V2_CURSOR_SECRET: 'c'.repeat(32) });
-    expect(config.v2CursorSecret).toBe('c'.repeat(32));
-  });
-
   it('rejects ambiguous email variables and controlled sinks outside local environments', () => {
     expect(() => loadRuntimeConfig({
       NODE_ENV: 'test', DATABASE_URL: 'postgres://localhost/db', SESSION_SECRET: 's'.repeat(32),

@@ -1,0 +1,63 @@
+{
+  "label": "preflight-collector-r1",
+  "scope": "candidate-intake-preflight",
+  "actorRole": "author",
+  "runId": "01a2572c-b034-777c-8a53-d7208044b3e4",
+  "sourceRevision": "6ffed7e8b54beead16e0441b2bff536a7c4e4303",
+  "sourceTree": "e9e3577b37e02e0ec6f38a6110fb56bdb52e6221",
+  "argv": [
+    "env",
+    "PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:/home/dongli911/.nvm/versions/node/v18.20.8/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/dongli911/.nvm/versions/node/v24.22.2/bin:/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-75235ac6aad0/codex-home/tmp/arg0-linux/codex-arg0iDW0bG:/home/dongli911/.nvm/versions/node/v18.20.8/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/dongli911/.nvm/versions/node/v24.22.2/bin:/usr/local/bin:/home/dongli911/.nvm/versions/node/v24.22.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin",
+    "NODE_OPTIONS=--max-old-space-size=3072",
+    "VITE_STAGE9_MODE=api",
+    "NO_PROXY=localhost,127.0.0.1,::1,api.multica.ai",
+    "no_proxy=localhost,127.0.0.1,::1,api.multica.ai",
+    "GODEBUG=tlsmlkem=0",
+    "node",
+    "--version"
+  ],
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-75235ac6aad0/worktree",
+  "inputs": [
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-75235ac6aad0/worktree/docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "bytes": 6746,
+      "sha256": "a6842e28f12d0037eaf579d19cda09c121cf8c303946795c45c6cb6c975d3e89",
+      "repositoryPath": "docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "gitBlob": "b28d78f41883d34552d164822b153b37002c59da"
+    }
+  ],
+  "utcStart": "2026-12-08T19:45:46.937250+00:00",
+  "collectorPython": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "requestedCpuAffinity": [
+    0,
+    1
+  ],
+  "env": {},
+  "rssLimitBytes": 4294967296,
+  "rssSamplePeriodSeconds": 0.05,
+  "resourceMethod": "process-group /proc samples; not a kernel hard limit; CPU time from child resource accounting",
+  "rawStream": "stdout and stderr combined in exact emitted bytes",
+  "state": "COMPLETE",
+  "utcEnd": "2026-12-08T19:45:46.990492+00:00",
+  "durationSeconds": 0.05310542299412191,
+  "childExitCode": 0,
+  "signal": null,
+  "observedCpuAffinity": [
+    0,
+    1
+  ],
+  "rssSamples": 1,
+  "peakGroupRssBytes": 0,
+  "cpuUserSeconds": 0.0019149999999999998,
+  "cpuSystemSeconds": 0.0009580000000000005,
+  "raw": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-75235ac6aad0/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/preflight/preflight-collector-r1.log",
+    "bytes": 9,
+    "sha256": "28d5d468fcfe77594f84d719d1550610e3ff0904f1601e7d0e93325244965451"
+  },
+  "statistics": null,
+  "statisticsFile": null,
+  "statisticsReason": "not a test command; no test counts inferred",
+  "collectionErrors": [],
+  "wrapperExitCode": 0
+}

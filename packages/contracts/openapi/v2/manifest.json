@@ -9,7 +9,14 @@
   "openapiSha256": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
   "documentSha256": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
   "generatedTypesSha256": "33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a",
-  "generatedClientSha256": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0",
+  "generatedClientSha256": "43d37a20ff39997d25e077f634ce43d333d64c95f3ac3859f3528bd76f5fdec0",
+  "generatedClientMjsSha256": "60e04295009496610a931aab8fa37a1c4ce17af3cf9d0605d6b5abaebbaa8e28",
+  "originalFrozenClientDigests": {
+    "sourceCommit": "1fd1349743f7e277e4b9654b80aa05884aa48d42",
+    "generatedClientSha256": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0",
+    "generatedClientMjsSha256": "63670ec2653bc2e1e37d9eed81e83c1e82744f1f8ac661aaede4793826d6cb06",
+    "supersededBy": "FE39-Q A4 CommandStatus HTTP 200 validation correction"
+  },
   "operationCount": 39,
   "operationIds": [
     "getCsrfTokenV2",
@@ -61,7 +68,8 @@
     "openapi": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
     "document": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
     "generatedTypes": "33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a",
-    "generatedClient": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0"
+    "generatedClient": "43d37a20ff39997d25e077f634ce43d333d64c95f3ac3859f3528bd76f5fdec0",
+    "generatedClientMjs": "60e04295009496610a931aab8fa37a1c4ce17af3cf9d0605d6b5abaebbaa8e28"
   },
   "previousV2": {
     "version": "2.1.0-review",
@@ -83,7 +91,8 @@
     "openapiSha256": "98322741f4c304cd4430b011e676bc5bceedf3ce6d41c7b59e865ead559e88db",
     "documentSha256": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
     "generatedTypesSha256": "33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a",
-    "generatedClientSha256": "81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0"
+    "generatedClientSha256": "43d37a20ff39997d25e077f634ce43d333d64c95f3ac3859f3528bd76f5fdec0",
+    "generatedClientMjsSha256": "60e04295009496610a931aab8fa37a1c4ce17af3cf9d0605d6b5abaebbaa8e28"
   },
   "initialization": {
     "mode": "CLEAN_INIT",

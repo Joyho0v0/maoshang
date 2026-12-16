@@ -6,6 +6,14 @@ type RouteSessionRuntime = Pick<SessionRuntime, 'snapshot'> & Partial<Pick<Sessi
 
 export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRuntime) {
   const includeUiHarness = import.meta.env.DEV || import.meta.env.MODE === 'test';
+  const configuredStage9Mode = import.meta.env.VITE_STAGE9_MODE;
+  const stage9Mode = import.meta.env.DEV
+    && (configuredStage9Mode === 'fixture' || configuredStage9Mode === 'api')
+    ? configuredStage9Mode
+    : undefined;
+  const includeStage9TaskDetail = stage9Mode !== undefined;
+  const includeStage9TaskCreate = stage9Mode === 'api';
+  const includeStage9Documents = stage9Mode === 'api';
 
   const router = createRouter({
     history,
@@ -171,6 +179,64 @@ export function createAppRouter(history: RouterHistory, runtime?: RouteSessionRu
         name: 'payment-detail',
         meta: { requiredCapability: 'payment.read' },
         component: () => import('./pages/PaymentDetailPage.vue'),
+      },
+      ...(includeStage9TaskDetail ? [{
+        path: '/tasks',
+        name: 'tasks',
+        meta: { requiredCapability: 'task.read' },
+        component: () => import('./pages/TasksListRoute.vue'),
+      }, ...(includeStage9TaskCreate ? [{
+        path: '/tasks/new',
+        name: 'task-create',
+        meta: { requiredCapability: 'task.create' },
+        component: () => import('./pages/TaskCreateRoute.vue'),
+      }] : []), {
+        path: '/tasks/:taskId',
+        name: 'task-detail',
+        meta: { requiredCapability: 'task.read' },
+        component: () => import('./pages/TaskDetailRoute.vue'),
+      }, {
+        path: '/orders/:orderId/delivery',
+        name: 'order-delivery',
+        meta: { requiredCapability: 'delivery.read' },
+        component: () => import('./pages/DeliveryDetailRoute.vue'),
+      }, {
+        path: '/deliveries',
+        name: 'deliveries',
+        meta: { requiredCapability: 'delivery.read' },
+        component: () => import('./pages/DeliveryListRoute.vue'),
+      }, {
+        path: '/deliveries/:deliveryId',
+        name: 'delivery-detail',
+        meta: { requiredCapability: 'delivery.read' },
+        component: () => import('./pages/DeliveryDetailRoute.vue'),
+      }, {
+        path: '/admin/organization',
+        name: 'organization-tree',
+        meta: { requiredCapability: 'organization.tree.read' },
+        component: () => import('./pages/OrganizationTreePage.vue'),
+      }, {
+        path: '/admin/users',
+        name: 'admin-users',
+        meta: { requiredCapability: 'user.list' },
+        component: () => import('./pages/AdminUsersPage.vue'),
+      }] : []),
+      ...(includeStage9Documents ? [{
+        path: '/documents',
+        name: 'documents',
+        meta: { requiredCapability: 'document.read' },
+        component: () => import('./pages/DocumentsListRoute.vue'),
+      }, {
+        path: '/documents/:documentId',
+        name: 'document-detail',
+        meta: { requiredCapability: 'document.read' },
+        component: () => import('./pages/DocumentDetailRoute.vue'),
+      }] : []),
+      {
+        path: '/admin/audit',
+        name: 'audit',
+        meta: { requiredCapability: 'audit.read' },
+        component: () => import('./pages/AuditEventsPage.vue'),
       },
       {
         path: '/loading',

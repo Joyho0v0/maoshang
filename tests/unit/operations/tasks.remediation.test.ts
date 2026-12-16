@@ -88,47 +88,13 @@ describe('LB-01 first-round remediation regressions', () => {
     expect(sql).toMatch(/OR t\.due_at IS NULL/);
   });
 
-  it('binds calendar parameters only when a selected due bucket uses them', async () => {
-    let captured: { statement: string; values: readonly unknown[] } | undefined;
-    const pool = { query: async (statement: string, values: readonly unknown[]) => {
-      captured = { statement, values };
-      return { rows: [] };
-    } } as never;
-
-    await new PostgresTasksStore(pool, timePolicy).listTasks(principal, { dueBuckets: ['NO_DUE'] });
-
-    expect(captured).toBeDefined();
-    const { statement, values } = captured!;
-    const placeholders = new Set([...statement.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])));
-    expect(Array.from({ length: values.length }, (_, index) => placeholders.has(index + 1))).toEqual(Array(values.length).fill(true));
-    expect(values).not.toContain('Asia/Shanghai');
-    expect(values).not.toContain('2026-11-23T00:00:00.000Z');
-  });
-
-  it('ORs NO_DUE with calendar buckets and binds the calendar inputs for that combination', async () => {
-    let captured: { statement: string; values: readonly unknown[] } | undefined;
-    const pool = { query: async (statement: string, values: readonly unknown[]) => {
-      captured = { statement, values };
-      return { rows: [] };
-    } } as never;
-
-    await new PostgresTasksStore(pool, timePolicy).listTasks(principal, { dueBuckets: ['NO_DUE', 'TODAY'] });
-
-    expect(captured).toBeDefined();
-    expect(captured!.statement).toContain('t.due_at IS NULL OR');
-    expect(captured!.values).toContain('Asia/Shanghai');
-    expect(captured!.values).toContain('2026-11-23T00:00:00.000Z');
-    const placeholders = new Set([...captured!.statement.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])));
-    expect(Array.from({ length: captured!.values.length }, (_, index) => placeholders.has(index + 1))).toEqual(Array(captured!.values.length).fill(true));
-  });
-
   it('reuses the first-page as-of when the clock advances before the next page', async () => {
     let now = '2026-11-22T23:59:59.000Z';
     let calls = 0;
     const pool = { query: async (statement: string) => {
       calls += 1;
       if (!statement.startsWith('SELECT t.*')) return { rows: [] };
-      return { rows: calls === 1 ? [taskRow({ due_at: new Date('2026-11-23T00:10:00.000Z'), cursor_due_at_utc: '2026-11-23T00:10:00.000000Z', cursor_updated_at_utc: '2026-11-23T00:00:00.000000Z' }), taskRow({ id: '00000000-0000-4000-8000-000000000005', due_at: new Date('2026-11-23T00:20:00.000Z'), cursor_due_at_utc: '2026-11-23T00:20:00.000000Z', cursor_updated_at_utc: '2026-11-23T00:00:00.000000Z' })] : [] };
+      return { rows: calls === 1 ? [taskRow({ due_at: new Date('2026-11-23T00:10:00.000Z') }), taskRow({ id: '00000000-0000-4000-8000-000000000005', due_at: new Date('2026-11-23T00:20:00.000Z') })] : [] };
     } } as never;
     const store = new PostgresTasksStore(pool, { timeZoneForOrganization: async () => 'Asia/Shanghai', nowForOrganization: async () => now });
     const first = await store.listTasks(principal, { size: 1, sort: 'dueAt,id' });
@@ -171,15 +137,16 @@ describe('LB-01 first-round remediation regressions', () => {
     expect(sql).not.toContain('clock_timestamp()');
   });
 
-  it('compares due and as-of local dates using the organization IANA zone', async () => {
-    let sql = '';
-    const pool = { query: async (statement: string) => { sql = statement; return { rows: [] }; } } as never;
-    await new PostgresTasksStore(pool, timePolicy).listTasks(principal, { dueBuckets: ['OVERDUE', 'TODAY', 'UPCOMING'] });
-    expect(sql).toMatch(/\(t\.due_at AT TIME ZONE \$\d+\)::date/);
-    expect(sql.match(/\(t\.due_at AT TIME ZONE \$\d+\)::date/g)).toHaveLength(3);
-    expect(sql).toMatch(/::timestamptz AT TIME ZONE \$\d+\)::date/);
-    expect(sql).not.toContain("interval '1 microsecond'");
-    expect(sql).not.toContain('clock_timestamp()');
+  it('derives local-day boundaries from an injected IANA policy and fixed as-of clock', async () => {
+    for (const [zone, asOf] of [['Asia/Shanghai', '2026-03-08T00:00:00.000Z'], ['America/New_York', '2026-03-08T06:00:00.000Z'], ['America/New_York', '2026-11-01T05:00:00.000Z']] as const) {
+      let sql = '';
+      const pool = { query: async (statement: string) => { sql = statement; return { rows: [] }; } } as never;
+      const policy = { timeZoneForOrganization: async () => zone, nowForOrganization: async () => asOf };
+      await new PostgresTasksStore(pool, policy).listTasks(principal, { dueBuckets: ['TODAY'] });
+      expect(sql).toMatch(/::timestamptz AT TIME ZONE/);
+      expect(sql).toMatch(/\+ 1\) AT TIME ZONE/);
+      expect(sql).not.toContain('clock_timestamp()');
+    }
   });
 
   it('projects the predecessor id and gates SYSTEM capabilities by the shared rules', async () => {

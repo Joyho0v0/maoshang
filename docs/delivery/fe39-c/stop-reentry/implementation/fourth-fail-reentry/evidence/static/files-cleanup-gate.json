@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "joyho-114-files-cleanup-gate-v1",
+  "sourceRevision": "682db1b216fb5438e0b01580690070f57bc8a928",
+  "sourceFiles": [
+    "apps/web/src/core/stage9-cache.ts",
+    "apps/web/src/core/stage9-cache.test.ts"
+  ],
+  "api": "Stage9FilesPort.takeCleanupErrors(): readonly string[]",
+  "sources": ["epoch", "stale-register", "handle-dispose", "port-dispose", "cancel"],
+  "recordedOperations": ["clear", "abort", "unsubscribe"],
+  "properties": {
+    "invalidatesBeforeCleanup": true,
+    "continuesAfterClearOrAbortFailure": true,
+    "cancelErrorsRemainReturned": true,
+    "takeIsOneShot": true,
+    "secondDisposeDoesNotDuplicate": true,
+    "diagnosticContentExcludes": ["intent", "token", "download-url", "business-snapshot"]
+  },
+  "test": "Stage 9 query keys and mutation effects exposes one-shot safe cleanup diagnostics for every Files cleanup source",
+  "status": "PASS in f4-green-focused-r2 and f4-web-full-r2"
+}

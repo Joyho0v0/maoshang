@@ -1,3 +1,4 @@
+import { isRecord } from './is-record';
 import Ajv2020Module from 'ajv/dist/2020.js';
 import AjvModule, { type ErrorObject } from 'ajv';
 import addFormatsModule from 'ajv-formats';
@@ -305,8 +306,4 @@ export function createV2RuntimeValidator(document: Record<string, unknown>): V2R
     validateSchema(schema, value) { const validator = ajv.compile(schema); const valid = validator(value); errors = validator.errors; return valid; },
     get errors() { return errors; },
   };
-}
-
-function isRecord(value: unknown): value is Schema {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

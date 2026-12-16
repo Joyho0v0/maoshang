@@ -1,9 +1,9 @@
+import { operationForRequest } from './request-operation.js';
 import { CallHandler, ExecutionContext, Injectable, type NestInterceptor } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Observable, map } from 'rxjs';
 import { buildProblem, normalizeRequestId, ProblemError } from './problem.js';
 import type { ContractValidator } from '../../../../../packages/contracts/openapi/runtime-validator.js';
-import { operations, type OperationId } from '../../../../../packages/contracts/openapi/generated-client.js';
 import type { GeneratedOperation } from '../../../../../packages/contracts/openapi/client.js';
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { isV2Request, validateV2Response, v2OperationForRequest } from '../../modules/v2/v2-contract.js';
@@ -93,11 +93,6 @@ function contractProblem(title: string, requestId: string): ProblemError {
   return new ProblemError(buildProblem({ status: 500, code: 'INTERNAL_ERROR', title, requestId, retryable: false }));
 }
 
-function operationForRequest(request: FastifyRequest): GeneratedOperation | undefined {
-  const path = (request.routeOptions.url ?? request.url.split('?')[0] ?? '').replace(/^\/api\/v1/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
-  const method = request.method.toUpperCase();
-  return Object.values(operations).find((candidate) => candidate.method === method && candidate.path === path) as (typeof operations)[OperationId] | undefined;
-}
 
 function headerValue(value: string | string[] | number | undefined): string | null {
   if (value === undefined) return null;

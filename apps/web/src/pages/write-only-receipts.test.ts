@@ -4,10 +4,38 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 
 import { INVENTORY_API_KEY } from '../core/inventory-api';
 import { createFixtureInventoryApi } from '../core/inventory-fixtures';
+import { SessionRuntime } from '../core/session-runtime';
+import type { ContractAdapter, SessionIdentity, SessionUser } from '../core/types';
 import InventoryOperationFormPage from './InventoryOperationFormPage.vue';
 import PaymentFormPage from './PaymentFormPage.vue';
 
-async function mountWriteOnly(component: typeof InventoryOperationFormPage | typeof PaymentFormPage, path: string) {
+const inventoryUser: SessionUser = { id: '00000000-0000-4000-8000-000000000002', organizationId: '00000000-0000-4000-8000-000000000001', displayName: 'Inventory writer' };
+function createInventoryRuntime(): SessionRuntime {
+  const identity: SessionIdentity = {
+    userId: inventoryUser.id,
+    organizationId: inventoryUser.organizationId,
+    capabilities: ['inventory.adjust'],
+    scopeSummary: {
+      organizationId: inventoryUser.organizationId,
+      grants: [{ resourceType: 'INVENTORY', scopeType: 'ALL_ORG', groupIds: [] }],
+    },
+    authzVersion: 1,
+    serverSessionEpoch: 1,
+  };
+  const adapter: ContractAdapter = {
+    bootstrap: async () => ({ authenticated: false }),
+    login: async () => ({ user: inventoryUser, identity, csrfToken: 'csrf-test' }),
+    logout: async () => undefined,
+    rotateCsrf: async () => ({ csrfToken: 'csrf-test' }),
+    request: async () => ({ status: 200, data: {}, headers: {} }),
+  };
+  const runtime = new SessionRuntime(adapter);
+  runtime.observeIdentity(identity, inventoryUser);
+  return runtime;
+}
+
+async function mountWriteOnly(component: typeof InventoryOperationFormPage | typeof PaymentFormPage, path: string, runtime?: SessionRuntime) {
+  const api = createFixtureInventoryApi({ capabilities: ['inventory.adjust', 'payment.create'] });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/inventory/operations/new/receipt', component: InventoryOperationFormPage }, { path: '/payments/new', component: PaymentFormPage }],
@@ -17,7 +45,7 @@ async function mountWriteOnly(component: typeof InventoryOperationFormPage | typ
   const wrapper = mount(component, {
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: new QueryClient() }]],
-      provide: { [INVENTORY_API_KEY as symbol]: createFixtureInventoryApi({ capabilities: ['inventory.adjust', 'payment.create'] }) },
+      provide: { [INVENTORY_API_KEY as symbol]: api, ...(runtime === undefined ? {} : { 'session-runtime': runtime }) },
     },
   });
   await flushPromises();
@@ -26,8 +54,9 @@ async function mountWriteOnly(component: typeof InventoryOperationFormPage | typ
 
 describe('write-only v2 create receipts', () => {
   it('keeps inventory create on the writable page and persists the operation receipt', async () => {
-    const { wrapper, router } = await mountWriteOnly(InventoryOperationFormPage, '/inventory/operations/new/receipt');
+    const { wrapper, router } = await mountWriteOnly(InventoryOperationFormPage, '/inventory/operations/new/receipt', createInventoryRuntime());
     await wrapper.get('#operation-sku').setValue('00000000-0000-4000-8000-000000000301');
+    await wrapper.get('#operation-location').setValue('00000000-0000-4000-8000-000000000601');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
 

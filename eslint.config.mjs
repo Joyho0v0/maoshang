@@ -33,13 +33,4 @@ export default tseslint.config(
       '@typescript-eslint/no-misused-promises': 'error',
     },
   },
-  {
-    files: ['docs/reviews/joyho-40-lb01-ed95f714.probes.mjs'],
-    languageOptions: {
-      globals: {
-        process: 'readonly',
-        console: 'readonly',
-      },
-    },
-  },
 );

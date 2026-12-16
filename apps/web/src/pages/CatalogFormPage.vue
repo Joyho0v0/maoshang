@@ -10,7 +10,7 @@ import ConflictDialog from '../ui/ConflictDialog.vue';
 import FormErrorSummary from '../ui/FormErrorSummary.vue';
 import { formErrorId } from '../ui/form-error';
 import PageState from '../ui/PageState.vue';
-import { listState, pageStateMessage, pendingRecoveryFeedback, problemCurrentEtag, problemCurrentVersion, problemRequestId, referenceStateMessage, routeString, useDomainApi } from './domain-page-helpers';
+import { pendingRecovery, listState, pageStateMessage, pendingRecoveryFeedback, problemCurrentEtag, problemCurrentVersion, problemRequestId, referenceStateMessage, routeString, useDomainApi } from './domain-page-helpers';
 
 interface FormError { readonly field: string; readonly message: string }
 
@@ -105,6 +105,7 @@ const saveMutation = useMutation({
 });
 const isSaving = computed(() => saveMutation.isPending.value);
 const canSave = computed(() => !isSaving.value
+  && !pendingResult.value
   && (!isEdit.value || Boolean(itemQuery.data.value?.etag))
   && (isEdit.value || !isSku.value || productReferencesReady.value));
 
@@ -151,11 +152,7 @@ function loadMoreProducts(): void {
   productCursor.value = productNextCursor.value;
 }
 
-function recoverPending(): void {
-  const pending = pendingResult.value;
-  if (!pending || isSaving.value) return;
-  void complete(pending);
-}
+const recoverPending = pendingRecovery(pendingResult, isSaving, complete);
 </script>
 
 <template>

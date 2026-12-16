@@ -1,0 +1,110 @@
+{
+  "label": "green-focused",
+  "scope": "application-test-green",
+  "actorRole": "frontend developer / self-test",
+  "runId": "joyho-114-implementation-r1",
+  "sourceRevision": "16d50d399208360f09945225b6e24cfc7302d466",
+  "sourceTree": "f0725ccf9068e97277d6a965e8363f785a96afd5",
+  "argv": [
+    "env",
+    "PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:/home/dongli911/.nvm/versions/node/v18.20.8/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/dongli911/.nvm/versions/node/v24.22.2/bin:/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/codex-home/tmp/arg0-linux/codex-arg0GSHlSX:/home/dongli911/.nvm/versions/node/v18.20.8/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/dongli911/.nvm/versions/node/v24.22.2/bin:/usr/local/bin:/home/dongli911/.nvm/versions/node/v24.22.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin",
+    "npm",
+    "--prefix",
+    "apps/web",
+    "test",
+    "--",
+    "src/core/session-runtime.test.ts",
+    "src/core/v2-session-runtime.test.ts",
+    "src/core/stage9-cache.test.ts",
+    "src/core/stage9-l1-r1.test.ts",
+    "--maxWorkers=1",
+    "--no-file-parallelism",
+    "--reporter=default",
+    "--reporter=json",
+    "--outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/green/green-focused-results.json"
+  ],
+  "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree",
+  "inputs": [
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "bytes": 6746,
+      "sha256": "a6842e28f12d0037eaf579d19cda09c121cf8c303946795c45c6cb6c975d3e89",
+      "repositoryPath": "docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+      "gitBlob": "b28d78f41883d34552d164822b153b37002c59da"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/apps/web/src/core/session-runtime.test.ts",
+      "bytes": 45667,
+      "sha256": "5f9bb9e30453d01a60a7d7d1a6eff3d7b2eaa62e3c3a199c4a65c24d3b6c9972",
+      "repositoryPath": "apps/web/src/core/session-runtime.test.ts",
+      "gitBlob": "cd890ca159c6ba2674716ee345bfb8254e1243c0"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/apps/web/src/core/stage9-cache.test.ts",
+      "bytes": 14897,
+      "sha256": "a2be762d861e74ae898d196b4e5159e2f04d682808165511930c12120191b1f9",
+      "repositoryPath": "apps/web/src/core/stage9-cache.test.ts",
+      "gitBlob": "8d927ac86903f77a380272056ee1a6918d5319b0"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/apps/web/src/core/session-runtime.ts",
+      "bytes": 38828,
+      "sha256": "b180a0a640b6b5483cc648ca66ad6e8fc710e133e49c903d12d8d997fdb983cd",
+      "repositoryPath": "apps/web/src/core/session-runtime.ts",
+      "gitBlob": "dd77fe7c6aa11cc161a5fac836dc4ad3329dd114"
+    },
+    {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/apps/web/src/core/stage9-cache.ts",
+      "bytes": 15200,
+      "sha256": "774e42868c9d68a04ba04feb7471413a4fa6103f1a5f98be6429d1baf4d35aa9",
+      "repositoryPath": "apps/web/src/core/stage9-cache.ts",
+      "gitBlob": "119bc4c3c67712b687455d24bae7b72a6e55bdbc"
+    }
+  ],
+  "utcStart": "2026-12-08T17:18:37.418847+00:00",
+  "collectorPython": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "requestedCpuAffinity": [
+    0,
+    1
+  ],
+  "env": {},
+  "rssLimitBytes": 4294967296,
+  "rssSamplePeriodSeconds": 0.05,
+  "resourceMethod": "process-group /proc samples; not a kernel hard limit; CPU time from child resource accounting",
+  "rawStream": "stdout and stderr combined in exact emitted bytes",
+  "state": "COMPLETE",
+  "utcEnd": "2026-12-08T17:18:40.870443+00:00",
+  "durationSeconds": 3.451416579002398,
+  "childExitCode": 0,
+  "signal": null,
+  "observedCpuAffinity": [
+    0,
+    1
+  ],
+  "rssSamples": 67,
+  "peakGroupRssBytes": 984838144,
+  "cpuUserSeconds": 4.0034089999999996,
+  "cpuSystemSeconds": 0.539309,
+  "raw": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/green/green-focused.log",
+    "bytes": 1193,
+    "sha256": "4b5ca4f2e836d47fc9d2982c9bb347be17dd01f66e9a0ffcde0a4beba899521e"
+  },
+  "statistics": {
+    "files": 4,
+    "cases": 70,
+    "passed": 70,
+    "failed": 0,
+    "skippedOrPending": 0,
+    "todo": 0,
+    "otherStatuses": []
+  },
+  "statisticsFile": {
+    "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-4eecc04192d4/worktree/docs/delivery/fe39-c/stop-reentry/implementation/evidence/green/green-focused-results.json",
+    "bytes": 25540,
+    "sha256": "627f88dfa3c8dea861fdea15ca91e0f63ca181b1c395d9b5f73bcf29170b6bce"
+  },
+  "statisticsReason": null,
+  "collectionErrors": [],
+  "wrapperExitCode": 0
+}

@@ -33,7 +33,6 @@ import { OrdersService } from './modules/orders/application/orders.service.js';
 import { PostgresOrdersStore } from './modules/orders/infrastructure/postgres-orders.store.js';
 import { V2Controller } from './modules/v2/v2.controller.js';
 import { PostgresOrderFileAuthorizationResolver } from './modules/v2/order-file-authorization.resolver.js';
-import { PostgresTaskCommentFileAuthorizationResolver } from './modules/v2/task-comment-file-authorization.resolver.js';
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { InventoryController } from './modules/inventory/transport/inventory.controller.js';
 import { InventoryService } from './modules/inventory/application/inventory.service.js';
@@ -41,14 +40,20 @@ import { PostgresInventoryStore } from './modules/inventory/infrastructure/postg
 import { ReceivablesController } from './modules/receivables/transport/receivables.controller.js';
 import { ReceivablesService } from './modules/receivables/application/receivables.service.js';
 import { PostgresReceivablesStore } from './modules/receivables/infrastructure/postgres-receivables.store.js';
+import { DocumentsReadService } from './modules/documents/application/documents-read.js';
+import { PostgresDocumentsReadStore } from './modules/documents/infrastructure/postgres-documents-read.store.js';
+import { DocumentsV2Controller } from './modules/documents/transport/documents-v2.controller.js';
 import { TasksService } from './modules/operations/tasks/application/tasks.service.js';
 import { PostgresTaskReferencePolicy, PostgresTasksStore } from './modules/operations/tasks/infrastructure/postgres-tasks.store.js';
 import { DEFAULT_TASK_EDIT_POLICY } from './modules/operations/tasks/domain/task.js';
 import { TasksV2Controller } from './modules/operations/tasks/transport/tasks-v2.controller.js';
-import { IdentityV2ReadController } from './modules/identity/transport/identity-v2-read.controller.js';
-import { IdentityV2ReadService } from './modules/identity/application/identity-v2-read.service.js';
-import { PostgresIdentityV2ReadStore } from './modules/identity/infrastructure/postgres-identity-v2-read.store.js';
-import { LocalOrganizationUsersV2Controller } from './modules/v2/local-organization-users-v2.controller.js';
+import { DeliveryReadService } from './modules/operations/delivery/application/delivery-read.service.js';
+import { PostgresDeliveryReadStore } from './modules/operations/delivery/infrastructure/postgres-delivery-read.store.js';
+import { PostgresDeliveryListStore } from './modules/operations/delivery/infrastructure/postgres-delivery-list.store.js';
+import { DeliveryV2Controller } from './modules/operations/delivery/transport/delivery-v2.controller.js';
+import { WorkbenchQueryService } from './modules/workbench/application/workbench-query.service.js';
+import { PostgresWorkbenchStore } from './modules/workbench/infrastructure/postgres-workbench.store.js';
+import { WorkbenchV2Controller } from './modules/workbench/transport/workbench-v2.controller.js';
 import { DomainProblemError } from './common/http/domain-error.js';
 import type { TaskTimePolicy } from './modules/operations/tasks/application/tasks.ports.js';
 import type { BusinessContractProfile } from './modules/v2/local-business-contract.js';
@@ -116,14 +121,9 @@ export class DatabasePoolProvider implements OnModuleDestroy {
       inject: [DatabasePoolProvider],
     },
     {
-      provide: PostgresTaskCommentFileAuthorizationResolver,
-      useFactory: (database: DatabasePoolProvider) => new PostgresTaskCommentFileAuthorizationResolver(database.pool),
-      inject: [DatabasePoolProvider],
-    },
-    {
       provide: FilesService,
-      useFactory: (store: PostgresFilesStore, objectStorage: ObjectStorageAdapter, resolver: PostgresOrderFileAuthorizationResolver, taskCommentResolver: PostgresTaskCommentFileAuthorizationResolver) => new FilesService(store, objectStorage, resolver, taskCommentResolver),
-      inject: [PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', 'ORDER_FILE_AUTHORIZATION_RESOLVER', PostgresTaskCommentFileAuthorizationResolver],
+      useFactory: (store: PostgresFilesStore, objectStorage: ObjectStorageAdapter, resolver: PostgresOrderFileAuthorizationResolver) => new FilesService(store, objectStorage, resolver),
+      inject: [PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', 'ORDER_FILE_AUTHORIZATION_RESOLVER'],
     },
     {
       provide: PostgresCrmStore,
@@ -177,10 +177,14 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     },
     { provide: 'TASK_TIME_POLICY', useFactory: (): TaskTimePolicy => configuredTaskTimePolicy() },
     { provide: PostgresTasksStore, useFactory: (database: DatabasePoolProvider, timePolicy: TaskTimePolicy) => new PostgresTasksStore(database.pool, timePolicy, DEFAULT_TASK_EDIT_POLICY, new PostgresTaskReferencePolicy(database.pool)), inject: [DatabasePoolProvider, 'TASK_TIME_POLICY'] },
-    { provide: TasksService, useFactory: (store: PostgresTasksStore, files: FilesService) => new TasksService(store, files), inject: [PostgresTasksStore, FilesService] },
-    { provide: PostgresIdentityV2ReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresIdentityV2ReadStore(database.pool), inject: [DatabasePoolProvider] },
-    { provide: IdentityV2ReadService, useFactory: (store: PostgresIdentityV2ReadStore, config: RuntimeConfig) => new IdentityV2ReadService(store, config.v2CursorSecret), inject: [PostgresIdentityV2ReadStore, 'RUNTIME_CONFIG'] },
-    { provide: IdentityV2ReadController, useFactory: (service: IdentityV2ReadService) => new IdentityV2ReadController(service), inject: [IdentityV2ReadService] },
+    { provide: TasksService, useFactory: (store: PostgresTasksStore) => new TasksService(store), inject: [PostgresTasksStore] },
+    { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDeliveryReadStore(database.pool), inject: [DatabasePoolProvider] },
+    { provide: PostgresDeliveryListStore, useFactory: (database: DatabasePoolProvider, files: FilesService) => new PostgresDeliveryListStore(database.pool, files), inject: [DatabasePoolProvider, FilesService] },
+    { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryListStore) => new DeliveryReadService(store), inject: [PostgresDeliveryListStore] },
+    { provide: PostgresDocumentsReadStore, useFactory: (database: DatabasePoolProvider, config: RuntimeConfig) => new PostgresDocumentsReadStore(database.pool, config.sessionSecret), inject: [DatabasePoolProvider, 'RUNTIME_CONFIG'] },
+    { provide: DocumentsReadService, useFactory: (store: PostgresDocumentsReadStore, config: RuntimeConfig) => new DocumentsReadService(store, config.sessionSecret), inject: [PostgresDocumentsReadStore, 'RUNTIME_CONFIG'] },
+    { provide: PostgresWorkbenchStore, useFactory: (database: DatabasePoolProvider) => new PostgresWorkbenchStore(database.pool), inject: [DatabasePoolProvider] },
+    { provide: WorkbenchQueryService, useFactory: (store: PostgresWorkbenchStore, timePolicy: TaskTimePolicy) => new WorkbenchQueryService(store, timePolicy), inject: [PostgresWorkbenchStore, 'TASK_TIME_POLICY'] },
   ],
   exports: [CsrfService, InMemoryIdempotencyStore, CommandStatusService, IDEMPOTENCY_REPOSITORY, FilesService, PostgresFilesStore, 'OBJECT_STORAGE_ADAPTER', CrmService, CatalogService, OrdersService, InventoryService, ReceivablesService, DatabasePoolProvider, 'DATABASE_POOL'],
 })
@@ -188,7 +192,7 @@ export class AppModule {
   static register(config: RuntimeConfig, validator: ContractValidator, v2Validator?: V2RuntimeValidator, authenticationProvider?: AuthenticationProvider, localBusinessContract?: BusinessContractProfile): DynamicModule {
     return {
       module: AppModule,
-      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller, LocalOrganizationUsersV2Controller] : [],
+      controllers: localBusinessContract === 'JOYHO40_LOCAL' ? [TasksV2Controller, DeliveryV2Controller, DocumentsV2Controller, WorkbenchV2Controller] : [],
       providers: [
         { provide: 'RUNTIME_CONFIG', useValue: config },
         { provide: 'CONTRACT_VALIDATOR', useValue: validator },

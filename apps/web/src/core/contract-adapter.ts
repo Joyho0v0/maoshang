@@ -1,3 +1,5 @@
+import { isRecord } from './is-record';
+import { matchPath } from './http-values';
 import {
   operations,
   WebGeneratedApiClient,
@@ -8,6 +10,7 @@ import {
 import { ApiProblemError, createContractValidator, TransferExecutor, type TransferExecutorOptions } from './web-contract-runtime';
 import type { components } from '../../../../packages/contracts/openapi/generated.js';
 import { frozenOpenApiDocument } from './contract-document';
+import { STAGE9_MUTATION_IDS } from './stage9-contract';
 import type {
   ApiRequest,
   ContractAdapter,
@@ -21,6 +24,25 @@ import type {
 
 const contractValidator = createContractValidator(frozenOpenApiDocument);
 const API_PREFIX = '/api/v1';
+
+function isStage9CandidateOperation(operationId: string | undefined): boolean {
+  return operationId !== undefined
+    && operationId.endsWith('V2')
+    && /(Document|Deliver(?:y|ies)|Task|Workbench|Organization|Grantable)/.test(operationId);
+}
+
+function isStage9CandidateRequest(request: ApiRequest): boolean {
+  if (isStage9CandidateOperation(request.operationId)) return true;
+  if (request.operationId !== 'getCommandStatusV2') return false;
+  const header = Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === 'x-command-operation')?.[1];
+  return header !== undefined && (STAGE9_MUTATION_IDS as readonly string[]).includes(header);
+}
+
+function stage9Mode(): 'fixture' | 'api' | undefined {
+  if (!import.meta.env.DEV) return undefined;
+  const mode = import.meta.env.VITE_STAGE9_MODE;
+  return mode === 'fixture' || mode === 'api' ? mode : undefined;
+}
 
 export interface GeneratedContractAdapterOptions {
   readonly baseUrl?: string;
@@ -117,6 +139,20 @@ export function createGeneratedContractAdapter(
 
     async request(request: ApiRequest, signal: AbortSignal): Promise<HttpResponse<unknown>> {
       if (request.apiVersion === 'v2') {
+        if (isStage9CandidateRequest(request)) {
+          if (import.meta.env.DEV) {
+            const mode = stage9Mode();
+            if (mode === 'api') {
+              const { requestStage9 } = await import('./stage9-review-adapter');
+              return requestStage9(request, fetchImpl, signal, options.baseUrl);
+            }
+            if (mode === 'fixture') {
+              const { createStage9FixtureAdapter } = await import('./stage9-fixtures');
+              return createStage9FixtureAdapter({ mode }).request(request);
+            }
+          }
+          throw new Error('Stage 9 candidate operations require explicit VITE_STAGE9_MODE=fixture|api in development/test.');
+        }
         const { requestV2 } = await import('./v2-runtime-adapter');
         return requestV2(request, fetchImpl, signal, options.baseUrl);
       }
@@ -213,19 +249,6 @@ function resolveOperation(request: ApiRequest): ResolvedRequest {
   return { operationId: match.operationId, input };
 }
 
-function matchPath(template: string, path: string): Record<string, string> | undefined {
-  const names: string[] = [];
-  const pattern = template.split('/').map((segment) => {
-    if (segment.startsWith('{') && segment.endsWith('}')) {
-      names.push(segment.slice(1, -1));
-      return '([^/]+)';
-    }
-    return escapeRegExp(segment);
-  }).join('/');
-  const result = new RegExp(`^${pattern}$`).exec(path);
-  if (result === null) return undefined;
-  return Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(result[index + 1] ?? '')]));
-}
 
 function collectQuery(
   searchParams: URLSearchParams,
@@ -324,12 +347,4 @@ function normalizeRole(value: unknown): SessionUser['role'] {
 
 function firstString(...values: unknown[]): string | undefined {
   return values.find((value): value is string => typeof value === 'string' && value.length > 0);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

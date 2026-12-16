@@ -1,0 +1,213 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run src/core/session-runtime.test.ts --maxWorkers=1 --no-file-parallelism -t F4-D[1-6] --reporter=default --reporter=json --outputFile=docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/evidence/red/f4-red-results.json
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/apps/web
+
+ ❯ src/core/session-runtime.test.ts (44 tests | 6 failed | 38 skipped) 21ms
+     ↓ cancels in-flight work and clears sensitive runtime state on epoch change
+     ↓ does not allow a response from an old epoch to refill the query cache
+     ↓ keeps csrf and pending command data in memory while supporting rotation
+     ↓ keeps identity context in the authenticated snapshot and does not clear on the same identity
+     ↓ publishes session transitions to the Pinia-facing provider seam
+     ↓ advances identity epoch and isolates in-flight work when server identity changes
+     ↓ advances one epoch and isolates old state when only organizationId changes
+     ↓ advances one epoch and isolates old state when only authzVersion increases changes
+     ↓ advances one epoch and isolates old state when only authzVersion decreases changes
+     ↓ advances one epoch and isolates old state when only serverSessionEpoch increases changes
+     ↓ advances one epoch and isolates old state when only serverSessionEpoch decreases changes
+     ↓ clears an authenticated session exactly once when an API request reports session expiry
+     ↓ aborts concurrent requests and rejects a late response after one request expires the session
+     ↓ does not treat login credentials failure as a session epoch change
+     ↓ ignores a stale login response that arrives after logout changed the epoch
+     ↓ fails closed for default and explicit csrf-required mutations but allows explicit opt-out
+     ↓ refreshes csrf once and replays the same command identity and canonical body
+     ↓ bounds the shared timeout across a stalled csrf refresh without replaying the business request
+     ↓ tracks a 202 command and recovers a terminal result with the same idempotency key
+     ↓ preserves the pending snapshot after a status 500 and recovers on a later legal status
+     ↓ preserves the pending snapshot after a status 403 and recovers on a later legal status
+     ↓ preserves the pending snapshot after a validator range error and recovers on a later legal status
+     ↓ preserves the pending snapshot after a invalid status payload and recovers on a later legal status
+     ↓ records stable replay failures as terminal failed commands
+     ↓ replays a command-not-found result with the exact original identity
+     ↓ does not grant command-not-found replay to a plain problem-shaped error
+     ↓ does not dispatch another status read after an in-progress sleep crosses the original deadline
+     ↓ stops before hydration when a terminal status arrives after the original deadline
+     ↓ keeps a newer successful reconciliation from being downgraded by an older status rejection
+     ↓ records a terminal recovery-window expiry without replaying a command
+     ↓ preserves the recovery-window terminal problem after actual in-progress polling expires
+     ↓ keeps an unavailable replay result recoverable while making a command failure terminal
+     × F4-D1 expires a status rejection that arrives after the original recovery deadline 11ms
+     × F4-D2 expires a sleep rejection that crosses the original recovery deadline 4ms
+     × F4-D3 rejects a late replay response without dispatching another request 2ms
+     × F4-D4 rejects a late replay response without dispatching another request 1ms
+     × F4-D5 does not claim command-not-found after a newer trusted success 1ms
+     × F4-D6 does not claim command-not-found after a newer trusted failure 1ms
+     ↓ keeps a connection reset result unknown until the command is reconciled
+     ↓ records idempotency key reuse as a stable replay failure without changing identity
+     ↓ requires an explicit operation identity for commands and bounds a stalled request
+     ↓ ignores a stale login rejection after logout changed the epoch
+     ↓ ignores a stale bootstrap rejection after logout changed the epoch
+     ↓ bounds a stalled bootstrap with the request timeout and publishes a recoverable error
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > F4-D1 expires a status rejection that arrives after the original recovery deadline
+AssertionError: expected { …(11) } to match object { status: 'failed', …(2) }
+(9 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "problem": {
+-     "code": "RECOVERY_WINDOW_EXPIRED",
+-   },
+-   "state": "failed-stable",
+-   "status": "failed",
++   "state": "result-unknown",
++   "status": "in-flight",
+  }
+
+ ❯ src/core/session-runtime.test.ts:847:52
+    845|     await expect(runtime.recoverPendingCommand(commandId)).rejects.toM…
+    846|     expect(request).toHaveBeenCalledTimes(2);
+    847|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+       |                                                    ^
+    848|       status: 'failed', state: 'failed-stable', problem: { code: 'RECO…
+    849|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > F4-D2 expires a sleep rejection that crosses the original recovery deadline
+AssertionError: expected [Function] to throw error including 'recovery window has expired' but got 'sleep interrupted after deadline'
+
+Expected: "recovery window has expired"
+Received: "sleep interrupted after deadline"
+
+ ❯ src/core/session-runtime.test.ts:883:58
+    881|     const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    882|
+    883|     await expect(runtime.recoverPendingCommand(commandId)).rejects.toT…
+       |                                                          ^
+    884|     expect(request).toHaveBeenCalledTimes(2);
+    885|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > F4-D3 rejects a late replay response without dispatching another request
+AssertionError: promise resolved "{ status: 201, …(2) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "data": {
++     "accepted": true,
++   },
++   "headers": {},
++   "status": 201,
+  }
+
+ ❯ src/core/session-runtime.test.ts:916:58
+    914|     const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    915|
+    916|     await expect(runtime.recoverPendingCommand(commandId)).rejects.toT…
+       |                                                          ^
+    917|     expect(request).toHaveBeenCalledTimes(3);
+    918|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > F4-D4 rejects a late replay response without dispatching another request
+AssertionError: promise resolved "{ status: 202, …(2) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "data": {
++     "accepted": true,
++   },
++   "headers": {},
++   "status": 202,
+  }
+
+ ❯ src/core/session-runtime.test.ts:916:58
+    914|     const commandId = runtime.pendingCommands.list()[0]?.id ?? '';
+    915|
+    916|     await expect(runtime.recoverPendingCommand(commandId)).rejects.toT…
+       |                                                          ^
+    917|     expect(request).toHaveBeenCalledTimes(3);
+    918|     expect(runtime.pendingCommands.get(commandId)).toMatchObject({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > F4-D5 does not claim command-not-found after a newer trusted success
+AssertionError: expected { …(12) } to deeply equal { …(11) }
+
+- Expected
++ Received
+
+@@ -4,10 +4,11 @@
+    "href": "/api/v1/orders",
+    "id": "b8d8cb58-3ba8-4a40-aa44-eca2cbe0ac90",
+    "idempotencyKey": "f4-d5",
+    "method": "POST",
+    "operationId": "createOrder",
++   "recoveryAttempts": 1,
+    "recoveryDeadline": 1796755607235,
+    "sessionEpoch": 1,
+-   "state": "succeeded",
++   "state": "command-not-found",
+    "status": "succeeded",
+  }
+
+ ❯ src/core/session-runtime.test.ts:947:52
+    945|     await expect(recovery).rejects.toBeDefined();
+    946|     expect(request).toHaveBeenCalledTimes(2);
+    947|     expect(runtime.pendingCommands.get(commandId)).toEqual(trustedSnap…
+       |                                                    ^
+    948|   });
+    949|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  src/core/session-runtime.test.ts > SessionRuntime > F4-D6 does not claim command-not-found after a newer trusted failure
+AssertionError: promise resolved "{ status: 201, …(2) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "data": {
++     "id": "should-not-replay",
++   },
++   "headers": {},
++   "status": 201,
+  }
+
+ ❯ src/core/session-runtime.test.ts:975:26
+    973|     status.reject(commandNotFound);
+    974|
+    975|     await expect(recovery).rejects.toBeDefined();
+       |                          ^
+    976|     expect(request).toHaveBeenCalledTimes(2);
+    977|     expect(runtime.pendingCommands.get(commandId)).toEqual(trustedSnap…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  6 failed | 38 skipped (44)
+   Start at  02:45:46
+   Duration  530ms (transform 131ms, setup 16ms, import 215ms, tests 21ms, environment 201ms)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-03ca27ed5e43/worktree/apps/web/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/evidence/red/f4-red-results.json

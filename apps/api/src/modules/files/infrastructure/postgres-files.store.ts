@@ -72,13 +72,6 @@ export interface FileAuditInput {
   outcome: 'SUCCEEDED' | 'DENIED' | 'FAILED';
   reason?: string;
   requestId: string;
-  beforeSummary?: Record<string, unknown>;
-  afterSummary?: Record<string, unknown>;
-}
-
-export interface TaskCommentAttachmentFile {
-  commentId: string;
-  file: FileRecord;
 }
 
 interface FileRow extends QueryResultRow {
@@ -114,8 +107,24 @@ interface LinkRow extends QueryResultRow {
   resource_business_group_id: string | null;
 }
 
-interface TaskCommentAttachmentRow extends FileRow {
-  comment_id: string;
+export interface DeliveryEvidenceRow {
+  readonly linkId: string;
+  readonly targetId: string;
+  readonly targetType: 'MILESTONE' | 'EXCEPTION';
+  readonly deliveryId: string | null;
+  readonly targetDeliveryId: string | null;
+  readonly targetDeliveryOwnerId: string | null;
+  readonly targetDeliveryGroupId: string | null;
+  readonly legacyDeliveryId: string | null;
+  readonly legacyDeliveryOwnerId: string | null;
+  readonly legacyDeliveryGroupId: string | null;
+  readonly fileId: string;
+  readonly status: FileState;
+  readonly createdBy: string;
+  readonly fileBusinessGroupId: string | null;
+  readonly linkedOwnerId: string | null;
+  readonly linkedGroupId: string | null;
+  readonly linkedAt: string;
 }
 
 export class PostgresFilesStore {
@@ -152,8 +161,8 @@ export class PostgresFilesStore {
     return mapFile(row);
   }
 
-  async findFile(organizationId: string, fileId: string, executor: Pool | PoolClient = this.pool): Promise<FileRecord | undefined> {
-    const result = await executor.query<FileRow>(fileSelect() + ' WHERE f.organization_id = $1 AND f.id = $2', [organizationId, fileId]);
+  async findFile(organizationId: string, fileId: string): Promise<FileRecord | undefined> {
+    const result = await this.pool.query<FileRow>(fileSelect() + ' WHERE f.organization_id = $1 AND f.id = $2', [organizationId, fileId]);
     const row = result.rows[0];
     return row === undefined ? undefined : mapFile(row);
   }
@@ -183,22 +192,59 @@ export class PostgresFilesStore {
     })) };
   }
 
-  async listTaskCommentAttachmentFiles(organizationId: string, commentIds: readonly string[], executor: Pool | PoolClient = this.pool): Promise<readonly TaskCommentAttachmentFile[]> {
-    if (commentIds.length === 0) return [];
-    const result = await executor.query<TaskCommentAttachmentRow>(
-      `SELECT f.id,f.organization_id,f.created_by,f.business_group_id,f.object_key,
-              f.original_name,f.declared_content_type,f.detected_content_type,
-              f.declared_size_bytes,f.actual_size_bytes,f.declared_checksum,
-              f.actual_checksum,f.status,f.metadata,f.version,f.created_at,f.updated_at,
-              l.resource_id AS comment_id
-         FROM files.file_link l
-         JOIN files.file_object f ON f.organization_id=l.organization_id AND f.id=l.file_id
-        WHERE l.organization_id=$1 AND l.resource_type='TASK'
-          AND l.purpose='COMMENT_ATTACHMENT' AND l.resource_id=ANY($2::uuid[])
-        ORDER BY l.resource_id,l.linked_at,l.id`,
-      [organizationId, [...commentIds]],
+  async findDeliveryEvidence(client: PoolClient, organizationId: string, deliveryIds: readonly string[]): Promise<DeliveryEvidenceRow[]> {
+    if (deliveryIds.length === 0) return [];
+    const result = await client.query<{
+      link_id: string; target_id: string; target_type: 'MILESTONE' | 'EXCEPTION'; delivery_id: string | null;
+      target_delivery_id: string | null; target_delivery_owner_id: string | null; target_delivery_group_id: string | null;
+      legacy_delivery_id: string | null; legacy_delivery_owner_id: string | null; legacy_delivery_group_id: string | null;
+      file_id: string; status: FileState; created_by: string; file_business_group_id: string | null;
+      linked_owner_id: string | null; linked_group_id: string | null; linked_at: Date;
+    }>(
+      `WITH link_candidates AS (
+         SELECT fl.id,fl.resource_id,fl.organization_id,fl.file_id,
+                fl.resource_owner_id,fl.resource_business_group_id,fl.linked_at,
+                CASE WHEN fl.purpose='MILESTONE_EVIDENCE' THEN 'MILESTONE'::text ELSE 'EXCEPTION'::text END AS target_type,
+                COALESCE(m.delivery_id,e.delivery_id) AS target_delivery_id,
+                target.owner_user_id AS target_delivery_owner_id,target.owner_group_id AS target_delivery_group_id,
+                legacy.id AS legacy_delivery_id,legacy.owner_user_id AS legacy_delivery_owner_id,
+                legacy.owner_group_id AS legacy_delivery_group_id
+           FROM files.file_link fl
+           LEFT JOIN operations.delivery_milestone m
+             ON fl.purpose='MILESTONE_EVIDENCE' AND m.organization_id=fl.organization_id AND m.id=fl.resource_id
+           LEFT JOIN operations.delivery_exception e
+             ON fl.purpose='EXCEPTION_EVIDENCE' AND e.organization_id=fl.organization_id AND e.id=fl.resource_id
+           LEFT JOIN operations.delivery target
+             ON target.organization_id=fl.organization_id AND target.id=COALESCE(m.delivery_id,e.delivery_id)
+           LEFT JOIN operations.delivery legacy
+             ON legacy.organization_id=fl.organization_id AND legacy.id=fl.resource_id
+          WHERE fl.organization_id=$1::uuid AND fl.resource_type='DELIVERY'
+            AND fl.purpose IN ('MILESTONE_EVIDENCE','EXCEPTION_EVIDENCE')
+            AND (target.id=ANY($2::uuid[]) OR legacy.id=ANY($2::uuid[]))
+       )
+       SELECT c.id::text AS link_id,c.resource_id::text AS target_id,c.target_type,
+              c.target_delivery_id::text AS delivery_id,c.target_delivery_id::text AS target_delivery_id,
+              c.target_delivery_owner_id::text AS target_delivery_owner_id,c.target_delivery_group_id::text AS target_delivery_group_id,
+              c.legacy_delivery_id::text AS legacy_delivery_id,c.legacy_delivery_owner_id::text AS legacy_delivery_owner_id,
+              c.legacy_delivery_group_id::text AS legacy_delivery_group_id,
+              fo.id::text AS file_id,fo.status,fo.created_by::text AS created_by,
+              fo.business_group_id::text AS file_business_group_id,
+              c.resource_owner_id::text AS linked_owner_id,c.resource_business_group_id::text AS linked_group_id,
+              c.linked_at
+         FROM link_candidates c
+         JOIN files.file_object fo ON fo.organization_id=c.organization_id AND fo.id=c.file_id
+        ORDER BY COALESCE(c.target_delivery_id,c.legacy_delivery_id),c.linked_at,c.id`,
+      [organizationId, [...deliveryIds]],
     );
-    return result.rows.map((row) => ({ commentId: row.comment_id, file: mapFile(row) }));
+    return result.rows.map((row) => ({
+      linkId: row.link_id, targetId: row.target_id, targetType: row.target_type, deliveryId: row.delivery_id,
+      targetDeliveryId: row.target_delivery_id, targetDeliveryOwnerId: row.target_delivery_owner_id,
+      targetDeliveryGroupId: row.target_delivery_group_id, legacyDeliveryId: row.legacy_delivery_id,
+      legacyDeliveryOwnerId: row.legacy_delivery_owner_id, legacyDeliveryGroupId: row.legacy_delivery_group_id,
+      fileId: row.file_id, status: row.status, createdBy: row.created_by,
+      fileBusinessGroupId: row.file_business_group_id, linkedOwnerId: row.linked_owner_id,
+      linkedGroupId: row.linked_group_id, linkedAt: row.linked_at.toISOString(),
+    }));
   }
 
   async findCompletionSnapshot(client: PoolClient, organizationId: string, fileId: string): Promise<CompletionSnapshot | undefined> {
@@ -393,65 +439,6 @@ export class PostgresFilesStore {
     await this.appendAudit(client, { organizationId: input.organizationId, actorUserId: input.linkedBy, action: 'file.linked', resourceId: input.fileId, outcome: 'SUCCEEDED', requestId: input.fileId });
   }
 
-  async linkTaskCommentAttachment(client: PoolClient, input: { organizationId: string; fileId: string; commentId: string; linkedBy: string; requestId: string }): Promise<void> {
-    const file = await client.query<{ status: FileState }>(
-      'SELECT status FROM files.file_object WHERE organization_id=$1 AND id=$2 FOR UPDATE',
-      [input.organizationId, input.fileId],
-    );
-    if (file.rows[0]?.status !== FileState.AVAILABLE) throw new Error('Only an available file can be linked.');
-    const inserted = await client.query(
-      `INSERT INTO files.file_link
-        (id,organization_id,file_id,resource_type,resource_id,purpose,linked_by)
-       VALUES ($1,$2,$3,'TASK',$4,'COMMENT_ATTACHMENT',$5)
-       ON CONFLICT (organization_id,file_id,resource_type,resource_id,purpose) DO NOTHING
-       RETURNING id`,
-      [randomUUID(), input.organizationId, input.fileId, input.commentId, input.linkedBy],
-    );
-    if (inserted.rowCount === 1) {
-      await this.appendAudit(client, {
-        organizationId: input.organizationId,
-        actorUserId: input.linkedBy,
-        action: 'file.task_comment_attachment.linked',
-        resourceId: input.fileId,
-        outcome: 'SUCCEEDED',
-        requestId: input.requestId,
-        beforeSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: false },
-        afterSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: true },
-      });
-    }
-  }
-
-  async unlinkTaskCommentAttachment(client: PoolClient, input: { organizationId: string; fileId: string; commentId: string; actorUserId: string; requestId: string; reason: string }): Promise<boolean> {
-    const link = await client.query<{ id: string }>(
-      `SELECT id FROM files.file_link
-        WHERE organization_id=$1 AND file_id=$2 AND resource_type='TASK'
-          AND resource_id=$3 AND purpose='COMMENT_ATTACHMENT'
-        FOR UPDATE`,
-      [input.organizationId, input.fileId, input.commentId],
-    );
-    const linkId = link.rows[0]?.id;
-    if (linkId === undefined) return false;
-    const deleted = await client.query(
-      `DELETE FROM files.file_link
-        WHERE organization_id=$1 AND id=$2 AND file_id=$3 AND resource_type='TASK'
-          AND resource_id=$4 AND purpose='COMMENT_ATTACHMENT'`,
-      [input.organizationId, linkId, input.fileId, input.commentId],
-    );
-    if (deleted.rowCount !== 1) return false;
-    await this.appendAudit(client, {
-      organizationId: input.organizationId,
-      actorUserId: input.actorUserId,
-      action: 'file.task_comment_attachment.unlinked',
-      resourceId: input.fileId,
-      outcome: 'SUCCEEDED',
-      reason: input.reason,
-      requestId: input.requestId,
-      beforeSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: true },
-      afterSummary: { resourceType: 'TASK', resourceId: input.commentId, purpose: 'COMMENT_ATTACHMENT', linked: false },
-    });
-    return true;
-  }
-
   async recordDownloadIssued(organizationId: string, actorUserId: string, fileId: string, requestId: string): Promise<void> {
     const client = await this.pool.connect();
     try {
@@ -484,8 +471,8 @@ export class PostgresFilesStore {
     await client.query(
       `INSERT INTO audit.audit_event
         (id, organization_id, actor_user_id, action, resource_type, resource_id, outcome, reason, before_summary, after_summary, request_id)
-       VALUES ($1, $2, $3, $4, 'FILE', $5, $6, $7, $8::jsonb, $9::jsonb, $10)`,
-      [randomUUID(), input.organizationId, input.actorUserId ?? null, input.action, input.resourceId, input.outcome, input.reason ?? null, JSON.stringify(input.beforeSummary ?? {}), JSON.stringify(input.afterSummary ?? {}), input.requestId],
+       VALUES ($1, $2, $3, $4, 'FILE', $5, $6, $7, '{}'::jsonb, '{}'::jsonb, $8)`,
+      [randomUUID(), input.organizationId, input.actorUserId ?? null, input.action, input.resourceId, input.outcome, input.reason ?? null, input.requestId],
     );
   }
 

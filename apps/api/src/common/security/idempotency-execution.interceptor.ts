@@ -1,3 +1,4 @@
+import { isRecord } from '../is-record.js';
 import { Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { catchError, firstValueFrom, from, map, throwError, type Observable } from 'rxjs';
@@ -313,8 +314,4 @@ function replayableResponseHeaders(response: FastifyReply): Record<string, strin
 function asCanonicalQuery(value: unknown): Record<string, string | string[] | undefined> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, Array.isArray(item) ? item.map(String) : typeof item === 'string' ? item : item === undefined ? undefined : String(item)]));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

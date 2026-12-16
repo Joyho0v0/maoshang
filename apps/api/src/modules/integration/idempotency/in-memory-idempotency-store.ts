@@ -1,3 +1,4 @@
+import { extractHref } from './resource-href.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { buildProblem, type ProblemDocument } from '../../../common/http/problem.js';
@@ -76,8 +77,6 @@ export interface CommandStatus {
 /** Internal lease/fencing state; never serialize this as public CommandStatus. */
 export interface InternalCommandStatus extends CommandStatus {
   attemptCount: number;
-  /** Internal-only task locator used to re-check authorization for pending commands. */
-  authorizationResource?: ResourceReference | null;
 }
 
 export class IdempotencyConflictError extends Error {
@@ -292,9 +291,6 @@ function hash(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function extractHref(value: unknown): string | null {
-  return typeof value === 'object' && value !== null && 'href' in value && typeof value.href === 'string' ? value.href : null;
-}
 
 export function isResourceReference(value: unknown): value is ResourceReference {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -323,7 +319,6 @@ const RESOURCE_TYPES = new Set([
   'FILE',
   'DOCUMENT',
   'TASK',
-  'TASK_COMMENT',
   'INVENTORY_OPERATION',
   'INVENTORY_RESERVATION',
   'INVENTORY_OBSERVATION',
