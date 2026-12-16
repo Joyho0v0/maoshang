@@ -1,18 +1,23 @@
 import { isRecord } from '../../common/is-record.js';
 import type { FastifyRequest } from 'fastify';
 import { operations, type OperationId, type OperationInputMap } from '../../../../../packages/contracts/openapi/v2/client.js';
-import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.3-review/client.js';
+import { operations as localOperations } from '../../../../../packages/contracts/openapi/v2/review/2.2.5-review/client.js';
 import type { RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { buildProblem, normalizeRequestId, ProblemError } from '../../common/http/problem.js';
 import { LOCAL_TASK_OPERATION_IDS, LOCAL_WORKBENCH_OPERATION_IDS, type BusinessContractProfile } from './local-business-contract.js';
 
 type V2Parameter = { readonly name: string; readonly in: 'path' | 'query' | 'header'; readonly required?: boolean; readonly schema?: object };
-type V2ResponseContract = { readonly schema?: string; readonly headers?: Readonly<Record<string, { readonly required?: boolean; readonly schema?: object }>> };
+type V2ResponseContract = { readonly schema?: string; readonly contentType?: string; readonly headers?: Readonly<Record<string, { readonly required?: boolean; readonly schema?: object }>> };
 export type V2Operation = (typeof operations)[OperationId] & { readonly requestSchema?: string; readonly parameters?: readonly V2Parameter[]; readonly responses: Readonly<Record<string, V2ResponseContract>> };
+const localTaskOperationIds: ReadonlySet<string> = new Set(LOCAL_TASK_OPERATION_IDS);
 
 export function v2OperationForRequest(request: FastifyRequest, profile: BusinessContractProfile = 'FORMAL_V2'): V2Operation | undefined {
   const route = request.routeOptions.url ?? request.url.split('?')[0] ?? '';
   const path = route.replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
+  if (profile === 'JOYHO40_LOCAL' && request.method.toUpperCase() === 'GET' && path === '/commands/status'
+    && findHeader(request.headers as Record<string, unknown>, 'x-command-operation') === 'updateDeliveryV2') {
+    return localOperations.getCommandStatusV2 as unknown as V2Operation;
+  }
   const formal = (Object.values(operations) as V2Operation[]).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
   if (formal !== undefined || profile !== 'JOYHO40_LOCAL') return formal;
   const localOperationIds = [
@@ -26,6 +31,7 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
     'getDeliveryV2',
     'getOrderDeliveryV2',
     'listDeliveryActivityV2',
+    'updateDeliveryV2',
     ...LOCAL_WORKBENCH_OPERATION_IDS,
   ] as const;
   return localOperationIds.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
@@ -40,6 +46,7 @@ export function validateV2Request(request: FastifyRequest, operation: V2Operatio
   const query = request.query as Record<string, unknown> | undefined;
   const headers = request.headers as Record<string, unknown>;
   const violations: Array<{ field: string; code: string; message: string }> = [];
+  const localTaskOperation = localTaskOperationIds.has(operation.operationId);
   const queryParameters = (operation.parameters ?? []).filter((parameter) => parameter.in === 'query') as readonly V2Parameter[];
   const declaredQueries = new Set(queryParameters.map((parameter) => parameter.name));
   for (const name of Object.keys(query ?? {})) {
@@ -49,10 +56,12 @@ export function validateV2Request(request: FastifyRequest, operation: V2Operatio
     const container = parameter.in === 'path' ? params : parameter.in === 'query' ? query : headers;
     const raw = parameter.in === 'header' ? findHeader(headers, parameter.name) : container?.[parameter.name];
     if (raw === undefined) {
+      const taskSafetyHeader = localTaskOperation && parameter.in === 'header'
+        && ['x-csrf-token', 'idempotency-key', 'if-match'].includes(parameter.name.toLowerCase());
       // The write pipeline reports missing preconditions as 428 after validating the body.
       // Standalone validation and malformed values still use the full schema.
       if (options.deferPreconditions && parameter.in === 'header' &&
-          ['idempotency-key', 'if-match'].includes(parameter.name.toLowerCase())) continue;
+          ['idempotency-key', 'if-match'].includes(parameter.name.toLowerCase()) || taskSafetyHeader) continue;
       if (parameter.required) violations.push({ field: parameter.name, code: 'MISSING_PARAMETER', message: `Missing ${parameter.in} parameter: ${parameter.name}` });
       continue;
     }

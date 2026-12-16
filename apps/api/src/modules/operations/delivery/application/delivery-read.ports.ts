@@ -4,6 +4,7 @@ import type { components } from '../../../../../../../packages/contracts/openapi
 
 export type DeliveryPageApi = components['schemas']['DeliveryPageV2'];
 export type DeliveryActivityPageApi = components['schemas']['ActivityPageV2'];
+export type DeliveryDetailResponseApi = components['schemas']['DeliveryV2'];
 
 export interface DeliveryActivityQuery {
   readonly after?: string;
@@ -39,39 +40,17 @@ export interface DeliveryOpenExceptionApi {
   readonly resolvedAt: string | null;
 }
 
-export interface ScopedPrincipalReferenceApi {
-  readonly visibility: 'VISIBLE' | 'REDACTED';
-  readonly id: string | null;
-  readonly label: string | null;
-}
+export type ScopedPrincipalReferenceApi = DeliveryDetailResponseApi['ownerGroup'];
 
-export interface DeliveryDetailApi {
-  readonly id: string;
-  readonly organizationId: string;
-  readonly order: {
-    readonly visibility: 'VISIBLE' | 'REDACTED';
-    readonly type: 'ORDER';
-    readonly id: string | null;
-    readonly label: string | null;
-    readonly href: string | null;
-  };
-  readonly owner: ScopedPrincipalReferenceApi | null;
-  readonly ownerGroup: ScopedPrincipalReferenceApi;
+export type DeliveryDetailApi = Omit<DeliveryDetailResponseApi, 'order' | 'owner' | 'ownerGroup' | 'milestones' | 'openExceptions'> & {
+  readonly order: DeliveryDetailResponseApi['order'];
+  readonly owner: DeliveryDetailResponseApi['owner'];
+  readonly ownerGroup: DeliveryDetailResponseApi['ownerGroup'];
   readonly status: DeliverySnapshot['status'];
   readonly currentMilestone: DeliverySnapshot['currentMilestone'];
   readonly milestones: readonly DeliveryMilestoneApi[];
   readonly openExceptions: readonly DeliveryOpenExceptionApi[];
-  readonly evidence: readonly never[];
-  readonly capabilities: readonly components['schemas']['DeliveryCapabilityV2'][];
-  readonly allowedTransitions: readonly never[];
-  readonly audit: {
-    readonly createdBy: ScopedPrincipalReferenceApi;
-    readonly createdAt: string;
-    readonly updatedBy: ScopedPrincipalReferenceApi;
-    readonly updatedAt: string;
-  };
-  readonly version: number;
-}
+};
 
 export interface DeliveryReadStore {
   /** Returns only a same-organization Delivery inside the principal's live DELIVERY scope. */

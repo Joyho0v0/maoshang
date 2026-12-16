@@ -11,11 +11,12 @@ describe('Delivery isolated integration runner selection', () => {
     expect(integrationFilesForRequest(files, '   ')).toEqual(files);
   });
 
-  it('bootstraps the Delivery HTTP test with the frozen 001 through 018 migration sequence', () => {
+  it('bootstraps the Delivery HTTP test with the current 001 through 019 migration sequence', () => {
     expect(bootstrapForIntegrationFile('delivery-get-http-postgres.test.ts')).toEqual([
       '001', '002', '003', '004', '005', '006', '007', '008', '009',
-      '010', '011', '012', '013', '014', '015', '016', '017', '018',
+      '010', '011', '012', '013', '014', '015', '016', '017', '018', '019',
     ]);
+    expect(bootstrapForIntegrationFile('tasks-migrations-live-postgres.test.ts')).toEqual([]);
     expect(bootstrapForIntegrationFile('unregistered.test.ts')).toEqual([]);
   });
 });

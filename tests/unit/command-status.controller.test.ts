@@ -29,4 +29,17 @@ describe('command status principal boundary', () => {
       idempotencyKey: 'key-1',
     });
   });
+
+  it('hides local Delivery command status from the v1 lookup without querying it', async () => {
+    const service = { getByKey: vi.fn() };
+    const controller = new CommandStatusController(service as never);
+    const request = {
+      user: { userId: '00000000-0000-4000-8000-000000000011', organizationId: '00000000-0000-4000-8000-000000000001' },
+      headers: { 'x-request-id': '00000000-0000-4000-8000-000000000012' },
+    } as never;
+
+    await expect(controller.getStatus(request, { header: vi.fn().mockReturnThis() } as never, 'delivery-key', 'updateDeliveryV2'))
+      .rejects.toMatchObject({ status: 404, code: 'COMMAND_NOT_FOUND' });
+    expect(service.getByKey).not.toHaveBeenCalled();
+  });
 });

@@ -4,6 +4,7 @@ import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainProblemError, internalError } from '../../../../common/http/domain-error.js';
 import { authorize, buildScopePredicate, type AuthorizationPrincipal } from '../../../identity/domain/authz.js';
 import { PostgresDeliverySnapshotReader } from './postgres-delivery-snapshot.reader.js';
+import type { FilesService } from '../../../files/application/files.service.js';
 import type { DeliverySnapshot } from '../domain/delivery.js';
 import type { DeliveryActivityPageApi, DeliveryActivityQuery, DeliveryDetailApi, DeliveryMilestoneApi, DeliveryOpenExceptionApi, DeliveryReadStore, ScopedPrincipalReferenceApi } from '../application/delivery-read.ports.js';
 
@@ -69,13 +70,14 @@ interface ActivityCursor { readonly occurredAt: string; readonly id: string; }
 
 const EXCEPTION_CATEGORIES = new Set(['DELAY', 'DAMAGE', 'CUSTOMS', 'DOCUMENTATION', 'CARRIER', 'OTHER']);
 const UTC_TEXT = `YYYY-MM-DD"T"HH24:MI:SS.US"Z"`;
-const ACTIVITY_TYPES = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'] as const;
+const DELIVERY_EVENT_ACTIVITY_TYPES = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'] as const;
+const ACTIVITY_TYPES = [...DELIVERY_EVENT_ACTIVITY_TYPES, 'DELIVERY_PLAN_UPDATED'] as const;
 const ACTIVITY_SORTS = new Set(['-occurredAt,-id', 'occurredAt,id']);
 const DEFAULT_ACTIVITY_SORT = '-occurredAt,-id';
 const PROCESS_PRIVATE_ACTIVITY_CURSOR_SECRET = randomBytes(32).toString('base64url');
 
 export class PostgresDeliveryReadStore implements DeliveryReadStore {
-  constructor(private readonly pool: Pool) {
+  constructor(private readonly pool: Pool, private readonly files?: FilesService) {
     if (pool === null || typeof pool !== 'object' || typeof pool.connect !== 'function') throw internalError();
   }
 
@@ -87,7 +89,16 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
     return this.readDelivery(principal, { orderId });
   }
 
-  private async readDelivery(principal: AuthorizationPrincipal, selector: { readonly deliveryId?: string; readonly orderId?: string }): Promise<DeliveryDetailApi | undefined> {
+  async getDeliveryForUpdate(client: PoolClient, principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
+    return this.readDelivery(principal, { deliveryId }, client, 'delivery.update');
+  }
+
+  private async readDelivery(
+    principal: AuthorizationPrincipal,
+    selector: { readonly deliveryId?: string; readonly orderId?: string },
+    existingClient?: PoolClient,
+    permission = 'delivery.read',
+  ): Promise<DeliveryDetailApi | undefined> {
     const scope = buildScopePredicate(principal, {
       organizationColumn: 'd.organization_id',
       ownerColumn: 'd.owner_user_id',
@@ -95,12 +106,15 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
     }, 'DELIVERY');
     if (scope.sql === '1 = 0' || scope.sql === '1=0') return undefined;
 
-    const client = await this.pool.connect();
+    const ownsClient = existingClient === undefined;
+    const client = existingClient ?? await this.pool.connect();
     let transactionOpen = false;
     try {
-      await client.query('BEGIN');
-      transactionOpen = true;
-      await client.query("SET LOCAL statement_timeout = '5s'");
+      if (ownsClient) {
+        await client.query('BEGIN');
+        transactionOpen = true;
+        await client.query("SET LOCAL statement_timeout = '5s'");
+      }
 
       const selectorValue = selector.deliveryId ?? selector.orderId;
       if (selectorValue === undefined) throw internalError();
@@ -114,7 +128,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         [...scope.params, selectorValue],
       );
       const scopedRow = scoped.rows[0];
-      if (scopedRow === undefined) return await finish(client, () => { transactionOpen = false; });
+      if (scopedRow === undefined) return await finish(client, () => { transactionOpen = false; }, ownsClient);
 
       if (selector.orderId !== undefined) {
         const orderContextResult = await client.query<OrderVisibilityRow>(
@@ -129,7 +143,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
           resourceType: 'ORDER',
           ...(orderContext.owner_user_id === null ? {} : { ownerUserId: orderContext.owner_user_id }),
           ...(orderContext.business_group_id === null ? {} : { businessGroupId: orderContext.business_group_id }),
-        })) return await finish(client, () => { transactionOpen = false; });
+        })) return await finish(client, () => { transactionOpen = false; }, ownsClient);
       }
 
       // The protected reader owns the canonical aggregate decoding and locks the
@@ -137,9 +151,9 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       // the same short transaction until the projection is complete.
       const deliveryId = scopedRow.id;
       const snapshot = await new PostgresDeliverySnapshotReader(client).load(principal.organizationId, deliveryId);
-      if (snapshot === undefined) return await finish(client, () => { transactionOpen = false; });
-      if (!authorize(principal, 'delivery.read', deliveryResource(snapshot))) {
-        return await finish(client, () => { transactionOpen = false; });
+      if (snapshot === undefined) return await finish(client, () => { transactionOpen = false; }, ownsClient);
+      if (!authorize(principal, permission, deliveryResource(snapshot))) {
+        return await finish(client, () => { transactionOpen = false; }, ownsClient);
       }
 
       const projectionResult = await client.query<DeliveryProjectionRow>(
@@ -176,7 +190,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         ...(row.order_business_group_id === null ? {} : { businessGroupId: row.order_business_group_id }),
       });
       if (selector.orderId !== undefined && (!orderVisible || row.order_id !== selector.orderId)) {
-        return await finish(client, () => { transactionOpen = false; });
+        return await finish(client, () => { transactionOpen = false; }, ownsClient);
       }
 
       const exceptionResult = await client.query<DeliveryExceptionRow>(
@@ -189,13 +203,19 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         [principal.organizationId, deliveryId],
       );
       const openExceptions = projectOpenExceptions(snapshot, exceptionResult.rows);
-      // Files currently has no approved Delivery live-read resolver. Fail closed
-      // for an evidence-bearing resource rather than silently omitting links.
-      const evidenceResult = await client.query(
-        `SELECT 1 FROM files.file_link WHERE organization_id=$1::uuid AND resource_type='DELIVERY' AND resource_id=$2::uuid LIMIT 1`,
-        [principal.organizationId, deliveryId],
-      );
-      if (evidenceResult.rowCount !== 0) throw internalError();
+      let evidence: DeliveryDetailApi['evidence'] = [];
+      if (this.files !== undefined) {
+        const projected = await this.files.listDeliveryEvidence(client, principal, [{ id: deliveryId, ownerUserId: row.owner_user_id, ownerGroupId: row.owner_group_id }]);
+        evidence = (projected.get(deliveryId) ?? []) as DeliveryDetailApi['evidence'];
+      } else {
+        // Preserve the established GET fail-closed behavior for legacy providers
+        // that do not yet wire the approved live file resolver.
+        const evidenceResult = await client.query(
+          `SELECT 1 FROM files.file_link WHERE organization_id=$1::uuid AND resource_type='DELIVERY' AND resource_id=$2::uuid LIMIT 1`,
+          [principal.organizationId, deliveryId],
+        );
+        if (evidenceResult.rowCount !== 0) throw internalError();
+      }
 
       const actorIds = [row.owner_user_id, row.created_by, row.updated_by].filter((id): id is string => id !== null);
       const visibleUsers = await visibleUserIds(client, principal, actorIds);
@@ -219,7 +239,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         currentMilestone: snapshot.currentMilestone,
         milestones: projectMilestones(snapshot),
         openExceptions,
-        evidence: [],
+        evidence,
         capabilities: ['delivery.readActivity'],
         allowedTransitions: [],
         audit: {
@@ -230,14 +250,16 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         },
         version: snapshot.version,
       };
-      await client.query('COMMIT');
-      transactionOpen = false;
+      if (ownsClient) {
+        await client.query('COMMIT');
+        transactionOpen = false;
+      }
       return body;
     } catch (error) {
-      if (transactionOpen) await client.query('ROLLBACK').catch(() => undefined);
+      if (ownsClient && transactionOpen) await client.query('ROLLBACK').catch(() => undefined);
       throw error;
     } finally {
-      client.release();
+      if (ownsClient) client.release();
     }
   }
 
@@ -277,8 +299,8 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
 
       const binding = activityCursorBinding(principal, deliveryId, sort, size);
       const cursor = query.after === undefined ? undefined : decodeActivityCursor(query.after, binding, sort);
-      const values: unknown[] = [principal.organizationId, deliveryId, [...ACTIVITY_TYPES]];
-      const conditions = ['e.organization_id=$1::uuid', 'e.delivery_id=$2::uuid', 'e.request_id IS NOT NULL', 'e.event_type=ANY($3::text[])'];
+      const values: unknown[] = [principal.organizationId, deliveryId, [...DELIVERY_EVENT_ACTIVITY_TYPES]];
+      const conditions = ['e.organization_id=$1::uuid', 'e.delivery_id=$2::uuid', 'e.request_id IS NOT NULL'];
       if (cursor !== undefined) {
         const operator = sort === DEFAULT_ACTIVITY_SORT ? '<' : '>';
         values.push(cursor.occurredAt, cursor.id);
@@ -291,7 +313,19 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         `SELECT e.id::text AS id,e.event_type,e.actor_user_id::text AS actor_user_id,
                 u.display_name AS actor_label,e.request_id::text AS request_id,
                 to_char(e.created_at AT TIME ZONE 'UTC','${UTC_TEXT}') AS occurred_at
-           FROM operations.delivery_event e
+           FROM (
+             SELECT de.organization_id,de.delivery_id,de.id,de.event_type,de.actor_user_id,de.request_id,de.created_at
+               FROM operations.delivery_event de
+              WHERE de.organization_id=$1::uuid AND de.delivery_id=$2::uuid
+                AND de.request_id IS NOT NULL AND de.event_type=ANY($3::text[])
+             UNION ALL
+             SELECT ae.organization_id,ae.resource_id AS delivery_id,ae.id,'DELIVERY_PLAN_UPDATED'::text,
+                    ae.actor_user_id,ae.request_id,ae.created_at
+               FROM audit.audit_event ae
+              WHERE ae.organization_id=$1::uuid AND ae.resource_type='DELIVERY'
+                AND ae.resource_id=$2::uuid AND ae.action='delivery.plan.updated'
+                AND ae.outcome='SUCCEEDED' AND ae.request_id IS NOT NULL
+           ) e
            LEFT JOIN iam.user_account u ON u.organization_id=e.organization_id AND u.id=e.actor_user_id
           WHERE ${conditions.join(' AND ')}
           ORDER BY e.created_at ${sort === DEFAULT_ACTIVITY_SORT ? 'DESC' : 'ASC'},e.id ${sort === DEFAULT_ACTIVITY_SORT ? 'DESC' : 'ASC'}
@@ -318,9 +352,11 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
   }
 }
 
-async function finish(client: PoolClient, afterCommit: () => void): Promise<undefined> {
-  await client.query('COMMIT');
-  afterCommit();
+async function finish(client: PoolClient, afterCommit: () => void, ownsClient = true): Promise<undefined> {
+  if (ownsClient) {
+    await client.query('COMMIT');
+    afterCommit();
+  }
   return undefined;
 }
 
@@ -376,7 +412,7 @@ function isExceptionCategory(value: string): value is DeliveryOpenExceptionApi['
   return EXCEPTION_CATEGORIES.has(value);
 }
 
-async function visibleUserIds(client: PoolClient, principal: AuthorizationPrincipal, userIds: readonly string[]): Promise<ReadonlySet<string>> {
+export async function visibleUserIds(client: PoolClient, principal: AuthorizationPrincipal, userIds: readonly string[]): Promise<ReadonlySet<string>> {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Set();
   const scope = principal.permissions.has('user.list') ? principal.scopes.get('USER') : undefined;

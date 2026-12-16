@@ -23,6 +23,7 @@ const MIGRATION_FILES = [
   ['016', '016_inventory_lifecycle_observability_delivery_attempts.sql'],
   ['017', '017_documents_operations_expand.sql'],
   ['018', '018_documents_operations_integrity.sql'],
+  ['019', '019_tasks_comment_permission_and_length.sql'],
 ] as const;
 
 const DOCUMENTS_HTTP = 'documents-read-http-postgres.test.ts';
@@ -46,6 +47,7 @@ const FULL_BOOTSTRAP = new Set([
 ]);
 
 export function bootstrapForIntegrationFile(fileName: string): string[] {
+  if (fileName === 'tasks-migrations-live-postgres.test.ts') return [];
   if (FOUNDATION_ONLY.has(fileName)) return MIGRATION_FILES.slice(0, 4).map(([number]) => number);
   return FULL_BOOTSTRAP.has(fileName) ? MIGRATION_FILES.map(([number]) => number) : [];
 }

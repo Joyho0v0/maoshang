@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DomainProblemError } from '../../apps/api/src/common/http/domain-error.js';
+import { buildProblem, RecoverableProblemError } from '../../apps/api/src/common/http/problem.js';
 import { V2Controller, inventoryReservationVisible, projectV2Problem } from '../../apps/api/src/modules/v2/v2.controller.js';
 import type { AuthorizationPrincipal } from '../../apps/api/src/modules/identity/domain/authz.js';
 import { PostgresReceivablesStore } from '../../apps/api/src/modules/receivables/infrastructure/postgres-receivables.store.js';
@@ -60,6 +61,21 @@ describe('Gate 4 v2 inventory and receivables route surface', () => {
       resourceType: 'INVENTORY_BALANCE', resourceId: '00000000-0000-4000-8000-000000000926', currentState: 'INSUFFICIENT_AVAILABLE',
     }), request);
     expect(legacyResource.problem).toMatchObject({ code: 'STATE_CONFLICT', meta: { resourceType: 'INVENTORY_BALANCE', resourceId: '00000000-0000-4000-8000-000000000926' } });
+  });
+
+  it('preserves an explicit recoverable disposition while projecting a generic v2 problem', () => {
+    const recoverable = new RecoverableProblemError(buildProblem({
+      status: 503,
+      code: 'INTERNAL_ERROR',
+      title: 'Outcome temporarily unavailable',
+      requestId: '00000000-0000-4000-8000-000000000927',
+      retryable: true,
+    }));
+
+    const projected = projectV2Problem(recoverable, request);
+
+    expect(projected.problem).toMatchObject({ status: 503, code: 'INTERNAL_ERROR', retryable: true });
+    expect(projected.disposition).toBe('RECOVERABLE');
   });
 
   it('requires payment currency conflicts to identify the existing Order', async () => {
