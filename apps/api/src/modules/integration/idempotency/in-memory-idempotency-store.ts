@@ -313,6 +313,7 @@ const RESOURCE_TYPES = new Set([
   'USER',
   'ORGANIZATION',
   'CUSTOMER',
+  'DELIVERY',
   'PRODUCT',
   'SKU',
   'ORDER',

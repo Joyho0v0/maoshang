@@ -16,6 +16,7 @@ import { ReceivablesService } from '../receivables/application/receivables.servi
 import { InventoryService } from '../inventory/application/inventory.service.js';
 import { OrdersService } from '../orders/application/orders.service.js';
 import { TasksService } from '../operations/tasks/application/tasks.service.js';
+import { DeliveryPlanService } from '../operations/delivery/application/delivery-plan.service.js';
 import type { BusinessContractProfile } from './local-business-contract.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../integration/idempotency/in-memory-idempotency-store.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresClaim, type PostgresIdempotencyRepository } from '../integration/idempotency/postgres-idempotency-repository.js';
@@ -85,6 +86,7 @@ export class V2Controller {
     private readonly inventory: InventoryService,
     private readonly orders: OrdersService,
     @Optional() private readonly tasks?: TasksService,
+    @Optional() private readonly deliveryPlans?: DeliveryPlanService,
     @Optional() @Inject('LOCAL_BUSINESS_CONTRACT') private readonly localBusinessContract?: BusinessContractProfile,
   ) {}
 
@@ -111,12 +113,40 @@ export class V2Controller {
     const key = header(request, 'idempotency-key');
     const operationId = header(request, 'x-command-operation');
     if (key === undefined || operationId === undefined) throw this.problem(400, 'VALIDATION_FAILED', 'Idempotency-Key and X-Command-Operation are required', request);
+    if (operationId === 'updateDeliveryV2' && this.localBusinessContract !== 'JOYHO40_LOCAL') {
+      throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+    }
     if (TASK_SCOPED_WRITE_OPERATION_IDS.has(operationId) && this.localBusinessContract !== 'JOYHO40_LOCAL') {
       throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
     }
     let taskScopedWriteStatus: Awaited<ReturnType<PostgresIdempotencyRepository['statusByKeyV2ForAuthorization']>>;
     let status: CommandStatus | undefined;
-    if (TASK_SCOPED_WRITE_OPERATION_IDS.has(operationId)) {
+    if (operationId === 'updateDeliveryV2') {
+      if (this.deliveryPlans === undefined) throw this.problem(500, 'INTERNAL_ERROR', 'Local Delivery security provider is unavailable', request);
+      const sessionToken = request.cookies?.session_id;
+      if (typeof sessionToken !== 'string' || sessionToken.length === 0) throw this.problem(401, 'AUTHENTICATION_REQUIRED', 'Authentication required', request);
+      const deliveryAuthorization = await this.idempotency.withTransaction(async (client) => {
+        const found = await this.idempotency.statusByKeyV2ForAuthorization(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key });
+        if (found === undefined) return undefined;
+        try {
+          await this.deliveryPlans?.authorizeCommandStatus({
+            client,
+            principal,
+            sessionToken,
+            authorizationResource: found.authorizationResource,
+          });
+        } catch (error) {
+          if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) {
+            throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+          }
+          throw error;
+        }
+        return found;
+      });
+      if (deliveryAuthorization === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+      taskScopedWriteStatus = undefined;
+      status = deliveryAuthorization.status;
+    } else if (TASK_SCOPED_WRITE_OPERATION_IDS.has(operationId)) {
       taskScopedWriteStatus = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2ForAuthorization(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key }));
       status = taskScopedWriteStatus?.status;
     } else {

@@ -472,7 +472,8 @@ function toStatus(row: StoredIdempotencyRow): InternalCommandStatus {
   const recovery = row.state === 'IN_PROGRESS' && row.lease_expired;
   const storedResource = toResourceReference(row);
   const resource = row.state === 'SUCCEEDED' ? storedResource : null;
-  const authorizationResource = taskCommandAuthorizationResource(row, storedResource);
+  const authorizationResource = taskCommandAuthorizationResource(row, storedResource)
+    ?? deliveryPlanAuthorizationResource(row, storedResource);
   if (row.state === 'SUCCEEDED' && (row.completed_at === null || row.http_status === null || row.http_status < 200 || row.http_status >= 300 || resource === null || row.problem_body !== null)) throw new Error('Persisted SUCCEEDED command has an invalid ResourceReference or terminal shape.');
   if (row.state === 'FAILED' && (row.completed_at === null || row.http_status === null || row.http_status < 400 || row.problem_body === null)) throw new Error('Persisted FAILED command has an invalid terminal shape.');
   if (row.state === 'IN_PROGRESS' && (row.completed_at !== null || row.http_status !== null || row.problem_body !== null)) throw new Error('Persisted IN_PROGRESS command has an invalid terminal shape.');
@@ -501,6 +502,13 @@ function taskCommandAuthorizationResource(row: StoredIdempotencyRow, storedResou
     return { type: 'TASK', id, href: `/api/v2/tasks/${id}` };
   }
   return null;
+}
+
+function deliveryPlanAuthorizationResource(row: StoredIdempotencyRow, storedResource: ResourceReference | null): ResourceReference | null {
+  if (row.operation_id !== 'updateDeliveryV2' || storedResource?.type !== 'DELIVERY' || !isUuid(storedResource.id)) return null;
+  const id = storedResource.id.toLowerCase();
+  const href = `/api/v2/deliveries/${id}`;
+  return storedResource.href === href ? { type: 'DELIVERY', id, href } : null;
 }
 
 function publicStatus(status: InternalCommandStatus, v2 = false): CommandStatus {

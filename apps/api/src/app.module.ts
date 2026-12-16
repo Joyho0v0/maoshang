@@ -53,7 +53,9 @@ import { IdentityV2ReadService } from './modules/identity/application/identity-v
 import { PostgresIdentityV2ReadStore } from './modules/identity/infrastructure/postgres-identity-v2-read.store.js';
 import { LocalOrganizationUsersV2Controller } from './modules/v2/local-organization-users-v2.controller.js';
 import { DeliveryReadService } from './modules/operations/delivery/application/delivery-read.service.js';
+import { DeliveryPlanService } from './modules/operations/delivery/application/delivery-plan.service.js';
 import { PostgresDeliveryReadStore } from './modules/operations/delivery/infrastructure/postgres-delivery-read.store.js';
+import { PostgresDeliveryPlanStore } from './modules/operations/delivery/infrastructure/postgres-delivery-plan.store.js';
 import { PostgresDeliveryListStore } from './modules/operations/delivery/infrastructure/postgres-delivery-list.store.js';
 import { DeliveryV2Controller } from './modules/operations/delivery/transport/delivery-v2.controller.js';
 import { WorkbenchQueryService } from './modules/workbench/application/workbench-query.service.js';
@@ -191,7 +193,9 @@ export class DatabasePoolProvider implements OnModuleDestroy {
     { provide: PostgresIdentityV2ReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresIdentityV2ReadStore(database.pool), inject: [DatabasePoolProvider] },
     { provide: IdentityV2ReadService, useFactory: (store: PostgresIdentityV2ReadStore, config: RuntimeConfig) => new IdentityV2ReadService(store, config.v2CursorSecret), inject: [PostgresIdentityV2ReadStore, 'RUNTIME_CONFIG'] },
     { provide: IdentityV2ReadController, useFactory: (service: IdentityV2ReadService) => new IdentityV2ReadController(service), inject: [IdentityV2ReadService] },
-    { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider) => new PostgresDeliveryReadStore(database.pool), inject: [DatabasePoolProvider] },
+    { provide: PostgresDeliveryReadStore, useFactory: (database: DatabasePoolProvider, files: FilesService) => new PostgresDeliveryReadStore(database.pool, files), inject: [DatabasePoolProvider, FilesService] },
+    { provide: PostgresDeliveryPlanStore, useFactory: (database: DatabasePoolProvider, files: FilesService) => new PostgresDeliveryPlanStore(database.pool, files), inject: [DatabasePoolProvider, FilesService] },
+    { provide: DeliveryPlanService, useFactory: (store: PostgresDeliveryPlanStore) => new DeliveryPlanService(store), inject: [PostgresDeliveryPlanStore] },
     { provide: PostgresDeliveryListStore, useFactory: (database: DatabasePoolProvider, files: FilesService) => new PostgresDeliveryListStore(database.pool, files), inject: [DatabasePoolProvider, FilesService] },
     { provide: DeliveryReadService, useFactory: (store: PostgresDeliveryListStore) => new DeliveryReadService(store), inject: [PostgresDeliveryListStore] },
     { provide: PostgresDocumentsReadStore, useFactory: (database: DatabasePoolProvider, config: RuntimeConfig) => new PostgresDocumentsReadStore(database.pool, config.sessionSecret), inject: [DatabasePoolProvider, 'RUNTIME_CONFIG'] },

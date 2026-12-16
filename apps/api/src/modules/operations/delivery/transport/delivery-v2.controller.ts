@@ -1,14 +1,174 @@
-import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common';
-import type { FastifyReply } from 'fastify';
-import { formatEtag } from '../../../../common/http/etag.js';
+import { Body, Controller, Get, Inject, Param, Patch, Query, Req, Res } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { formatEtag, parseEtag } from '../../../../common/http/etag.js';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { principalOf, problemForBackend, requestIdOf, type BackendRequest } from '../../../../common/http/backend-controller.js';
 import { DeliveryReadService } from '../application/delivery-read.service.js';
-import type { DeliveryActivityQuery } from '../application/delivery-read.ports.js';
+import { DeliveryPlanService, type DeliveryPlanUpdateInput } from '../application/delivery-plan.service.js';
+import type { DeliveryActivityQuery, DeliveryDetailApi } from '../application/delivery-read.ports.js';
+import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresIdempotencyRepository } from '../../../integration/idempotency/postgres-idempotency-repository.js';
+import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../../../integration/idempotency/in-memory-idempotency-store.js';
+import { canonicalRequestHash } from '../../../../common/security/canonical-request.js';
+import { isRetryableTransactionError } from '../../../../common/transaction-retry.js';
+import { normalizeRequestId, buildProblem, ProblemError, RecoverableProblemError } from '../../../../common/http/problem.js';
+import { projectV2Problem } from '../../../v2/v2.controller.js';
+import type { AuthorizationPrincipal } from '../../../identity/domain/authz.js';
+import type { ResourceReference } from '../../../integration/idempotency/in-memory-idempotency-store.js';
+
+type DeliveryRequest = BackendRequest;
 
 @Controller('api/v2')
 export class DeliveryV2Controller {
-  constructor(@Inject(DeliveryReadService) private readonly deliveries: DeliveryReadService) {}
+  constructor(
+    @Inject(DeliveryReadService) private readonly deliveries: DeliveryReadService,
+    @Inject(IDEMPOTENCY_REPOSITORY) private readonly idempotency: PostgresIdempotencyRepository,
+    private readonly deliveryPlans: DeliveryPlanService,
+  ) {}
+
+  @Patch('deliveries/:deliveryId')
+  async updatePlan(
+    @Req() request: DeliveryRequest,
+    @Param('deliveryId') deliveryId: string,
+    @Body() body: DeliveryPlanUpdateInput,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<unknown> {
+    const principal = principalOf(request);
+    const normalizedId = deliveryId.toLowerCase();
+    try {
+      assertUpdatePermission(principal);
+    } catch (error) {
+      throw projectV2Problem(error, request);
+    }
+    const token = request.cookies?.session_id;
+    if (typeof token !== 'string' || token.length === 0) throw problem(request, 401, 'AUTHENTICATION_REQUIRED', 'Authentication required');
+    const key = header(request, 'idempotency-key');
+    if (key === undefined) throw problem(request, 428, 'PRECONDITION_REQUIRED', 'Idempotency-Key is required');
+    const expectedVersion = parseEtag(header(request, 'if-match'));
+    if (expectedVersion === undefined || !Number.isSafeInteger(expectedVersion)) throw problem(request, 428, 'PRECONDITION_REQUIRED', 'A valid If-Match is required');
+    const operationId = 'updateDeliveryV2';
+    const href = `/api/v2/deliveries/${normalizedId}`;
+    const authorizationResource: ResourceReference = { type: 'DELIVERY', id: normalizedId, href };
+
+    let outcome: Awaited<ReturnType<PostgresIdempotencyRepository['execute']>>;
+    try {
+      outcome = await this.idempotency.execute<DeliveryDetailApi>(
+        {
+          actorId: principal.userId,
+          organizationId: principal.organizationId,
+          operationId,
+          idempotencyKey: key,
+          authorizationResource,
+          requestHash: canonicalRequestHash({
+            method: request.method,
+            path: request.url.split('?')[0] ?? request.url,
+            query: canonicalQuery(request),
+            body: request.body,
+            ...(header(request, 'if-match') === undefined ? {} : { ifMatch: header(request, 'if-match') as string }),
+          }),
+        },
+        async (client) => {
+          try {
+            const detail = await this.deliveryPlans.updatePlan({
+              client,
+              principal,
+              sessionToken: token,
+              deliveryId: normalizedId,
+              expectedVersion,
+              body,
+              requestId: requestIdOf(request),
+            });
+            return {
+              status: 200,
+              body: detail,
+              resource: authorizationResource,
+              resultHref: href,
+              responseHeaders: { etag: formatEtag(detail.version) },
+            };
+          } catch (error) {
+            if (isRetryableTransactionError(error)) throw error;
+            throw projectV2Problem(error, request);
+          }
+        },
+        async (stored) => {
+          if (!isDeliveryReceipt(stored.body) || stored.status !== 200 || !isDeliveryResource(stored.resource, normalizedId, href)) {
+            throw problem(request, 500, 'INTERNAL_ERROR', 'Stored Delivery receipt is inconsistent');
+          }
+          const current = await this.idempotency.withTransaction((client) => this.deliveryPlans.readCurrentAuthorized({
+            client,
+            principal,
+            sessionToken: token,
+            deliveryId: normalizedId,
+          }));
+          return {
+            ...stored,
+            body: current,
+            resource: authorizationResource,
+            resultHref: href,
+            responseHeaders: { etag: formatEtag(current.version) },
+          };
+        },
+      );
+    } catch (error) {
+      if (error instanceof IdempotencyConflictError) {
+        await this.authorizeDisclosure(principal, token, key, normalizedId, request);
+        throw projectV2Problem(new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestIdOf(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } })), request);
+      }
+      if (error instanceof CommandFailureError) {
+        await this.authorizeDisclosure(principal, token, key, normalizedId, request);
+        if (error.replayed) reply.header('idempotent-replay', 'true');
+        throw new ProblemError({ ...projectV2Problem(new ProblemError(error.problem), request).problem, requestId: requestIdOf(request) });
+      }
+      if (error instanceof RecoverableProblemError || error instanceof IdempotencyOwnershipLostError) {
+        await this.authorizeDisclosure(principal, token, key, normalizedId, request);
+        setMutationHeaders(reply, request);
+        reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1');
+        throw new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Mutation recovery required', requestId: requestIdOf(request), retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
+      }
+      if (error instanceof DomainProblemError || error instanceof ProblemError) throw projectV2Problem(error, request);
+      throw error;
+    }
+
+    if ('state' in outcome) {
+      await this.authorizeDisclosure(principal, token, key, normalizedId, request);
+      if (outcome.state === 'RECOVERY_REQUIRED') {
+        setMutationHeaders(reply, request);
+        reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1');
+        throw new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Mutation recovery required', requestId: requestIdOf(request), retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
+      }
+      reply.code(202).header('content-location', '/api/v2/commands/status').header('retry-after', String(Math.max(1, Math.ceil(outcome.retryAfterMs / 1000))));
+      setMutationHeaders(reply, request);
+      return publicCommandStatus(outcome);
+    }
+    for (const [name, value] of Object.entries(outcome.responseHeaders ?? {})) reply.header(name, value);
+    if (outcome.replayed === true) reply.header('idempotent-replay', 'true');
+    reply.code(outcome.status);
+    setMutationHeaders(reply, request);
+    return outcome.body;
+  }
+
+  private async authorizeDisclosure(principal: AuthorizationPrincipal, token: string, key: string, deliveryId: string, request: FastifyRequest): Promise<void> {
+    const authorization = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2ForAuthorization(client, {
+      actorId: principal.userId,
+      organizationId: principal.organizationId,
+      operationId: 'updateDeliveryV2',
+      idempotencyKey: key,
+    }));
+    const expectedHref = `/api/v2/deliveries/${deliveryId}`;
+    if (authorization === undefined || !isDeliveryResource(authorization.authorizationResource, deliveryId, expectedHref)) {
+      throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
+    }
+    try {
+      await this.idempotency.withTransaction((client) => this.deliveryPlans.authorizeCommandStatus({
+        client,
+        principal,
+        sessionToken: token,
+        authorizationResource: authorization.authorizationResource,
+      }));
+    } catch (error) {
+      if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
+      throw error;
+    }
+  }
 
   @Get('deliveries')
   async list(
@@ -136,4 +296,64 @@ function parsePageSize(value: unknown): number {
   if (typeof value === 'number' && Number.isInteger(value)) return value;
   if (typeof value === 'string' && /^\d+$/.test(value)) return Number(value);
   throw new DomainProblemError('VALIDATION_FAILED', 400);
+}
+
+function assertUpdatePermission(principal: AuthorizationPrincipal): void {
+  if (principal.status !== 'ACTIVE' || !principal.permissions.has('delivery.update')
+    || principal.scopes.get('DELIVERY')?.resourceType !== 'DELIVERY') {
+    throw new DomainProblemError('PERMISSION_DENIED', 403);
+  }
+  const scope = principal.scopes.get('DELIVERY');
+  if (scope?.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+}
+
+function header(request: FastifyRequest, name: string): string | undefined {
+  const value = request.headers[name.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function canonicalQuery(request: FastifyRequest): Record<string, string | string[] | undefined> {
+  const query = request.query;
+  return Object.fromEntries(Object.entries(typeof query === 'object' && query !== null ? query : {}).map(([key, value]) => [
+    key,
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : typeof value === 'string' ? value : undefined,
+  ]));
+}
+
+function requestId(request: FastifyRequest): string { return normalizeRequestId(request.headers['x-request-id']); }
+
+function problem(request: FastifyRequest, status: number, code: string, title: string): ProblemError {
+  return new ProblemError(buildProblem({ status, code, title, requestId: requestId(request), retryable: status >= 500 }));
+}
+
+function setMutationHeaders(reply: FastifyReply, request: FastifyRequest): void {
+  reply.header('x-request-id', requestId(request)).header('cache-control', 'no-store');
+}
+
+function publicCommandStatus(value: CommandStatus): Record<string, unknown> {
+  return {
+    commandId: value.commandId,
+    operationId: value.operationId,
+    state: value.state,
+    startedAt: value.startedAt,
+    completedAt: value.completedAt,
+    expiresAt: value.expiresAt,
+    retryAfterMs: value.retryAfterMs,
+    httpStatus: value.httpStatus,
+    resource: null,
+    resultHref: value.resultHref,
+    problem: value.problem,
+  };
+}
+
+function isDeliveryResource(value: ResourceReference | null | undefined, id: string, href: string): value is ResourceReference {
+  return value?.type === 'DELIVERY' && value.id === id && value.href === href;
+}
+
+function isDeliveryReceipt(value: unknown): value is DeliveryDetailApi {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const receipt = value as Record<string, unknown>;
+  return typeof receipt.id === 'string' && typeof receipt.organizationId === 'string'
+    && typeof receipt.version === 'number' && Array.isArray(receipt.milestones)
+    && Array.isArray(receipt.evidence) && typeof receipt.audit === 'object' && receipt.audit !== null;
 }

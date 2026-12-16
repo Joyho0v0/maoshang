@@ -27,6 +27,7 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
     'getDeliveryV2',
     'getOrderDeliveryV2',
     'listDeliveryActivityV2',
+    'updateDeliveryV2',
     ...LOCAL_WORKBENCH_OPERATION_IDS,
   ] as const;
   return localOperationIds.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
