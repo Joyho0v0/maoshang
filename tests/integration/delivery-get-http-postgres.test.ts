@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
+import { loadRuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -55,7 +56,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     pool = new pg.Pool({ connectionString: databaseUrl, max: 8 });
     await seedFixture(pool);
     app = await createApp({
-      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'd'.repeat(32) },
+      config: loadRuntimeConfig({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, SESSION_SECRET: 'd'.repeat(32), V2_CURSOR_SECRET: 'legacy-short-key' }),
       authenticationProvider: new ControlledAuthenticationProvider([
         { username: 'delivery-viewer@example.test', subject: 'delivery-viewer', passwordHash: hashControlledPassword('pw') },
         { username: 'delivery-no-read@example.test', subject: 'delivery-no-read', passwordHash: hashControlledPassword('pw') },
@@ -67,7 +68,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     });
     await app.listen(0, '127.0.0.1');
     baseUrl = await app.getUrl();
-    formalApp = await createApp({ config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'f'.repeat(32) } });
+    formalApp = await createApp({ config: loadRuntimeConfig({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, SESSION_SECRET: 'f'.repeat(32), V2_CURSOR_SECRET: 'legacy-short-key' }) });
     await formalApp.listen(0, '127.0.0.1');
     formalBaseUrl = await formalApp.getUrl();
     viewer = await login(baseUrl, 'delivery-viewer@example.test');

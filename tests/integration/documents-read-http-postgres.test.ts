@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
+import { loadRuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -65,7 +66,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
     await seed(pool);
     const password = 'documents-read-test-password';
     app = await createApp({
-      config: { nodeEnv: 'test', databaseUrl, sessionSecret: 'd'.repeat(32) },
+      config: loadRuntimeConfig({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, SESSION_SECRET: 'd'.repeat(32), V2_CURSOR_SECRET: 'legacy-short-key' }),
       authenticationProvider: new ControlledAuthenticationProvider([
         { username: 'documents-viewer@example.test', subject: 'documents-viewer', passwordHash: hashControlledPassword(password) },
         { username: 'documents-no-read@example.test', subject: 'documents-no-read', passwordHash: hashControlledPassword(password) },
@@ -407,7 +408,7 @@ describe.skipIf(databaseUrl === undefined)('Documents read HTTP and PostgreSQL',
 
   it('keeps Documents routes absent in the formal business profile', async () => {
     const formal = await createApp({
-      config: { nodeEnv: 'test', databaseUrl: databaseUrl!, sessionSecret: 'f'.repeat(32) },
+      config: loadRuntimeConfig({ NODE_ENV: 'test', DATABASE_URL: databaseUrl!, SESSION_SECRET: 'f'.repeat(32), V2_CURSOR_SECRET: 'legacy-short-key' }),
       authenticationProvider: new ControlledAuthenticationProvider([]), localBusinessContract: 'FORMAL_V2',
     });
     try {
