@@ -261,14 +261,15 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
       ...(delivery.owner_group_id === null ? {} : { businessGroupId: delivery.owner_group_id }),
     })) return undefined;
 
-    const exceptionResult = await input.client.query<{ readonly status: string }>(
-      `SELECT status FROM operations.delivery_exception
+    const exceptionResult = await input.client.query<{ readonly status: string; readonly severity: string }>(
+      `SELECT status,severity FROM operations.delivery_exception
         WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND id=$3::uuid
         FOR UPDATE`,
       [principal.organizationId, input.deliveryId, input.exceptionId],
     );
     const exception = exceptionResult.rows[0];
     if (exception === undefined) return undefined;
+    if (!['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(exception.severity)) throw internalError();
 
     const currentVersion = currentDeliveryVersion(delivery.version);
     if (currentVersion !== input.expectedVersion) throw versionConflict(input.deliveryId, currentVersion);
@@ -306,7 +307,7 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
       [principal.organizationId, input.deliveryId, nextStatus, principal.userId, input.expectedVersion],
     );
     const nextVersion = requireNextVersion(deliveryUpdate.rows[0]?.version, currentVersion);
-    const summary = JSON.stringify({ exceptionId: input.exceptionId, status: 'RESOLVED', version: nextVersion });
+    const summary = JSON.stringify({ exceptionId: input.exceptionId, severity: exception.severity, status: 'RESOLVED', version: nextVersion });
     await input.client.query(
       `INSERT INTO audit.audit_event
         (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,trace_id,before_summary,after_summary)
@@ -318,7 +319,7 @@ export class PostgresDeliveryCommandStore implements DeliveryPlanUpdateStore, De
        VALUES ($1,$2,'DELIVERY',$3,'delivery.exception.resolved',$4::jsonb)`,
       [randomUUID(), principal.organizationId, input.deliveryId, JSON.stringify({
         requestId: input.requestId, traceId: input.commandId, exceptionId: input.exceptionId,
-        status: 'RESOLVED', version: nextVersion,
+        severity: exception.severity, status: 'RESOLVED', version: nextVersion,
       })],
     );
 

@@ -4,7 +4,10 @@ import { buildProblem, normalizeRequestId, ProblemError } from '../../../common/
 import { CommandStatusService } from './command-status.service.js';
 import type { AuthorizationPrincipal } from '../../identity/domain/authz.js';
 
-const LOCAL_COMMAND_OPERATIONS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2', 'updateDeliveryV2']);
+const LOCAL_COMMAND_OPERATIONS = new Set([
+  'addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2',
+  'updateDeliveryV2', 'reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2',
+]);
 
 interface AuthenticatedRequest extends FastifyRequest {
   user?: AuthorizationPrincipal;

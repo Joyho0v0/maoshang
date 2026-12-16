@@ -14,6 +14,7 @@ describe('Delivery replay receipt projection', () => {
         createdBy: { visibility: 'VISIBLE', id: 'creator-1', label: 'Creator 1' },
         updatedBy: { visibility: 'VISIBLE', id: 'editor-1', label: 'Editor 1' },
       },
+      capabilities: ['delivery.reportException', 'delivery.resolveException'],
       evidence: [{ id: 'file-1', name: 'first.pdf' }, { id: 'file-2', name: 'second.pdf' }],
     } as unknown as DeliveryDetailApi;
     const current = {
@@ -26,6 +27,7 @@ describe('Delivery replay receipt projection', () => {
         createdBy: { visibility: 'REDACTED', id: null, label: null },
         updatedBy: { visibility: 'VISIBLE', id: 'editor-1', label: 'Editor 1' },
       },
+      capabilities: ['delivery.reportException'],
       evidence: [{ id: 'file-2', name: 'second.pdf-current' }],
     } as unknown as DeliveryDetailApi;
 
@@ -39,6 +41,7 @@ describe('Delivery replay receipt projection', () => {
     expect(replay.audit.createdBy).toMatchObject({ visibility: 'REDACTED', id: null });
     expect(replay.audit.updatedBy).toEqual(stored.audit.updatedBy);
     expect(replay.evidence).toEqual([stored.evidence[1]]);
+    expect(replay.capabilities).toEqual(['delivery.reportException']);
   });
 
   it('projects historical identity references by their own current visibility, not the current audit slots', () => {
@@ -51,6 +54,7 @@ describe('Delivery replay receipt projection', () => {
         createdBy: { visibility: 'VISIBLE', id: 'creator-1', label: 'Creator 1' },
         updatedBy: { visibility: 'VISIBLE', id: 'original-editor', label: 'Original editor' },
       },
+      capabilities: ['delivery.reportException', 'delivery.resolveException'],
       evidence: [],
     } as unknown as DeliveryDetailApi;
     const current = {
@@ -61,10 +65,12 @@ describe('Delivery replay receipt projection', () => {
         createdBy: { visibility: 'REDACTED', id: null, label: null },
         updatedBy: { visibility: 'VISIBLE', id: 'later-editor', label: 'Later editor' },
       },
+      capabilities: ['delivery.reportException'],
     } as unknown as DeliveryDetailApi;
 
     const stillVisible = projectDeliveryReplayReceipt(stored, current, new Set(['original-editor']));
     expect(stillVisible.audit.updatedBy).toEqual(stored.audit.updatedBy);
+    expect(stillVisible.capabilities).toEqual(['delivery.reportException']);
 
     const revoked = projectDeliveryReplayReceipt(stored, current, new Set());
     expect(revoked.audit.updatedBy).toMatchObject({ visibility: 'REDACTED', id: null, label: null });

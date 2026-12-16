@@ -13,6 +13,8 @@ import { ControlledAuthenticationProvider, hashControlledPassword } from '../../
 import { hashToken } from '../../apps/api/src/modules/identity/application/session.service.js';
 import { PostgresIdentityStore } from '../../apps/api/src/modules/identity/infrastructure/postgres-identity.store.js';
 import { PostgresDeliverySnapshotReader } from '../../apps/api/src/modules/operations/delivery/infrastructure/postgres-delivery-snapshot.reader.js';
+import { canonicalRequestHash } from '../../apps/api/src/common/security/canonical-request.js';
+import { IDEMPOTENCY_REPOSITORY, type PostgresIdempotencyRepository } from '../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const organizationId = '00000000-0000-4000-8000-000000001801';
@@ -1286,6 +1288,15 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     });
     expect(reportStatus.statusCode).toBe(200);
     expect(reportStatus.body).toMatchObject({ operationId: 'reportDeliveryExceptionV2', state: 'SUCCEEDED', httpStatus: 200 });
+    const reportStatusV1 = await request(client, 'GET', '/api/v1/commands/status', session, {
+      'idempotency-key': reportKey, 'x-command-operation': 'reportDeliveryExceptionV2',
+    });
+    const reportStatusFormal = await request(requireHttp(formalBaseUrl), 'GET', '/api/v2/commands/status', session, {
+      'idempotency-key': reportKey, 'x-command-operation': 'reportDeliveryExceptionV2',
+    });
+    expect(reportStatusV1.statusCode).toBe(404);
+    expect(reportStatusFormal.statusCode).toBe(400);
+    expect(reportStatusFormal.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
 
     const reusedKey = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions`, session, {
       'idempotency-key': reportKey, 'if-match': '"v3"',
@@ -1329,6 +1340,21 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(lastResolved.headers.get('etag')).toBe('"v7"');
     expect(lastResolved.body).toMatchObject({ status: 'IN_PROGRESS', version: 7, openExceptions: [] });
 
+    const resolveStatus = await request(client, 'GET', '/api/v2/commands/status', session, {
+      'idempotency-key': lastResolveKey, 'x-command-operation': 'resolveDeliveryExceptionV2',
+    });
+    const resolveStatusV1 = await request(client, 'GET', '/api/v1/commands/status', session, {
+      'idempotency-key': lastResolveKey, 'x-command-operation': 'resolveDeliveryExceptionV2',
+    });
+    const resolveStatusFormal = await request(requireHttp(formalBaseUrl), 'GET', '/api/v2/commands/status', session, {
+      'idempotency-key': lastResolveKey, 'x-command-operation': 'resolveDeliveryExceptionV2',
+    });
+    expect(resolveStatus.statusCode).toBe(200);
+    expect(resolveStatus.body).toMatchObject({ operationId: 'resolveDeliveryExceptionV2', state: 'SUCCEEDED', httpStatus: 200 });
+    expect(resolveStatusV1.statusCode).toBe(404);
+    expect(resolveStatusFormal.statusCode).toBe(400);
+    expect(resolveStatusFormal.body).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+
     const resolutionReplay = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions/${remaining.rows[0]!.id}/resolve`, session, {
       'idempotency-key': lastResolveKey, 'if-match': '"v6"',
     }, { resolution: 'Remaining blocker cleared' });
@@ -1356,24 +1382,282 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(lowResolve.headers.get('etag')).toBe('"v9"');
     expect(lowResolve.body.status).toBe('IN_PROGRESS');
 
-    const unknownResolve = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions/${randomUUID()}/resolve`, session, {
+    const textFactsBefore = await deliveryFacts(testPool, scopedDeliveryId);
+    const textCountsBefore = await exceptionCommandWriteCounts(testPool, scopedDeliveryId);
+    const blankSummary = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions`, session, {
       'idempotency-key': randomUUID(), 'if-match': '"v9"',
+    }, { category: 'OTHER', severity: 'LOW', summary: ' \u2003 ' });
+    const blankDetails = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions`, session, {
+      'idempotency-key': randomUUID(), 'if-match': '"v9"',
+    }, { category: 'OTHER', severity: 'LOW', summary: 'Valid summary', details: ' \u2003 ' });
+    expect(blankSummary.statusCode).toBe(400);
+    expect(blankDetails.statusCode).toBe(400);
+    expect(await deliveryFacts(testPool, scopedDeliveryId)).toEqual(textFactsBefore);
+    expect(await exceptionCommandWriteCounts(testPool, scopedDeliveryId)).toEqual(textCountsBefore);
+
+    const unicodeSummary = '🚚'.repeat(129);
+    const unicodeDetails = '📦'.repeat(2049);
+    const unicodeResolution = '🧭'.repeat(1025);
+    const unicodeReport = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions`, session, {
+      'idempotency-key': randomUUID(), 'if-match': '"v9"',
+    }, { category: 'OTHER', severity: 'LOW', summary: unicodeSummary, details: unicodeDetails });
+    expect(unicodeReport.statusCode).toBe(200);
+    expect(unicodeReport.headers.get('etag')).toBe('"v10"');
+    expect(unicodeReport.body.openExceptions).toEqual([expect.objectContaining({ summary: unicodeSummary, details: unicodeDetails })]);
+    const unicodeExceptionId = (unicodeReport.body.openExceptions as JsonRecord[])[0]?.id;
+    expect(unicodeExceptionId).toEqual(expect.any(String));
+    const unicodeResolve = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions/${String(unicodeExceptionId)}/resolve`, session, {
+      'idempotency-key': randomUUID(), 'if-match': '"v10"',
+    }, { resolution: unicodeResolution });
+    expect(unicodeResolve.statusCode).toBe(200);
+    expect(unicodeResolve.headers.get('etag')).toBe('"v11"');
+    const unicodeStored = await testPool.query<{ summary_length: number; details_length: number; resolution_length: number }>(
+      `SELECT char_length(summary) AS summary_length,char_length(details) AS details_length,char_length(resolution) AS resolution_length
+         FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND id=$3::uuid`,
+      [organizationId, scopedDeliveryId, unicodeExceptionId],
+    );
+    expect(unicodeStored.rows[0]).toEqual({ summary_length: 129, details_length: 2049, resolution_length: 1025 });
+
+    const countsBeforeReportReplay = await exceptionCommandWriteCounts(testPool, scopedDeliveryId);
+    const factsBeforeReportReplay = await deliveryFacts(testPool, scopedDeliveryId);
+    const replayAfterResolution = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions`, session, {
+      'idempotency-key': reportKey, 'if-match': '"v3"', 'x-request-id': randomUUID(),
+    }, highBody);
+    expect(replayAfterResolution.statusCode).toBe(200);
+    expect(replayAfterResolution.headers.get('idempotent-replay')).toBe('true');
+    expect(replayAfterResolution.headers.get('etag')).toBe('"v4"');
+    expect(replayAfterResolution.body.version).toBe(4);
+    expect(replayAfterResolution.body.openExceptions).toEqual([expect.objectContaining({ id: highException?.id, summary: 'Carrier delay' })]);
+    expect(replayAfterResolution.body.capabilities).toContain('delivery.reportException');
+    expect(replayAfterResolution.body.capabilities).not.toContain('delivery.resolveException');
+    expect(await deliveryFacts(testPool, scopedDeliveryId)).toEqual(factsBeforeReportReplay);
+    expect(await exceptionCommandWriteCounts(testPool, scopedDeliveryId)).toEqual(countsBeforeReportReplay);
+
+    const deliveryScope = await testPool.query<{ id: string; scope_type: string }>(
+      `SELECT id::text AS id,scope_type FROM iam.user_data_scope
+        WHERE organization_id=$1::uuid AND user_id=$2::uuid AND resource_type='DELIVERY'`,
+      [organizationId, orderContextViewerId],
+    );
+    expect(deliveryScope.rows).toHaveLength(1);
+    const deliveryScopeId = deliveryScope.rows[0]!.id;
+    const commandCases = [
+      {
+        operationId: 'reportDeliveryExceptionV2', key: reportKey,
+        path: `/api/v2/deliveries/${scopedDeliveryId}/exceptions`, etag: '"v3"', body: highBody,
+      },
+      {
+        operationId: 'resolveDeliveryExceptionV2', key: lastResolveKey,
+        path: `/api/v2/deliveries/${scopedDeliveryId}/exceptions/${remaining.rows[0]!.id}/resolve`,
+        etag: '"v6"', body: { resolution: 'Remaining blocker cleared' },
+      },
+    ] as const;
+    await testPool.query(`UPDATE iam.user_data_scope SET scope_type='OWN' WHERE id=$1::uuid`, [deliveryScopeId]);
+    try {
+      for (const command of commandCases) {
+        const hiddenStatus = await request(client, 'GET', '/api/v2/commands/status', session, {
+          'idempotency-key': command.key, 'x-command-operation': command.operationId,
+        });
+        const hiddenReplay = await request(client, 'POST', command.path, session, {
+          'idempotency-key': command.key, 'if-match': command.etag,
+        }, command.body);
+        expect(hiddenStatus.statusCode).toBe(404);
+        expect(hiddenReplay.statusCode).toBe(404);
+      }
+    } finally {
+      await testPool.query(`UPDATE iam.user_data_scope SET scope_type=$2 WHERE id=$1::uuid`, [deliveryScopeId, deliveryScope.rows[0]!.scope_type]);
+    }
+
+    const sessionRow = await testPool.query<{ revoked_at: Date | null }>(
+      'SELECT revoked_at FROM iam.session WHERE token_hash=$1', [sessionTokenHash(session)],
+    );
+    expect(sessionRow.rows).toHaveLength(1);
+    await testPool.query('UPDATE iam.session SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=$1', [sessionTokenHash(session)]);
+    try {
+      for (const command of commandCases) {
+        const revokedStatus = await request(client, 'GET', '/api/v2/commands/status', session, {
+          'idempotency-key': command.key, 'x-command-operation': command.operationId,
+        });
+        const revokedReplay = await request(client, 'POST', command.path, session, {
+          'idempotency-key': command.key, 'if-match': command.etag,
+        }, command.body);
+        expect(revokedStatus.statusCode).toBe(401);
+        expect(revokedReplay.statusCode).toBe(401);
+      }
+    } finally {
+      await testPool.query('UPDATE iam.session SET revoked_at=$2 WHERE token_hash=$1', [sessionTokenHash(session), sessionRow.rows[0]!.revoked_at]);
+    }
+
+    const unknownResolve = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions/${randomUUID()}/resolve`, session, {
+      'idempotency-key': randomUUID(), 'if-match': '"v11"',
     }, { resolution: 'Unknown target must remain hidden' });
     expect(unknownResolve.statusCode).toBe(404);
 
     const stored = await testPool.query<JsonRecord>(
-      `SELECT status,resolution,resolved_by::text AS resolved_by FROM operations.delivery_exception
+      `SELECT status,severity,resolution,resolved_by::text AS resolved_by FROM operations.delivery_exception
         WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND id=$3::uuid`,
       [organizationId, scopedDeliveryId, remaining.rows[0]!.id],
     );
-    expect(stored.rows[0]).toMatchObject({ status: 'RESOLVED', resolution: 'Remaining blocker cleared', resolved_by: orderContextViewerId });
+    expect(stored.rows[0]).toMatchObject({ status: 'RESOLVED', severity: expect.any(String), resolution: 'Remaining blocker cleared', resolved_by: orderContextViewerId });
+    const resolutionSummaries = await testPool.query<{ audit_count: string; audit_severity: string | null; outbox_count: string; outbox_severity: string | null }>(
+      `SELECT
+         (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_type='DELIVERY' AND resource_id=$2::uuid AND action='delivery.exception.resolved' AND after_summary->>'exceptionId'=$3) AS audit_count,
+         (SELECT after_summary->>'severity' FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_type='DELIVERY' AND resource_id=$2::uuid AND action='delivery.exception.resolved' AND after_summary->>'exceptionId'=$3 ORDER BY created_at DESC LIMIT 1) AS audit_severity,
+         (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.exception.resolved' AND payload->>'exceptionId'=$3) AS outbox_count,
+         (SELECT payload->>'severity' FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.exception.resolved' AND payload->>'exceptionId'=$3 ORDER BY created_at DESC LIMIT 1) AS outbox_severity`,
+      [organizationId, scopedDeliveryId, remaining.rows[0]!.id],
+    );
+    expect(resolutionSummaries.rows[0]).toEqual({
+      audit_count: '1', audit_severity: stored.rows[0]!.severity,
+      outbox_count: '1', outbox_severity: stored.rows[0]!.severity,
+    });
     const actionCounts = await testPool.query<{ audit_count: string; outbox_count: string }>(
       `SELECT
          (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_id=$2::uuid AND action IN ('delivery.exception.reported','delivery.exception.resolved')) AS audit_count,
          (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type IN ('delivery.exception.reported','delivery.exception.resolved')) AS outbox_count`,
       [organizationId, scopedDeliveryId],
     );
-    expect(actionCounts.rows[0]).toEqual({ audit_count: '6', outbox_count: '6' });
+    expect(actionCounts.rows[0]).toEqual({ audit_count: '8', outbox_count: '8' });
+    } finally {
+      const cleanup = dynamicDeliveryFixtureCleanup;
+      dynamicDeliveryFixtureCleanup = undefined;
+      await cleanup?.();
+    }
+  });
+
+  it('returns 202 to a same-key exception observer while the owning report is still committing', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const scopedDeliveryId = randomUUID();
+    const scopedOrderId = randomUUID();
+    const roleId = await grantDeliveryExceptionPermission(testPool, orderContextViewerId);
+    dynamicDeliveryFixtureCleanup = () => cleanupDeliveryExceptionFixture(testPool, scopedOrderId, scopedDeliveryId, orderContextViewerId, roleId);
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+      [scopedOrderId, organizationId, customerId, `DELIVERY-EXCEPTION-OBSERVER-${randomUUID()}`, ownerId, groupId],
+    );
+    await seedInProgressDelivery(testPool, organizationId, scopedDeliveryId, scopedOrderId, ownerId, groupId, 'delivery-exception-observer');
+
+    const key = randomUUID();
+    const body = { category: 'DELAY', severity: 'HIGH', summary: 'Concurrent report' };
+    const headers = { 'idempotency-key': key, 'if-match': '"v3"' };
+    const path = `/api/v2/deliveries/${scopedDeliveryId}/exceptions`;
+    const idempotency = app!.get<PostgresIdempotencyRepository>(IDEMPOTENCY_REPOSITORY);
+    const authorizationResource = { type: 'DELIVERY' as const, id: scopedDeliveryId, href: `/api/v2/deliveries/${scopedDeliveryId}` };
+    const requestHash = canonicalRequestHash({ method: 'POST', path, query: {}, body, ifMatch: '"v3"' });
+    try {
+      await idempotency.withTransaction((databaseClient) => idempotency.claim(databaseClient, {
+        actorId: orderContextViewerId,
+        organizationId,
+        operationId: 'reportDeliveryExceptionV2',
+        idempotencyKey: key,
+        requestHash,
+        authorizationResource,
+      }));
+      const observer = await request(client, 'POST', path, session, headers, body);
+      expect(observer.statusCode).toBe(202);
+      expect(observer.body).toMatchObject({ operationId: 'reportDeliveryExceptionV2', state: 'IN_PROGRESS' });
+      expect(observer.headers.get('content-location')).toBe('/api/v2/commands/status');
+
+      await testPool.query(
+        `UPDATE integration.idempotency_record SET lease_expires_at=clock_timestamp()-INTERVAL '1 second'
+          WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND operation_id='reportDeliveryExceptionV2' AND key_hash=$3`,
+        [organizationId, orderContextViewerId, createHash('sha256').update(key).digest()],
+      );
+      const recovered = await request(client, 'POST', path, session, headers, body);
+      expect(recovered.statusCode).toBe(200);
+      expect(recovered.headers.get('etag')).toBe('"v4"');
+      const replay = await request(client, 'POST', path, session, headers, body);
+      expect(replay.statusCode).toBe(200);
+      expect(replay.headers.get('idempotent-replay')).toBe('true');
+      expect(await exceptionCommandWriteCounts(testPool, scopedDeliveryId)).toEqual({ exception_count: '1', audit_count: '1', outbox_count: '1' });
+    } finally {
+      const cleanup = dynamicDeliveryFixtureCleanup;
+      dynamicDeliveryFixtureCleanup = undefined;
+      await cleanup?.();
+    }
+  });
+
+  it('recovers exception resolutions with the same key after audit or outbox failure and rolls back business writes', async () => {
+    const testPool = requirePool(pool);
+    const client = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const scopedDeliveryId = randomUUID();
+    const scopedOrderId = randomUUID();
+    const roleId = await grantDeliveryExceptionPermission(testPool, orderContextViewerId);
+    dynamicDeliveryFixtureCleanup = () => cleanupDeliveryExceptionFixture(testPool, scopedOrderId, scopedDeliveryId, orderContextViewerId, roleId);
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,$4,$5,$6,'USD','FULFILLED','CLOSED',0,1)`,
+      [scopedOrderId, organizationId, customerId, `DELIVERY-EXCEPTION-ROLLBACK-${randomUUID()}`, ownerId, groupId],
+    );
+    await seedInProgressDelivery(testPool, organizationId, scopedDeliveryId, scopedOrderId, ownerId, groupId, 'delivery-exception-rollback');
+
+    const failures = [
+      { label: 'audit', table: 'audit.audit_event', predicate: "NEW.action='delivery.exception.resolved'" },
+      { label: 'outbox', table: 'integration.outbox_event', predicate: "NEW.event_type='delivery.exception.resolved'" },
+    ] as const;
+    let version = 3;
+    try {
+      for (const failure of failures) {
+        const report = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions`, session, {
+          'idempotency-key': randomUUID(), 'if-match': `"v${version}"`,
+        }, { category: 'DELAY', severity: 'HIGH', summary: `Atomic rollback ${failure.label}` });
+        expect(report.statusCode).toBe(200);
+        version += 1;
+        const exceptionId = (report.body.openExceptions as JsonRecord[])[0]?.id;
+        expect(exceptionId).toEqual(expect.any(String));
+
+        const factsBefore = await deliveryFacts(testPool, scopedDeliveryId);
+        const countsBefore = await exceptionCommandWriteCounts(testPool, scopedDeliveryId);
+        const suffix = randomUUID().replaceAll('-', '');
+        const functionName = `reject_exception_${failure.label}_${suffix}`;
+        const triggerName = `reject_exception_${failure.label}_${suffix}_trigger`;
+        const key = randomUUID();
+        const resolution = { resolution: `Retry after ${failure.label} recovers` };
+        await testPool.query(
+          `CREATE FUNCTION public.${functionName}() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN
+             IF ${failure.predicate} THEN RAISE EXCEPTION 'injected exception persistence failure' USING ERRCODE='XX000'; END IF;
+             RETURN NEW;
+           END $$`,
+        );
+        await testPool.query(
+          `CREATE TRIGGER ${triggerName} BEFORE INSERT ON ${failure.table}
+           FOR EACH ROW EXECUTE FUNCTION public.${functionName}()`,
+        );
+        let failed: HttpResult;
+        try {
+          failed = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions/${String(exceptionId)}/resolve`, session, {
+            'idempotency-key': key, 'if-match': `"v${version}"`,
+          }, resolution);
+          expect(failed.statusCode).toBe(503);
+          expect(failed.body).toMatchObject({ code: 'DEPENDENCY_UNAVAILABLE', status: 503, retryable: true });
+          expect(await deliveryFacts(testPool, scopedDeliveryId)).toEqual(factsBefore);
+          expect(await exceptionCommandWriteCounts(testPool, scopedDeliveryId)).toEqual(countsBefore);
+          const recoveryStatus = await request(client, 'GET', '/api/v2/commands/status', session, {
+            'idempotency-key': key, 'x-command-operation': 'resolveDeliveryExceptionV2',
+          });
+          expect(recoveryStatus.statusCode).toBe(200);
+          expect(recoveryStatus.body).toMatchObject({ state: 'RECOVERY_REQUIRED', operationId: 'resolveDeliveryExceptionV2' });
+        } finally {
+          await testPool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON ${failure.table}`);
+          await testPool.query(`DROP FUNCTION IF EXISTS public.${functionName}()`);
+        }
+
+        const recovered = await request(client, 'POST', `/api/v2/deliveries/${scopedDeliveryId}/exceptions/${String(exceptionId)}/resolve`, session, {
+          'idempotency-key': key, 'if-match': `"v${version}"`,
+        }, resolution);
+        expect(recovered.statusCode).toBe(200);
+        version += 1;
+        expect(recovered.headers.get('etag')).toBe(`"v${version}"`);
+        expect(await exceptionCommandWriteCounts(testPool, scopedDeliveryId)).toEqual({
+          exception_count: String(Number(countsBefore.exception_count)),
+          audit_count: String(Number(countsBefore.audit_count) + 1),
+          outbox_count: String(Number(countsBefore.outbox_count) + 1),
+        });
+      }
     } finally {
       const cleanup = dynamicDeliveryFixtureCleanup;
       dynamicDeliveryFixtureCleanup = undefined;
@@ -1450,26 +1734,57 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
           { principal, deliveryId, expectedVersion }, 'ARRIVED_PORT', { actualAt: '2026-12-04T01:00:00.000Z' },
         );
 
-      // This probe covers the approved application guard and PG lock; the separate progress writer owns its HTTP acceptance.
-      // The progress guard takes the real aggregate row lock first; the waiting HTTP report follows it.
+      // Hold the report after Guard while the progress guard locks and commits a synthetic versioned transition.
       const progressClient = await testPool.connect();
       let progressTransactionOpen = false;
+      const progressFirstRequestId = randomUUID();
+      const progressFirstBarrier = requireBarrier(requestBarrier).block(progressFirstRequestId);
       try {
         await progressClient.query('BEGIN');
         progressTransactionOpen = true;
         const prepared = await prepareProgress(progressClient, progressFirstDeliveryId, 3);
         expect(prepared).toMatchObject({ operationId: 'completeDeliveryMilestoneV2', expectedVersion: 3 });
         const reportRequest = request(client, 'POST', `/api/v2/deliveries/${progressFirstDeliveryId}/exceptions`, session, {
-          'idempotency-key': randomUUID(), 'if-match': '"v3"', 'x-request-id': randomUUID(),
+          'idempotency-key': randomUUID(), 'if-match': '"v3"', 'x-request-id': progressFirstRequestId,
         }, reportBody);
-        await waitForDeliveryLockWait(testPool);
+        await Promise.race([
+          progressFirstBarrier.reached,
+          new Promise((_, reject) => setTimeout(() => reject(new Error('stale exception report did not reach the post-Guard barrier')), 2_000)),
+        ]);
+        const versionCommit = await progressClient.query<{ version: string }>(
+          `WITH completed AS (
+             UPDATE operations.delivery_milestone
+                SET status='COMPLETED',actual_at='2026-12-04T01:00:00.000Z',completed_by=$3::uuid
+              WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND code='ARRIVED_PORT' AND status='PENDING'
+              RETURNING organization_id,delivery_id
+           )
+           UPDATE operations.delivery d
+              SET status='IN_PROGRESS',current_milestone='ARRIVED_PORT',version=version+1,updated_by=$3::uuid,updated_at=clock_timestamp()
+            WHERE d.organization_id=$1::uuid AND d.id=$2::uuid AND d.version=3
+              AND EXISTS (SELECT 1 FROM completed WHERE organization_id=d.organization_id AND delivery_id=d.id)
+           RETURNING d.version::text AS version`,
+          [organizationId, progressFirstDeliveryId, loadedActor!.id],
+        );
+        expect(versionCommit.rows[0]?.version).toBe('4');
         await progressClient.query('COMMIT');
         progressTransactionOpen = false;
-        const report = await reportRequest;
-        expect(report.statusCode).toBe(200);
-        expect(report.headers.get('etag')).toBe('"v4"');
-        expect(report.body).toMatchObject({ status: 'BLOCKED', version: 4 });
+        progressFirstBarrier.release();
+        const staleReport = await reportRequest;
+        expect(staleReport.statusCode, JSON.stringify({ status: staleReport.statusCode, body: staleReport.body })).toBe(412);
+        expect(staleReport.body).toMatchObject({ code: 'PRECONDITION_FAILED', meta: { currentVersion: 4 } });
+        const refreshed = await request(client, 'GET', `/api/v2/deliveries/${progressFirstDeliveryId}`, session);
+        expect(refreshed.statusCode).toBe(200);
+        expect(refreshed.headers.get('etag')).toBe('"v4"');
+        expect(refreshed.body).toMatchObject({ status: 'IN_PROGRESS', version: 4 });
+        expect(refreshed.body.milestones).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'ARRIVED_PORT', status: 'COMPLETED' })]));
+        const freshReport = await request(client, 'POST', `/api/v2/deliveries/${progressFirstDeliveryId}/exceptions`, session, {
+          'idempotency-key': randomUUID(), 'if-match': '"v4"', 'x-request-id': randomUUID(),
+        }, reportBody);
+        expect(freshReport.statusCode).toBe(200);
+        expect(freshReport.headers.get('etag')).toBe('"v5"');
+        expect(freshReport.body).toMatchObject({ status: 'BLOCKED', version: 5 });
       } finally {
+        progressFirstBarrier.release();
         if (progressTransactionOpen) await progressClient.query('ROLLBACK');
         progressClient.release();
       }
@@ -1509,6 +1824,25 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
           expect(await deliveryFacts(testPool, reportFirstDeliveryId)).toEqual(factsBeforeFreshProbe);
           await blockedProgressClient.query('ROLLBACK');
           blockedProgressTransactionOpen = false;
+
+          const blockerId = ((report.body.openExceptions as JsonRecord[])[0]?.id);
+          expect(blockerId).toEqual(expect.any(String));
+          const unblock = await request(client, 'POST', `/api/v2/deliveries/${reportFirstDeliveryId}/exceptions/${String(blockerId)}/resolve`, session, {
+            'idempotency-key': randomUUID(), 'if-match': '"v4"',
+          }, { resolution: 'Last blocker cleared' });
+          expect(unblock.statusCode).toBe(200);
+          expect(unblock.headers.get('etag')).toBe('"v5"');
+          expect(unblock.body).toMatchObject({ status: 'IN_PROGRESS', version: 5, openExceptions: [] });
+
+          const resumedProgressClient = await testPool.connect();
+          try {
+            await resumedProgressClient.query('BEGIN');
+            const resumedProgress = await prepareProgress(resumedProgressClient, reportFirstDeliveryId, 5);
+            expect(resumedProgress).toMatchObject({ operationId: 'completeDeliveryMilestoneV2', expectedVersion: 5 });
+          } finally {
+            await resumedProgressClient.query('ROLLBACK').catch(() => undefined);
+            resumedProgressClient.release();
+          }
         } finally {
           if (blockedProgressTransactionOpen) await blockedProgressClient.query('ROLLBACK');
           blockedProgressClient.release();
@@ -2166,6 +2500,50 @@ async function planWriteCounts(pool: pg.Pool, id: string): Promise<{ audit_count
   const counts = result.rows[0];
   if (counts === undefined) throw new Error('Delivery write counts were not returned.');
   return counts;
+}
+
+async function exceptionCommandWriteCounts(pool: pg.Pool, id: string): Promise<{ exception_count: string; audit_count: string; outbox_count: string }> {
+  const result = await pool.query<{ exception_count: string; audit_count: string; outbox_count: string }>(
+    `SELECT
+       (SELECT count(*)::text FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid) AS exception_count,
+       (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_type='DELIVERY' AND resource_id=$2::uuid AND action IN ('delivery.exception.reported','delivery.exception.resolved')) AS audit_count,
+       (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type IN ('delivery.exception.reported','delivery.exception.resolved')) AS outbox_count`,
+    [organizationId, id],
+  );
+  const counts = result.rows[0];
+  if (counts === undefined) throw new Error('Delivery exception write counts were not returned.');
+  return counts;
+}
+
+async function grantDeliveryExceptionPermission(pool: pg.Pool, actorId: string): Promise<string> {
+  const roles = await pool.query<{ role_id: string }>(
+    'SELECT role_id::text AS role_id FROM iam.user_role_binding WHERE organization_id=$1::uuid AND user_id=$2::uuid ORDER BY role_id LIMIT 1',
+    [organizationId, actorId],
+  );
+  const roleId = roles.rows[0]?.role_id;
+  if (roleId === undefined) throw new Error('Delivery exception test actor has no role.');
+  await pool.query(
+    `INSERT INTO iam.permission (id,code,description,is_system) VALUES ($1,'delivery.exception','Manage delivery exceptions',true)
+     ON CONFLICT (code) DO NOTHING`,
+    [randomUUID()],
+  );
+  await pool.query(
+    `INSERT INTO iam.role_permission (role_id,permission_id)
+     SELECT $1::uuid,id FROM iam.permission WHERE code='delivery.exception' ON CONFLICT DO NOTHING`,
+    [roleId],
+  );
+  return roleId;
+}
+
+async function cleanupDeliveryExceptionFixture(pool: pg.Pool, orderIdValue: string, deliveryIdValue: string, actorId: string, roleId: string): Promise<void> {
+  await pool.query(`DELETE FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type IN ('delivery.exception.reported','delivery.exception.resolved')`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM integration.idempotency_record WHERE organization_id=$1::uuid AND actor_user_id=$2::uuid AND resource_type='DELIVERY' AND resource_id=$3::uuid`, [organizationId, actorId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, orderIdValue]);
+  await pool.query(`DELETE FROM iam.role_permission rp USING iam.permission p WHERE rp.role_id=$1::uuid AND rp.permission_id=p.id AND p.code='delivery.exception'`, [roleId]);
 }
 
 async function waitForIdempotencyRecord(pool: pg.Pool, actorId: string, key: string): Promise<void> {

@@ -19,6 +19,7 @@ export function projectDeliveryReplayReceipt(stored: DeliveryDetailApi, current:
       createdBy: projectIdentityReference(stored.audit.createdBy, visibleIdentityIds),
       updatedBy: projectIdentityReference(stored.audit.updatedBy, visibleIdentityIds),
     },
+    capabilities: stored.capabilities.filter((capability) => current.capabilities.includes(capability)),
     evidence: stored.evidence.filter(({ id }) => currentlyVisibleFiles.has(id)),
   };
 }

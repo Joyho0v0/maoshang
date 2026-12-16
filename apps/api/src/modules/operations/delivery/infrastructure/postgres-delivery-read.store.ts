@@ -550,7 +550,7 @@ function visiblePrincipal(id: string | null, label: string | null): ScopedPrinci
 }
 
 function boundedText(value: string, maxLength: number): string {
-  if (typeof value !== 'string' || value.trim() === '' || value.length > maxLength) throw internalError();
+  if (typeof value !== 'string' || value.trim() === '' || Array.from(value).length > maxLength) throw internalError();
   return value;
 }
 

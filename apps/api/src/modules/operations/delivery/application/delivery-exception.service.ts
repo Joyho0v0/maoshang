@@ -163,8 +163,8 @@ function assertCreateInput(body: DeliveryExceptionCreateInput): void {
   const keys = Object.keys(body);
   if (keys.some((key) => !['category', 'severity', 'summary', 'details'].includes(key))) throw validationError();
   if (!CATEGORIES.has(body.category) || !SEVERITIES.has(body.severity)
-    || typeof body.summary !== 'string' || body.summary.length < 1 || body.summary.length > 256
-    || (body.details !== undefined && (typeof body.details !== 'string' || body.details.length < 1 || body.details.length > 4096))) {
+    || typeof body.summary !== 'string' || codePointLength(body.summary) < 1 || codePointLength(body.summary) > 256 || !/\S/.test(body.summary)
+    || (body.details !== undefined && (typeof body.details !== 'string' || codePointLength(body.details) < 1 || codePointLength(body.details) > 4096 || !/\S/.test(body.details)))) {
     throw validationError();
   }
 }
@@ -172,9 +172,11 @@ function assertCreateInput(body: DeliveryExceptionCreateInput): void {
 function assertResolveInput(body: DeliveryExceptionResolveInput): void {
   if (body === null || typeof body !== 'object' || Array.isArray(body)
     || Object.keys(body).some((key) => key !== 'resolution')
-    || typeof body.resolution !== 'string' || body.resolution.length < 1 || body.resolution.length > 2048
+    || typeof body.resolution !== 'string' || codePointLength(body.resolution) < 1 || codePointLength(body.resolution) > 2048
     || !/\S/.test(body.resolution)) throw validationError();
 }
+
+function codePointLength(value: string): number { return Array.from(value).length; }
 
 function normalizeUuid(value: string): string {
   if (!UUID.test(value)) throw validationError();
