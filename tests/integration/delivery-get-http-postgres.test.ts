@@ -1,10 +1,13 @@
 import 'reflect-metadata';
 import { createHmac, randomUUID } from 'node:crypto';
+import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common';
 import pg from 'pg';
+import type { Observable } from 'rxjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../apps/api/src/main.js';
 import { loadRuntimeConfig } from '../../apps/api/src/config/runtime-config.js';
 import { ControlledAuthenticationProvider, hashControlledPassword } from '../../apps/api/src/modules/identity/application/controlled-authentication.provider.js';
+import { hashToken } from '../../apps/api/src/modules/identity/application/session.service.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const organizationId = '00000000-0000-4000-8000-000000001801';
@@ -50,6 +53,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
   let outOfScope: Session | undefined;
   let otherOrganization: Session | undefined;
   let orderContextViewer: Session | undefined;
+  let requestBarrier: RequestBarrierInterceptor | undefined;
 
   beforeAll(async () => {
     if (databaseUrl === undefined) return;
@@ -66,6 +70,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       ]),
       localBusinessContract: 'JOYHO40_LOCAL',
     });
+    requestBarrier = new RequestBarrierInterceptor();
+    app.useGlobalInterceptors(requestBarrier);
     await app.listen(0, '127.0.0.1');
     baseUrl = await app.getUrl();
     formalApp = await createApp({ config: loadRuntimeConfig({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, SESSION_SECRET: 'f'.repeat(32), V2_CURSOR_SECRET: 'legacy-short-key' }) });
@@ -113,7 +119,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       const pendingBefore = planRowsBefore.rows.find((row) => row.status === 'PENDING');
       expect(pendingBefore?.code).toBe('SHIPPED');
       const competingInputs = [
-        { key: eventId, body: { plannedAt: '2027-01-03T04:05:06.123456Z', location: 'Harbor A', note: 'Gate 1' } },
+        { key: eventId, body: { plannedAt: '2027-01-03T12:05:06.123456+08:00', location: 'Harbor A', note: 'Gate 1' } },
         { key: randomUUID(), body: { plannedAt: '2027-01-04T05:06:07.654321Z', location: 'Harbor B', note: 'Gate 2' } },
       ] as const;
       const competingResponses = await Promise.all(competingInputs.map(({ key, body }) => request(
@@ -125,6 +131,16 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect(winnerIndex).toBeGreaterThanOrEqual(0);
       const winner = competingInputs[winnerIndex];
       const winnerResponse = competingResponses[winnerIndex];
+      const expectedPlannedAt = winner?.body.plannedAt === '2027-01-03T12:05:06.123456+08:00'
+        ? '2027-01-03T04:05:06.123456Z'
+        : winner?.body.plannedAt;
+      if (expectedPlannedAt === '2027-01-03T04:05:06.123456Z') {
+        const shanghaiTime = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+        }).format(new Date(expectedPlannedAt));
+        expect(shanghaiTime).toBe('03/01/2027, 12:05:06');
+      }
       expect(winner).toBeDefined();
       expect(winnerResponse?.headers.get('etag')).toBe('"v2"');
       expect(winnerResponse?.headers.get('cache-control')).toBe('no-store');
@@ -134,7 +150,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         currentMilestone: 'FOB_COMPLETED',
         version: 2,
         milestones: expect.arrayContaining([expect.objectContaining({
-          code: 'SHIPPED', status: 'PENDING', plannedAt: winner?.body.plannedAt,
+          code: 'SHIPPED', status: 'PENDING', plannedAt: expectedPlannedAt,
           location: winner?.body.location, note: winner?.body.note,
         })]),
       });
@@ -174,7 +190,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       expect(clearLocation.statusCode).toBe(200);
       expect(clearLocation.body.version).toBe(3);
       expect(clearLocation.body.milestones).toEqual(expect.arrayContaining([expect.objectContaining({
-        code: 'SHIPPED', plannedAt: winner!.body.plannedAt, location: null, note: winner!.body.note,
+        code: 'SHIPPED', plannedAt: expectedPlannedAt, location: null, note: winner!.body.note,
       })]));
       const clearDateAndNote = await request(base, 'PATCH', planPath, session, headersFor(randomUUID(), 3), { plannedAt: null, note: null });
       expect(clearDateAndNote.statusCode).toBe(200);
@@ -255,9 +271,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     const locker = await testPool.connect();
     const priorSession = await testPool.query<{ id: string; expires_at: Date }>(
       `SELECT id::text AS id,expires_at FROM iam.session
-        WHERE organization_id=$1::uuid AND user_id=$2::uuid AND revoked_at IS NULL
-        ORDER BY created_at DESC LIMIT 1`,
-      [organizationId, orderContextViewerId],
+        WHERE token_hash=$1 AND revoked_at IS NULL`,
+      [sessionTokenHash(session)],
     );
     const sessionRow = priorSession.rows[0];
     expect(sessionRow).toBeDefined();
@@ -278,8 +293,8 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       );
       const expiring = await testPool.query<{ expires_at: Date }>(
         `UPDATE iam.session SET expires_at=clock_timestamp()+interval '900 milliseconds'
-          WHERE id=$1::uuid RETURNING expires_at`,
-        [sessionRow!.id],
+          WHERE token_hash=$1 RETURNING expires_at`,
+        [sessionTokenHash(session)],
       );
       const expiresAt = expiring.rows[0]?.expires_at;
       expect(expiresAt).toBeInstanceOf(Date);
@@ -336,6 +351,121 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
       await testPool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, planDeliveryId]);
       await testPool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, planDeliveryId]);
       await testPool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, planOrderId]);
+    }
+  });
+
+  it('revalidates the session after the guard when revocation commits before the Identity lock', async () => {
+    const testPool = requirePool(pool);
+    const base = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const planOrderId = '00000000-0000-4000-8000-00000000183a';
+    const planDeliveryId = '0000000f-0000-4000-8000-00000000182f';
+    const requestId = randomUUID();
+    const idempotencyKey = randomUUID();
+    const originalSession = await testPool.query<{ revoked_at: Date | null }>(
+      'SELECT revoked_at FROM iam.session WHERE token_hash=$1',
+      [sessionTokenHash(session)],
+    );
+    expect(originalSession.rows).toHaveLength(1);
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,'DELIVERY-PLAN-REVOKE-01',$4,$5,'USD','FULFILLED','CLOSED',0,1)`,
+      [planOrderId, organizationId, customerId, ownerId, groupId],
+    );
+    await seedDelivery(testPool, organizationId, planDeliveryId, planOrderId, ownerId, groupId, 'delivery-plan-revoke-fixture');
+    const factsBefore = await deliveryFacts(testPool, planDeliveryId);
+    const barrier = requireBarrier(requestBarrier).block(requestId);
+    let releaseBarrier: (() => void) | undefined = barrier.release;
+    let responsePromise: Promise<HttpResult> | undefined;
+
+    try {
+      responsePromise = request(base, 'PATCH', `/api/v2/deliveries/${planDeliveryId}`, session, {
+        'idempotency-key': idempotencyKey, 'if-match': '"v1"', 'x-request-id': requestId,
+      }, { note: 'must not write after revocation' });
+      await barrier.reached;
+
+      const revoked = await testPool.query<{ id: string }>(
+        `UPDATE iam.session SET revoked_at=clock_timestamp()
+          WHERE token_hash=$1 AND revoked_at IS NULL
+          RETURNING id::text AS id`,
+        [sessionTokenHash(session)],
+      );
+      expect(revoked.rows).toHaveLength(1);
+      releaseBarrier();
+      releaseBarrier = undefined;
+
+      const response = await responsePromise;
+      expect(response.statusCode).toBe(401);
+      expect(response.body).toMatchObject({ code: 'SESSION_EXPIRED', status: 401 });
+      expect(await deliveryFacts(testPool, planDeliveryId)).toEqual(factsBefore);
+      expect(await planWriteCounts(testPool, planDeliveryId)).toEqual({ audit_count: '0', outbox_count: '0' });
+    } finally {
+      releaseBarrier?.();
+      await responsePromise?.catch(() => undefined);
+      await testPool.query('UPDATE iam.session SET revoked_at=$2 WHERE token_hash=$1', [sessionTokenHash(session), originalSession.rows[0]!.revoked_at]);
+      await cleanupDeliveryPlanFixture(testPool, planOrderId, planDeliveryId, orderContextViewerId);
+    }
+  });
+
+  it('lets an Identity-locked update finish while later session revocation waits', async () => {
+    const testPool = requirePool(pool);
+    const base = requireHttp(baseUrl);
+    const session = requireSession(orderContextViewer);
+    const planOrderId = '00000000-0000-4000-8000-00000000183b';
+    const planDeliveryId = '00000010-0000-4000-8000-000000001830';
+    const idempotencyKey = randomUUID();
+    const originalSession = await testPool.query<{ revoked_at: Date | null }>(
+      'SELECT revoked_at FROM iam.session WHERE token_hash=$1',
+      [sessionTokenHash(session)],
+    );
+    expect(originalSession.rows).toHaveLength(1);
+    await testPool.query(
+      `INSERT INTO orders.order_header (id,organization_id,customer_id,order_no,owner_user_id,business_group_id,currency,status,stage,total_amount,version)
+       VALUES ($1,$2,$3,'DELIVERY-PLAN-LOCK-ORDER-01',$4,$5,'USD','FULFILLED','CLOSED',0,1)`,
+      [planOrderId, organizationId, customerId, ownerId, groupId],
+    );
+    await seedDelivery(testPool, organizationId, planDeliveryId, planOrderId, ownerId, groupId, 'delivery-plan-lock-order-fixture');
+    const before = await deliveryFacts(testPool, planDeliveryId);
+    const locker = await testPool.connect();
+    const revoker = await testPool.connect();
+    let responsePromise: Promise<HttpResult> | undefined;
+    let revocationPromise: Promise<pg.QueryResult<{ id: string }>> | undefined;
+
+    try {
+      await locker.query('BEGIN');
+      await locker.query(
+        'SELECT id FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid FOR UPDATE',
+        [organizationId, planDeliveryId],
+      );
+      responsePromise = request(base, 'PATCH', `/api/v2/deliveries/${planDeliveryId}`, session, {
+        'idempotency-key': idempotencyKey, 'if-match': '"v1"', 'x-request-id': randomUUID(),
+      }, { note: 'Identity lock wins before revocation' });
+      await waitForQueryLock(testPool, 'operations.delivery');
+
+      revocationPromise = revoker.query<{ id: string }>(
+        `UPDATE iam.session SET revoked_at=clock_timestamp()
+          WHERE token_hash=$1 AND revoked_at IS NULL
+          RETURNING id::text AS id`,
+        [sessionTokenHash(session)],
+      );
+      await waitForQueryLock(testPool, 'UPDATE iam.session SET revoked_at');
+      await locker.query('COMMIT');
+
+      const response = await responsePromise;
+      const revoked = await revocationPromise;
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toMatchObject({ id: planDeliveryId, version: 2 });
+      expect(revoked.rows).toHaveLength(1);
+      expect(await planWriteCounts(testPool, planDeliveryId)).toEqual({ audit_count: '1', outbox_count: '1' });
+      expect(await deliveryFacts(testPool, planDeliveryId)).not.toEqual(before);
+    } finally {
+      await locker.query('ROLLBACK').catch(() => undefined);
+      await revocationPromise?.catch(() => undefined);
+      await responsePromise?.catch(() => undefined);
+      locker.release();
+      revoker.release();
+      await testPool.query('UPDATE iam.session SET revoked_at=$2 WHERE token_hash=$1', [sessionTokenHash(session), originalSession.rows[0]!.revoked_at]);
+      await cleanupDeliveryPlanFixture(testPool, planOrderId, planDeliveryId, orderContextViewerId);
     }
   });
 
@@ -1253,6 +1383,81 @@ function requireSession(session: Session | undefined): Session { if (session ===
 function requirePool(pool: pg.Pool | undefined): pg.Pool { if (pool === undefined) throw new Error('Integration pool was not created.'); return pool; }
 function requireHttp(baseUrl: string | undefined): string { if (baseUrl === undefined) throw new Error('Loopback API was not started.'); return baseUrl; }
 function requireState(baseUrl: string | undefined, session: Session | undefined, pool: pg.Pool | undefined): string { if (session === undefined || pool === undefined) throw new Error('Integration state was not created.'); return requireHttp(baseUrl); }
+function requireBarrier(barrier: RequestBarrierInterceptor | undefined): RequestBarrierInterceptor { if (barrier === undefined) throw new Error('Request barrier was not created.'); return barrier; }
+
+class RequestBarrierInterceptor implements NestInterceptor {
+  private readonly barriers = new Map<string, { reached: () => void; wait: Promise<void> }>();
+
+  block(requestId: string): { reached: Promise<void>; release: () => void } {
+    let signalReached!: () => void;
+    const reached = new Promise<void>((resolve) => { signalReached = resolve; });
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    this.barriers.set(requestId, { reached: signalReached, wait });
+    return { reached, release };
+  }
+
+  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+    const requestId = context.switchToHttp().getRequest<{ headers: Record<string, unknown> }>().headers['x-request-id'];
+    if (typeof requestId === 'string') {
+      const barrier = this.barriers.get(requestId);
+      if (barrier !== undefined) {
+        this.barriers.delete(requestId);
+        barrier.reached();
+        await barrier.wait;
+      }
+    }
+    return next.handle();
+  }
+}
+
+function sessionTokenHash(session: Session): Buffer {
+  const token = sessionToken(session);
+  return Buffer.from(hashToken(token), 'hex');
+}
+
+function sessionToken(session: Session): string {
+  const cookie = session.cookie.split(';', 1)[0] ?? '';
+  const separator = cookie.indexOf('=');
+  if (cookie.slice(0, separator) !== 'session_id') throw new Error('Expected a session_id cookie.');
+  return decodeURIComponent(cookie.slice(separator + 1));
+}
+
+async function waitForQueryLock(database: pg.Pool, queryFragment: string): Promise<void> {
+  const deadline = Date.now() + 1_500;
+  while (Date.now() < deadline) {
+    const waiting = await database.query<{ query: string }>(
+      `SELECT query FROM pg_stat_activity
+        WHERE pid <> pg_backend_pid()
+          AND datname = current_database()
+          AND state = 'active'
+          AND wait_event_type = 'Lock'
+          AND query ILIKE $1
+        LIMIT 1`,
+      [`%${queryFragment}%`],
+    );
+    if (waiting.rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const activity = await database.query<{ pid: number; state: string; wait_event_type: string | null; wait_event: string | null; query: string }>(
+    `SELECT pid,state,wait_event_type,wait_event,left(query,240) AS query
+       FROM pg_stat_activity
+      WHERE pid <> pg_backend_pid() AND datname = current_database() AND state <> 'idle'
+      ORDER BY pid`,
+  );
+  throw new Error(`Timed out waiting for PostgreSQL lock wait containing ${queryFragment}: ${JSON.stringify(activity.rows)}`);
+}
+
+async function cleanupDeliveryPlanFixture(pool: pg.Pool, orderIdValue: string, deliveryIdValue: string, actorUserId: string): Promise<void> {
+  await pool.query(`DELETE FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.plan.updated'`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM integration.idempotency_record WHERE organization_id=$1::uuid AND operation_id='updateDeliveryV2' AND actor_user_id=$2::uuid AND resource_type='DELIVERY' AND resource_id=$3::uuid`, [organizationId, actorUserId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery_milestone WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery_exception WHERE organization_id=$1::uuid AND delivery_id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, deliveryIdValue]);
+  await pool.query(`DELETE FROM orders.order_header WHERE organization_id=$1::uuid AND id=$2::uuid`, [organizationId, orderIdValue]);
+}
+
 function cookieFrom(headers: Headers): string {
   const multi = headers as Headers & { getSetCookie?: () => string[] };
   const raw = multi.getSetCookie?.()[0] ?? headers.get('set-cookie') ?? undefined;
