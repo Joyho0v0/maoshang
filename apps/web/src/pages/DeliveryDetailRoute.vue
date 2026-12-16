@@ -2,11 +2,12 @@
 import { useCursorHistory } from './use-cursor-history';
 import { requireSessionRuntime, requireDeliveryReadApi } from './route-providers';
 import { isRecord } from '../core/is-record';
-import { computed, inject, onUnmounted, shallowRef, watch } from 'vue';
+import { computed, inject, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { toDomainApiError, type DomainPageState } from '../core/domain-api';
+import { applyStage9MutationEffects } from '../core/stage9-cache';
 import {
   DELIVERY_READ_API_KEY,
   deliveryActivityQueryKey,
@@ -21,13 +22,24 @@ import {
   type DeliveryReadSessionContext,
   type DeliveryV2,
 } from '../core/delivery-read-api';
-import { SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
+import {
+  DELIVERY_PLAN_API_KEY,
+  isStrongDeliveryEtag,
+  pendingDeliveryPlanFromRuntime,
+  type DeliveryPlanApi,
+  type DeliveryPlanPendingResult,
+  type DeliveryPlanResult,
+} from '../core/delivery-plan-api';
+import { deliveryPlanDraftFromDelivery, deliveryPlanDraftProblem, deliveryPlanPatchFor, firstPendingPlanMilestone, isDeliveryPlanEditable, type DeliveryPlanDraft, type DeliveryPlanField } from './delivery-plan-draft';
+import { PendingCommandFailedError, SessionEpochChangedError, type SessionRuntime } from '../core/session-runtime';
+import type { ProblemDetails } from '../core/types';
 import { emptyWhenReady } from './domain-page-helpers';
 import PageState from '../ui/PageState.vue';
 
 const route = useRoute();
 const sessionRuntime = requireSessionRuntime(inject<SessionRuntime | undefined>('session-runtime'));
 const api = requireDeliveryReadApi(inject<DeliveryReadApi | undefined>(DELIVERY_READ_API_KEY));
+const planApi = inject<DeliveryPlanApi | undefined>(DELIVERY_PLAN_API_KEY);
 const sessionSnapshot = shallowRef(sessionRuntime.snapshot);
 const unsubscribeSession = sessionRuntime.subscribe((snapshot) => {
   sessionSnapshot.value = snapshot;
@@ -50,6 +62,7 @@ interface ScopedDelivery extends DeliveryReadSessionContext {
   readonly lookupKind: 'order' | 'delivery';
   readonly lookupId: string;
   readonly data: DeliveryV2;
+  readonly etag?: string;
 }
 
 const deliveryQuery = useQuery({
@@ -66,10 +79,17 @@ const state = computed<DomainPageState>(() => {
   if (lookupId.value.length === 0) return 'empty';
   if (sessionContext.value === undefined) return 'forbidden';
   if (deliveryQuery.isPending.value) return 'loading';
+  if (awaitingFreshPlanDetail.value && deliveryForCurrentSession.value !== undefined) {
+    const failureStatus = deliveryQuery.error.value === null
+      ? undefined
+      : toDomainApiError(deliveryQuery.error.value).problem.status;
+    if (failureStatus !== 403 && failureStatus !== 404) return 'ready';
+  }
   if (deliveryQuery.error.value !== null) return deliveryPageStateForError(deliveryQuery.error.value);
   return deliveryForCurrentSession.value === undefined ? 'empty' : 'ready';
 });
 const delivery = computed(() => state.value === 'ready' ? deliveryForCurrentSession.value?.data ?? null : null);
+const deliveryEtag = computed(() => deliveryForCurrentSession.value?.etag);
 const activityContext = computed(() => delivery.value === null
   ? undefined
   : deliveryActivityReadContext(sessionSnapshot.value, delivery.value));
@@ -156,6 +176,552 @@ const requestId = computed(() => deliveryQuery.error.value === null
   ? ''
   : toDomainApiError(deliveryQuery.error.value).problem.requestId ?? '');
 
+interface DeliveryPlanConfirmation {
+  readonly deliveryId: string;
+  readonly milestoneCode: DeliveryV2['milestones'][number]['code'];
+  readonly etag: string;
+  readonly patch: NonNullable<ReturnType<typeof deliveryPlanPatchFor>>;
+  readonly context: DeliveryReadSessionContext;
+}
+
+const planEditing = shallowRef(false);
+const planDraftBaseline = shallowRef<DeliveryPlanDraft>();
+const planDraft = ref<DeliveryPlanDraft>({ plannedAt: '', location: '', note: '' });
+const planConfirmation = shallowRef<DeliveryPlanConfirmation>();
+const pendingPlan = shallowRef<DeliveryPlanPendingResult>();
+const planProblem = shallowRef<ProblemDetails>();
+const planNotice = shallowRef('');
+const savingPlan = shallowRef(false);
+const recoveringPlan = shallowRef(false);
+const awaitingFreshPlanDetail = shallowRef(false);
+const refreshingPlanDetail = shallowRef(false);
+const planReceiptConfirmed = shallowRef(false);
+const planProjectionIsolated = shallowRef(false);
+const planGeneration = shallowRef(0);
+const planReadRetryState = shallowRef<DomainPageState>();
+const planRebasedConfirmation = shallowRef(false);
+const planConflictMilestoneCode = shallowRef<DeliveryV2['milestones'][number]['code']>();
+let controlledPlanDetailReadDepth = 0;
+
+const hasDeliveryUpdatePermission = computed(() => sessionSnapshot.value.status === 'authenticated'
+  && sessionSnapshot.value.identity?.capabilities.includes('delivery.update') === true);
+const firstPendingMilestone = computed(() => delivery.value === null ? undefined : firstPendingPlanMilestone(delivery.value));
+const planActionAvailable = computed(() => lookupKind.value === 'delivery'
+  && planApi !== undefined
+  && hasDeliveryUpdatePermission.value
+  && delivery.value !== null
+  && isDeliveryPlanEditable(delivery.value)
+  && firstPendingMilestone.value !== undefined
+  && isStrongDeliveryEtag(deliveryEtag.value)
+  && pendingPlan.value === undefined
+  && !awaitingFreshPlanDetail.value
+  && !planProjectionIsolated.value);
+const planEditedFields = computed(() => {
+  const baseline = planDraftBaseline.value;
+  if (baseline === undefined) return new Set<DeliveryPlanField>();
+  return new Set((['plannedAt', 'location', 'note'] as const)
+    .filter((field) => planDraft.value[field] !== baseline[field]));
+});
+const planPatch = computed(() => delivery.value === null || !planEditing.value
+  ? undefined
+  : deliveryPlanPatchFor(delivery.value, planEditedFields.value, planDraft.value));
+const planDraftProblem = computed(() => delivery.value === null || !planEditing.value
+  ? undefined
+  : deliveryPlanDraftProblem(delivery.value, planEditedFields.value, planDraft.value));
+const canSavePlan = computed(() => planActionAvailable.value
+  && planEditing.value
+  && planPatch.value !== undefined
+  && planDraftProblem.value === undefined
+  && !savingPlan.value);
+const canRecoverPlan = computed(() => pendingPlan.value !== undefined
+  && hasDeliveryUpdatePermission.value
+  && !recoveringPlan.value);
+const planPageState = computed(() => {
+  if (!planProjectionIsolated.value) return state.value;
+  if (refreshingPlanDetail.value) return 'loading';
+  return planReadRetryState.value ?? 'error';
+});
+const timezoneLabel = Intl.DateTimeFormat().resolvedOptions().timeZone || '本地时区';
+const planProjectionSignature = computed(() => {
+  const scoped = deliveryForCurrentSession.value;
+  if (lookupKind.value !== 'delivery' || scoped === undefined) return undefined;
+  const current = scoped.data;
+  const pending = firstPendingPlanMilestone(current);
+  return JSON.stringify({
+    deliveryId: current.id,
+    sessionEpoch: scoped.sessionEpoch,
+    scopeFingerprint: scoped.scopeFingerprint,
+    authzVersion: scoped.authzVersion,
+    etag: scoped.etag,
+    version: current.version,
+    status: current.status,
+    capabilities: [...current.capabilities].sort(),
+    pending: pending === undefined ? null : {
+      code: pending.code,
+      status: pending.status,
+      plannedAt: pending.plannedAt,
+      location: pending.location,
+      note: pending.note,
+    },
+  });
+});
+
+watch([
+  () => lookupKind.value,
+  () => lookupId.value,
+  () => sessionContext.value?.sessionEpoch,
+  () => sessionContext.value?.scopeFingerprint,
+  () => sessionContext.value?.authzVersion,
+], () => {
+  planGeneration.value += 1;
+  clearDeliveryPlanState();
+}, { flush: 'sync' });
+
+watch(() => deliveryForCurrentSession.value, (scopedDelivery) => {
+  if (scopedDelivery === undefined || lookupKind.value !== 'delivery') return;
+  const current = sessionContext.value;
+  if (current === undefined) return;
+  if (planProjectionIsolated.value) {
+    planProjectionIsolated.value = false;
+    planReadRetryState.value = undefined;
+  }
+  if (pendingPlan.value === undefined) {
+    const command = sessionRuntime.pendingCommands.list()
+      .filter((candidate) => candidate.status === 'in-flight'
+        && candidate.sessionEpoch === current.sessionEpoch
+        && candidate.operationId === 'updateDeliveryV2'
+        && candidate.href === `/api/v2/deliveries/${encodeURIComponent(scopedDelivery.data.id)}`)
+      .sort((left, right) => right.createdAt - left.createdAt)[0];
+    if (command !== undefined) {
+      try {
+        pendingPlan.value = pendingDeliveryPlanFromRuntime(command, sessionRuntime, scopedDelivery.data.id);
+        planNotice.value = '存在尚未确认的计划更新；请查询原命令状态，不要重复提交。';
+      } catch {
+        pendingPlan.value = undefined;
+      }
+    }
+  }
+});
+
+watch(planProjectionSignature, (signature, previous) => {
+  if (signature === undefined || previous === undefined || signature === previous || controlledPlanDetailReadDepth > 0) return;
+  planGeneration.value += 1;
+  planEditing.value = false;
+  planDraftBaseline.value = undefined;
+  planDraft.value = { plannedAt: '', location: '', note: '' };
+  planConfirmation.value = undefined;
+  planProblem.value = undefined;
+  planNotice.value = '交付详情或权限已更新；旧计划草稿已清除，请检查当前详情后重新编辑。';
+  savingPlan.value = false;
+  recoveringPlan.value = false;
+  awaitingFreshPlanDetail.value = false;
+  planConflictPending.value = false;
+  planRebasedConfirmation.value = false;
+  planConflictMilestoneCode.value = undefined;
+}, { flush: 'sync' });
+
+watch(() => deliveryQuery.error.value, (error) => {
+  if (error === null || lookupKind.value !== 'delivery') return;
+  const problem = toDomainApiError(error).problem;
+  if (problem.status !== 403 && problem.status !== 404) return;
+  planGeneration.value += 1;
+  planProjectionIsolated.value = true;
+  planReadRetryState.value = problem.status === 403 ? 'forbidden' : 'empty';
+  planEditing.value = false;
+  planDraftBaseline.value = undefined;
+  planDraft.value = { plannedAt: '', location: '', note: '' };
+  planConfirmation.value = undefined;
+  planProblem.value = problem;
+  planNotice.value = '当前详情已失权或不可见，旧计划编辑上下文已清除。';
+  savingPlan.value = false;
+  recoveringPlan.value = false;
+  awaitingFreshPlanDetail.value = false;
+  refreshingPlanDetail.value = false;
+  planConflictPending.value = false;
+  planRebasedConfirmation.value = false;
+  planConflictMilestoneCode.value = undefined;
+}, { flush: 'sync' });
+
+onUnmounted(() => { planGeneration.value += 1; });
+
+function clearDeliveryPlanState(): void {
+  planEditing.value = false;
+  planDraftBaseline.value = undefined;
+  planDraft.value = { plannedAt: '', location: '', note: '' };
+  planConfirmation.value = undefined;
+  pendingPlan.value = undefined;
+  planProblem.value = undefined;
+  planNotice.value = '';
+  savingPlan.value = false;
+  recoveringPlan.value = false;
+  awaitingFreshPlanDetail.value = false;
+  refreshingPlanDetail.value = false;
+  planReceiptConfirmed.value = false;
+  planProjectionIsolated.value = false;
+  planReadRetryState.value = undefined;
+  planConflictPending.value = false;
+  planRebasedConfirmation.value = false;
+  planConflictMilestoneCode.value = undefined;
+}
+
+const planConflictPending = shallowRef(false);
+
+function beginPlanEdit(): void {
+  const current = delivery.value;
+  if (!planActionAvailable.value || current === null) return;
+  planDraftBaseline.value = deliveryPlanDraftFromDelivery(current);
+  planDraft.value = { ...planDraftBaseline.value };
+  planEditing.value = true;
+  planConfirmation.value = undefined;
+  planRebasedConfirmation.value = false;
+  planProblem.value = undefined;
+  planNotice.value = '';
+}
+
+function cancelPlanEdit(): void {
+  if (savingPlan.value || pendingPlan.value !== undefined || awaitingFreshPlanDetail.value) return;
+  planEditing.value = false;
+  planDraftBaseline.value = undefined;
+  planConfirmation.value = undefined;
+  planProblem.value = undefined;
+  planNotice.value = '';
+}
+
+function invalidatePlanConfirmation(): void {
+  planConfirmation.value = undefined;
+  planRebasedConfirmation.value = false;
+}
+
+function requestPlanConfirmation(): void {
+  const current = delivery.value;
+  const context = sessionContext.value;
+  const milestone = firstPendingMilestone.value;
+  const patch = planPatch.value;
+  const etag = deliveryEtag.value;
+  if (!canSavePlan.value || current === null || context === undefined || milestone === undefined || patch === undefined
+    || !isStrongDeliveryEtag(etag)) return;
+  planConfirmation.value = { deliveryId: current.id, milestoneCode: milestone.code, etag, patch, context };
+  planRebasedConfirmation.value = false;
+  planProblem.value = undefined;
+  planNotice.value = '请核对本次计划变更后确认保存。';
+}
+
+async function confirmPlanSave(): Promise<void> {
+  const current = delivery.value;
+  const expected = sessionContext.value;
+  const confirmation = planConfirmation.value;
+  const generation = planGeneration.value;
+  if (current === null || expected === undefined || confirmation === undefined || planApi === undefined) return;
+  if (!canSavePlan.value
+    || confirmation.deliveryId !== current.id
+    || confirmation.milestoneCode !== firstPendingMilestone.value?.code
+    || confirmation.etag !== deliveryEtag.value
+    || JSON.stringify(confirmation.patch) !== JSON.stringify(planPatch.value)
+    || !sameDeliveryReadContext(confirmation.context, expected)) {
+    planConfirmation.value = undefined;
+    planNotice.value = '交付、会话、版本或计划字段已变化，请检查最新详情后重新确认。';
+    return;
+  }
+
+  savingPlan.value = true;
+  planProblem.value = undefined;
+  planConfirmation.value = undefined;
+  planNotice.value = '正在保存计划…';
+  try {
+    const result = await planApi.updateDelivery(current, confirmation.etag, confirmation.patch);
+    if (!isCurrentPlan(expected, current.id, generation)) return;
+    await applyDeliveryPlanResult(result, expected, current.id, generation);
+  } catch (error) {
+    if (!isCurrentPlan(expected, current.id, generation)) return;
+    await handleDeliveryPlanFailure(error, expected, current.id, generation);
+  } finally {
+    if (isCurrentPlan(expected, current.id, generation)) savingPlan.value = false;
+  }
+}
+
+async function recoverPlan(): Promise<void> {
+  const pending = pendingPlan.value;
+  const expected = sessionContext.value;
+  const currentId = delivery.value?.id;
+  const generation = planGeneration.value;
+  if (!canRecoverPlan.value || pending === undefined || expected === undefined || currentId === undefined) return;
+  recoveringPlan.value = true;
+  planProblem.value = undefined;
+  planNotice.value = '正在查询原计划命令状态…';
+  try {
+    const result = await pending.recover();
+    if (!isCurrentPlan(expected, currentId, generation)) return;
+    await applyDeliveryPlanResult(result, expected, currentId, generation);
+  } catch (error) {
+    if (!isCurrentPlan(expected, currentId, generation)) return;
+    await handleDeliveryPlanFailure(error, expected, currentId, generation);
+  } finally {
+    if (isCurrentPlan(expected, currentId, generation)) recoveringPlan.value = false;
+  }
+}
+
+async function applyDeliveryPlanResult(
+  result: DeliveryPlanResult,
+  expected: DeliveryReadSessionContext,
+  currentDeliveryId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+  planProblem.value = undefined;
+  if (result.kind === 'pending') {
+    pendingPlan.value = result;
+    planEditing.value = false;
+    planConfirmation.value = undefined;
+    planNotice.value = result.state === 'RESULT_UNKNOWN'
+      ? '计划保存结果尚未确认；请查询原命令状态，不要再次提交。'
+      : '计划保存命令已受理；请查询原命令状态。';
+    return;
+  }
+
+  pendingPlan.value = undefined;
+  planEditing.value = false;
+  planDraftBaseline.value = undefined;
+  planConfirmation.value = undefined;
+  planReceiptConfirmed.value = true;
+  planNotice.value = '计划更新已确认，正在刷新当前详情和活动。';
+  await applyStage9MutationEffects(sessionRuntime.queryClient, {
+    operationId: 'updateDeliveryV2',
+    sessionEpoch: expected.sessionEpoch,
+    currentEpoch: () => sessionRuntime.snapshot.epoch,
+    scopeFingerprint: expected.scopeFingerprint,
+    authzVersion: expected.authzVersion,
+    resourceId: currentDeliveryId,
+  });
+  if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+
+  const [detailResult, activityResult] = await Promise.all([
+    refetchPlanDetail(),
+    activityContext.value === undefined ? Promise.resolve(undefined) : activityQuery.refetch(),
+  ]);
+  if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+  if (detailResult.isError) {
+    const problem = toDomainApiError(detailResult.error).problem;
+    if (problem.status === 403 || problem.status === 404) {
+      await isolateDeliveryPlanProjection(detailResult.error, expected, currentDeliveryId, generation);
+      return;
+    }
+    planProblem.value = problem;
+    awaitingFreshPlanDetail.value = true;
+    planNotice.value = '计划已保存，但最新详情读取失败；详情刷新成功前不会再次编辑。';
+    return;
+  }
+  const refreshed = currentSessionData(detailResult.data);
+  if (refreshed === undefined || refreshed.data.id !== currentDeliveryId) return;
+  if (activityResult?.isError) {
+    planProblem.value = toDomainApiError(activityResult.error).problem;
+    planNotice.value = '计划已保存，详情已刷新；活动读取失败，请在活动区重试。';
+    return;
+  }
+  planProblem.value = undefined;
+  planNotice.value = '计划已保存，详情和活动已重新读取。';
+}
+
+async function handleDeliveryPlanFailure(
+  error: unknown,
+  expected: DeliveryReadSessionContext,
+  currentDeliveryId: string,
+  generation: number,
+): Promise<void> {
+  const problem = error instanceof PendingCommandFailedError ? error.problem : toDomainApiError(error).problem;
+  if (problem.status === 409 || problem.status === 412) {
+    planConflictPending.value = true;
+    planConflictMilestoneCode.value = firstPendingMilestone.value?.code;
+    awaitingFreshPlanDetail.value = true;
+    planConfirmation.value = undefined;
+    planProblem.value = undefined;
+    planNotice.value = '计划版本已变化，已停止本次保存；正在刷新详情以供重新确认。';
+    await refreshPlanDetail(expected, currentDeliveryId, generation);
+    return;
+  }
+  if (problem.status === 403 || problem.status === 404) {
+    await isolateDeliveryPlanProjection(error, expected, currentDeliveryId, generation);
+    return;
+  }
+  planProblem.value = problem;
+  planNotice.value = '计划保存未确认；请检查错误后重试或查询原命令状态。';
+}
+
+async function refreshPlanDetail(
+  expected: DeliveryReadSessionContext,
+  currentDeliveryId: string,
+  generation: number,
+): Promise<void> {
+  if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+  refreshingPlanDetail.value = true;
+  try {
+    const result = await refetchPlanDetail();
+    if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+    if (result.isError) {
+      planProblem.value = toDomainApiError(result.error).problem;
+      if (planProblem.value.status === 403 || planProblem.value.status === 404) {
+        planProjectionIsolated.value = true;
+        planReadRetryState.value = planProblem.value.status === 403 ? 'forbidden' : 'empty';
+        planEditing.value = false;
+        planDraftBaseline.value = undefined;
+        planDraft.value = { plannedAt: '', location: '', note: '' };
+        planConfirmation.value = undefined;
+        planConflictPending.value = false;
+        planRebasedConfirmation.value = false;
+        planConflictMilestoneCode.value = undefined;
+        planNotice.value = '当前详情已失权或不可见，旧计划编辑上下文已清除。';
+        return;
+      }
+      awaitingFreshPlanDetail.value = true;
+      planNotice.value = planReceiptConfirmed.value
+        ? '计划已保存，但最新详情读取失败；确认读取前不会再次提交。'
+        : '最新详情读取失败；读取成功前不会再次提交计划。';
+      return;
+    }
+    const latest = currentSessionData(result.data);
+    if (latest === undefined || latest.data.id !== currentDeliveryId) return;
+    awaitingFreshPlanDetail.value = false;
+    planProblem.value = undefined;
+    if (planConflictPending.value) {
+      rebasePlanForConflict(latest, expected);
+      planConflictPending.value = false;
+    } else {
+      planProjectionIsolated.value = false;
+      planReadRetryState.value = undefined;
+      planNotice.value = '已按当前权限重新读取交付详情。';
+    }
+  } catch (error) {
+    if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+    const current = toDomainApiError(error);
+    planProblem.value = current.problem;
+    if (current.problem.status === 403 || current.problem.status === 404) {
+      planProjectionIsolated.value = true;
+      planReadRetryState.value = current.problem.status === 403 ? 'forbidden' : 'empty';
+      planEditing.value = false;
+      planDraftBaseline.value = undefined;
+      planDraft.value = { plannedAt: '', location: '', note: '' };
+      planConfirmation.value = undefined;
+      planConflictPending.value = false;
+      planRebasedConfirmation.value = false;
+      planConflictMilestoneCode.value = undefined;
+      planNotice.value = '当前详情已失权或不可见，旧计划编辑上下文已清除。';
+      return;
+    }
+    awaitingFreshPlanDetail.value = true;
+    planNotice.value = planReceiptConfirmed.value
+      ? '计划已保存，但最新详情读取失败；确认读取前不会再次提交。'
+      : '最新详情读取失败；读取成功前不会再次提交计划。';
+  } finally {
+    if (isCurrentPlan(expected, currentDeliveryId, generation)) refreshingPlanDetail.value = false;
+  }
+}
+
+async function refetchPlanDetail() {
+  controlledPlanDetailReadDepth += 1;
+  try {
+    return await deliveryQuery.refetch();
+  } finally {
+    controlledPlanDetailReadDepth -= 1;
+  }
+}
+
+function rebasePlanForConflict(latest: ScopedDelivery, expected: DeliveryReadSessionContext): void {
+  const current = latest.data;
+  if (firstPendingPlanMilestone(current)?.code !== planConflictMilestoneCode.value) {
+    planEditing.value = false;
+    planDraftBaseline.value = undefined;
+    planConfirmation.value = undefined;
+    planConflictMilestoneCode.value = undefined;
+    planNotice.value = '待办里程碑已变化，已清除旧计划草稿；请重新检查当前详情。';
+    return;
+  }
+  if (!hasDeliveryUpdatePermission.value || !isDeliveryPlanEditable(current)
+    || !current.capabilities.includes('delivery.update') || !isStrongDeliveryEtag(latest.etag)) {
+    planEditing.value = false;
+    planDraftBaseline.value = undefined;
+    planConfirmation.value = undefined;
+    planNotice.value = '最新详情不再允许编辑该计划，已清除旧编辑草稿。';
+    return;
+  }
+  const priorEdited = planEditedFields.value;
+  const nextBaseline = deliveryPlanDraftFromDelivery(current);
+  const rebased: DeliveryPlanDraft = {
+    plannedAt: priorEdited.has('plannedAt') ? planDraft.value.plannedAt : nextBaseline.plannedAt,
+    location: priorEdited.has('location') ? planDraft.value.location : nextBaseline.location,
+    note: priorEdited.has('note') ? planDraft.value.note : nextBaseline.note,
+  };
+  planDraftBaseline.value = nextBaseline;
+  planDraft.value = rebased;
+  planEditing.value = true;
+  const patch = deliveryPlanPatchFor(current, priorEdited, rebased);
+  if (patch === undefined) {
+    planNotice.value = '最新详情中的计划已与草稿一致；请检查当前值后重新编辑。';
+    planEditing.value = false;
+    planDraftBaseline.value = undefined;
+    return;
+  }
+  planConfirmation.value = {
+    deliveryId: current.id,
+    milestoneCode: firstPendingPlanMilestone(current)?.code as DeliveryV2['milestones'][number]['code'],
+    etag: latest.etag,
+    patch,
+    context: expected,
+  };
+  planRebasedConfirmation.value = true;
+  planNotice.value = '详情已刷新。请核对最新计划后，使用新版本显式确认保存。';
+}
+
+async function isolateDeliveryPlanProjection(
+  error: unknown,
+  expected: DeliveryReadSessionContext,
+  currentDeliveryId: string,
+  generation: number,
+): Promise<void> {
+  planProjectionIsolated.value = true;
+  planReadRetryState.value = undefined;
+  planProblem.value = toDomainApiError(error).problem;
+  planEditing.value = false;
+  planDraftBaseline.value = undefined;
+  planConfirmation.value = undefined;
+  planConflictPending.value = false;
+  planRebasedConfirmation.value = false;
+  planConflictMilestoneCode.value = undefined;
+  planNotice.value = '写入权限或资源可见性已变化，正在清除旧投影并重读当前详情。';
+  await sessionRuntime.queryClient.cancelQueries({
+    queryKey: deliveryReadQueryKey(currentDeliveryId, expected), exact: true,
+  }, { revert: false });
+  if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+  await refreshPlanDetail(expected, currentDeliveryId, generation);
+  if (!isCurrentPlan(expected, currentDeliveryId, generation) || !planProjectionIsolated.value) return;
+  const status = planProblem.value?.status;
+  planReadRetryState.value = status === 403 ? 'forbidden' : status === 404 ? 'empty' : status === 503 ? 'offline' : 'error';
+}
+
+async function retryPlanDetail(): Promise<void> {
+  const expected = sessionContext.value;
+  const currentDeliveryId = lookupKind.value === 'delivery' ? lookupId.value : undefined;
+  if (expected === undefined || currentDeliveryId === undefined || refreshingPlanDetail.value) return;
+  await refreshPlanDetail(expected, currentDeliveryId, planGeneration.value);
+  if (planProjectionIsolated.value) {
+    const status = planProblem.value?.status;
+    planReadRetryState.value = status === 403 ? 'forbidden' : status === 404 ? 'empty' : status === 503 ? 'offline' : 'error';
+  }
+}
+
+function isCurrentPlan(expected: DeliveryReadSessionContext, currentDeliveryId: string, generation: number): boolean {
+  const current = sessionContext.value;
+  return planGeneration.value === generation
+    && lookupKind.value === 'delivery'
+    && lookupId.value === currentDeliveryId
+    && current !== undefined
+    && sameDeliveryReadContext(current, expected);
+}
+
+function sameDeliveryReadContext(left: DeliveryReadSessionContext, right: DeliveryReadSessionContext): boolean {
+  return left.sessionEpoch === right.sessionEpoch
+    && left.scopeFingerprint === right.scopeFingerprint
+    && left.authzVersion === right.authzVersion;
+}
+
 async function readForQueryKey(queryKey: readonly unknown[]): Promise<ScopedDelivery> {
   const isOrderLookup = queryKey[2] === 'delivery';
   const identity = isOrderLookup ? queryKey[3] : queryKey[4];
@@ -176,11 +742,19 @@ async function readForQueryKey(queryKey: readonly unknown[]): Promise<ScopedDeli
     || !isCurrentSession(requestedContext) || lookupKind.value !== requestedKind || lookupId.value !== requestedId) {
     throw new SessionEpochChangedError();
   }
-  const data = requestedKind === 'order' ? await api.getOrderDelivery(requestedId) : await api.getDelivery(requestedId);
+  const readResult = requestedKind === 'order' || api.getDeliveryWithEtag === undefined
+    ? { data: requestedKind === 'order' ? await api.getOrderDelivery(requestedId) : await api.getDelivery(requestedId) }
+    : await api.getDeliveryWithEtag(requestedId);
   if (!isCurrentSession(requestedContext) || lookupKind.value !== requestedKind || lookupId.value !== requestedId) {
     throw new SessionEpochChangedError();
   }
-  return { lookupKind: requestedKind, lookupId: requestedId, data, ...requestedContext };
+  return {
+    lookupKind: requestedKind,
+    lookupId: requestedId,
+    data: readResult.data,
+    ...(readResult.etag === undefined ? {} : { etag: readResult.etag }),
+    ...requestedContext,
+  };
 }
 
 async function readActivityForQueryKey(queryKey: readonly unknown[]): Promise<ScopedActivityPage> {
@@ -363,12 +937,14 @@ function timestamp(value: string | null): string {
 <template>
   <div class="page domain-page detail-page delivery-detail-page">
     <PageState
-      v-if="state !== 'ready' || !delivery"
-      :state="emptyWhenReady(state)"
-      :heading="pageStateCopy(state).heading"
-      :message="pageStateCopy(state).message"
-      :request-id="requestId"
+      v-if="planPageState !== 'ready' || !delivery"
+      :state="emptyWhenReady(planPageState)"
+      :heading="planProjectionIsolated ? (planReadRetryState === 'forbidden' ? '当前身份无权访问' : planReadRetryState === 'empty' ? '交付不可见' : planReadRetryState === 'offline' ? '交付服务暂时不可用' : planReadRetryState === 'error' ? '交付详情读取失败' : '正在重新读取交付') : pageStateCopy(state).heading"
+      :message="planProjectionIsolated ? (planNotice || '权限或资源可见性已变化；旧交付详情已清除。') : pageStateCopy(state).message"
+      :request-id="planProblem?.requestId ?? requestId"
+      :action-label="(planProjectionIsolated || awaitingFreshPlanDetail) && !refreshingPlanDetail ? '重试读取交付详情' : ''"
       :heading-level="1"
+      @action="retryPlanDetail"
     />
     <template v-else>
       <header class="page-intro domain-page__intro">
@@ -441,6 +1017,127 @@ function timestamp(value: string | null): string {
                 <dt>说明</dt><dd>{{ milestone.note }}</dd>
               </div>
             </dl>
+            <template v-if="lookupKind === 'delivery' && milestone.code === firstPendingMilestone?.code">
+              <p
+                v-if="planNotice"
+                :class="planProblem ? 'inline-error' : 'inline-success'"
+                role="status"
+              >
+                {{ planNotice }}
+              </p>
+              <div
+                v-if="planProblem && !planProjectionIsolated"
+                class="inline-error"
+                role="alert"
+              >
+                <strong>计划操作未完成</strong>
+                <p>{{ planProblem.title }}</p>
+                <p v-if="planProblem.requestId">
+                  请求编号：{{ planProblem.requestId }}
+                </p>
+              </div>
+              <div
+                v-if="pendingPlan"
+                class="delivery-plan-pending"
+                role="status"
+              >
+                <p>存在尚未确认的计划更新；请查询原命令状态，不要重复提交。</p>
+                <button
+                  class="button button--quiet"
+                  type="button"
+                  :disabled="!canRecoverPlan"
+                  @click="recoverPlan"
+                >
+                  {{ recoveringPlan ? '正在查询原命令…' : '查询原计划命令状态' }}
+                </button>
+              </div>
+              <button
+                v-if="planActionAvailable && !planEditing"
+                class="button button--quiet"
+                type="button"
+                @click="beginPlanEdit"
+              >
+                编辑计划
+              </button>
+              <form
+                v-if="planEditing"
+                class="delivery-plan-editor"
+                @submit.prevent="requestPlanConfirmation"
+              >
+                <label>
+                  计划时间（{{ timezoneLabel }}）
+                  <input
+                    v-model="planDraft.plannedAt"
+                    type="datetime-local"
+                    @input="invalidatePlanConfirmation"
+                  >
+                </label>
+                <label>
+                  地点（最多 256 字）
+                  <input
+                    v-model="planDraft.location"
+                    type="text"
+                    maxlength="512"
+                    @input="invalidatePlanConfirmation"
+                  >
+                </label>
+                <label>
+                  说明（最多 2048 字）
+                  <textarea
+                    v-model="planDraft.note"
+                    maxlength="4096"
+                    rows="3"
+                    @input="invalidatePlanConfirmation"
+                  />
+                </label>
+                <p
+                  v-if="planDraftProblem"
+                  class="inline-error"
+                  role="alert"
+                >
+                  {{ planDraftProblem }}
+                </p>
+                <p
+                  v-if="awaitingFreshPlanDetail"
+                  aria-live="polite"
+                >
+                  正在刷新当前详情；刷新成功前不能提交计划。
+                </p>
+                <button
+                  v-if="planConfirmation"
+                  class="button button--primary"
+                  type="button"
+                  :disabled="!canSavePlan || refreshingPlanDetail"
+                  @click="confirmPlanSave"
+                >
+                  {{ savingPlan ? '正在保存…' : planRebasedConfirmation ? '确认使用新版本保存' : '确认保存计划' }}
+                </button>
+                <button
+                  v-else
+                  class="button button--primary"
+                  type="submit"
+                  :disabled="!canSavePlan || refreshingPlanDetail"
+                >
+                  保存计划
+                </button>
+                <button
+                  class="button button--quiet"
+                  type="button"
+                  :disabled="savingPlan || awaitingFreshPlanDetail"
+                  @click="cancelPlanEdit"
+                >
+                  取消
+                </button>
+                <button
+                  v-if="awaitingFreshPlanDetail && !refreshingPlanDetail"
+                  class="button button--quiet"
+                  type="button"
+                  @click="retryPlanDetail"
+                >
+                  重试读取最新详情
+                </button>
+              </form>
+            </template>
           </li>
         </ol>
       </section>
@@ -590,6 +1287,30 @@ function timestamp(value: string | null): string {
 
 .delivery-milestones li {
   padding-inline-start: 0.5rem;
+}
+
+.delivery-plan-editor {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 42rem;
+  margin-top: 1rem;
+}
+
+.delivery-plan-editor label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.delivery-plan-editor input,
+.delivery-plan-editor textarea {
+  width: 100%;
+}
+
+.delivery-plan-pending {
+  margin-block: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
 }
 
 @media (max-width: 40rem) {

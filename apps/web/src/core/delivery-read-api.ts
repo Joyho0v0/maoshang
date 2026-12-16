@@ -3,6 +3,7 @@ import type { components } from '../../../../packages/contracts/openapi/v2/revie
 import { stage9QueryKey } from './stage9-cache';
 import { createStage9Request, type ReadInput } from './stage9-contract';
 import { readScopeFingerprint } from './read-scope';
+import { headerValue } from './http-values';
 import { SessionEpochChangedError, type SessionRuntime } from './session-runtime';
 import type { SessionSnapshot } from './types';
 
@@ -15,9 +16,15 @@ export type DeliveryActivityAccess = Pick<DeliveryV2, 'id' | 'capabilities'>;
 
 export interface DeliveryReadApi {
   getDelivery(deliveryId: string): Promise<DeliveryV2>;
+  getDeliveryWithEtag?(deliveryId: string): Promise<DeliveryDetailReadResult>;
   getOrderDelivery(orderId: string): Promise<DeliveryV2>;
   listDeliveries(query?: DeliveryListQuery): Promise<DeliveryPageV2>;
   listDeliveryActivity(delivery: DeliveryActivityAccess, query?: DeliveryActivityQuery): Promise<DeliveryActivityPageV2>;
+}
+
+export interface DeliveryDetailReadResult {
+  readonly data: DeliveryV2;
+  readonly etag?: string;
 }
 
 export interface DeliveryReadSessionContext {
@@ -123,18 +130,23 @@ function assertCurrentDeliveryAccess(
 }
 
 export function createDeliveryReadApi(runtime: Pick<SessionRuntime, 'request' | 'snapshot'>): DeliveryReadApi {
+  async function getDeliveryWithEtag(deliveryId: string): Promise<DeliveryDetailReadResult> {
+    const context = deliveryReadSessionContext(runtime.snapshot);
+    if (context === undefined) throw new SessionEpochChangedError();
+    const assertCurrentAccess = () => assertCurrentDeliveryAccess(runtime, context);
+    assertCurrentAccess();
+    const response = await runtime.request<DeliveryV2>(createStage9Request('getDeliveryV2', {
+      pathParams: { deliveryId },
+    }), assertCurrentAccess);
+    assertCurrentAccess();
+    const etag = headerValue(response.headers, 'ETag');
+    return { data: response.data, ...(etag === undefined ? {} : { etag }) };
+  }
   return {
     async getDelivery(deliveryId): Promise<DeliveryV2> {
-      const context = deliveryReadSessionContext(runtime.snapshot);
-      if (context === undefined) throw new SessionEpochChangedError();
-      const assertCurrentAccess = () => assertCurrentDeliveryAccess(runtime, context);
-      assertCurrentAccess();
-      const response = await runtime.request<DeliveryV2>(createStage9Request('getDeliveryV2', {
-        pathParams: { deliveryId },
-      }), assertCurrentAccess);
-      assertCurrentAccess();
-      return response.data;
+      return (await getDeliveryWithEtag(deliveryId)).data;
     },
+    getDeliveryWithEtag,
     async getOrderDelivery(orderId): Promise<DeliveryV2> {
       const context = deliveryReadSessionContext(runtime.snapshot);
       if (context === undefined) throw new SessionEpochChangedError();

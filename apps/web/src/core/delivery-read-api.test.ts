@@ -112,6 +112,20 @@ describe('Delivery read API', () => {
     }]);
   });
 
+  it('returns the strong ETag from the direct delivery detail response', async () => {
+    const runtime: Pick<SessionRuntime, 'snapshot' | 'request'> = {
+      get snapshot() {
+        return { status: 'authenticated' as const, epoch: 1, user: sessionUser, identity: sessionIdentity };
+      },
+      async request<T>(): Promise<HttpResponse<T>> {
+        return { status: 200, data: deliveryDetailFixture as T, headers: { ETag: '"v7"' } };
+      },
+    };
+
+    await expect(createDeliveryReadApi(runtime).getDeliveryWithEtag?.(deliveryDetailFixture.id))
+      .resolves.toEqual({ data: deliveryDetailFixture, etag: '"v7"' });
+  });
+
   it('reads the signed order delivery context and cursor activity operations', async () => {
     const requests: ApiRequest[] = [];
     const activityPage = { data: [], page: { nextCursor: null, hasNext: false } };
