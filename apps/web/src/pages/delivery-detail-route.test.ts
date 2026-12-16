@@ -14,6 +14,7 @@ import {
 import { createDeliveryPlanApi, DELIVERY_PLAN_API_KEY, type DeliveryPlanApi } from '../core/delivery-plan-api';
 import { deliveryDetailFixture } from '../core/delivery-read-fixtures';
 import { PendingCommandFailedError, SessionRuntime } from '../core/session-runtime';
+import { ApiProblemError } from '../core/web-contract-runtime';
 import type { ContractAdapter, SessionIdentity, SessionUser } from '../core/types';
 import { createAppRouter } from '../router';
 import DeliveryDetailRoute from './DeliveryDetailRoute.vue';
@@ -805,6 +806,71 @@ describe('DeliveryDetailRoute', () => {
 
     expect(planApi.updateDelivery).toHaveBeenCalledTimes(2);
     expect(planApi.updateDelivery).toHaveBeenNthCalledWith(2, editable, '"v2"', { location: '保留草稿地点' });
+    wrapper.unmount();
+  });
+
+  it('clears the failed command gate after a real 412 and allows one explicit save with the refreshed ETag', async () => {
+    const editable: DeliveryV2 = {
+      ...deliveryDetailFixture,
+      status: 'BLOCKED',
+      capabilities: ['delivery.readActivity', 'delivery.update'],
+    };
+    const readApi: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(editable),
+      getDeliveryWithEtag: vi.fn()
+        .mockResolvedValueOnce({ data: editable, etag: '"v5"' })
+        .mockResolvedValueOnce({ data: editable, etag: '"v6"' })
+        .mockResolvedValueOnce({ data: editable, etag: '"v7"' }),
+      getOrderDelivery: vi.fn(),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
+    };
+    const requests: Parameters<ContractAdapter['request']>[0][] = [];
+    let patchCount = 0;
+    const request: ContractAdapter['request'] = async (input) => {
+      requests.push(input);
+      if (input.method !== 'PATCH') return { status: 200, data: {}, headers: {} };
+      patchCount += 1;
+      if (patchCount === 1) {
+        throw new ApiProblemError(412, {
+          type: 'urn:autoflow:problem:precondition-failed',
+          title: 'Precondition failed',
+          status: 412,
+          code: 'PRECONDITION_FAILED',
+          requestId: 'delivery-plan-real-412',
+          retryable: false,
+        });
+      }
+      return { status: 200, data: editable, headers: { ETag: '"v7"' } };
+    };
+    const mounted = createMountedPage(
+      readApi,
+      ['delivery.read', 'delivery.update'],
+      (runtime) => createDeliveryPlanApi(runtime),
+      undefined,
+      request,
+    );
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+    await wrapper.get('button').trigger('click');
+    await wrapper.get('input[type="text"]').setValue('真实 412 后的新计划');
+    await wrapper.get('form').trigger('submit');
+    await wrapper.get('button.button--primary').trigger('click');
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('确认使用新版本保存'));
+    expect(wrapper.text()).not.toContain('存在尚未确认的计划更新');
+    expect((wrapper.get('button.button--primary').element as HTMLButtonElement).disabled).toBe(false);
+    await wrapper.get('button.button--primary').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('计划已保存，详情和活动已重新读取。'));
+
+    const patches = requests.filter((input) => input.method === 'PATCH');
+    expect(patches).toHaveLength(2);
+    expect(patches[0]?.headers?.['If-Match']).toBe('"v5"');
+    expect(patches[1]?.headers?.['If-Match']).toBe('"v6"');
+    expect(patches[1]?.headers?.['Idempotency-Key']).toEqual(expect.any(String));
+    expect(patches[1]?.headers?.['Idempotency-Key']).not.toBe(patches[0]?.headers?.['Idempotency-Key']);
+    expect(patches[1]?.body).toContain('真实 412 后的新计划');
     wrapper.unmount();
   });
 

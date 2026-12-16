@@ -669,6 +669,7 @@ async function handleDeliveryPlanFailure(
     if (commandId !== undefined && sessionRuntime.pendingCommands.get(commandId)?.status === 'failed') {
       settlePlanLifecycle(currentDeliveryId, expected);
       planLifecycleRecord.value = undefined;
+      pendingPlan.value = undefined;
     }
     planConflictPending.value = true;
     planConflictMilestoneCode.value = firstPendingMilestone.value?.code;
