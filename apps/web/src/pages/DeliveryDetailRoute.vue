@@ -144,6 +144,13 @@ interface ScopedActivityPage extends DeliveryReadSessionContext {
   readonly data: DeliveryActivityPageV2;
 }
 
+class SupersededPlanActivityReadError extends Error {
+  constructor() {
+    super('Delivery activity read belongs to a superseded plan detail.');
+    this.name = 'SupersededPlanActivityReadError';
+  }
+}
+
 const planConflictPending = shallowRef(false);
 const planConflictRead = shallowRef<{
   readonly expected: DeliveryReadSessionContext;
@@ -182,6 +189,7 @@ const nextActivityCursor = computed(() => currentActivityPage.value?.data?.page.
   ? currentActivityPage.value.data.page.nextCursor ?? ''
   : '');
 const activityError = computed(() => activityQuery.error.value === null
+  || activityQuery.error.value instanceof SupersededPlanActivityReadError
   ? null
   : toDomainApiError(activityQuery.error.value));
 const activityDisplayError = computed(() => activityIsolationError.value ?? activityError.value);
@@ -795,8 +803,19 @@ async function acceptFreshPlanDetailRead(latest: ScopedDelivery, readSequence: n
     }
     await nextTick();
     if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
-    const activityFresh = await refreshPlanActivity(expected, currentDeliveryId, generation);
-    if (!isCurrentPlan(expected, currentDeliveryId, generation)) return;
+    const currentDetail = deliveryForCurrentSession.value;
+    if (currentDetail?.planDetailReadSequence !== readSequence || currentDetail.etag !== latest.etag) return;
+    const activityFresh = await refreshPlanActivity(
+      expected,
+      currentDeliveryId,
+      generation,
+      readSequence,
+      latest.etag,
+    );
+    const detailAfterActivity = deliveryForCurrentSession.value;
+    if (!isCurrentPlan(expected, currentDeliveryId, generation)
+      || detailAfterActivity?.planDetailReadSequence !== readSequence
+      || detailAfterActivity.etag !== latest.etag) return;
     if (!activityFresh) {
       awaitingFreshPlanDetail.value = true;
       planNotice.value = '详情已刷新；活动读取完成前不能重新确认计划，请重试读取活动。';
@@ -896,6 +915,8 @@ async function refreshPlanActivity(
   expected: DeliveryReadSessionContext,
   currentDeliveryId: string,
   generation: number,
+  detailReadSequence: number,
+  detailEtag: string | undefined,
 ): Promise<boolean> {
   if (activityContext.value === undefined) {
     activityProjectionIsolated.value = false;
@@ -906,7 +927,11 @@ async function refreshPlanActivity(
   activityIsolationError.value = null;
   activityCacheGeneration.value += 1;
   const result = await activityQuery.refetch();
-  if (!isCurrentPlan(expected, currentDeliveryId, generation) || result.isError || result.data === undefined) return false;
+  const currentDetail = deliveryForCurrentSession.value;
+  if (!isCurrentPlan(expected, currentDeliveryId, generation)
+    || currentDetail?.planDetailReadSequence !== detailReadSequence
+    || currentDetail.etag !== detailEtag
+    || result.isError || result.data === undefined) return false;
   return isCurrentActivityPage(result.data);
 }
 
@@ -1057,6 +1082,7 @@ async function readActivityForQueryKey(queryKey: readonly unknown[]): Promise<Sc
     }
     : undefined;
   const requestedGeneration = typeof queryKey[5] === 'number' ? queryKey[5] : -1;
+  const requestedDuringPlanConflict = planConflictPending.value;
   const scopedDelivery = deliveryForCurrentSession.value;
   const resource = delivery.value;
   if (typeof requestedId !== 'string' || requestedContext === undefined || resource === null
@@ -1069,24 +1095,52 @@ async function readActivityForQueryKey(queryKey: readonly unknown[]): Promise<Sc
     ...(requestedCursor === undefined ? {} : { 'page[after]': requestedCursor }),
     sort: typeof identity?.sort === 'string' ? identity.sort as NonNullable<DeliveryActivityQuery['sort']> : '-occurredAt,-id',
   };
-  const data = await api.listDeliveryActivity(resource, query);
-  const currentDeliveryRead = deliveryForCurrentSession.value;
-  if (activityCursor.value !== requestedCursor || requestedGeneration !== activityCacheGeneration.value
-    || (planConflictPending.value
-      && (currentDeliveryRead?.planDetailReadSequence !== scopedDelivery.planDetailReadSequence
-        || currentDeliveryRead?.etag !== scopedDelivery.etag))
-    || !isCurrentActivitySession(requestedContext, requestedId)) {
-    throw new SessionEpochChangedError();
+  try {
+    const data = await api.listDeliveryActivity(resource, query);
+    if (!isCurrentActivityRead(
+      requestedContext,
+      requestedId,
+      requestedCursor,
+      requestedGeneration,
+      scopedDelivery,
+      requestedDuringPlanConflict,
+    )) throw new SupersededPlanActivityReadError();
+    return {
+      deliveryId: requestedId,
+      cursor: requestedCursor,
+      data,
+      generation: requestedGeneration,
+      planDetailReadSequence: scopedDelivery.planDetailReadSequence,
+      ...(scopedDelivery.etag === undefined ? {} : { planDetailEtag: scopedDelivery.etag }),
+      ...requestedContext,
+    };
+  } catch (error) {
+    if (!isCurrentActivityRead(
+      requestedContext,
+      requestedId,
+      requestedCursor,
+      requestedGeneration,
+      scopedDelivery,
+      requestedDuringPlanConflict,
+    )) throw new SupersededPlanActivityReadError();
+    throw error;
   }
-  return {
-    deliveryId: requestedId,
-    cursor: requestedCursor,
-    data,
-    generation: requestedGeneration,
-    planDetailReadSequence: scopedDelivery.planDetailReadSequence,
-    ...(scopedDelivery.etag === undefined ? {} : { planDetailEtag: scopedDelivery.etag }),
-    ...requestedContext,
-  };
+}
+
+function isCurrentActivityRead(
+  context: DeliveryReadSessionContext,
+  deliveryId: string,
+  cursor: string | undefined,
+  generation: number,
+  requestedDelivery: ScopedDelivery,
+  requestedDuringPlanConflict: boolean,
+): boolean {
+  const currentDeliveryRead = deliveryForCurrentSession.value;
+  if (activityCursor.value !== cursor || generation !== activityCacheGeneration.value
+    || !isCurrentActivitySession(context, deliveryId)) return false;
+  if (!requestedDuringPlanConflict && !planConflictPending.value) return true;
+  return currentDeliveryRead?.planDetailReadSequence === requestedDelivery.planDetailReadSequence
+    && currentDeliveryRead.etag === requestedDelivery.etag;
 }
 
 function currentSessionData(value: ScopedDelivery | undefined): ScopedDelivery | undefined {
