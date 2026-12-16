@@ -10,6 +10,11 @@ export interface DeliveryPlanUpdateInput {
   readonly note?: string | null;
 }
 
+export interface DeliveryReplayAuthorization {
+  readonly detail: DeliveryDetailApi;
+  readonly visibleIdentityIds: ReadonlySet<string>;
+}
+
 export interface DeliveryPlanUpdateStore {
   updatePlan(input: {
     readonly client: PoolClient;
@@ -26,7 +31,8 @@ export interface DeliveryPlanUpdateStore {
     readonly principal: AuthorizationPrincipal;
     readonly sessionToken: string;
     readonly deliveryId: string;
-  }): Promise<DeliveryDetailApi | undefined>;
+    readonly identityIds: readonly string[];
+  }): Promise<DeliveryReplayAuthorization | undefined>;
   authorizeDelivery(input: {
     readonly client: PoolClient;
     readonly principal: AuthorizationPrincipal;
@@ -65,13 +71,14 @@ export class DeliveryPlanService {
     readonly principal: AuthorizationPrincipal;
     readonly sessionToken: string;
     readonly deliveryId: string;
-  }): Promise<DeliveryDetailApi> {
+    readonly identityIds: readonly string[];
+  }): Promise<DeliveryReplayAuthorization> {
     assertUpdateCapability(input.principal);
     const deliveryId = normalizeDeliveryId(input.deliveryId);
-    const detail = await this.store.readCurrentAuthorized({ ...input, deliveryId });
-    if (detail === undefined) throw notFound();
-    if (detail.id !== deliveryId || detail.organizationId !== input.principal.organizationId) throw new DomainProblemError('INTERNAL_ERROR', 500);
-    return detail;
+    const context = await this.store.readCurrentAuthorized({ ...input, deliveryId });
+    if (context === undefined) throw notFound();
+    if (context.detail.id !== deliveryId || context.detail.organizationId !== input.principal.organizationId) throw new DomainProblemError('INTERNAL_ERROR', 500);
+    return context;
   }
 
   async authorizeCommandStatus(input: {

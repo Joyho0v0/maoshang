@@ -19,7 +19,7 @@ import { TasksService } from '../operations/tasks/application/tasks.service.js';
 import { DeliveryPlanService } from '../operations/delivery/application/delivery-plan.service.js';
 import type { BusinessContractProfile } from './local-business-contract.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../integration/idempotency/in-memory-idempotency-store.js';
-import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, type PostgresClaim, type PostgresIdempotencyRepository } from '../integration/idempotency/postgres-idempotency-repository.js';
+import { IDEMPOTENCY_REPOSITORY, IdempotencyOwnershipLostError, isPostgresTimeoutError, type PostgresClaim, type PostgresIdempotencyRepository } from '../integration/idempotency/postgres-idempotency-repository.js';
 import { projectOrderV2, validateV2LinePricing } from './v2-domain.js';
 import { toV2Problem } from '../../common/http/v2-problem-projection.js';
 
@@ -125,24 +125,37 @@ export class V2Controller {
       if (this.deliveryPlans === undefined) throw this.problem(500, 'INTERNAL_ERROR', 'Local Delivery security provider is unavailable', request);
       const sessionToken = request.cookies?.session_id;
       if (typeof sessionToken !== 'string' || sessionToken.length === 0) throw this.problem(401, 'AUTHENTICATION_REQUIRED', 'Authentication required', request);
-      const deliveryAuthorization = await this.idempotency.withTransaction(async (client) => {
-        const found = await this.idempotency.statusByKeyV2ForAuthorization(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key });
-        if (found === undefined) return undefined;
-        try {
-          await this.deliveryPlans?.authorizeCommandStatus({
-            client,
-            principal,
-            sessionToken,
-            authorizationResource: found.authorizationResource,
-          });
-        } catch (error) {
-          if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) {
-            throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+      let deliveryAuthorization: Awaited<ReturnType<PostgresIdempotencyRepository['statusByKeyV2ForAuthorization']>>;
+      try {
+        deliveryAuthorization = await this.idempotency.withTransaction(async (client) => {
+          const found = await this.idempotency.statusByKeyV2ForAuthorization(client, { actorId: principal.userId, organizationId: principal.organizationId, operationId, idempotencyKey: key });
+          if (found === undefined) return undefined;
+          try {
+            await this.deliveryPlans?.authorizeCommandStatus({
+              client,
+              principal,
+              sessionToken,
+              authorizationResource: found.authorizationResource,
+            });
+          } catch (error) {
+            if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) {
+              throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
+            }
+            throw error;
           }
-          throw error;
-        }
-        return found;
-      });
+          return found;
+        });
+      } catch (error) {
+        if (!isPostgresTimeoutError(error)) throw error;
+        reply.header('cache-control', 'no-store').header('content-location', '/api/v2/commands/status').header('retry-after', '1');
+        throw new RecoverableProblemError(buildProblem({
+          status: 503,
+          code: 'DEPENDENCY_UNAVAILABLE',
+          title: 'Command status temporarily unavailable',
+          requestId: requestId(request),
+          retryable: true,
+        }));
+      }
       if (deliveryAuthorization === undefined) throw this.problem(404, 'COMMAND_NOT_FOUND', 'Command not found', request);
       taskScopedWriteStatus = undefined;
       status = deliveryAuthorization.status;
@@ -655,7 +668,7 @@ export function projectV2Problem(error: unknown, request: V2Request): ProblemErr
     const resourceType = validV2StateResource(projected.resourceType) ? projected.resourceType : undefined;
     if (resourceId !== undefined && resourceType !== undefined) return new ProblemError({ ...original, type: 'urn:autoflow:problem:state-conflict', title: 'State conflict', code: 'STATE_CONFLICT', retryable: false, meta: { kind: 'STATE_CONFLICT', resourceType, resourceId, ...(typeof projected.reasonCode === 'string' ? { reasonCode: projected.reasonCode } : {}), currentState: typeof projected.currentState === 'string' ? projected.currentState : original.code } });
   }
-  return new ProblemError({ ...original, ...(Object.keys(projected).length === 0 ? {} : { meta: projected }) });
+  return new ProblemError({ ...original, ...(Object.keys(projected).length === 0 ? {} : { meta: projected }) }, mapped.disposition);
 }
 
 type V2StateResource = 'SKU' | 'FILE' | 'ORDER' | 'INVENTORY_RESERVATION' | 'INVENTORY_OPERATION' | 'INVENTORY_OBSERVATION' | 'PAYMENT' | 'TASK';

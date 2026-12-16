@@ -6,8 +6,8 @@ import { hashToken } from '../../../identity/application/session.service.js';
 import type { IdentityUser, StoredSession } from '../../../identity/application/types.js';
 import { PostgresIdentityStore } from '../../../identity/infrastructure/postgres-identity.store.js';
 import type { FilesService } from '../../../files/application/files.service.js';
-import { PostgresDeliveryReadStore } from './postgres-delivery-read.store.js';
-import type { DeliveryPlanUpdateInput, DeliveryPlanUpdateStore } from '../application/delivery-plan.service.js';
+import { PostgresDeliveryReadStore, visibleUserIds } from './postgres-delivery-read.store.js';
+import type { DeliveryPlanUpdateInput, DeliveryPlanUpdateStore, DeliveryReplayAuthorization } from '../application/delivery-plan.service.js';
 import type { DeliveryDetailApi } from '../application/delivery-read.ports.js';
 
 interface DeliveryRow extends QueryResultRow {
@@ -135,7 +135,7 @@ export class PostgresDeliveryPlanStore implements DeliveryPlanUpdateStore {
     await input.client.query(
       `INSERT INTO integration.outbox_event (id,organization_id,aggregate_type,aggregate_id,event_type,payload)
        VALUES ($1,$2,'DELIVERY',$3,'delivery.plan.updated',$4::jsonb)`,
-      [randomUUID(), principal.organizationId, input.deliveryId, JSON.stringify({ requestId: input.requestId, traceId: input.commandId, milestoneId: updated.id, milestoneCode: updated.code, changedFields, version: nextVersion })],
+      [randomUUID(), principal.organizationId, input.deliveryId, JSON.stringify({ requestId: input.requestId, traceId: input.commandId, version: nextVersion })],
     );
 
     return this.reads.getDeliveryForUpdate(input.client, principal, input.deliveryId);
@@ -146,7 +146,8 @@ export class PostgresDeliveryPlanStore implements DeliveryPlanUpdateStore {
     readonly principal: AuthorizationPrincipal;
     readonly sessionToken: string;
     readonly deliveryId: string;
-  }): Promise<DeliveryDetailApi | undefined> {
+    readonly identityIds: readonly string[];
+  }): Promise<DeliveryReplayAuthorization | undefined> {
     const live = await this.revalidateSession(input.client, input.sessionToken, input.principal);
     const result = await input.client.query<DeliveryAuthorizationRow>(
       `SELECT organization_id::text AS organization_id,owner_user_id::text AS owner_user_id,
@@ -164,7 +165,10 @@ export class PostgresDeliveryPlanStore implements DeliveryPlanUpdateStore {
       ...(delivery.owner_user_id === null ? {} : { ownerUserId: delivery.owner_user_id }),
       ...(delivery.owner_group_id === null ? {} : { businessGroupId: delivery.owner_group_id }),
     })) return undefined;
-    return this.reads.getDeliveryForUpdate(input.client, live.principal, input.deliveryId);
+    const detail = await this.reads.getDeliveryForUpdate(input.client, live.principal, input.deliveryId);
+    if (detail === undefined) return undefined;
+    const visibleIdentityIds = await visibleUserIds(input.client, live.principal, input.identityIds);
+    return { detail, visibleIdentityIds };
   }
 
   async authorizeDelivery(input: {

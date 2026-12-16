@@ -29,7 +29,7 @@ describe('Delivery replay receipt projection', () => {
       evidence: [{ id: 'file-2', name: 'second.pdf-current' }],
     } as unknown as DeliveryDetailApi;
 
-    const replay = projectDeliveryReplayReceipt(stored, current);
+    const replay = projectDeliveryReplayReceipt(stored, current, new Set(['editor-1']));
 
     expect(replay.version).toBe(2);
     expect(replay.milestones).toEqual(stored.milestones);
@@ -39,5 +39,35 @@ describe('Delivery replay receipt projection', () => {
     expect(replay.audit.createdBy).toMatchObject({ visibility: 'REDACTED', id: null });
     expect(replay.audit.updatedBy).toEqual(stored.audit.updatedBy);
     expect(replay.evidence).toEqual([stored.evidence[1]]);
+  });
+
+  it('projects historical identity references by their own current visibility, not the current audit slots', () => {
+    const stored = {
+      version: 2,
+      order: { visibility: 'VISIBLE', type: 'ORDER', id: 'order-1', label: 'Order 1', href: '/api/v2/orders/order-1' },
+      owner: { visibility: 'VISIBLE', id: 'owner-1', label: 'Owner 1' },
+      ownerGroup: { visibility: 'VISIBLE', id: 'group-1', label: 'Group 1' },
+      audit: {
+        createdBy: { visibility: 'VISIBLE', id: 'creator-1', label: 'Creator 1' },
+        updatedBy: { visibility: 'VISIBLE', id: 'original-editor', label: 'Original editor' },
+      },
+      evidence: [],
+    } as unknown as DeliveryDetailApi;
+    const current = {
+      ...stored,
+      version: 4,
+      owner: { visibility: 'REDACTED', id: null, label: null },
+      audit: {
+        createdBy: { visibility: 'REDACTED', id: null, label: null },
+        updatedBy: { visibility: 'VISIBLE', id: 'later-editor', label: 'Later editor' },
+      },
+    } as unknown as DeliveryDetailApi;
+
+    const stillVisible = projectDeliveryReplayReceipt(stored, current, new Set(['original-editor']));
+    expect(stillVisible.audit.updatedBy).toEqual(stored.audit.updatedBy);
+
+    const revoked = projectDeliveryReplayReceipt(stored, current, new Set());
+    expect(revoked.audit.updatedBy).toMatchObject({ visibility: 'REDACTED', id: null, label: null });
+    expect(revoked.audit.createdBy).toMatchObject({ visibility: 'REDACTED', id: null, label: null });
   });
 });

@@ -269,11 +269,23 @@ export class PostgresIdempotencyRepository {
       claim = await this.withTransaction((client) => this.claim(client, input));
     } catch (error) {
       if (!isPostgresTimeoutError(error)) throw error;
-      return this.readCurrentOutcome<T>(input, replay);
+      try {
+        return await this.readCurrentOutcome<T>(input, replay);
+      } catch (outcomeError) {
+        if (isPostgresTimeoutError(outcomeError) || outcomeError instanceof IdempotencyOutcomeUnavailableError) {
+          throw new IdempotencyOutcomeUnavailableError();
+        }
+        throw outcomeError;
+      }
     }
     if (claim.state === 'SUCCEEDED') {
-      const stored = await this.withTransaction((client) => this.readById(client, claim.commandId));
-      return this.replayStored<T>(stored, replay);
+      try {
+        const stored = await this.withTransaction((client) => this.readById(client, claim.commandId));
+        return await this.replayStored<T>(stored, replay);
+      } catch (error) {
+        if (isPostgresTimeoutError(error)) throw new IdempotencyOutcomeUnavailableError();
+        throw error;
+      }
     }
     if (claim.state === 'FAILED') throw new CommandFailureError(claim.problem ?? storedFailure(), true);
     if (claim.claimRole !== 'OWNER') return claim;
@@ -328,9 +340,18 @@ export class PostgresIdempotencyRepository {
         }
       });
     } catch (error) {
-      if (isRetryableTransactionError(error)) return this.markRecoveryRequired(claim);
-      if (!isPostgresTimeoutError(error)) throw error;
-      return this.readCurrentOutcome<T>(input, replay);
+      if (isRetryableTransactionError(error) || isPostgresTimeoutError(error)) {
+        try {
+          const recovery = await this.markRecoveryRequired(claim);
+          if (recovery.state === 'SUCCEEDED') return this.readCurrentOutcome<T>(input, replay);
+          if (recovery.state === 'FAILED') throw new CommandFailureError(recovery.problem ?? storedFailure(), true);
+          return recovery;
+        } catch (recoveryError) {
+          if (isPostgresTimeoutError(recoveryError)) throw new IdempotencyOutcomeUnavailableError();
+          throw recoveryError;
+        }
+      }
+      throw error;
     }
     if (outcome.kind === 'result') return outcome.value;
     throw outcome.error;
@@ -396,7 +417,7 @@ export class PostgresIdempotencyRepository {
         hashBuffer(input.idempotencyKey),
       ]);
       const current = result.rows[0];
-      if (current === undefined) throw new Error('Idempotency row disappeared after a bounded lock wait.');
+      if (current === undefined) throw new IdempotencyOutcomeUnavailableError();
       if (!current.request_hash.equals(hashBuffer(input.requestHash))) throw new IdempotencyConflictError();
       return current;
     });
@@ -437,6 +458,13 @@ export class IdempotencyOwnershipLostError extends Error {
   }
 }
 
+export class IdempotencyOutcomeUnavailableError extends Error {
+  constructor() {
+    super('The idempotency outcome could not be observed within the bounded wait.');
+    this.name = 'IdempotencyOutcomeUnavailableError';
+  }
+}
+
 function storedFailure(): ProblemDocument {
   return buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Stored command failure', requestId: randomUUID(), retryable: false });
 }
@@ -455,7 +483,7 @@ function replayStoredResult<T>(row: StoredIdempotencyRow): CommandResult<T> {
   };
 }
 
-function isPostgresTimeoutError(error: unknown): boolean {
+export function isPostgresTimeoutError(error: unknown): boolean {
   return typeof error === 'object'
     && error !== null
     && 'code' in error

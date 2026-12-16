@@ -412,7 +412,7 @@ function isExceptionCategory(value: string): value is DeliveryOpenExceptionApi['
   return EXCEPTION_CATEGORIES.has(value);
 }
 
-async function visibleUserIds(client: PoolClient, principal: AuthorizationPrincipal, userIds: readonly string[]): Promise<ReadonlySet<string>> {
+export async function visibleUserIds(client: PoolClient, principal: AuthorizationPrincipal, userIds: readonly string[]): Promise<ReadonlySet<string>> {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Set();
   const scope = principal.permissions.has('user.list') ? principal.scopes.get('USER') : undefined;
