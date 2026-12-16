@@ -1802,10 +1802,10 @@ function timestamp(value: string | null): string {
           </button>
         </div>
         <p
-          v-else-if="activityQuery.isPending.value && currentActivityPage === undefined"
+          v-else-if="currentActivityPage === undefined"
           aria-live="polite"
         >
-          正在读取交付活动…
+          {{ planConflictPending ? '等待当前详情对应的活动读取完成…' : '正在读取交付活动…' }}
         </p>
         <p v-else-if="activities.length === 0">
           暂无交付活动。

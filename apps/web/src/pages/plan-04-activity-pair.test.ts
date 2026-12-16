@@ -110,6 +110,18 @@ describe('PLAN-04 activity response and current detail', () => {
     capabilities: ['delivery.readActivity', 'delivery.update'],
   };
   const planCapabilities = ['delivery.read', 'delivery.update'];
+  const verifiedActivityPage: DeliveryActivityPageV2 = {
+    data: [{
+      id: '00000000-0000-4000-8000-000000000982',
+      action: 'DELIVERY_STARTED',
+      actor: { visibility: 'REDACTED', id: null, label: null },
+      reason: null,
+      note: '现权活动备注',
+      occurredAt: '2026-12-14T08:30:00Z',
+      requestId: '00000000-0000-4000-8000-000000000981',
+    }],
+    page: { nextCursor: null, hasNext: false },
+  };
   const detailApi = (getDeliveryWithEtag: DeliveryReadApi['getDeliveryWithEtag']): DeliveryReadApi => ({
     ...(getDeliveryWithEtag === undefined ? {} : { getDeliveryWithEtag }),
     getDelivery: vi.fn().mockResolvedValue(editable),
@@ -134,6 +146,8 @@ describe('PLAN-04 activity response and current detail', () => {
     const wasFocused = focusManager.isFocused();
     try {
       await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+      const activitySection = wrapper.get('section[aria-labelledby="delivery-activity-heading"]');
+      expect(activitySection.text()).toContain('暂无交付活动。');
       await wrapper.get('button').trigger('click');
       await wrapper.get('input[type="text"]').setValue('preserve conflict draft');
       await wrapper.get('form').trigger('submit');
@@ -142,8 +156,10 @@ describe('PLAN-04 activity response and current detail', () => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
       await vi.waitFor(() => expect(wrapper.text()).toContain('缺少强版本标记'));
+      expect(activitySection.text()).not.toContain('暂无交付活动。');
       activity.resolve(emptyActivity);
       await flushPromises();
+      const activityAfterSupersededResponse = activitySection.text();
       expect(wrapper.text()).not.toContain('交付活动读取失败');
       expect(wrapper.text()).not.toContain('最新详情不再允许编辑该计划');
       expect(wrapper.get('input[type="text"]').element).toHaveProperty('value', 'preserve conflict draft');
@@ -157,12 +173,14 @@ describe('PLAN-04 activity response and current detail', () => {
       });
       expect(wrapper.text()).not.toContain('确认使用新版本保存');
       currentActivity.resolve(emptyActivity);
+      await vi.waitFor(() => expect(activitySection.text()).toContain('暂无交付活动。'));
       await vi.waitFor(() => expect(wrapper.text()).toContain('确认使用新版本保存'));
       expect(wrapper.get('input[type="text"]').element).toHaveProperty('value', 'preserve conflict draft');
       expect(planApi.updateDelivery).toHaveBeenCalledOnce();
       await wrapper.get('button.button--primary').trigger('click');
       await vi.waitFor(() => expect(planApi.updateDelivery).toHaveBeenCalledTimes(2));
       expect(vi.mocked(planApi.updateDelivery).mock.calls[1]).toContain('"v3"');
+      expect(activityAfterSupersededResponse).not.toContain('暂无交付活动。');
     } finally {
       wrapper.unmount();
       focusManager.setFocused(wasFocused);
@@ -185,6 +203,8 @@ describe('PLAN-04 activity response and current detail', () => {
     const wasFocused = focusManager.isFocused();
     try {
       await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+      const activitySection = wrapper.get('section[aria-labelledby="delivery-activity-heading"]');
+      expect(activitySection.text()).toContain('暂无交付活动。');
       await wrapper.get('button').trigger('click');
       await wrapper.get('input[type="text"]').setValue('preserve conflict draft');
       await wrapper.get('form').trigger('submit');
@@ -193,8 +213,10 @@ describe('PLAN-04 activity response and current detail', () => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
       await vi.waitFor(() => expect(wrapper.text()).toContain('缺少强版本标记'));
+      expect(activitySection.text()).not.toContain('暂无交付活动。');
       activity.reject(problem(403, 'FORBIDDEN'));
       await flushPromises();
+      const activityAfterSupersededResponse = activitySection.text();
       expect(wrapper.text()).not.toContain('交付活动读取失败');
       expect(wrapper.text()).not.toContain('最新详情不再允许编辑该计划');
       expect(wrapper.get('input[type="text"]').element).toHaveProperty('value', 'preserve conflict draft');
@@ -207,13 +229,15 @@ describe('PLAN-04 activity response and current detail', () => {
         expect(list.mock.calls.length).toBeGreaterThanOrEqual(3);
       });
       expect(wrapper.text()).not.toContain('确认使用新版本保存');
-      currentActivity.resolve(emptyActivity);
+      currentActivity.resolve(verifiedActivityPage);
+      await vi.waitFor(() => expect(activitySection.text()).toContain('现权活动备注'));
       await vi.waitFor(() => expect(wrapper.text()).toContain('确认使用新版本保存'));
       expect(wrapper.get('input[type="text"]').element).toHaveProperty('value', 'preserve conflict draft');
       expect(planApi.updateDelivery).toHaveBeenCalledOnce();
       await wrapper.get('button.button--primary').trigger('click');
       await vi.waitFor(() => expect(planApi.updateDelivery).toHaveBeenCalledTimes(2));
       expect(vi.mocked(planApi.updateDelivery).mock.calls[1]).toContain('"v3"');
+      expect(activityAfterSupersededResponse).not.toContain('暂无交付活动。');
     } finally {
       wrapper.unmount();
       focusManager.setFocused(wasFocused);
