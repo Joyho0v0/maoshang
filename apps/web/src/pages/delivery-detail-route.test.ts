@@ -290,6 +290,195 @@ describe('DeliveryDetailRoute', () => {
     wrapper.unmount();
   });
 
+  it.each([200, 202] as const)('retains a late %s plan result across a route remount and exposes only its recovery action', async (status) => {
+    const editable: DeliveryV2 = {
+      ...deliveryDetailFixture,
+      status: 'BLOCKED',
+      capabilities: ['delivery.readActivity', 'delivery.update'],
+    };
+    const patchResponse = deferred<{ status: number; data: unknown; headers: Record<string, string> }>();
+    const readApi: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(editable),
+      getDeliveryWithEtag: vi.fn()
+        .mockResolvedValueOnce({ data: editable, etag: '"v1"' })
+        .mockRejectedValueOnce(problem(503, 'SERVICE_UNAVAILABLE')),
+      getOrderDelivery: vi.fn(),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
+    };
+    const requests: Parameters<ContractAdapter['request']>[0][] = [];
+    const request: ContractAdapter['request'] = async (input) => {
+      requests.push(input);
+      if (input.method === 'PATCH') return patchResponse.promise;
+      return { status: 200, data: {}, headers: {} };
+    };
+    const mounted = createMountedPage(readApi, ['delivery.read', 'delivery.update'], (runtime) => createDeliveryPlanApi(runtime), undefined, request);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+    await wrapper.get('button').trigger('click');
+    await wrapper.get('input[type="text"]').setValue('离页后返回地点');
+    await wrapper.get('form').trigger('submit');
+    await wrapper.get('button.button--primary').trigger('click');
+    await vi.waitFor(() => expect(requests.some((item) => item.method === 'PATCH')).toBe(true));
+    await mounted.router.push('/away');
+    await flushPromises();
+
+    if (status === 200) {
+      patchResponse.resolve({ status, data: editable, headers: { ETag: '"v2"' } });
+      await flushPromises();
+    } else {
+      patchResponse.resolve({ status, data: {}, headers: {} });
+      await flushPromises();
+    }
+
+    await mounted.router.push(`/deliveries/${editable.id}`);
+    await vi.waitFor(() => expect(readApi.getDeliveryWithEtag).toHaveBeenCalledTimes(2));
+    if (status === 200) {
+      await vi.waitFor(() => expect(wrapper.text()).toContain('计划更新已确认'));
+      expect(wrapper.text()).toContain('重试读取最新详情');
+      expect(wrapper.text()).not.toContain('查询原计划命令状态');
+    } else {
+      await vi.waitFor(() => expect(wrapper.text()).toContain('查询原计划命令状态'));
+      expect(wrapper.text()).not.toContain('编辑计划');
+    }
+    expect(requests.filter((item) => item.method === 'PATCH')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('publishes a late success receipt to a remounted page that already read the warm detail', async () => {
+    const editable: DeliveryV2 = {
+      ...deliveryDetailFixture,
+      status: 'BLOCKED',
+      capabilities: ['delivery.readActivity', 'delivery.update'],
+    };
+    const patchResponse = deferred<{ status: number; data: unknown; headers: Record<string, string> }>();
+    const readApi: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(editable),
+      getDeliveryWithEtag: vi.fn().mockResolvedValue({ data: editable, etag: '"v1"' }),
+      getOrderDelivery: vi.fn(),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
+    };
+    const requests: Parameters<ContractAdapter['request']>[0][] = [];
+    const request: ContractAdapter['request'] = async (input) => {
+      requests.push(input);
+      if (input.method === 'PATCH') return patchResponse.promise;
+      return { status: 200, data: {}, headers: {} };
+    };
+    const mounted = createMountedPage(readApi, ['delivery.read', 'delivery.update'], (runtime) => createDeliveryPlanApi(runtime), undefined, request);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+    await wrapper.get('button').trigger('click');
+    await wrapper.get('input[type="text"]').setValue('迟到成功地点');
+    await wrapper.get('form').trigger('submit');
+    await wrapper.get('button.button--primary').trigger('click');
+    await vi.waitFor(() => expect(requests.some((item) => item.method === 'PATCH')).toBe(true));
+    await mounted.router.push('/away');
+    await flushPromises();
+    await mounted.router.push(`/deliveries/${editable.id}`);
+    await flushPromises();
+    patchResponse.resolve({ status: 200, data: editable, headers: { ETag: '"v2"' } });
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('计划更新已确认'));
+    expect(wrapper.text()).not.toContain('查询原计划命令状态');
+    expect(wrapper.text()).not.toContain('编辑计划');
+    expect(requests.filter((item) => item.method === 'PATCH')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('clears the post-save read barrier on the first successful detail read after its cache was evicted', async () => {
+    const editable: DeliveryV2 = {
+      ...deliveryDetailFixture,
+      status: 'BLOCKED',
+      capabilities: ['delivery.readActivity', 'delivery.update'],
+    };
+    const readApi: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(editable),
+      getDeliveryWithEtag: vi.fn()
+        .mockResolvedValueOnce({ data: editable, etag: '"v1"' })
+        .mockRejectedValueOnce(problem(503, 'SERVICE_UNAVAILABLE'))
+        .mockResolvedValueOnce({ data: editable, etag: '"v2"' }),
+      getOrderDelivery: vi.fn(),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
+    };
+    const planApi: DeliveryPlanApi = { updateDelivery: vi.fn().mockResolvedValue({ kind: 'resource', data: editable, etag: '"v2"' }) };
+    const mounted = createMountedPage(readApi, ['delivery.read', 'delivery.update'], planApi);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+    await wrapper.get('button').trigger('click');
+    await wrapper.get('input[type="text"]').setValue('冷缓存读回地点');
+    await wrapper.get('form').trigger('submit');
+    await wrapper.get('button.button--primary').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('最新详情读取失败'));
+    await mounted.router.push('/away');
+    await flushPromises();
+    const context = deliveryReadSessionContext(mounted.runtime.snapshot);
+    if (context === undefined) throw new Error('Expected an authenticated delivery context');
+    mounted.queryClient.removeQueries({ queryKey: deliveryReadQueryKey(editable.id, context), exact: true });
+    await mounted.router.push(`/deliveries/${editable.id}`);
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('计划已保存，最新详情已读取。'));
+    expect(wrapper.text()).toContain('编辑计划');
+    expect(wrapper.text()).not.toContain('最新详情尚未确认');
+    expect(planApi.updateDelivery).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('preserves a conflict draft when a later focused detail read succeeds after the first read failed', async () => {
+    const editable: DeliveryV2 = {
+      ...deliveryDetailFixture,
+      status: 'BLOCKED',
+      capabilities: ['delivery.readActivity', 'delivery.update'],
+    };
+    const currentActivity = {
+      id: 'activity-after-conflict', action: 'DELIVERY_STARTED',
+      actor: { visibility: 'VISIBLE' as const, id: user.id, label: '交付用户' },
+      reason: null, note: '冲突后现权活动', occurredAt: '2026-12-14T08:30:00Z', requestId: 'request-after-conflict',
+    };
+    const readApi: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(editable),
+      getDeliveryWithEtag: vi.fn()
+        .mockResolvedValueOnce({ data: editable, etag: '"v1"' })
+        .mockRejectedValueOnce(problem(503, 'SERVICE_UNAVAILABLE'))
+        .mockResolvedValueOnce({ data: editable, etag: '"v2"' }),
+      getOrderDelivery: vi.fn(),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn()
+        .mockResolvedValueOnce({ data: [], page: { nextCursor: null, hasNext: false } })
+        .mockResolvedValueOnce({ data: [currentActivity], page: { nextCursor: null, hasNext: false } }),
+    };
+    const planApi: DeliveryPlanApi = { updateDelivery: vi.fn().mockRejectedValue(problem(412, 'PRECONDITION_FAILED')) };
+    const mounted = createMountedPage(readApi, ['delivery.read', 'delivery.update'], planApi);
+    const wrapper = await mounted.mount();
+    const wasFocused = focusManager.isFocused();
+
+    try {
+      await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+      await wrapper.get('button').trigger('click');
+      await wrapper.get('input[type="text"]').setValue('跨获焦保留地点');
+      await wrapper.get('form').trigger('submit');
+      await wrapper.get('button.button--primary').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('最新详情读取失败'));
+      expect(wrapper.text()).not.toContain('确认使用新版本保存');
+
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await vi.waitFor(() => expect(wrapper.text()).toContain('确认使用新版本保存'));
+      expect(wrapper.get('input[type="text"]').element).toHaveProperty('value', '跨获焦保留地点');
+      expect(wrapper.text()).toContain('冲突后现权活动');
+      await wrapper.get('button.button--primary').trigger('click');
+      await vi.waitFor(() => expect(planApi.updateDelivery).toHaveBeenCalledTimes(2));
+      expect(planApi.updateDelivery).toHaveBeenNthCalledWith(2, editable, '"v2"', { location: '跨获焦保留地点' });
+    } finally {
+      wrapper.unmount();
+      focusManager.setFocused(wasFocused);
+    }
+  });
+
   it('restores the accepted 202 command from the runtime ledger before a warm cached detail can be edited again', async () => {
     const editable: DeliveryV2 = {
       ...deliveryDetailFixture,
@@ -336,6 +525,57 @@ describe('DeliveryDetailRoute', () => {
     freshDetail.resolve({ data: editable, etag: '"v2"' });
     await flushPromises();
     expect(wrapper.text()).not.toContain('编辑计划');
+    expect(requests.filter((item) => item.method === 'PATCH')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('offers a detail retry when a late 202 is restored after route return and the current read fails', async () => {
+    const editable: DeliveryV2 = {
+      ...deliveryDetailFixture,
+      status: 'BLOCKED',
+      capabilities: ['delivery.readActivity', 'delivery.update'],
+    };
+    const patchResponse = deferred<{ status: number; data: unknown; headers: Record<string, string> }>();
+    const readApi: DeliveryReadApi = {
+      getDelivery: vi.fn().mockResolvedValue(editable),
+      getDeliveryWithEtag: vi.fn()
+        .mockResolvedValueOnce({ data: editable, etag: '"v1"' })
+        .mockRejectedValueOnce(problem(503, 'SERVICE_UNAVAILABLE'))
+        .mockResolvedValueOnce({ data: editable, etag: '"v2"' }),
+      getOrderDelivery: vi.fn(),
+      listDeliveries: vi.fn(),
+      listDeliveryActivity: vi.fn().mockResolvedValue({ data: [], page: { nextCursor: null, hasNext: false } }),
+    };
+    const requests: Parameters<ContractAdapter['request']>[0][] = [];
+    const request: ContractAdapter['request'] = async (input) => {
+      requests.push(input);
+      if (input.method === 'PATCH') return patchResponse.promise;
+      return { status: 200, data: {}, headers: {} };
+    };
+    const mounted = createMountedPage(readApi, ['delivery.read', 'delivery.update'], (runtime) => createDeliveryPlanApi(runtime), undefined, request);
+    const wrapper = await mounted.mount();
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('编辑计划'));
+    await wrapper.get('button').trigger('click');
+    await wrapper.get('input[type="text"]').setValue('迟到受理地点');
+    await wrapper.get('form').trigger('submit');
+    await wrapper.get('button.button--primary').trigger('click');
+    await vi.waitFor(() => expect(requests.some((item) => item.method === 'PATCH')).toBe(true));
+
+    await mounted.router.push('/away');
+    await flushPromises();
+    patchResponse.resolve({ status: 202, data: {}, headers: {} });
+    await flushPromises();
+    await mounted.router.push(`/deliveries/${editable.id}`);
+    await vi.waitFor(() => expect(readApi.getDeliveryWithEtag).toHaveBeenCalledTimes(2));
+
+    expect(wrapper.text()).not.toContain('编辑计划');
+    await vi.waitFor(() => expect(wrapper.findAll('button').some((button) => button.text() === '重试读取交付详情')).toBe(true));
+    expect(requests.filter((item) => item.method === 'PATCH')).toHaveLength(1);
+
+    await wrapper.findAll('button').find((button) => button.text() === '重试读取交付详情')?.trigger('click');
+    await vi.waitFor(() => expect(readApi.getDeliveryWithEtag).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('查询原计划命令状态'));
     expect(requests.filter((item) => item.method === 'PATCH')).toHaveLength(1);
     wrapper.unmount();
   });
