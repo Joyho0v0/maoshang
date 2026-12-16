@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "fe39-backend-independent-review/v1",
+  "state": "PASS",
+  "issue": "JOYHO-144",
+  "reviewer": {
+    "role": "首席 Web 系统架构师",
+    "agentId": "14fcbc6c-914c-47a0-a9b5-da7b13155fed",
+    "runId": "01a267b6-096f-70ea-adcf-f52c75f5bc44"
+  },
+  "subject": {
+    "version": "2.2.0-review-validation-r1",
+    "artifactRevision": "9055b3cc2f762e5e79996eef1a9e839e822453c5",
+    "generatorRevision": "896180c287c41b3683723a9fd6b9d82588d818c2",
+    "buildId": "sha256:219e405135b0cc27be4a2b0dd12834f330815fc6e7853453271a86505e05b82b",
+    "manifest": {
+      "path": "packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/manifest.json",
+      "bytes": 219231,
+      "sha256": "0e77b5db0b0f5be321c3a41910ea58290bce7e2d16f5fabe04fc12529b2d0b25"
+    },
+    "runtimeDocument": {
+      "path": "packages/contracts/openapi/v2/review/2.2.0-review-validation-r1/runtime-document.json",
+      "bytes": 429829,
+      "sha256": "e1bb01cedad2ccd8b35a86a495956595a2e807146d6d023b54364ef8fa721ac1"
+    },
+    "artifactTree": "711944d937d9207cf68750f587bd93e63cf3079e",
+    "contentRevision": "4f1737ed1851f35248c68bfab6411833d9ec7992",
+    "inputSourceRevision": "9c41b0f6d279a3c0a4c2b0f47e7f4ebc91f706fb",
+    "compositeTree": "ebbab3ebbde17b3460590dec1e24c92da4f8a827"
+  },
+  "evidence": {
+    "submissionCommentId": "01a267b6-0956-70d4-be0a-f503f9744465",
+    "archiveId": "01a267b6-085d-7dd4-a0da-41b43fa1b21c",
+    "archiveSha256": "24342aa2eabe4616a5144aac7f3687c4a679859a311ba6e87c94e8f434b9a291",
+    "pathAttemptId": "20261212T003853751259Z-c3c926912de6470eb96e9c8eb06e4ce2",
+    "buildAttemptIds": [
+      "20261212T004211148413Z-9bb95ecfa0714edf8f7087c10cc084fa",
+      "20261212T004212600860Z-912f69777d594cc7b169c8d5536680eb",
+      "20261212T004214068849Z-5a19efd0cda742dea90f85a5a6209e19"
+    ],
+    "canonicalIdentityAttemptId": "20261212T004227712742Z-013ef293d607461a8c1fa14bfaa7cd21",
+    "previousReviewCommentId": "01a26772-bf73-7d32-a5e6-ad039380c291",
+    "atomicReviewCommentId": "01a26798-1967-72ef-826b-5e2854b9d294"
+  },
+  "checks": {
+    "e4PathAdmission": "PASS",
+    "e4AtomicOutput": "PASS",
+    "sameProductFormalBuild": "PASS",
+    "protectedInputs": "PASS",
+    "manifestAndCanonicalIdentity": "PASS"
+  },
+  "blockingFindings": [],
+  "reviewMethod": "INDEPENDENT_SOURCE_AND_RAW_EVIDENCE_VERIFICATION",
+  "reusedEvidence": [
+    "write/rename injection on the unchanged atomic-write routine",
+    "previously reviewed CLI controls within their applicable scope",
+    "previously reviewed CAP controls for the unchanged runner"
+  ],
+  "independentQA": "PENDING",
+  "frontendConsumption": "PENDING",
+  "realApiPgBrowserE2E": "NOT_VERIFIED",
+  "migrationDeployment": "NOT_EXECUTED",
+  "businessAcceptance": "NOT_VERIFIED"
+}

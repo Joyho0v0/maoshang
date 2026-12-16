@@ -1,0 +1,11 @@
+{
+  "releaseIssue200": { "required": ["X-Request-ID", "Cache-Control:no-store", "ETag"], "optional": ["Idempotent-Replay:true"], "forbidden": ["Location", "Content-Location"] },
+  "paymentCommand200": { "required": ["X-Request-ID", "Cache-Control:no-store", "ETag", "Content-Location:/api/v2/payments/{paymentId}"], "optional": ["Idempotent-Replay:true"], "forbidden": ["Location"] },
+  "created201": { "required": ["X-Request-ID", "Cache-Control:no-store", "ETag", "Location"], "optional": ["Idempotent-Replay:true"], "forbidden": ["Content-Location"] },
+  "command202": { "required": ["X-Request-ID", "Cache-Control:no-store", "Content-Location:/api/v2/commands/status", "Retry-After"], "optional": ["Idempotent-Replay:true"], "forbidden": [] },
+  "recovery503": { "required": ["X-Request-ID", "Cache-Control:no-store", "Content-Location:/api/v2/commands/status", "Retry-After"], "optional": [], "forbidden": ["Idempotent-Replay"] },
+  "claimBefore502": { "required": ["X-Request-ID", "Cache-Control:no-store"], "optional": [], "forbidden": ["Content-Location", "Idempotent-Replay"] },
+  "paymentCreate404": { "required": ["X-Request-ID", "Cache-Control:no-store"], "optional": ["Idempotent-Replay:true"], "forbidden": ["ETag", "Location", "Content-Location", "Retry-After"] },
+  "negativeFixtures": ["reservation200WithLocation", "reservation200WithContentLocation", "recovery503WithReplay", "claimBefore502WithStatusHref", "paymentCreate404WithETag", "paymentCreate404WithLocation", "paymentCreate404WithContentLocation", "paymentCreate404WithRetryAfter"],
+  "positiveFixtures": ["payment200WithContentLocation", "command202WithStatusHref", "recovery503WithStatusHref", "paymentCreate404First", "paymentCreate404Replay"]
+}

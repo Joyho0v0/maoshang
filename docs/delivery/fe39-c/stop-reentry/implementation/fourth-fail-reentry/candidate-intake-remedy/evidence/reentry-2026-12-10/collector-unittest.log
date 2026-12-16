@@ -1,0 +1,12 @@
+test_absolute_statistics_still_work (__main__.CaptureTests) ... ok
+test_changed_input_cannot_be_claimed_as_committed (__main__.CaptureTests) ... ok
+test_child_failure_survives_missing_statistics (__main__.CaptureTests) ... ok
+test_existing_statistics_are_rejected_before_command_runs (__main__.CaptureTests) ... ok
+test_launch_failure_finishes_record (__main__.CaptureTests) ... ok
+test_relative_statistics_use_command_cwd (__main__.CaptureTests) ... ok
+test_signal_is_reported_separately (__main__.CaptureTests) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 1.052s
+
+OK

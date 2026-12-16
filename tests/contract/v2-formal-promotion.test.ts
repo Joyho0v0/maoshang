@@ -16,6 +16,9 @@ const frozenDocumentSha = '32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec3
 const frozenTypesSha = '33e66badf8886f98fbb1a482c09f538fc20bd302ce1ef408d0a49aaaa811437a';
 const frozenClientSha = '81f6c07a75f16bbf88ce9ef3d45806ded82ad5ce6f9a2796f39420455f6757e0';
 
+const correctedClientSha = '43d37a20ff39997d25e077f634ce43d333d64c95f3ac3859f3528bd76f5fdec0';
+const correctedMjsSha = '60e04295009496610a931aab8fa37a1c4ce17af3cf9d0605d6b5abaebbaa8e28';
+
 function sha256(value: Buffer): string {
   return createHash('sha256').update(value).digest('hex');
 }
@@ -35,7 +38,24 @@ describe('formal Catalog + Orders v2 erratum promotion', () => {
     expect(sha256(oldReview)).toBe(oldV2OpenApiSha);
 
     const manifest = JSON.parse(await (await mustRead(resolve(formal, 'manifest.json'))).toString('utf8')) as { status: string; contractStatus?: string; basePath: string; documentSha256?: string; newV2: { version?: string; openapiSha256: string; documentSha256?: string; generatedTypesSha256: string; generatedClientSha256: string } };
-    expect(manifest).toMatchObject({ status: 'FROZEN', contractStatus: 'FROZEN', basePath: '/api/v2', documentSha256: frozenDocumentSha, newV2: { version: '2.1.1-review', status: 'FROZEN', openapiSha256: frozenOpenApiSha, documentSha256: frozenDocumentSha, generatedTypesSha256: frozenTypesSha, generatedClientSha256: frozenClientSha } });
+    // FE39-Q A4 corrected the generated clients only. Keep both baselines pinned.
+    expect(manifest).toMatchObject({
+      status: 'FROZEN', contractStatus: 'FROZEN', basePath: '/api/v2', documentSha256: frozenDocumentSha,
+      originalFrozenClientDigests: {
+        sourceCommit: '1fd1349743f7e277e4b9654b80aa05884aa48d42',
+        generatedClientSha256: frozenClientSha,
+        generatedClientMjsSha256: '63670ec2653bc2e1e37d9eed81e83c1e82744f1f8ac661aaede4793826d6cb06',
+      },
+      generatedClientSha256: correctedClientSha,
+      generatedClientMjsSha256: correctedMjsSha,
+      newV2: {
+        version: '2.1.1-review', status: 'FROZEN', openapiSha256: frozenOpenApiSha,
+        documentSha256: frozenDocumentSha, generatedTypesSha256: frozenTypesSha,
+        generatedClientSha256: correctedClientSha,
+      },
+    });
+    expect(sha256(await mustRead(resolve(formal, 'client.ts')))).toBe(correctedClientSha);
+    expect(sha256(await mustRead(resolve(formal, 'client.mjs')))).toBe(correctedMjsSha);
 
     const v1OpenApi = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/openapi.yaml')));
     const v1Types = sha256(await mustRead(resolve(root, 'packages/contracts/openapi/generated.ts')));

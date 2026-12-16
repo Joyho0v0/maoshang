@@ -1,0 +1,1089 @@
+{
+  "schema": "fe39-c-f4-i3-observer-artifact-ledger-v1",
+  "applicationSourceRevision": "682db1b216fb5438e0b01580690070f57bc8a928",
+  "applicationSourceTree": "26ac1dc91f9ac58fc61586d1cd77208868b97553",
+  "testOverlayRevision": "d3b81816c9d60026ffc31c6a36ee85f95888d5ab",
+  "testOverlayTree": "5f27074dc45edf51b8114e5a861832f588dd4ddf",
+  "testOverlaySha256": "28e92133f6424f512f312609343f7548fe7a1b0ebbf9e570aac5acc89bc72647",
+  "collectorExecutionSourceRevision": "d3b81816c9d60026ffc31c6a36ee85f95888d5ab",
+  "collectorExecutionSourceTree": "5f27074dc45edf51b8114e5a861832f588dd4ddf",
+  "candidateDiagnosticRoot": "diagnostics/candidate-682-r4",
+  "observerConfig": {
+    "sourcePath": "docs/delivery/fe39-c/r2-production-observer.config.mts",
+    "sha256": "5d61c0726d97e19b79eb48608ccc0416d838e047003264f55288eaedce61f0c1",
+    "executionMetadata": "observer-copy-manifest.json"
+  },
+  "build": {
+    "metadataPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-observer-build-682-r4-retry2-20261210.json",
+    "metadataSha256": "6a72059f51303306116ed0a5b690666fa7ce081c437dbf97416171a76262fedb",
+    "wrapperExitCode": 0,
+    "childExitCode": 0,
+    "utcStart": "2026-12-10T14:27:02.891876+00:00",
+    "utcEnd": "2026-12-10T14:27:06.245166+00:00",
+    "argv": [
+      "env",
+      "PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:/usr/bin:/bin",
+      "NODE_OPTIONS=--max-old-space-size=3072",
+      "VITE_STAGE9_MODE=api",
+      "F_R2_MODULES_OUT=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/production-modules-observed-r2.json",
+      "NO_PROXY=localhost,127.0.0.1,::1,api.multica.ai",
+      "no_proxy=localhost,127.0.0.1,::1,api.multica.ai",
+      "GODEBUG=tlsmlkem=0",
+      "npm",
+      "exec",
+      "--",
+      "vite",
+      "build",
+      "--config",
+      "../../docs/delivery/fe39-c/r2-production-observer.config.mts",
+      "--outDir",
+      ".candidate-intake-observer-dist-r2"
+    ],
+    "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web",
+    "peakGroupRssBytes": 945491968,
+    "cpuUserSeconds": 4.502829,
+    "cpuSystemSeconds": 0.317813,
+    "raw": {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-observer-build-682-r4-retry2-20261210.log",
+      "bytes": 6872,
+      "sha256": "43b44c703658dface5c56fec3f7c29145d712c4e056587e58b6f465cfc6b43d4"
+    },
+    "rawFile": {
+      "path": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-observer-build-682-r4-retry2-20261210.log",
+      "bytes": 6872,
+      "sha256": "43b44c703658dface5c56fec3f7c29145d712c4e056587e58b6f465cfc6b43d4",
+      "text": "vite v6.4.5 building for production...\ntransforming...\n✓ 456 modules transformed.\nrendering chunks...\ncomputing gzip size...\n.candidate-intake-observer-dist-r2/index.html                                                                   0.61 kB │ gzip:  0.36 kB\n.candidate-intake-observer-dist-r2/assets/index-CDml5RRG.css                                                   14.96 kB │ gzip:  3.74 kB\n.candidate-intake-observer-dist-r2/assets/form-error-DGQOj9oy.js                                                0.05 kB │ gzip:  0.07 kB\n.candidate-intake-observer-dist-r2/assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js          0.29 kB │ gzip:  0.23 kB\n.candidate-intake-observer-dist-r2/assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js             0.29 kB │ gzip:  0.23 kB\n.candidate-intake-observer-dist-r2/assets/LoadingPage-Ds_n0bnr.js                                               0.44 kB │ gzip:  0.37 kB\n.candidate-intake-observer-dist-r2/assets/EmptyPage-Dqgc6Mjc.js                                                 0.48 kB │ gzip:  0.42 kB\n.candidate-intake-observer-dist-r2/assets/formatters-D2XKnu9k.js                                                0.76 kB │ gzip:  0.48 kB\n.candidate-intake-observer-dist-r2/assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js      0.82 kB │ gzip:  0.56 kB\n.candidate-intake-observer-dist-r2/assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js        0.88 kB │ gzip:  0.50 kB\n.candidate-intake-observer-dist-r2/assets/WorkspacePage-CorAcgp4.js                                             0.88 kB │ gzip:  0.71 kB\n.candidate-intake-observer-dist-r2/assets/ErrorPage-BtfFghB1.js                                                 1.15 kB │ gzip:  0.79 kB\n.candidate-intake-observer-dist-r2/assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js             1.41 kB │ gzip:  0.83 kB\n.candidate-intake-observer-dist-r2/assets/v2-cache-BBfML-j6.js                                                  1.53 kB │ gzip:  0.39 kB\n.candidate-intake-observer-dist-r2/assets/CapabilityGate.vue_vue_type_script_setup_true_lang-CTKKL87U.js        1.54 kB │ gzip:  0.81 kB\n.candidate-intake-observer-dist-r2/assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js             1.67 kB │ gzip:  0.87 kB\n.candidate-intake-observer-dist-r2/assets/InventoryObservationDetailPage-2mqbiUBb.js                            2.23 kB │ gzip:  1.14 kB\n.candidate-intake-observer-dist-r2/assets/ProductDetailPage-3Z_kKPk0.js                                         2.32 kB │ gzip:  1.26 kB\n.candidate-intake-observer-dist-r2/assets/SkuDetailPage-BgJ1eXEo.js                                             2.71 kB │ gzip:  1.44 kB\n.candidate-intake-observer-dist-r2/assets/useMutation-E-S3SyWc.js                                               3.33 kB │ gzip:  1.36 kB\n.candidate-intake-observer-dist-r2/assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js        3.35 kB │ gzip:  1.62 kB\n.candidate-intake-observer-dist-r2/assets/InventoryObservationFormPage-B4goscYJ.js                              3.82 kB │ gzip:  1.94 kB\n.candidate-intake-observer-dist-r2/assets/PaymentFormPage-CGDfWeEl.js                                           4.21 kB │ gzip:  2.12 kB\n.candidate-intake-observer-dist-r2/assets/CustomersPage-CtFiOtr8.js                                             4.67 kB │ gzip:  2.13 kB\n.candidate-intake-observer-dist-r2/assets/OrdersPage-cvjnDyzj.js                                                4.77 kB │ gzip:  2.18 kB\n.candidate-intake-observer-dist-r2/assets/inventory-api-production-BO_lta36.js                                  5.29 kB │ gzip:  1.94 kB\n.candidate-intake-observer-dist-r2/assets/CustomerFormPage-ChKUF2CA.js                                          5.32 kB │ gzip:  2.51 kB\n.candidate-intake-observer-dist-r2/assets/InventoryOperationDetailPage-D5IuUZyK.js                              5.37 kB │ gzip:  2.52 kB\n.candidate-intake-observer-dist-r2/assets/domain-page-helpers-DauYfM8U.js                                       5.40 kB │ gzip:  2.45 kB\n.candidate-intake-observer-dist-r2/assets/CatalogPage-DrE4LtLy.js                                               6.06 kB │ gzip:  2.48 kB\n.candidate-intake-observer-dist-r2/assets/PaymentsPage-CxGj6ovy.js                                              6.20 kB │ gzip:  2.59 kB\n.candidate-intake-observer-dist-r2/assets/OrderDetailPage-CkRXZu5U.js                                           6.72 kB │ gzip:  2.98 kB\n.candidate-intake-observer-dist-r2/assets/PaymentDetailPage-CjYVw9ej.js                                         8.76 kB │ gzip:  3.53 kB\n.candidate-intake-observer-dist-r2/assets/CustomerDetailPage-LENYl8sX.js                                        8.91 kB │ gzip:  3.51 kB\n.candidate-intake-observer-dist-r2/assets/useQuery-BA4aPPBD.js                                                  9.41 kB │ gzip:  3.40 kB\n.candidate-intake-observer-dist-r2/assets/InventoryReservationDetailPage-C6dlWYQh.js                            9.42 kB │ gzip:  3.91 kB\n.candidate-intake-observer-dist-r2/assets/CatalogFormPage-D8ZH4sga.js                                           9.79 kB │ gzip:  3.73 kB\n.candidate-intake-observer-dist-r2/assets/OrderFormPage-XJoz85TW.js                                            10.49 kB │ gzip:  3.86 kB\n.candidate-intake-observer-dist-r2/assets/AuditEventsPage-0zkDgMVV.js                                          11.29 kB │ gzip:  4.25 kB\n.candidate-intake-observer-dist-r2/assets/InventoryOperationFormPage-C2amkN0R.js                               11.71 kB │ gzip:  4.75 kB\n.candidate-intake-observer-dist-r2/assets/InventoryPage-BbzG4KwZ.js                                            14.78 kB │ gzip:  4.78 kB\n.candidate-intake-observer-dist-r2/assets/web-v2-client-BpfEECtN.js                                           146.42 kB │ gzip:  7.76 kB\n.candidate-intake-observer-dist-r2/assets/contract-adapter-CtuBrrnG.js                                        153.10 kB │ gzip: 17.45 kB\n.candidate-intake-observer-dist-r2/assets/index-DCFqmr8A.js                                                   193.58 kB │ gzip: 65.88 kB\n.candidate-intake-observer-dist-r2/assets/contract-runtime-vendor-C1VOXTi9.js                                 249.71 kB │ gzip: 76.05 kB\n.candidate-intake-observer-dist-r2/assets/v2-runtime-adapter-D_9gJb_K.js                                    1,447.18 kB │ gzip: 35.00 kB\n\n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n✓ built in 2.96s\n"
+    },
+    "stdoutSummary": {
+      "label": "i3-observer-build-682-r4-retry2-20261210",
+      "scope": "I3_OBSERVER_PRODUCTION_BUILD",
+      "actorRole": "original-author",
+      "runId": "01a2601d-4c77-7b65-9f12-1b543a6fb842",
+      "sourceRevision": "d3b81816c9d60026ffc31c6a36ee85f95888d5ab",
+      "sourceTree": "5f27074dc45edf51b8114e5a861832f588dd4ddf",
+      "argv": [
+        "env",
+        "PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:/usr/bin:/bin",
+        "NODE_OPTIONS=--max-old-space-size=3072",
+        "VITE_STAGE9_MODE=api",
+        "F_R2_MODULES_OUT=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/production-modules-observed-r2.json",
+        "NO_PROXY=localhost,127.0.0.1,::1,api.multica.ai",
+        "no_proxy=localhost,127.0.0.1,::1,api.multica.ai",
+        "GODEBUG=tlsmlkem=0",
+        "npm",
+        "exec",
+        "--",
+        "vite",
+        "build",
+        "--config",
+        "../../docs/delivery/fe39-c/r2-production-observer.config.mts",
+        "--outDir",
+        ".candidate-intake-observer-dist-r2"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web",
+      "inputs": [
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/package.json",
+          "bytes": 1327,
+          "sha256": "5ac748c6b6ba165bd22d7239ee6adcf80205ffa110d944d73d95fea2eb9b14e6",
+          "repositoryPath": "apps/web/package.json",
+          "gitBlob": "fed287c7f860ea0a1a4239854b39997418270373"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/package-lock.json",
+          "bytes": 193874,
+          "sha256": "67f9b523dadfcfbe6c630dd68ce823b3d93fe9238bb103dac22f9396f0ecfca4",
+          "repositoryPath": "apps/web/package-lock.json",
+          "gitBlob": "09fa526187d37cde47fbcecf67c849937e71f9d0"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/vite.config.ts",
+          "bytes": 1105,
+          "sha256": "6258e5c6ea5a9567cc606f1abc17d9e7010b68f4e426c13f00195758f6fd8298",
+          "repositoryPath": "apps/web/vite.config.ts",
+          "gitBlob": "4a1085f15d4fef64a9053b499f96e623088f44e7"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/src/core/stage9-contract.ts",
+          "bytes": 12440,
+          "sha256": "51c3dbb5d65c738b2e0a0cf55e5d76f53bac5add59c7ca9a9e9cbb4d24ecb8fa",
+          "repositoryPath": "apps/web/src/core/stage9-contract.ts",
+          "gitBlob": "81f1da56928052bdd6221545308d7abe8c1d6feb"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/src/core/stage9-review-adapter.ts",
+          "bytes": 7410,
+          "sha256": "ede2dbcce8750148508bbcf2ead227f2afc655138b3255880d30652631ad5cbe",
+          "repositoryPath": "apps/web/src/core/stage9-review-adapter.ts",
+          "gitBlob": "fd424e3ec3eb98b2c25edcca3909d085270152ae"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/src/core/web-v2-client.ts",
+          "bytes": 2044,
+          "sha256": "2f4e56fe3c45de05380bacf05bb3af66c708c8a61d8120365e157a63f9337524",
+          "repositoryPath": "apps/web/src/core/web-v2-client.ts",
+          "gitBlob": "1823b85c12f379dc52dd5d9404b1cf2b274ee24e"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/src/core/contract-document.ts",
+          "bytes": 189,
+          "sha256": "a2e983aec033b88657f33f460d84f4b7f2ade526d99c974c6f7d0db777cdb6d9",
+          "repositoryPath": "apps/web/src/core/contract-document.ts",
+          "gitBlob": "3b2f651c0ae6360273862a5517a41dee90df60a9"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/scripts/verify-production-boundary.mjs",
+          "bytes": 1314,
+          "sha256": "c62818c22bbc7276c2512e558e76cbb416fd890e7fc0a3aaeddaaf6e398ec4d4",
+          "repositoryPath": "apps/web/scripts/verify-production-boundary.mjs",
+          "gitBlob": "d515cb0e9be68a394ebef66b2d7d8fdd0525c2aa"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/v2/review/2.2.0-review/client.ts",
+          "bytes": 955304,
+          "sha256": "dec3e50baf11e69f6d444f91d4ff22985dfc249fbebd26a2b1a3031395d4487e",
+          "repositoryPath": "packages/contracts/openapi/v2/review/2.2.0-review/client.ts",
+          "gitBlob": "b5c79fd96ec8364330d394ae7c9e4706c30bfff6"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/v2/review/2.2.0-review/client.mjs",
+          "bytes": 848661,
+          "sha256": "99879b525e6db881c28a64fbb2c0cd4341cf5ada500485818a905bc95d7a97a2",
+          "repositoryPath": "packages/contracts/openapi/v2/review/2.2.0-review/client.mjs",
+          "gitBlob": "2a1d3e871fc920ea5634d43349b4d05c07c3f1ef"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/v2/review/2.2.0-review/document.json",
+          "bytes": 16431445,
+          "sha256": "6d0b8e66f4dceb026f9d28f418694362111dab68a1d3ab7611018f8f93b872e7",
+          "repositoryPath": "packages/contracts/openapi/v2/review/2.2.0-review/document.json",
+          "gitBlob": "1d3354edd38afb832ca5dbd453519244ce586653"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-operations.json",
+          "bytes": 30522,
+          "sha256": "d365a3d867f344b6bcd13217e69efdf8f614328d6ebba9fe8536841eb9c322d9",
+          "repositoryPath": "packages/contracts/openapi/v2/review/2.2.0-review/joyho-40-operations.json",
+          "gitBlob": "96fc29c2a474900a03a46ef3b100820f86f0c633"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs",
+          "bytes": 12611,
+          "sha256": "d44c5c8b145b9bfc3b351c4c7a2399b2f6cf1b05d2e0d1b1351626c6db565292",
+          "repositoryPath": "packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs",
+          "gitBlob": "ae1394729af40b5418a1e0aef555d93bc026d6a2"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/v2/client.mjs",
+          "bytes": 307417,
+          "sha256": "63670ec2653bc2e1e37d9eed81e83c1e82744f1f8ac661aaede4793826d6cb06",
+          "repositoryPath": "packages/contracts/openapi/v2/client.mjs",
+          "gitBlob": "5f32c378433835af998750ecc0bf16545f10086a"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/v2/document.json",
+          "bytes": 12444787,
+          "sha256": "32dbe1c8f636c7b3b3c344b8dabe4a37f096d66b9693c15d8dec372d4e800923",
+          "repositoryPath": "packages/contracts/openapi/v2/document.json",
+          "gitBlob": "b7bf07e455da83ff75194e65cd09bdbb5e9463fb"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/packages/contracts/openapi/openapi.yaml",
+          "bytes": 138757,
+          "sha256": "a3e5168ac3346ac72d3d06aa9d67b4c52f893398c64ed80da71973e923be843c",
+          "repositoryPath": "packages/contracts/openapi/openapi.yaml",
+          "gitBlob": "bf4333d6345edc7256747f4d804cb551043bd063"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/r2-production-observer.config.mts",
+          "bytes": 1587,
+          "sha256": "5d61c0726d97e19b79eb48608ccc0416d838e047003264f55288eaedce61f0c1",
+          "repositoryPath": "docs/delivery/fe39-c/r2-production-observer.config.mts",
+          "gitBlob": "4f4fc8362ef6fa13777848ed75c2d4dd859302d8"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+          "bytes": 7542,
+          "sha256": "90b398b0a160a8ae3473d62ea730035435ff831a968a86f11a4f02b0405b5d51",
+          "repositoryPath": "docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+          "gitBlob": "4a27e929793a8b0132332d9c48d6719baf82f0ff"
+        }
+      ],
+      "utcStart": "2026-12-10T14:27:02.891876+00:00",
+      "collectorPython": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+      "requestedCpuAffinity": [
+        0,
+        1
+      ],
+      "env": {},
+      "rssLimitBytes": 4294967296,
+      "rssSamplePeriodSeconds": 0.05,
+      "resourceMethod": "process-group /proc samples; not a kernel hard limit; CPU time from child resource accounting",
+      "rawStream": "stdout and stderr combined in exact emitted bytes",
+      "state": "COMPLETE",
+      "utcEnd": "2026-12-10T14:27:06.245166+00:00",
+      "durationSeconds": 3.3531049409648404,
+      "childExitCode": 0,
+      "signal": null,
+      "launchError": null,
+      "observedCpuAffinity": [
+        0,
+        1
+      ],
+      "rssSamples": 65,
+      "peakGroupRssBytes": 945491968,
+      "cpuUserSeconds": 4.502829,
+      "cpuSystemSeconds": 0.317813,
+      "raw": {
+        "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-observer-build-682-r4-retry2-20261210.log",
+        "bytes": 6872,
+        "sha256": "43b44c703658dface5c56fec3f7c29145d712c4e056587e58b6f465cfc6b43d4"
+      },
+      "statistics": null,
+      "statisticsFile": null,
+      "statisticsReason": "not a test command; no test counts inferred",
+      "collectionErrors": [],
+      "wrapperExitCode": 0
+    }
+  },
+  "boundary": {
+    "metadataPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-boundary-same-observer-artifact-682-r4-20261210.json",
+    "metadataSha256": "9f0837e06de56a25303fea40fb782c2f30550ff7cabec88cba49351ac1bcc67e",
+    "wrapperExitCode": 0,
+    "childExitCode": 0,
+    "utcStart": "2026-12-10T14:27:22.760665+00:00",
+    "utcEnd": "2026-12-10T14:27:22.813953+00:00",
+    "argv": [
+      "env",
+      "PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:/usr/bin:/bin",
+      "NODE_OPTIONS=--max-old-space-size=3072",
+      "NO_PROXY=localhost,127.0.0.1,::1,api.multica.ai",
+      "no_proxy=localhost,127.0.0.1,::1,api.multica.ai",
+      "GODEBUG=tlsmlkem=0",
+      "node",
+      "apps/web/scripts/verify-production-boundary.mjs",
+      "apps/web/.candidate-intake-observer-dist-r2"
+    ],
+    "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4",
+    "sameOutputPath": true,
+    "outputPath": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/.candidate-intake-observer-dist-r2",
+    "raw": {
+      "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-boundary-same-observer-artifact-682-r4-20261210.log",
+      "bytes": 64,
+      "sha256": "b0089e69603625279abd1d52492adaad9ae0e36171cbdde36dd904c7212a0cb6"
+    },
+    "rawFile": {
+      "path": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-boundary-same-observer-artifact-682-r4-20261210.log",
+      "bytes": 64,
+      "sha256": "b0089e69603625279abd1d52492adaad9ae0e36171cbdde36dd904c7212a0cb6",
+      "text": "Production UI harness boundary passed: 47 bundle files checked.\n"
+    },
+    "stdoutSummary": {
+      "label": "i3-boundary-same-observer-artifact-682-r4-20261210",
+      "scope": "I3_BOUNDARY_SAME_OBSERVER_ARTIFACT",
+      "actorRole": "original-author",
+      "runId": "01a2601d-4c77-7b65-9f12-1b543a6fb842",
+      "sourceRevision": "d3b81816c9d60026ffc31c6a36ee85f95888d5ab",
+      "sourceTree": "5f27074dc45edf51b8114e5a861832f588dd4ddf",
+      "argv": [
+        "env",
+        "PATH=/home/dongli911/.nvm/versions/node/v22.22.3/bin:/usr/bin:/bin",
+        "NODE_OPTIONS=--max-old-space-size=3072",
+        "NO_PROXY=localhost,127.0.0.1,::1,api.multica.ai",
+        "no_proxy=localhost,127.0.0.1,::1,api.multica.ai",
+        "GODEBUG=tlsmlkem=0",
+        "node",
+        "apps/web/scripts/verify-production-boundary.mjs",
+        "apps/web/.candidate-intake-observer-dist-r2"
+      ],
+      "cwd": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4",
+      "inputs": [
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/apps/web/scripts/verify-production-boundary.mjs",
+          "bytes": 1314,
+          "sha256": "c62818c22bbc7276c2512e558e76cbb416fd890e7fc0a3aaeddaaf6e398ec4d4",
+          "repositoryPath": "apps/web/scripts/verify-production-boundary.mjs",
+          "gitBlob": "d515cb0e9be68a394ebef66b2d7d8fdd0525c2aa"
+        },
+        {
+          "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+          "bytes": 7542,
+          "sha256": "90b398b0a160a8ae3473d62ea730035435ff831a968a86f11a4f02b0405b5d51",
+          "repositoryPath": "docs/delivery/fe39-c/stop-reentry/probes/capture.py",
+          "gitBlob": "4a27e929793a8b0132332d9c48d6719baf82f0ff"
+        }
+      ],
+      "utcStart": "2026-12-10T14:27:22.760665+00:00",
+      "collectorPython": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+      "requestedCpuAffinity": [
+        0,
+        1
+      ],
+      "env": {},
+      "rssLimitBytes": 4294967296,
+      "rssSamplePeriodSeconds": 0.05,
+      "resourceMethod": "process-group /proc samples; not a kernel hard limit; CPU time from child resource accounting",
+      "rawStream": "stdout and stderr combined in exact emitted bytes",
+      "state": "COMPLETE",
+      "utcEnd": "2026-12-10T14:27:22.813953+00:00",
+      "durationSeconds": 0.05311814299784601,
+      "childExitCode": 0,
+      "signal": null,
+      "launchError": null,
+      "observedCpuAffinity": [
+        0,
+        1
+      ],
+      "rssSamples": 1,
+      "peakGroupRssBytes": 17231872,
+      "cpuUserSeconds": 0.023746,
+      "cpuSystemSeconds": 0.013420999999999999,
+      "raw": {
+        "path": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/i3-boundary-same-observer-artifact-682-r4-20261210.log",
+        "bytes": 64,
+        "sha256": "b0089e69603625279abd1d52492adaad9ae0e36171cbdde36dd904c7212a0cb6"
+      },
+      "statistics": null,
+      "statisticsFile": null,
+      "statisticsReason": "not a test command; no test counts inferred",
+      "collectionErrors": [],
+      "wrapperExitCode": 0
+    }
+  },
+  "artifact": {
+    "fileCount": 47,
+    "totalBytes": 2384354,
+    "files": [
+      {
+        "path": "assets/AuditEventsPage-0zkDgMVV.js",
+        "bytes": 11285,
+        "sha256": "bb5909f5839e71f622947f21f3c44dcf43a33cfdb7d79e4ecf5fd6f3db799efe"
+      },
+      {
+        "path": "assets/CapabilityGate.vue_vue_type_script_setup_true_lang-CTKKL87U.js",
+        "bytes": 1539,
+        "sha256": "ab531bc5a334e4ea050e53d259fe89b1edcc22e0196e63c3703a6fc00f35c917"
+      },
+      {
+        "path": "assets/CatalogFormPage-D8ZH4sga.js",
+        "bytes": 9785,
+        "sha256": "ec3ef110834aca8172b429409237391c49bdd64451c725f7006c7f79404da19c"
+      },
+      {
+        "path": "assets/CatalogPage-DrE4LtLy.js",
+        "bytes": 6062,
+        "sha256": "c21f39d6daa1fb6a1b53d49c5fecf152870a99a032935f545c8bce946300fa76"
+      },
+      {
+        "path": "assets/ConflictDialog.vue_vue_type_script_setup_true_lang-DQ44aTtI.js",
+        "bytes": 3354,
+        "sha256": "a6798d8b455dfbfa63550f16539da12b74c5cb8ae4e140fa7e27041f760b6f8c"
+      },
+      {
+        "path": "assets/CustomerDetailPage-LENYl8sX.js",
+        "bytes": 8910,
+        "sha256": "166f29261253fc8b85fcd13af6d789288c4f1a1d4bc5fcc2d4481e9a6c46f986"
+      },
+      {
+        "path": "assets/CustomerFormPage-ChKUF2CA.js",
+        "bytes": 5317,
+        "sha256": "3b11044c6e495a7d849b63691c3c70cf155a4cf894e816618ee12afe953e0255"
+      },
+      {
+        "path": "assets/CustomersPage-CtFiOtr8.js",
+        "bytes": 4672,
+        "sha256": "27a22a732b6777f35740341862d18d59aa090999b948517536a7f95187d1ea91"
+      },
+      {
+        "path": "assets/DataTable.vue_vue_type_script_setup_true_lang-BeOSYUjl.js",
+        "bytes": 1667,
+        "sha256": "abfb204ba8650e29ba927e24804ae37786113358eaecd9fcae424d75e603fbc3"
+      },
+      {
+        "path": "assets/EmptyPage-Dqgc6Mjc.js",
+        "bytes": 475,
+        "sha256": "f53dee73c818933c1ff24b2745e77f7d5681aa0911ee7d26511d823cbb1b5793"
+      },
+      {
+        "path": "assets/ErrorPage-BtfFghB1.js",
+        "bytes": 1152,
+        "sha256": "b68a4917f024042ffceb5f233b117a4f3ad5eb46cd35212eb47066ddac5c13fc"
+      },
+      {
+        "path": "assets/FormErrorSummary.vue_vue_type_script_setup_true_lang-CJTKGmCR.js",
+        "bytes": 821,
+        "sha256": "27f261563ae6c53a6194278cb99e1bfd100ee2353f193afe0af63df17f4cccc6"
+      },
+      {
+        "path": "assets/InventoryObservationDetailPage-2mqbiUBb.js",
+        "bytes": 2227,
+        "sha256": "fec5938803bb3ff6786db056dc535fc51fc548d084c955ae5b0689a1d4bc7e65"
+      },
+      {
+        "path": "assets/InventoryObservationFormPage-B4goscYJ.js",
+        "bytes": 3815,
+        "sha256": "daa2e73cf72f2e0a8f9edcbbbf0f228497d914a3811683746af27d298e1a8d2c"
+      },
+      {
+        "path": "assets/InventoryOperationDetailPage-D5IuUZyK.js",
+        "bytes": 5366,
+        "sha256": "32282a642a1c5d9708d139d24afd759ed7a6a7830f0cf43e315f9eae17f18044"
+      },
+      {
+        "path": "assets/InventoryOperationFormPage-C2amkN0R.js",
+        "bytes": 11711,
+        "sha256": "4e13550ca58c5e2f2b9d8a6ccacbbeadc2c16e9e5c68a2f5f86d78a2b785fa8a"
+      },
+      {
+        "path": "assets/InventoryPage-BbzG4KwZ.js",
+        "bytes": 14775,
+        "sha256": "37735ecada5a4207d93c88aa5121d5ba6895c6944c201ad997e039ebcfc64f14"
+      },
+      {
+        "path": "assets/InventoryReservationDetailPage-C6dlWYQh.js",
+        "bytes": 9420,
+        "sha256": "83e80c89bd6aecc99414434e0e733ab44f6c1b4034306918f17d867d8dc174b9"
+      },
+      {
+        "path": "assets/LoadingPage-Ds_n0bnr.js",
+        "bytes": 443,
+        "sha256": "029bb96036afd56c816f41a92cf53df0a457e7985efe7fb63687c18fb5c567be"
+      },
+      {
+        "path": "assets/MoneyText.vue_vue_type_script_setup_true_lang-BLLissO5.js",
+        "bytes": 294,
+        "sha256": "dc0d4337db5b6f7cceef5d6f5f0953aaa979849b00ea76d3b6467f9ba89a3897"
+      },
+      {
+        "path": "assets/OrderDetailPage-CkRXZu5U.js",
+        "bytes": 6718,
+        "sha256": "d0082f0b0d5d92a2f2d2527076ca3689c6f4a834b98fed87919c955ca54a7451"
+      },
+      {
+        "path": "assets/OrderFormPage-XJoz85TW.js",
+        "bytes": 10494,
+        "sha256": "ba0e520036630270ba3117a0f2e37951d137e3a5df119cdf543261f759cba63d"
+      },
+      {
+        "path": "assets/OrdersPage-cvjnDyzj.js",
+        "bytes": 4767,
+        "sha256": "8bd9ad3361f3796f8327ef9a3cacdb01e593e1caa1f766a1f11eeee8714b50cb"
+      },
+      {
+        "path": "assets/PageState.vue_vue_type_script_setup_true_lang-C8MajM3z.js",
+        "bytes": 1414,
+        "sha256": "55084b0d41336bc8297525f59af2b84fa63d77e1777409c34507ef98f00ef6de"
+      },
+      {
+        "path": "assets/PaymentDetailPage-CjYVw9ej.js",
+        "bytes": 8759,
+        "sha256": "b215f29046922f03aef0f95002fec31e9a99584b7913fe4b870bb55b17f8b1cb"
+      },
+      {
+        "path": "assets/PaymentFormPage-CGDfWeEl.js",
+        "bytes": 4211,
+        "sha256": "25dbcde0e89c6a8f34acc0e3f86c6aa56ae4c47909b5694e601110e9e5ffbb3b"
+      },
+      {
+        "path": "assets/PaymentsPage-CxGj6ovy.js",
+        "bytes": 6198,
+        "sha256": "0a24ddbe6434b969938840d10ee0230a1a4ed5afe3ba7334ab3f1e1bc4b51085"
+      },
+      {
+        "path": "assets/ProblemSummary.vue_vue_type_script_setup_true_lang-WKLTelO-.js",
+        "bytes": 880,
+        "sha256": "48ffb602c3eae869ae3c0d341fd8bb9eb123567ee3202034680b847b5ec28d3a"
+      },
+      {
+        "path": "assets/ProductDetailPage-3Z_kKPk0.js",
+        "bytes": 2319,
+        "sha256": "2f039876bdb406c5cc3535fc7dc079cb61b9368bdab435779f84b24d222e37cd"
+      },
+      {
+        "path": "assets/QuantityText.vue_vue_type_script_setup_true_lang-BmqIY1-i.js",
+        "bytes": 287,
+        "sha256": "827f0a5e0d8bb1653a1dfbb841224253ac695b6b78ee6beebdc824ce7fb7ed30"
+      },
+      {
+        "path": "assets/SkuDetailPage-BgJ1eXEo.js",
+        "bytes": 2710,
+        "sha256": "3963364e71fc29f51f8aac58fda6b1332ea797e9fe3e37a086e8e50043f2b945"
+      },
+      {
+        "path": "assets/WorkspacePage-CorAcgp4.js",
+        "bytes": 883,
+        "sha256": "4c1d69474a617daafd0b85f644bf2c2e950f8770eca4dec331cae845e7f5c22b"
+      },
+      {
+        "path": "assets/contract-adapter-CtuBrrnG.js",
+        "bytes": 153100,
+        "sha256": "a406a09901b4b049f8853c30ebcc7a11ee0105df9d30937d9dbdf8c28914ed07"
+      },
+      {
+        "path": "assets/contract-runtime-vendor-C1VOXTi9.js",
+        "bytes": 249707,
+        "sha256": "5812a550452b50dc59b41500d50b5b62058ca7fddeb984d80976aa38fd3c97a4"
+      },
+      {
+        "path": "assets/domain-page-helpers-DauYfM8U.js",
+        "bytes": 5399,
+        "sha256": "18fcd94e7dbce741dfa07409f540f0902ba74a6b99a09558e3d0191120e5f716"
+      },
+      {
+        "path": "assets/form-error-DGQOj9oy.js",
+        "bytes": 49,
+        "sha256": "57523e7f267de878a1e1f2e98236eb9392a6d5b41ec7c603d30afb61500288d7"
+      },
+      {
+        "path": "assets/formatters-D2XKnu9k.js",
+        "bytes": 764,
+        "sha256": "99be828a693c4c933208ceee4227b18eae837358364dfedce57947e205c44788"
+      },
+      {
+        "path": "assets/index-CDml5RRG.css",
+        "bytes": 14962,
+        "sha256": "aafe9a284be1438c83ee3dcd486d426243468419e3141f296e48f30aeca35b22"
+      },
+      {
+        "path": "assets/index-DCFqmr8A.js",
+        "bytes": 193578,
+        "sha256": "4702524db4fb3594fa2e72ec61581c253026bec2f8aa7f4f1c4b44f52dd73b30"
+      },
+      {
+        "path": "assets/inventory-api-production-BO_lta36.js",
+        "bytes": 5285,
+        "sha256": "db86bf5df0164320102d9f9408f78620790574e2192559a6f8e7ae5343588a95"
+      },
+      {
+        "path": "assets/useMutation-E-S3SyWc.js",
+        "bytes": 3332,
+        "sha256": "9906dfb88cc33c15bfb324a8132b9cf221281977393d51b1c3f0b7a20845768d"
+      },
+      {
+        "path": "assets/useQuery-BA4aPPBD.js",
+        "bytes": 9414,
+        "sha256": "940b118b5474c18fb00306604bee7a072b82728728cc809db270361747120eba"
+      },
+      {
+        "path": "assets/v2-cache-BBfML-j6.js",
+        "bytes": 1534,
+        "sha256": "14b7452c601578f4ff8be78fda870a571a2aa0b8d1878880cc65ea1bf2a10399"
+      },
+      {
+        "path": "assets/v2-runtime-adapter-D_9gJb_K.js",
+        "bytes": 1447181,
+        "sha256": "6da8ac3fc5f25fc68f3b4f05deb49e2e89c9d9939064f5e0baa9352734209f36"
+      },
+      {
+        "path": "assets/web-v2-client-BpfEECtN.js",
+        "bytes": 146415,
+        "sha256": "3bc5d7457be93c6320cd1bf77d894c0d302ead2efd3003b6591f37e773390336"
+      },
+      {
+        "path": "favicon.svg",
+        "bytes": 296,
+        "sha256": "3536880b13d1ef836bfb21f56e3683dd0df782f24ab74ad532fe25a805f150e8"
+      },
+      {
+        "path": "index.html",
+        "bytes": 608,
+        "sha256": "3b7ff81159e682c33f5e2264265309c0ef1a1b7beb36e6f90459a21d88d9643f"
+      }
+    ],
+    "artifactCommitted": false
+  },
+  "modules": {
+    "file": "docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/evidence/reentry-2026-12-10/i1/build/production-modules-observed-r2.json",
+    "bytes": 184918,
+    "sha256": "af17e07563d032343e02037c9e4465d50cb58e05eca6f8f284149a7246f441c4",
+    "chunkCount": 44,
+    "assetCount": 1,
+    "chunkModuleRowCount": 390,
+    "requiredConsumerRows": {
+      "formalV2Client": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/packages/contracts/openapi/v2/client.mjs",
+          "renderedLength": 307219,
+          "removedExports": []
+        }
+      ],
+      "formalV2Document": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/packages/contracts/openapi/v2/document.json",
+          "renderedLength": 1682034,
+          "removedExports": [
+            "info",
+            "openapi",
+            "paths",
+            "security",
+            "servers",
+            "tags"
+          ]
+        }
+      ],
+      "v1OpenapiRaw": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/packages/contracts/openapi/openapi.yaml?raw",
+          "renderedLength": 140179,
+          "removedExports": []
+        }
+      ],
+      "webV1Client": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/web-v1-client.ts",
+          "renderedLength": 12230,
+          "removedExports": []
+        }
+      ],
+      "webV2Client": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/web-v2-client.ts",
+          "renderedLength": 234,
+          "removedExports": []
+        }
+      ],
+      "stage9Contract": [
+        {
+          "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/stage9-contract.ts",
+          "renderedLength": 921,
+          "removedExports": [
+            "DELIVERY_OPERATION_IDS",
+            "DOCUMENT_OPERATION_IDS",
+            "STAGE9_CANDIDATE",
+            "STAGE9_OPERATION_IDS",
+            "STAGE9_READ_IDS",
+            "TASK_OPERATION_IDS",
+            "createStage9Request",
+            "encodeStage9Query",
+            "getStage9CommandStatusOperation",
+            "getStage9Operation",
+            "isStage9OperationId"
+          ]
+        }
+      ]
+    },
+    "forbiddenTokenRows": {
+      "/openapi/v2/review/2.2.0-review/": [],
+      "stage9-review-adapter": [],
+      "stage9-fixtures": [],
+      "RecoveryFixturePanel": []
+    },
+    "reviewFixturesExcludedFromObservedModuleIds": true,
+    "stage9Contract921ByteException": [
+      {
+        "id": "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/stage9-contract.ts",
+        "renderedLength": 921,
+        "removedExports": [
+          "DELIVERY_OPERATION_IDS",
+          "DOCUMENT_OPERATION_IDS",
+          "STAGE9_CANDIDATE",
+          "STAGE9_OPERATION_IDS",
+          "STAGE9_READ_IDS",
+          "TASK_OPERATION_IDS",
+          "createStage9Request",
+          "encodeStage9Query",
+          "getStage9CommandStatusOperation",
+          "getStage9Operation",
+          "isStage9OperationId"
+        ]
+      }
+    ],
+    "moduleIds": [
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/AuditEventsPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/AuditEventsPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/CursorPager.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/capabilities.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/CapabilityGate.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CatalogFormPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CatalogFormPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CatalogPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CatalogPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/ConflictDialog.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/Dialog.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/focus-management.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/contract-adapter.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/contract-document.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/stage9-contract.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/web-v1-client.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/packages/contracts/openapi/openapi.yaml?raw",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv-formats/dist/formats.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv-formats/dist/formats.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv-formats/dist/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv-formats/dist/index.js?commonjs-es-import",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv-formats/dist/index.js?commonjs-module",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv-formats/dist/limit.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv-formats/dist/limit.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/2020.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/2020.js?commonjs-es-import",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/2020.js?commonjs-module",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/ajv.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/ajv.js?commonjs-es-import",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/ajv.js?commonjs-module",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/codegen/code.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/codegen/code.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/codegen/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/codegen/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/codegen/scope.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/codegen/scope.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/errors.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/errors.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/names.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/names.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/ref_error.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/ref_error.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/resolve.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/resolve.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/rules.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/rules.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/util.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/util.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/applicability.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/applicability.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/boolSchema.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/boolSchema.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/dataType.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/dataType.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/defaults.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/defaults.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/keyword.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/keyword.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/subschema.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/compile/validate/subschema.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/core.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/core.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/data.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/data.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/schema.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-2020-12/schema.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-draft-07.json",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/refs/json-schema-draft-07.json?commonjs-proxy",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/equal.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/equal.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/ucs2length.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/ucs2length.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/uri.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/uri.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/validation_error.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/runtime/validation_error.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/allOf.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/allOf.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/anyOf.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/anyOf.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/contains.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/contains.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependencies.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependencies.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/if.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/if.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/items.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/items.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/items2020.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/items2020.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/not.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/not.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/oneOf.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/oneOf.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/properties.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/properties.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/thenElse.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/applicator/thenElse.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/code.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/code.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/core/id.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/core/id.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/core/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/core/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/core/ref.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/core/ref.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/discriminator/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/discriminator/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/discriminator/types.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/discriminator/types.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/draft2020.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/draft2020.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/draft7.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/draft7.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/format/format.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/format/format.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/format/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/format/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/metadata.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/metadata.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/next.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/next.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/const.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/const.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/dependentRequired.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/dependentRequired.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/enum.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/enum.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/index.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitContains.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitContains.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitItems.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitItems.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitLength.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitLength.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitNumber.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitNumber.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitProperties.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/limitProperties.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/multipleOf.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/multipleOf.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/pattern.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/pattern.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/required.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/required.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js?commonjs-exports",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/fast-deep-equal/index.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/fast-uri/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/fast-uri/index.js?commonjs-module",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/fast-uri/lib/schemes.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/fast-uri/lib/utils.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/json-schema-traverse/index.js",
+      "\u0000/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/json-schema-traverse/index.js?commonjs-module",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/compose-collection.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/compose-doc.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/compose-node.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/compose-scalar.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/composer.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/resolve-block-map.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/resolve-block-scalar.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/resolve-block-seq.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/resolve-end.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/resolve-flow-collection.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/resolve-flow-scalar.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/resolve-props.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/util-contains-newline.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/util-empty-scalar-position.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/util-flow-indent-check.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/compose/util-map-includes.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/doc/anchors.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/doc/applyReviver.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/doc/createNode.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/doc/directives.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/doc/Document.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/errors.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/index.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/log.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/addPairToJSMap.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/Alias.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/Collection.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/identity.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/Node.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/Pair.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/Scalar.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/toJS.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/YAMLMap.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/nodes/YAMLSeq.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/parse/cst-scalar.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/parse/cst-stringify.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/parse/cst-visit.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/parse/cst.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/parse/lexer.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/parse/line-counter.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/parse/parser.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/public-api.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/common/map.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/common/null.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/common/seq.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/common/string.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/core/bool.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/core/float.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/core/int.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/core/schema.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/json/schema.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/Schema.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/tags.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/binary.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/bool.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/float.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/int.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/merge.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/omap.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/pairs.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/schema.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/set.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/schema/yaml-1.1/timestamp.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/foldFlowLines.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/stringify.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/stringifyCollection.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/stringifyComment.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/stringifyDocument.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/stringifyNumber.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/stringifyPair.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/stringify/stringifyString.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/dist/visit.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/yaml/browser/index.js",
+      "\u0000commonjsHelpers.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CustomerDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CustomerDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CustomerFormPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CustomerFormPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CustomersPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/CustomersPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/DataTable.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/url-state.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/domain-page-helpers.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/EmptyPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/EmptyPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/ErrorPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/ErrorPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/form-error.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/formatters.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/FormErrorSummary.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/index.html",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/environmentManager.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/focusManager.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/infiniteQueryBehavior.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/mutation.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/mutationCache.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/notifyManager.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/onlineManager.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/query.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/queryCache.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/queryClient.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/removable.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/retryer.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/subscribable.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/timeoutManager.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/utils.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/mutationCache.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/queryCache.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/queryClient.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/utils.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/vueQueryPlugin.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@vue/shared/dist/shared.esm-bundler.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/pinia/dist/pinia.mjs",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vue-router/dist/devtools-EWN81iOl.mjs",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vue-router/dist/vue-router.mjs",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vue/node_modules/@vue/reactivity/dist/reactivity.esm-bundler.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vue/node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vue/node_modules/@vue/runtime-dom/dist/runtime-dom.esm-bundler.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/App.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/app-startup.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/audit-api.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/domain-api.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/inventory-api.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/lazy-adapter.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/security.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/session-runtime.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/session-store.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/v2-authoritative-descriptors.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/web-contract-runtime.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/main.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/router.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/styles.css",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/AppShell.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/GlobalErrorBoundary.vue?vue&type=script&setup=true&lang.ts",
+      "\u0000vite/modulepreload-polyfill.js",
+      "\u0000vite/preload-helper.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/inventory-api-production.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/v2-contract.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryObservationDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryObservationDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryObservationFormPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryObservationFormPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryOperationDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryOperationDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryOperationFormPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryOperationFormPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryReservationDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/InventoryReservationDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/LoadingPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/LoadingPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/MoneyText.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/OrderDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/OrderDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/OrderFormPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/OrderFormPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/OrdersPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/OrdersPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/PageState.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/PaymentDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/PaymentDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/PaymentFormPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/PaymentFormPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/PaymentsPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/PaymentsPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/ProblemSummary.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/ProductDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/ProductDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/ui/QuantityText.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/SkuDetailPage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/SkuDetailPage.vue?vue&type=script&setup=true&lang.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/mutationObserver.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/useMutation.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/query-core/build/modern/queryObserver.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/useBaseQuery.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/useQuery.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/@tanstack/vue-query/build/modern/useQueryClient.js",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/v2-cache.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/v2-runtime-adapter.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/packages/contracts/openapi/v2/document.json",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/web-v2-client.ts",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/packages/contracts/openapi/v2/client.mjs",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/WorkspacePage.vue",
+      "/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/pages/WorkspacePage.vue?vue&type=script&setup=true&lang.ts"
+    ]
+  },
+  "limits": [
+    "This observer captures the Vite output module graph and does not claim browser module loading.",
+    "The 47-file r3 manifest is not substituted for this chunk.modules record.",
+    "The observer build is this candidate's own execution and does not retroactively validate historical builds."
+  ]
+}

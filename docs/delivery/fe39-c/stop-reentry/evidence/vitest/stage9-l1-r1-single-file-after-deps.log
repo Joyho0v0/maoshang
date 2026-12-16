@@ -1,0 +1,86 @@
+
+> @autoflow/web@0.1.0 test
+> vitest run src/core/stage9-l1-r1.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=/media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/evidence/vitest/stage9-l1-r1-results-after-deps.json
+
+
+ RUN  v4.1.12 /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/apps/web
+
+ ❯ src/core/stage9-l1-r1.test.ts (12 tests | 1 failed) 26ms
+     × dispatches every candidate command status identity through the generated adapter 13ms
+     ✓ reads the pinned authorized-empty fixture through the generated fixture adapter without network 1ms
+     ✓ keeps explicit fixture 202 recovery on the same command identity 2ms
+     ✓ keeps explicit fixture timeout recovery on the same command identity 1ms
+     ✓ keeps explicit fixture 502 recovery on the same command identity 1ms
+     ✓ keeps explicit fixture 503 recovery on the same command identity 1ms
+     ✓ keeps source and task related query families in separate keys 4ms
+     ✓ resolves the declared no-parameter authoritative href /api/v2/documents 1ms
+     ✓ resolves the declared no-parameter authoritative href /api/v2/tasks 1ms
+     ✓ resolves the declared no-parameter authoritative href /api/v2/deliveries 0ms
+     ✓ resolves the declared no-parameter authoritative href /api/v2/workbench/summary 0ms
+     ✓ resolves the declared no-parameter authoritative href /api/v2/organizations/current/tree 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/core/stage9-l1-r1.test.ts > Stage 9 C-L1 R1 regressions > dispatches every candidate command status identity through the generated adapter
+AssertionError: expected [ …(36) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "createOrderDocumentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "updateDocumentDraftV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "createDocumentVersionV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "attachDocumentRelationV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "detachDocumentRelationV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "submitDocumentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "approveDocumentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "rejectDocumentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "finalizeDocumentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "retryDocumentRenderV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "issueDocumentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "voidDocumentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "createOrderDeliveryV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "updateDeliveryV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "reassignDeliveryV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "startDeliveryV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "completeDeliveryMilestoneV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "skipDeliveryMilestoneV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "reportDeliveryExceptionV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "resolveDeliveryExceptionV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "correctDeliveryV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "reopenDeliveryV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "cancelDeliveryV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "attachDeliveryEvidenceV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "detachDeliveryEvidenceV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "createTaskV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "updateTaskV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "createTaskCommentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "startTaskV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "completeTaskV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "cancelTaskV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "reopenTaskV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "reassignTaskV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "addTaskDependencyV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "removeTaskDependencyV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++   "detachTaskCommentAttachmentV2: Error: Failed to resolve import \"ajv/dist/2020.js\" from \"../../packages/contracts/openapi/v2/review/2.2.0-review/runtime-validator.mjs\". Does the file exist?",
++ ]
+
+ ❯ src/core/stage9-l1-r1.test.ts:44:20
+     42|     }
+     43|
+     44|     expect(errors).toEqual([]);
+       |                    ^
+     45|     expect(fetchImpl).toHaveBeenCalledTimes(STAGE9_MUTATION_IDS.length…
+     46|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 passed (12)
+   Start at  00:53:28
+   Duration  1.43s (transform 659ms, setup 16ms, import 1.11s, tests 26ms, environment 206ms)
+
+JSON report written to /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-2575d7675609/worktree/docs/delivery/fe39-c/stop-reentry/evidence/vitest/stage9-l1-r1-results-after-deps.json

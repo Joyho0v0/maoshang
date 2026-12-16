@@ -4,3 +4,7 @@ export class DomainProblemError extends Error {
     this.name = 'DomainProblemError';
   }
 }
+
+export function internalError(): DomainProblemError {
+  return new DomainProblemError('INTERNAL_ERROR', 500);
+}

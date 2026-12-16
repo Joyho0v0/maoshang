@@ -1,0 +1,11 @@
+vite v6.4.5 building for production...
+transforming...
+✓ 232 modules transformed.
+✗ Build failed in 1.04s
+error during build:
+Could not resolve "../../../../packages/contracts/openapi/v2/review/2.2.0-review/client" from "src/core/stage9-contract.ts"
+file: /media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/src/core/stage9-contract.ts
+    at getRollupError (file:///media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vite/node_modules/rollup/dist/es/shared/parseAst.js:337:41)
+    at error (file:///media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vite/node_modules/rollup/dist/es/shared/parseAst.js:333:42)
+    at ModuleLoader.handleInvalidResolvedId (file:///media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vite/node_modules/rollup/dist/es/shared/node-entry.js:22967:24)
+    at file:///media/dongli911/Software2/ZhuYunhao/multica-workspaces/joyho-1a39017bf06f/joyho-114-1b543a6fb842/worktree/docs/delivery/fe39-c/stop-reentry/implementation/fourth-fail-reentry/candidate-intake-remedy/diagnostics/candidate-682-r4/apps/web/node_modules/vite/node_modules/rollup/dist/es/shared/node-entry.js:22927:26

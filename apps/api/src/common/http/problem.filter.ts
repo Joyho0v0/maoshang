@@ -1,15 +1,20 @@
+import { isRecord } from '../is-record.js';
+import { operationForRequest } from './request-operation.js';
 import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { buildProblem, normalizeRequestId, ProblemError, type ProblemViolation } from './problem.js';
+import { DomainProblemError } from './domain-error.js';
+import { problemForBackend } from './backend-controller.js';
 import type { ContractValidator } from '../../../../../packages/contracts/openapi/runtime-validator.js';
-import { operations, type OperationId } from '../../../../../packages/contracts/openapi/generated-client.js';
 import type { GeneratedOperation, OperationResponseContract } from '../../../../../packages/contracts/openapi/client.js';
 import type { RuntimeValidator as V2RuntimeValidator } from '../../../../../packages/contracts/openapi/v2/runtime-validator.js';
 import { isV2Request, v2OperationForRequest } from '../../modules/v2/v2-contract.js';
+import type { BusinessContractProfile } from '../../modules/v2/local-business-contract.js';
+import { toV2Problem } from './v2-problem-projection.js';
 
 @Catch()
 export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
-  constructor(private readonly validator?: ContractValidator, private readonly v2Validator?: V2RuntimeValidator) {}
+  constructor(private readonly validator?: ContractValidator, private readonly v2Validator?: V2RuntimeValidator, private readonly businessContract: BusinessContractProfile = 'FORMAL_V2') {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const context = host.switchToHttp();
@@ -18,11 +23,11 @@ export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
     const requestId = normalizeRequestId(request.headers['x-request-id']);
     const candidate = exception instanceof ProblemError
       ? exception.problem
-      : toProblem(exception, requestId);
+      : toProblem(exception, request, requestId);
     response.header('X-Request-ID', candidate.requestId).header('Cache-Control', 'no-store').type('application/problem+json');
     if (candidate.status === 429) response.header('Retry-After', '60');
     if (isV2Request(request)) {
-      const operation = v2OperationForRequest(request);
+      const operation = v2OperationForRequest(request, this.businessContract);
       // v1 keeps its historical top-level `violations` member.  The promoted
       // v2 contract deliberately has one authoritative source under typed
       // `meta`; passing the v1 envelope through here makes Problem400 fail
@@ -44,15 +49,6 @@ export class ProblemExceptionFilter implements ExceptionFilter<unknown> {
         : internalProblem(requestId);
     response.header('X-Request-ID', problem.requestId).status(problem.status).send(problem);
   }
-}
-
-function toV2Problem(candidate: ReturnType<typeof buildProblem>): ReturnType<typeof buildProblem> {
-  const { violations, ...withoutTopLevelViolations } = candidate;
-  if (violations === undefined) return withoutTopLevelViolations;
-  return {
-    ...withoutTopLevelViolations,
-    meta: { ...(withoutTopLevelViolations.meta ?? {}), kind: 'VALIDATION', violations },
-  };
 }
 
 function isDeclaredV2Problem(operation: ReturnType<typeof v2OperationForRequest>, candidate: ReturnType<typeof buildProblem>, response: FastifyReply, validator: V2RuntimeValidator): boolean {
@@ -93,13 +89,9 @@ function internalProblem(requestId: string) {
   return buildProblem({ status: 500, code: 'INTERNAL_ERROR', title: 'Internal server error', requestId, retryable: false });
 }
 
-function operationForRequest(request: FastifyRequest): GeneratedOperation | undefined {
-  const path = (request.routeOptions.url ?? request.url.split('?')[0] ?? '').replace(/^\/api\/v1/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
-  const method = request.method.toUpperCase();
-  return Object.values(operations).find((candidate) => candidate.method === method && candidate.path === path) as (typeof operations)[OperationId] | undefined;
-}
 
-function toProblem(exception: unknown, requestId: string) {
+function toProblem(exception: unknown, request: FastifyRequest, requestId: string) {
+  if (exception instanceof DomainProblemError) return problemForBackend(exception, request).problem;
   if (exception instanceof HttpException) {
     const status = exception.getStatus();
     const response = exception.getResponse();
@@ -145,8 +137,4 @@ function statusTitle(status: number): string {
   if (status === 428) return 'Precondition required';
   if (status === 429) return 'Rate limited';
   return 'Internal server error';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
