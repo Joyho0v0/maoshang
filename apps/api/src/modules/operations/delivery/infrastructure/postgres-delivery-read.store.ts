@@ -69,9 +69,16 @@ interface DeliveryActivityRow extends QueryResultRow {
 interface ActivityCursor { readonly occurredAt: string; readonly id: string; }
 
 const EXCEPTION_CATEGORIES = new Set(['DELAY', 'DAMAGE', 'CUSTOMS', 'DOCUMENTATION', 'CARRIER', 'OTHER']);
+const EXCEPTION_MUTABLE_STATUSES = new Set(['IN_PROGRESS', 'BLOCKED']);
 const UTC_TEXT = `YYYY-MM-DD"T"HH24:MI:SS.US"Z"`;
 const DELIVERY_EVENT_ACTIVITY_TYPES = ['DELIVERY_STARTED', 'DELIVERY_MILESTONE_COMPLETED'] as const;
-const ACTIVITY_TYPES = [...DELIVERY_EVENT_ACTIVITY_TYPES, 'DELIVERY_PLAN_UPDATED'] as const;
+const DELIVERY_AUDIT_ACTIVITY_ACTIONS = ['delivery.plan.updated', 'delivery.exception.reported', 'delivery.exception.resolved'] as const;
+const ACTIVITY_TYPES = [
+  ...DELIVERY_EVENT_ACTIVITY_TYPES,
+  'DELIVERY_PLAN_UPDATED',
+  'DELIVERY_EXCEPTION_REPORTED',
+  'DELIVERY_EXCEPTION_RESOLVED',
+] as const;
 const ACTIVITY_SORTS = new Set(['-occurredAt,-id', 'occurredAt,id']);
 const DEFAULT_ACTIVITY_SORT = '-occurredAt,-id';
 const PROCESS_PRIVATE_ACTIVITY_CURSOR_SECRET = randomBytes(32).toString('base64url');
@@ -82,7 +89,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
   }
 
   async getDelivery(principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
-    return this.readDelivery(principal, { deliveryId }, undefined, 'delivery.read', true);
+    return this.readDelivery(principal, { deliveryId }, undefined, 'delivery.read', true, true);
   }
 
   async getOrderDelivery(principal: AuthorizationPrincipal, orderId: string): Promise<DeliveryDetailApi | undefined> {
@@ -93,12 +100,17 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
     return this.readDelivery(principal, { deliveryId }, client, 'delivery.update');
   }
 
+  async getDeliveryForExceptionCommand(client: PoolClient, principal: AuthorizationPrincipal, deliveryId: string): Promise<DeliveryDetailApi | undefined> {
+    return this.readDelivery(principal, { deliveryId }, client, 'delivery.exception', false, true);
+  }
+
   private async readDelivery(
     principal: AuthorizationPrincipal,
     selector: { readonly deliveryId?: string; readonly orderId?: string },
     existingClient?: PoolClient,
     permission = 'delivery.read',
     includeUpdateCapability = false,
+    includeExceptionCapabilities = false,
   ): Promise<DeliveryDetailApi | undefined> {
     const scope = buildScopePredicate(principal, {
       organizationColumn: 'd.organization_id',
@@ -129,7 +141,9 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
         [...scope.params, selectorValue],
       );
       const scopedRow = scoped.rows[0];
-      if (scopedRow === undefined) return await finish(client, () => { transactionOpen = false; }, ownsClient);
+      if (scopedRow === undefined) {
+        return await finish(client, () => { transactionOpen = false; }, ownsClient);
+      }
 
       if (selector.orderId !== undefined) {
         const orderContextResult = await client.query<OrderVisibilityRow>(
@@ -233,6 +247,11 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
       if (includeUpdateCapability && authorize(principal, 'delivery.update', deliveryResource(snapshot))) {
         capabilities.push('delivery.update');
       }
+      if (includeExceptionCapabilities && EXCEPTION_MUTABLE_STATUSES.has(snapshot.status)
+        && authorize(principal, 'delivery.exception', deliveryResource(snapshot))) {
+        if (openExceptions.length < 100) capabilities.push('delivery.reportException');
+        if (openExceptions.length > 0) capabilities.push('delivery.resolveException');
+      }
 
       const body: DeliveryDetailApi = {
         id: snapshot.id,
@@ -304,7 +323,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
 
       const binding = activityCursorBinding(principal, deliveryId, sort, size);
       const cursor = query.after === undefined ? undefined : decodeActivityCursor(query.after, binding, sort);
-      const values: unknown[] = [principal.organizationId, deliveryId, [...DELIVERY_EVENT_ACTIVITY_TYPES]];
+      const values: unknown[] = [principal.organizationId, deliveryId, [...DELIVERY_EVENT_ACTIVITY_TYPES], [...DELIVERY_AUDIT_ACTIVITY_ACTIONS]];
       const conditions = ['e.organization_id=$1::uuid', 'e.delivery_id=$2::uuid', 'e.request_id IS NOT NULL'];
       if (cursor !== undefined) {
         const operator = sort === DEFAULT_ACTIVITY_SORT ? '<' : '>';
@@ -324,11 +343,16 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
               WHERE de.organization_id=$1::uuid AND de.delivery_id=$2::uuid
                 AND de.request_id IS NOT NULL AND de.event_type=ANY($3::text[])
              UNION ALL
-             SELECT ae.organization_id,ae.resource_id AS delivery_id,ae.id,'DELIVERY_PLAN_UPDATED'::text,
+             SELECT ae.organization_id,ae.resource_id AS delivery_id,ae.id,
+                    CASE ae.action
+                      WHEN 'delivery.plan.updated' THEN 'DELIVERY_PLAN_UPDATED'
+                      WHEN 'delivery.exception.reported' THEN 'DELIVERY_EXCEPTION_REPORTED'
+                      WHEN 'delivery.exception.resolved' THEN 'DELIVERY_EXCEPTION_RESOLVED'
+                    END::text,
                     ae.actor_user_id,ae.request_id,ae.created_at
                FROM audit.audit_event ae
               WHERE ae.organization_id=$1::uuid AND ae.resource_type='DELIVERY'
-                AND ae.resource_id=$2::uuid AND ae.action='delivery.plan.updated'
+                AND ae.resource_id=$2::uuid AND ae.action=ANY($4::text[])
                 AND ae.outcome='SUCCEEDED' AND ae.request_id IS NOT NULL
            ) e
            LEFT JOIN iam.user_account u ON u.organization_id=e.organization_id AND u.id=e.actor_user_id

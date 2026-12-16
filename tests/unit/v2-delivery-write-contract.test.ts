@@ -22,6 +22,22 @@ describe('Delivery local write contract routing', () => {
     expect(v2OperationForRequest(request, 'FORMAL_V2')).toBeUndefined();
   });
 
+  it.each([
+    ['reportDeliveryExceptionV2', '/api/v2/deliveries/:deliveryId/exceptions'],
+    ['resolveDeliveryExceptionV2', '/api/v2/deliveries/:deliveryId/exceptions/:exceptionId/resolve'],
+  ] as const)('selects %s only for the local profile', (operationId, route) => {
+    const request = {
+      method: 'POST',
+      url: '/api/v2/deliveries/00000000-0000-4000-8000-000000001900/exceptions',
+      routeOptions: { url: route },
+    } as unknown as FastifyRequest;
+
+    const local = v2OperationForRequest(request, 'JOYHO40_LOCAL');
+
+    expect(local?.operationId).toBe(operationId);
+    expect(v2OperationForRequest(request, 'FORMAL_V2')).toBeUndefined();
+  });
+
   it('uses local command-status metadata only for a local Delivery command', () => {
     const request = (operationId: string) => ({
       method: 'GET',
@@ -31,6 +47,8 @@ describe('Delivery local write contract routing', () => {
     } as unknown as FastifyRequest);
 
     expect(v2OperationForRequest(request('updateDeliveryV2'), 'JOYHO40_LOCAL')).toBe(localOperations.getCommandStatusV2);
+    expect(v2OperationForRequest(request('reportDeliveryExceptionV2'), 'JOYHO40_LOCAL')).toBe(localOperations.getCommandStatusV2);
+    expect(v2OperationForRequest(request('resolveDeliveryExceptionV2'), 'JOYHO40_LOCAL')).toBe(localOperations.getCommandStatusV2);
     expect(v2OperationForRequest(request('createOrderV2'), 'JOYHO40_LOCAL')).toBe(operations.getCommandStatusV2);
     expect(v2OperationForRequest(request('updateDeliveryV2'), 'FORMAL_V2')).toBe(operations.getCommandStatusV2);
   });

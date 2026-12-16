@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Inject, Optional, Param, Patch, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Optional, Param, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { formatEtag, parseEtag } from '../../../../common/http/etag.js';
 import { DomainProblemError } from '../../../../common/http/domain-error.js';
 import { principalOf, problemForBackend, requestIdOf, type BackendRequest } from '../../../../common/http/backend-controller.js';
 import { DeliveryReadService } from '../application/delivery-read.service.js';
 import { DeliveryPlanService, type DeliveryPlanUpdateInput } from '../application/delivery-plan.service.js';
+import { DeliveryExceptionService, type DeliveryExceptionCreateInput, type DeliveryExceptionResolveInput } from '../application/delivery-exception.service.js';
 import type { DeliveryActivityQuery, DeliveryDetailApi } from '../application/delivery-read.ports.js';
 import { IDEMPOTENCY_REPOSITORY, IdempotencyOutcomeUnavailableError, IdempotencyOwnershipLostError, isPostgresTimeoutError, type PostgresIdempotencyRepository } from '../../../integration/idempotency/postgres-idempotency-repository.js';
 import { CommandFailureError, IdempotencyConflictError, type CommandStatus } from '../../../integration/idempotency/in-memory-idempotency-store.js';
@@ -19,6 +21,13 @@ import { validateV2Response, v2OperationForRequest, type V2Operation } from '../
 import { projectDeliveryReplayReceipt } from './delivery-replay-projection.js';
 
 type DeliveryRequest = BackendRequest;
+type ExceptionMutationContext = {
+  readonly client: PoolClient;
+  readonly principal: AuthorizationPrincipal;
+  readonly sessionToken: string;
+  readonly expectedVersion: number;
+  readonly commandId: string;
+};
 
 @Controller('api/v2')
 export class DeliveryV2Controller {
@@ -26,6 +35,7 @@ export class DeliveryV2Controller {
     @Inject(DeliveryReadService) private readonly deliveries: DeliveryReadService,
     @Inject(IDEMPOTENCY_REPOSITORY) private readonly idempotency: PostgresIdempotencyRepository,
     private readonly deliveryPlans: DeliveryPlanService,
+    private readonly deliveryExceptions: DeliveryExceptionService,
     @Optional() @Inject('V2_CONTRACT_VALIDATOR') private readonly v2Validator?: V2RuntimeValidator,
   ) {}
 
@@ -160,27 +170,226 @@ export class DeliveryV2Controller {
     return outcome.body;
   }
 
-  private async authorizeDisclosure(principal: AuthorizationPrincipal, token: string, key: string, deliveryId: string, request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  @Post('deliveries/:deliveryId/exceptions')
+  async reportException(
+    @Req() request: DeliveryRequest,
+    @Param('deliveryId') deliveryId: string,
+    @Body() body: DeliveryExceptionCreateInput,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<unknown> {
+    return this.executeExceptionCommand(
+      request,
+      reply,
+      deliveryId,
+      undefined,
+      'reportDeliveryExceptionV2',
+      body,
+      (context) => this.deliveryExceptions.reportException({
+        ...context,
+        deliveryId: context.deliveryId,
+        body,
+        requestId: requestIdOf(request),
+      }),
+    );
+  }
+
+  @Post('deliveries/:deliveryId/exceptions/:exceptionId/resolve')
+  async resolveException(
+    @Req() request: DeliveryRequest,
+    @Param('deliveryId') deliveryId: string,
+    @Param('exceptionId') exceptionId: string,
+    @Body() body: DeliveryExceptionResolveInput,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<unknown> {
+    return this.executeExceptionCommand(
+      request,
+      reply,
+      deliveryId,
+      exceptionId,
+      'resolveDeliveryExceptionV2',
+      body,
+      (context) => this.deliveryExceptions.resolveException({
+        ...context,
+        deliveryId: context.deliveryId,
+        exceptionId: context.exceptionId as string,
+        body,
+        requestId: requestIdOf(request),
+      }),
+    );
+  }
+
+  private async executeExceptionCommand(
+    request: DeliveryRequest,
+    reply: FastifyReply,
+    deliveryId: string,
+    exceptionId: string | undefined,
+    operationId: 'reportDeliveryExceptionV2' | 'resolveDeliveryExceptionV2',
+    body: DeliveryExceptionCreateInput | DeliveryExceptionResolveInput,
+    mutate: (context: ExceptionMutationContext & { readonly deliveryId: string; readonly exceptionId?: string }) => Promise<DeliveryDetailApi>,
+  ): Promise<unknown> {
+    const principal = principalOf(request);
+    const normalizedDeliveryId = deliveryId.toLowerCase();
+    try {
+      assertDeliveryExceptionPermission(principal);
+    } catch (error) {
+      throw projectV2Problem(error, request);
+    }
+    const token = request.cookies?.session_id;
+    if (typeof token !== 'string' || token.length === 0) throw problem(request, 401, 'AUTHENTICATION_REQUIRED', 'Authentication required');
+    const key = header(request, 'idempotency-key');
+    if (key === undefined) throw problem(request, 428, 'PRECONDITION_REQUIRED', 'Idempotency-Key is required');
+    const expectedVersion = parseEtag(header(request, 'if-match'));
+    if (expectedVersion === undefined || !Number.isSafeInteger(expectedVersion)) throw problem(request, 428, 'PRECONDITION_REQUIRED', 'A valid If-Match is required');
+
+    const operation = v2OperationForRequest(request, 'JOYHO40_LOCAL');
+    const successContentType = operation?.responses['200']?.contentType;
+    if (this.v2Validator === undefined || operation === undefined
+      || String(operation.operationId) !== operationId || successContentType === undefined) {
+      throw problem(request, 500, 'INTERNAL_ERROR', 'Delivery exception success contract is unavailable');
+    }
+    const normalizedExceptionId = exceptionId?.toLowerCase();
+    const href = `/api/v2/deliveries/${normalizedDeliveryId}`;
+    const mutationPath = normalizedExceptionId === undefined
+      ? `${href}/exceptions`
+      : `${href}/exceptions/${normalizedExceptionId}/resolve`;
+    const authorizationResource: ResourceReference = { type: 'DELIVERY', id: normalizedDeliveryId, href };
+    reply.header('content-type', successContentType);
+    setMutationHeaders(reply, request);
+
+    let outcome: Awaited<ReturnType<PostgresIdempotencyRepository['execute']>>;
+    try {
+      outcome = await this.idempotency.execute<DeliveryDetailApi>(
+        {
+          actorId: principal.userId,
+          organizationId: principal.organizationId,
+          operationId,
+          idempotencyKey: key,
+          authorizationResource,
+          requestHash: canonicalRequestHash({
+            method: request.method,
+            path: mutationPath,
+            query: canonicalQuery(request),
+            body,
+            ...(header(request, 'if-match') === undefined ? {} : { ifMatch: header(request, 'if-match') as string }),
+          }),
+        },
+        async (client, claim) => {
+          try {
+            const detail = await mutate({
+              client,
+              principal,
+              sessionToken: token,
+              expectedVersion,
+              commandId: claim.commandId,
+              deliveryId: normalizedDeliveryId,
+              ...(normalizedExceptionId === undefined ? {} : { exceptionId: normalizedExceptionId }),
+            });
+            const etag = formatEtag(detail.version);
+            this.validateSuccessReceipt(operation, detail, etag, reply, request);
+            return {
+              status: 200,
+              body: detail,
+              resource: authorizationResource,
+              resultHref: href,
+              responseHeaders: { etag },
+            };
+          } catch (error) {
+            if (isRetryableTransactionError(error) || isPostgresTimeoutError(error)) throw error;
+            throw projectV2Problem(error, request);
+          }
+        },
+        async (stored) => {
+          if (!isDeliveryReceipt(stored.body) || stored.status !== 200
+            || !isDeliveryResource(stored.resource, normalizedDeliveryId, href)) {
+            throw problem(request, 500, 'INTERNAL_ERROR', 'Stored Delivery exception receipt is inconsistent');
+          }
+          const current = await this.idempotency.withTransaction((client) => this.deliveryExceptions.readCurrentAuthorized({
+            client,
+            principal,
+            sessionToken: token,
+            deliveryId: normalizedDeliveryId,
+            identityIds: deliveryReceiptIdentityIds(stored.body as DeliveryDetailApi),
+          }));
+          return { ...stored, body: projectDeliveryReplayReceipt(stored.body as DeliveryDetailApi, current.detail, current.visibleIdentityIds) };
+        },
+      );
+    } catch (error) {
+      if (error instanceof IdempotencyOutcomeUnavailableError || isPostgresTimeoutError(error)) {
+        throw recoveryUnavailableProblem(request, reply, operationId);
+      }
+      if (error instanceof IdempotencyConflictError) {
+        await this.authorizeDisclosure(principal, token, key, normalizedDeliveryId, request, reply, operationId);
+        throw projectV2Problem(new ProblemError(buildProblem({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED', title: 'Idempotency-Key was reused with a different request', requestId: requestIdOf(request), retryable: false, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } })), request);
+      }
+      if (error instanceof CommandFailureError) {
+        await this.authorizeDisclosure(principal, token, key, normalizedDeliveryId, request, reply, operationId);
+        if (error.replayed) reply.header('idempotent-replay', 'true');
+        throw new ProblemError({ ...projectV2Problem(new ProblemError(error.problem), request).problem, requestId: requestIdOf(request) });
+      }
+      if ((error instanceof ProblemError && error.disposition === 'RECOVERABLE') || error instanceof IdempotencyOwnershipLostError) {
+        await this.authorizeDisclosure(principal, token, key, normalizedDeliveryId, request, reply, operationId);
+        setMutationHeaders(reply, request);
+        reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1');
+        throw new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Mutation recovery required', requestId: requestIdOf(request), retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
+      }
+      if (error instanceof DomainProblemError || error instanceof ProblemError) throw projectV2Problem(error, request);
+      throw error;
+    }
+
+    if ('state' in outcome) {
+      await this.authorizeDisclosure(principal, token, key, normalizedDeliveryId, request, reply, operationId);
+      if (outcome.state === 'RECOVERY_REQUIRED') {
+        setMutationHeaders(reply, request);
+        reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1');
+        throw new RecoverableProblemError(buildProblem({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Mutation recovery required', requestId: requestIdOf(request), retryable: true, meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' } }));
+      }
+      reply.code(202).header('content-location', '/api/v2/commands/status').header('retry-after', String(Math.max(1, Math.ceil(outcome.retryAfterMs / 1000))));
+      setMutationHeaders(reply, request);
+      return publicCommandStatus(outcome);
+    }
+    for (const [name, value] of Object.entries(outcome.responseHeaders ?? {})) reply.header(name, value);
+    if (outcome.replayed === true) reply.header('idempotent-replay', 'true');
+    reply.code(outcome.status);
+    setMutationHeaders(reply, request);
+    return outcome.body;
+  }
+
+  private async authorizeDisclosure(
+    principal: AuthorizationPrincipal,
+    token: string,
+    key: string,
+    deliveryId: string,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    operationId = 'updateDeliveryV2',
+  ): Promise<void> {
     try {
       const authorization = await this.idempotency.withTransaction((client) => this.idempotency.statusByKeyV2ForAuthorization(client, {
         actorId: principal.userId,
         organizationId: principal.organizationId,
-        operationId: 'updateDeliveryV2',
+        operationId,
         idempotencyKey: key,
       }));
       const expectedHref = `/api/v2/deliveries/${deliveryId}`;
       if (authorization === undefined || !isDeliveryResource(authorization.authorizationResource, deliveryId, expectedHref)) {
         throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
       }
-      await this.idempotency.withTransaction((client) => this.deliveryPlans.authorizeCommandStatus({
-        client,
-        principal,
-        sessionToken: token,
-        authorizationResource: authorization.authorizationResource,
-      }));
+      await this.idempotency.withTransaction((client) => operationId === 'updateDeliveryV2'
+        ? this.deliveryPlans.authorizeCommandStatus({
+          client,
+          principal,
+          sessionToken: token,
+          authorizationResource: authorization.authorizationResource,
+        })
+        : this.deliveryExceptions.authorizeCommandStatus({
+          client,
+          principal,
+          sessionToken: token,
+          authorizationResource: authorization.authorizationResource,
+        }));
     } catch (error) {
       if (error instanceof IdempotencyOutcomeUnavailableError || isPostgresTimeoutError(error)) {
-        throw recoveryUnavailableProblem(request, reply);
+        throw recoveryUnavailableProblem(request, reply, operationId);
       }
       if (error instanceof DomainProblemError && (error.status === 403 || error.status === 404)) throw problem(request, 404, 'COMMAND_NOT_FOUND', 'Command not found');
       throw error;
@@ -349,6 +558,15 @@ function assertUpdatePermission(principal: AuthorizationPrincipal): void {
   if (scope?.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
 }
 
+function assertDeliveryExceptionPermission(principal: AuthorizationPrincipal): void {
+  if (principal.status !== 'ACTIVE' || !principal.permissions.has('delivery.exception')
+    || principal.scopes.get('DELIVERY')?.resourceType !== 'DELIVERY') {
+    throw new DomainProblemError('PERMISSION_DENIED', 403);
+  }
+  const scope = principal.scopes.get('DELIVERY');
+  if (scope?.scopeType === 'GROUP_SET' && scope.groupIds.length === 0) throw new DomainProblemError('RESOURCE_NOT_FOUND', 404);
+}
+
 function header(request: FastifyRequest, name: string): string | undefined {
   const value = request.headers[name.toLowerCase()];
   return Array.isArray(value) ? value[0] : value;
@@ -373,7 +591,7 @@ function problem(request: FastifyRequest, status: number, code: string, title: s
   return new ProblemError(buildProblem({ status, code, title, requestId: requestId(request), retryable: status >= 500 }));
 }
 
-function recoveryUnavailableProblem(request: FastifyRequest, reply: FastifyReply): RecoverableProblemError {
+function recoveryUnavailableProblem(request: FastifyRequest, reply: FastifyReply, operationId = 'updateDeliveryV2'): RecoverableProblemError {
   setMutationHeaders(reply, request);
   reply.header('content-location', '/api/v2/commands/status').header('retry-after', '1');
   return new RecoverableProblemError(buildProblem({
@@ -382,7 +600,7 @@ function recoveryUnavailableProblem(request: FastifyRequest, reply: FastifyReply
     title: 'Mutation recovery temporarily unavailable',
     requestId: requestId(request),
     retryable: true,
-    meta: { kind: 'IDEMPOTENCY', operationId: 'updateDeliveryV2', commandStatusHref: '/api/v2/commands/status' },
+    meta: { kind: 'IDEMPOTENCY', operationId, commandStatusHref: '/api/v2/commands/status' },
   }));
 }
 

@@ -14,9 +14,11 @@ const localTaskOperationIds: ReadonlySet<string> = new Set(LOCAL_TASK_OPERATION_
 export function v2OperationForRequest(request: FastifyRequest, profile: BusinessContractProfile = 'FORMAL_V2'): V2Operation | undefined {
   const route = request.routeOptions.url ?? request.url.split('?')[0] ?? '';
   const path = route.replace(/^\/api\/v2/, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{$1}');
-  if (profile === 'JOYHO40_LOCAL' && request.method.toUpperCase() === 'GET' && path === '/commands/status'
-    && findHeader(request.headers as Record<string, unknown>, 'x-command-operation') === 'updateDeliveryV2') {
-    return localOperations.getCommandStatusV2 as unknown as V2Operation;
+  if (profile === 'JOYHO40_LOCAL' && request.method.toUpperCase() === 'GET' && path === '/commands/status') {
+    const commandOperation = findHeader(request.headers as Record<string, unknown>, 'x-command-operation');
+    if (['updateDeliveryV2', 'reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2'].includes(commandOperation ?? '')) {
+      return localOperations.getCommandStatusV2 as unknown as V2Operation;
+    }
   }
   const formal = (Object.values(operations) as V2Operation[]).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);
   if (formal !== undefined || profile !== 'JOYHO40_LOCAL') return formal;
@@ -32,6 +34,8 @@ export function v2OperationForRequest(request: FastifyRequest, profile: Business
     'getOrderDeliveryV2',
     'listDeliveryActivityV2',
     'updateDeliveryV2',
+    'reportDeliveryExceptionV2',
+    'resolveDeliveryExceptionV2',
     ...LOCAL_WORKBENCH_OPERATION_IDS,
   ] as const;
   return localOperationIds.map((id) => localOperations[id] as unknown as V2Operation).find((candidate) => candidate.method === request.method.toUpperCase() && candidate.path === path);

@@ -142,6 +142,7 @@ const DEFAULT_LOCK_TIMEOUT_MS = 1_000;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 5_000;
 const MAX_DEADLOCK_RETRIES = 2;
 const TASK_SCOPED_COMMANDS = new Set(['addTaskDependencyV2', 'removeTaskDependencyV2', 'createTaskCommentV2', 'detachTaskCommentAttachmentV2']);
+const DELIVERY_SCOPED_COMMANDS = new Set(['updateDeliveryV2', 'reportDeliveryExceptionV2', 'resolveDeliveryExceptionV2']);
 
 export class PostgresIdempotencyRepository {
   private readonly options: Required<PostgresIdempotencyOptions>;
@@ -501,7 +502,7 @@ function toStatus(row: StoredIdempotencyRow): InternalCommandStatus {
   const storedResource = toResourceReference(row);
   const resource = row.state === 'SUCCEEDED' ? storedResource : null;
   const authorizationResource = taskCommandAuthorizationResource(row, storedResource)
-    ?? deliveryPlanAuthorizationResource(row, storedResource);
+    ?? deliveryCommandAuthorizationResource(row, storedResource);
   if (row.state === 'SUCCEEDED' && (row.completed_at === null || row.http_status === null || row.http_status < 200 || row.http_status >= 300 || resource === null || row.problem_body !== null)) throw new Error('Persisted SUCCEEDED command has an invalid ResourceReference or terminal shape.');
   if (row.state === 'FAILED' && (row.completed_at === null || row.http_status === null || row.http_status < 400 || row.problem_body === null)) throw new Error('Persisted FAILED command has an invalid terminal shape.');
   if (row.state === 'IN_PROGRESS' && (row.completed_at !== null || row.http_status !== null || row.problem_body !== null)) throw new Error('Persisted IN_PROGRESS command has an invalid terminal shape.');
@@ -532,8 +533,8 @@ function taskCommandAuthorizationResource(row: StoredIdempotencyRow, storedResou
   return null;
 }
 
-function deliveryPlanAuthorizationResource(row: StoredIdempotencyRow, storedResource: ResourceReference | null): ResourceReference | null {
-  if (row.operation_id !== 'updateDeliveryV2' || storedResource?.type !== 'DELIVERY' || !isUuid(storedResource.id)) return null;
+function deliveryCommandAuthorizationResource(row: StoredIdempotencyRow, storedResource: ResourceReference | null): ResourceReference | null {
+  if (!DELIVERY_SCOPED_COMMANDS.has(row.operation_id) || storedResource?.type !== 'DELIVERY' || !isUuid(storedResource.id)) return null;
   const id = storedResource.id.toLowerCase();
   const href = `/api/v2/deliveries/${id}`;
   return storedResource.href === href ? { type: 'DELIVERY', id, href } : null;

@@ -42,10 +42,11 @@ export interface DeliveryOpenExceptionApi {
 
 export type ScopedPrincipalReferenceApi = DeliveryDetailResponseApi['ownerGroup'];
 
-export type DeliveryDetailApi = Omit<DeliveryDetailResponseApi, 'order' | 'owner' | 'ownerGroup' | 'milestones' | 'openExceptions'> & {
+export type DeliveryDetailApi = Omit<DeliveryDetailResponseApi, 'order' | 'owner' | 'ownerGroup' | 'milestones' | 'openExceptions' | 'capabilities'> & {
   readonly order: DeliveryDetailResponseApi['order'];
   readonly owner: DeliveryDetailResponseApi['owner'];
   readonly ownerGroup: DeliveryDetailResponseApi['ownerGroup'];
+  readonly capabilities: readonly (DeliveryDetailResponseApi['capabilities'][number] | 'delivery.reportException' | 'delivery.resolveException')[];
   readonly status: DeliverySnapshot['status'];
   readonly currentMilestone: DeliverySnapshot['currentMilestone'];
   readonly milestones: readonly DeliveryMilestoneApi[];
