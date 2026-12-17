@@ -189,6 +189,30 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
   async findSession(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined> {
     const decodedHash = decodeHash(tokenHash);
     return this.withTransaction(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '500ms'");
+      const identityResult = await client.query<{ organization_id: string; user_id: string }>(
+        `SELECT organization_id::text AS organization_id,user_id::text AS user_id
+           FROM iam.session
+          WHERE token_hash=$1 AND revoked_at IS NULL
+          ORDER BY id
+          LIMIT 1`,
+        [decodedHash],
+      );
+      const identity = identityResult.rows[0];
+      if (identity === undefined) return undefined;
+
+      const organization = await client.query<{ id: string }>(
+        'SELECT id::text AS id FROM org.organization WHERE id=$1::uuid FOR SHARE',
+        [identity.organization_id],
+      );
+      if (organization.rows[0] === undefined) return undefined;
+
+      const account = await client.query<{ id: string }>(
+        'SELECT id::text AS id FROM iam.user_account WHERE organization_id=$1::uuid AND id=$2::uuid FOR SHARE',
+        [identity.organization_id, identity.user_id],
+      );
+      if (account.rows[0] === undefined) return undefined;
+
       const result = await client.query<SessionRow>(
         `SELECT s.id AS session_id, s.organization_id AS session_organization_id,
                 s.user_id AS session_user_id, s.token_hash,
@@ -203,11 +227,13 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
              ON u.organization_id = s.organization_id AND u.id = s.user_id
            JOIN org.organization AS o ON o.id = s.organization_id
           WHERE s.token_hash = $1
+            AND s.organization_id = $2::uuid
+            AND s.user_id = $3::uuid
             AND s.revoked_at IS NULL
           ORDER BY s.id
           LIMIT 1
-          FOR UPDATE OF s, u, o`,
-        [decodedHash],
+          FOR SHARE OF s`,
+        [decodedHash, identity.organization_id, identity.user_id],
       );
       const row = result.rows[0];
       if (row === undefined) return undefined;
@@ -251,14 +277,16 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
     const identity = identityResult.rows[0];
     if (identity === undefined) return undefined;
 
+    // Keep the authorization snapshot stable while concurrent request Guards
+    // can read the same identity before those requests contend on a resource.
     const organization = await client.query<{ id: string }>(
-      'SELECT id::text AS id FROM org.organization WHERE id=$1::uuid FOR UPDATE',
+      'SELECT id::text AS id FROM org.organization WHERE id=$1::uuid FOR SHARE',
       [identity.organization_id],
     );
     if (organization.rows[0] === undefined) return undefined;
 
     const account = await client.query<{ id: string }>(
-      'SELECT id::text AS id FROM iam.user_account WHERE organization_id=$1::uuid AND id=$2::uuid FOR UPDATE',
+      'SELECT id::text AS id FROM iam.user_account WHERE organization_id=$1::uuid AND id=$2::uuid FOR SHARE',
       [identity.organization_id, identity.user_id],
     );
     if (account.rows[0] === undefined) return undefined;
@@ -280,7 +308,7 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
           AND s.revoked_at IS NULL
         ORDER BY s.id
         LIMIT 1
-        FOR UPDATE OF s`,
+        FOR SHARE OF s`,
       [decodedHash, identity.organization_id, identity.user_id],
     );
     const row = result.rows[0];
@@ -313,9 +341,18 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
   }
 
   async revokeSession(tokenHash: string): Promise<void> {
-    await this.withClient(async (client) => {
-      await client.query('UPDATE iam.session SET revoked_at = clock_timestamp() WHERE token_hash = $1 AND revoked_at IS NULL', [decodeHash(tokenHash)]);
+    await this.withClient((client) => this.updateSessionRevocation(client, tokenHash));
+  }
+
+  async revokeSessionForInvalidSnapshot(tokenHash: string): Promise<void> {
+    await this.withTransaction(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '500ms'");
+      await this.updateSessionRevocation(client, tokenHash);
     });
+  }
+
+  private async updateSessionRevocation(client: PoolClient, tokenHash: string): Promise<void> {
+    await client.query('UPDATE iam.session SET revoked_at = clock_timestamp() WHERE token_hash = $1 AND revoked_at IS NULL', [decodeHash(tokenHash)]);
   }
 
   async recordAuthenticationAudit(input: AuthenticationAuditInput): Promise<void> {

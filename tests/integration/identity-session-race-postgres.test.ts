@@ -52,6 +52,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL identity session issuance
         createSessionWithAudit: (input, audit) => store.createSessionWithAudit(input, audit),
         findSession: (tokenHash) => store.findSession(tokenHash),
         revokeSession: (tokenHash) => store.revokeSession(tokenHash),
+        revokeSessionForInvalidSnapshot: (tokenHash) => store.revokeSessionForInvalidSnapshot(tokenHash),
         recordAuthenticationAudit: (input) => store.recordAuthenticationAudit(input),
       };
       const service = new SessionService(gatedStore, provider, new CsrfService(), () => 'race-session-token');

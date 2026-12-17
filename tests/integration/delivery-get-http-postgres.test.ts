@@ -2362,7 +2362,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
         const firstRequest = first === 'progress' ? progressCall() : reportCall();
         await waitForDeliveryLockWait(testPool, 1);
         const secondRequest = first === 'progress' ? reportCall() : progressCall();
-        await waitForQueryLock(testPool, 'iam.session');
+        await waitForDeliveryLockWait(testPool, 2);
         await lockOwner.query('COMMIT');
         transactionOpen = false;
 
@@ -2461,7 +2461,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     try {
       await Promise.race([ownerReached, new Promise((_, reject) => setTimeout(() => reject(new Error('progress owner did not reach its locked write')), 2_000))]);
       observerRequest = request(client, 'POST', path, session, { 'idempotency-key': randomUUID(), 'if-match': '"v3"' }, body);
-      await waitForQueryLock(testPool, 'iam.session');
+      await waitForQueryLock(testPool, 'operations.delivery');
       releaseOwnerGate();
       const [owner, observer] = await Promise.all([ownerRequest, observerRequest]);
       expect(owner.statusCode, JSON.stringify(owner.body)).toBe(200);

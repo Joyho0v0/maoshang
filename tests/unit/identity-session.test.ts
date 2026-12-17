@@ -67,6 +67,10 @@ class FakeStore implements IdentityStore {
     this.revoked.push(tokenHash);
   }
 
+  async revokeSessionForInvalidSnapshot(tokenHash: string): Promise<void> {
+    this.revoked.push(tokenHash);
+  }
+
   async recordAuthenticationAudit(input: { reason: string }): Promise<void> {
     this.authAudits.push(input);
   }
@@ -79,6 +83,41 @@ const provider: AuthenticationProvider = {
 };
 
 describe('identity session service', () => {
+  it('normalizes a PostgreSQL session lock timeout into a retryable lookup failure', async () => {
+    const store = new FakeStore();
+    store.findSession = async () => {
+      throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+    };
+    const service = new SessionService(store, provider, new CsrfService());
+
+    await expect(service.getCurrentSession('opaque-session-token')).rejects.toMatchObject({
+      name: 'SessionLookupUnavailableError',
+      code: 'SESSION_LOOKUP_UNAVAILABLE',
+    });
+  });
+
+  it('keeps a confirmed expired session at 401 when bounded revocation hits a transient lock timeout', async () => {
+    const store = new FakeStore();
+    store.currentSession = {
+      id: sessionId,
+      tokenHash: 'a'.repeat(64),
+      userId,
+      organizationId,
+      authzVersion: 3,
+      sessionEpoch: 7,
+      expiresAt: '2099-01-01T00:00:00.000Z',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    store.currentUser = user({ authzVersion: 4 });
+    store.revokeSessionForInvalidSnapshot = async () => {
+      throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+    };
+    const service = new SessionService(store, provider, new CsrfService());
+
+    await expect(service.getCurrentSession('opaque-session-token')).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(store.authAudits).toContainEqual(expect.objectContaining({ reason: 'session-snapshot-mismatch' }));
+  });
+
   it('creates a required Session identity with a CSRF token and server epochs', async () => {
     const store = new FakeStore();
     const service = new SessionService(store, provider, new CsrfService(), () => sessionId);

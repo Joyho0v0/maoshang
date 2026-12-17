@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildProblem, ProblemError } from '../../apps/api/src/common/http/problem.js';
 import { AuthenticationGuard } from '../../apps/api/src/modules/identity/transport/authentication.guard.js';
+import { SessionLookupUnavailableError } from '../../apps/api/src/modules/identity/application/session.service.js';
 import type { SessionDocument } from '../../apps/api/src/modules/identity/application/types.js';
 
 const document: SessionDocument = {
@@ -28,9 +29,12 @@ const document: SessionDocument = {
   sessionEpoch: 7,
 };
 
-function context(request: Record<string, unknown>) {
+function context(request: Record<string, unknown>, reply: { headers: Record<string, string>; header: (name: string, value: string) => unknown } = {
+  headers: {},
+  header(name, value) { this.headers[name] = value; return this; },
+}) {
   return {
-    switchToHttp: () => ({ getRequest: () => request }),
+    switchToHttp: () => ({ getRequest: () => request, getResponse: () => reply }),
   } as never;
 }
 
@@ -61,5 +65,33 @@ describe('authentication guard', () => {
     const guard = new AuthenticationGuard({ getCurrentSession: async () => { throw new ProblemError(buildProblem({ status: 401, code: 'SESSION_EXPIRED', title: 'Session expired', requestId: '00000000-0000-4000-8000-000000000001', retryable: false })); } } as never);
 
     await expect(guard.canActivate(context({ method: 'GET', url: '/api/v1/auth/sessions/current', cookies: { session_id: 'opaque' }, headers: {} }))).rejects.toMatchObject({ problem: { code: 'SESSION_EXPIRED', status: 401 } });
+  });
+
+  it('returns a private retryable response only for the v2 command status route on a transient session lock failure', async () => {
+    const reply = { headers: {} as Record<string, string>, header(name: string, value: string) { this.headers[name] = value; return this; } };
+    const guard = new AuthenticationGuard({ getCurrentSession: async () => { throw new SessionLookupUnavailableError(); } } as never);
+
+    const failure = await guard.canActivate(context({
+      method: 'GET',
+      url: '/api/v2/commands/status?idempotencyKey=hidden',
+      cookies: { session_id: 'opaque' },
+      headers: { 'x-request-id': '00000000-0000-4000-8000-000000000001' },
+    }, reply)).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ProblemError);
+    expect((failure as ProblemError).problem).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', retryable: true });
+    expect((failure as ProblemError).problem).not.toHaveProperty('meta');
+    expect((failure as ProblemError).problem).not.toHaveProperty('detail');
+    expect(reply.headers).toEqual({
+      'content-location': '/api/v2/commands/status',
+      'retry-after': '1',
+      'cache-control': 'no-store',
+    });
+  });
+
+  it('does not remap a session lock failure on other routes', async () => {
+    const guard = new AuthenticationGuard({ getCurrentSession: async () => { throw new SessionLookupUnavailableError(); } } as never);
+
+    await expect(guard.canActivate(context({ method: 'GET', url: '/api/v2/customers', cookies: { session_id: 'opaque' }, headers: {} })))
+      .rejects.toBeInstanceOf(SessionLookupUnavailableError);
   });
 });

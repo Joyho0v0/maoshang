@@ -18,6 +18,7 @@ export interface IdentityStore {
   createSessionWithAudit(input: Omit<StoredSession, 'createdAt'>, audit: AuthenticationAuditInput): Promise<StoredSession>;
   findSession(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined>;
   revokeSession(tokenHash: string): Promise<void>;
+  revokeSessionForInvalidSnapshot(tokenHash: string): Promise<void>;
   recordAuthenticationAudit?(input: AuthenticationAuditInput): Promise<void>;
 }
 
@@ -50,6 +51,15 @@ export class SessionExpiredError extends Error {
   constructor() {
     super('Session is expired, revoked, disabled, or no longer matches the current authorization snapshot.');
     this.name = 'SessionExpiredError';
+  }
+}
+
+export class SessionLookupUnavailableError extends Error {
+  readonly code = 'SESSION_LOOKUP_UNAVAILABLE';
+
+  constructor() {
+    super('The current session could not be checked temporarily.');
+    this.name = 'SessionLookupUnavailableError';
   }
 }
 
@@ -257,7 +267,13 @@ export class SessionService {
   async getCurrentSession(sessionToken: string, requestId: string = randomUUID()): Promise<SessionDocument> {
     if (sessionToken.length === 0) throw new SessionExpiredError();
     const tokenHash = hashToken(sessionToken);
-    const found = await this.store.findSession(tokenHash);
+    let found: Awaited<ReturnType<IdentityStore['findSession']>>;
+    try {
+      found = await this.store.findSession(tokenHash);
+    } catch (error) {
+      if (isTransientSessionLockFailure(error)) throw new SessionLookupUnavailableError();
+      throw error;
+    }
     if (found === undefined || Date.parse(found.session.expiresAt) <= Date.now()) {
       await this.recordAudit({ provider: 'LOCAL_PASSWORD', outcome: 'DENIED', requestId, reason: 'session-not-found' });
       throw new SessionExpiredError();
@@ -271,7 +287,14 @@ export class SessionService {
       || session.authzVersion !== user.authzVersion
       || session.sessionEpoch !== user.sessionEpoch
     ) {
-      await this.store.revokeSession(tokenHash);
+      try {
+        await this.store.revokeSessionForInvalidSnapshot(tokenHash);
+      } catch (error) {
+        if (!isTransientSessionLockFailure(error)) throw error;
+        // The session has already failed the authoritative snapshot check. A
+        // bounded revocation attempt must not turn that confirmed expiry into
+        // a retryable authentication result; the denial and audit still stand.
+      }
       await this.recordAudit({ provider: 'LOCAL_PASSWORD', outcome: 'DENIED', requestId, organizationId: user.organizationId, actorUserId: user.id, reason: 'session-snapshot-mismatch' });
       throw new SessionExpiredError();
     }
@@ -328,6 +351,12 @@ export class SessionService {
       sessionEpoch: account.sessionEpoch,
     };
   }
+}
+
+function isTransientSessionLockFailure(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === '55P03' || code === '40P01';
 }
 
 export function hashToken(token: string): string {

@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { buildProblem, normalizeRequestId, ProblemError } from '../../../common/http/problem.js';
-import { SessionExpiredError, SessionService } from '../application/session.service.js';
+import { SessionExpiredError, SessionLookupUnavailableError, SessionService } from '../application/session.service.js';
 import type { SessionDocument } from '../application/types.js';
 import type { AuthorizationPrincipal } from '../domain/authz.js';
 
@@ -32,6 +32,19 @@ export class AuthenticationGuard implements CanActivate {
     } catch (error) {
       if (error instanceof ProblemError) throw error;
       if (error instanceof SessionExpiredError) throw this.sessionExpiredProblem(request);
+      if (error instanceof SessionLookupUnavailableError && request.method.toUpperCase() === 'GET' && path === '/api/v2/commands/status') {
+        const reply = context.switchToHttp().getResponse<FastifyReply>();
+        reply.header('content-location', '/api/v2/commands/status')
+          .header('retry-after', '1')
+          .header('cache-control', 'no-store');
+        throw new ProblemError(buildProblem({
+          status: 503,
+          code: 'DEPENDENCY_UNAVAILABLE',
+          title: 'Command status temporarily unavailable',
+          requestId: normalizeRequestId(request.headers['x-request-id']),
+          retryable: true,
+        }));
+      }
       throw error;
     }
   }
