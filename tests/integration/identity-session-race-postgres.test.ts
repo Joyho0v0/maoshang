@@ -51,6 +51,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL identity session issuance
         createSession: (input) => store.createSession(input),
         createSessionWithAudit: (input, audit) => store.createSessionWithAudit(input, audit),
         findSession: (tokenHash) => store.findSession(tokenHash),
+        findSessionForCommandStatus: (tokenHash) => store.findSessionForCommandStatus(tokenHash),
         revokeSession: (tokenHash) => store.revokeSession(tokenHash),
         revokeSessionForInvalidSnapshot: (tokenHash) => store.revokeSessionForInvalidSnapshot(tokenHash),
         recordAuthenticationAudit: (input) => store.recordAuthenticationAudit(input),

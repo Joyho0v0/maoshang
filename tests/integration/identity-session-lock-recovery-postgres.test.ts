@@ -67,9 +67,35 @@ describe.skipIf(databaseUrl === undefined || isolated === undefined)('Identity s
       await blocker.query('BEGIN');
       blockerTransactionOpen = true;
       await blocker.query('SELECT id FROM org.organization WHERE id=$1 FOR UPDATE', [organizationId]);
+      const lockAcquiredAt = Date.now();
       const startedAt = Date.now();
-      const unavailable = await http.inject({ method: 'GET', url: '/api/v2/commands/status', headers });
-      expect(Date.now() - startedAt).toBeLessThan(3000);
+      let statusReturnedAt = 0;
+      let lockReleasedAt = 0;
+      const unavailablePromise = http.inject({ method: 'GET', url: '/api/v2/commands/status', headers }).then((response) => {
+        statusReturnedAt = Date.now();
+        return response;
+      });
+      const ordinarySessionReadStartedAt = Date.now();
+      let ordinarySessionReadReturnedAt = 0;
+      const ordinarySessionReadPromise = http.inject({
+        method: 'GET',
+        url: '/api/v1/auth/sessions/current',
+        headers: { cookie: `session_id=${session.sessionToken}` },
+      }).then((response) => {
+        ordinarySessionReadReturnedAt = Date.now();
+        return response;
+      });
+      const releaseLock = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          void blocker.query('COMMIT').then(() => {
+            blockerTransactionOpen = false;
+            lockReleasedAt = Date.now();
+            resolve();
+          });
+        }, 850);
+      });
+      const unavailable = await unavailablePromise;
+      expect(statusReturnedAt - startedAt).toBeLessThan(3000);
       expect(unavailable.statusCode).toBe(503);
       expect(unavailable.json()).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE', retryable: true });
       expect(unavailable.json()).not.toHaveProperty('meta');
@@ -79,8 +105,14 @@ describe.skipIf(databaseUrl === undefined || isolated === undefined)('Identity s
       expect(unavailable.headers['retry-after']).toBe('1');
       expect(unavailable.headers['cache-control']).toBe('no-store');
 
-      await blocker.query('COMMIT');
-      blockerTransactionOpen = false;
+      await releaseLock;
+      const ordinarySessionRead = await ordinarySessionReadPromise;
+      expect(statusReturnedAt).toBeLessThan(lockReleasedAt);
+      expect(lockReleasedAt - lockAcquiredAt).toBeGreaterThanOrEqual(500);
+      expect(ordinarySessionReadStartedAt).toBeLessThan(lockReleasedAt);
+      expect(ordinarySessionReadReturnedAt).toBeGreaterThanOrEqual(lockReleasedAt);
+      expect(ordinarySessionRead.statusCode, ordinarySessionRead.body).toBe(200);
+
       const recovered = await http.inject({ method: 'GET', url: '/api/v2/commands/status', headers });
       expect(recovered.statusCode, recovered.body).toBe(404);
       expect(recovered.json()).toMatchObject({ status: 404, code: 'COMMAND_NOT_FOUND', retryable: false });

@@ -63,6 +63,10 @@ class FakeStore implements IdentityStore {
     return { session: this.currentSession, user: this.currentUser };
   }
 
+  async findSessionForCommandStatus(): Promise<{ session: StoredSession; user: IdentityUser } | undefined> {
+    return this.findSession();
+  }
+
   async revokeSession(tokenHash: string): Promise<void> {
     this.revoked.push(tokenHash);
   }

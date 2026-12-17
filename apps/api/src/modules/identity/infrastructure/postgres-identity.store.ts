@@ -187,9 +187,17 @@ export class PostgresIdentityStore implements IdentityStore, IdentityMutationSto
   }
 
   async findSession(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined> {
+    return this.lookupSession(tokenHash, false);
+  }
+
+  async findSessionForCommandStatus(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined> {
+    return this.lookupSession(tokenHash, true);
+  }
+
+  private async lookupSession(tokenHash: string, boundedLockWait: boolean): Promise<{ session: StoredSession; user: IdentityUser } | undefined> {
     const decodedHash = decodeHash(tokenHash);
     return this.withTransaction(async (client) => {
-      await client.query("SET LOCAL lock_timeout = '500ms'");
+      if (boundedLockWait) await client.query("SET LOCAL lock_timeout = '500ms'");
       const identityResult = await client.query<{ organization_id: string; user_id: string }>(
         `SELECT organization_id::text AS organization_id,user_id::text AS user_id
            FROM iam.session

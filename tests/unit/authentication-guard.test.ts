@@ -61,6 +61,19 @@ describe('authentication guard', () => {
     expect(request.session).toBe(document);
   });
 
+  it('uses the bounded lookup only for the v2 command status guard request', async () => {
+    const calls: string[] = [];
+    const guard = new AuthenticationGuard({
+      getCurrentSession: async () => { calls.push('ordinary'); return document; },
+      getCurrentSessionForCommandStatus: async () => { calls.push('command-status'); return document; },
+    } as never);
+
+    await guard.canActivate(context({ method: 'GET', url: '/api/v1/auth/sessions/current', cookies: { session_id: 'opaque' }, headers: {} }));
+    await guard.canActivate(context({ method: 'GET', url: '/api/v2/commands/status?idempotencyKey=hidden', cookies: { session_id: 'opaque' }, headers: {} }));
+
+    expect(calls).toEqual(['ordinary', 'command-status']);
+  });
+
   it('maps expired sessions to the stable session problem without leaking session details', async () => {
     const guard = new AuthenticationGuard({ getCurrentSession: async () => { throw new ProblemError(buildProblem({ status: 401, code: 'SESSION_EXPIRED', title: 'Session expired', requestId: '00000000-0000-4000-8000-000000000001', retryable: false })); } } as never);
 
@@ -69,7 +82,7 @@ describe('authentication guard', () => {
 
   it('returns a private retryable response only for the v2 command status route on a transient session lock failure', async () => {
     const reply = { headers: {} as Record<string, string>, header(name: string, value: string) { this.headers[name] = value; return this; } };
-    const guard = new AuthenticationGuard({ getCurrentSession: async () => { throw new SessionLookupUnavailableError(); } } as never);
+    const guard = new AuthenticationGuard({ getCurrentSessionForCommandStatus: async () => { throw new SessionLookupUnavailableError(); } } as never);
 
     const failure = await guard.canActivate(context({
       method: 'GET',

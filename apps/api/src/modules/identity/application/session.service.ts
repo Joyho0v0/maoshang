@@ -17,6 +17,7 @@ export interface IdentityStore {
   createSession(input: Omit<StoredSession, 'createdAt'>): Promise<StoredSession>;
   createSessionWithAudit(input: Omit<StoredSession, 'createdAt'>, audit: AuthenticationAuditInput): Promise<StoredSession>;
   findSession(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined>;
+  findSessionForCommandStatus(tokenHash: string): Promise<{ session: StoredSession; user: IdentityUser } | undefined>;
   revokeSession(tokenHash: string): Promise<void>;
   revokeSessionForInvalidSnapshot(tokenHash: string): Promise<void>;
   recordAuthenticationAudit?(input: AuthenticationAuditInput): Promise<void>;
@@ -265,11 +266,23 @@ export class SessionService {
   }
 
   async getCurrentSession(sessionToken: string, requestId: string = randomUUID()): Promise<SessionDocument> {
+    return this.getCurrentSessionWithLookup(sessionToken, requestId, (tokenHash) => this.store.findSession(tokenHash));
+  }
+
+  async getCurrentSessionForCommandStatus(sessionToken: string, requestId: string = randomUUID()): Promise<SessionDocument> {
+    return this.getCurrentSessionWithLookup(sessionToken, requestId, (tokenHash) => this.store.findSessionForCommandStatus(tokenHash));
+  }
+
+  private async getCurrentSessionWithLookup(
+    sessionToken: string,
+    requestId: string,
+    lookup: (tokenHash: string) => ReturnType<IdentityStore['findSession']>,
+  ): Promise<SessionDocument> {
     if (sessionToken.length === 0) throw new SessionExpiredError();
     const tokenHash = hashToken(sessionToken);
     let found: Awaited<ReturnType<IdentityStore['findSession']>>;
     try {
-      found = await this.store.findSession(tokenHash);
+      found = await lookup(tokenHash);
     } catch (error) {
       if (isTransientSessionLockFailure(error)) throw new SessionLookupUnavailableError();
       throw error;

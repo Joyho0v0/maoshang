@@ -25,7 +25,11 @@ export class AuthenticationGuard implements CanActivate {
       throw this.authenticationProblem(request);
     }
     try {
-      const session = await this.sessions.getCurrentSession(sessionToken, normalizeRequestId(request.headers['x-request-id']));
+      const requestId = normalizeRequestId(request.headers['x-request-id']);
+      const isCommandStatusLookup = request.method.toUpperCase() === 'GET' && path === '/api/v2/commands/status';
+      const session = isCommandStatusLookup
+        ? await this.sessions.getCurrentSessionForCommandStatus(sessionToken, requestId)
+        : await this.sessions.getCurrentSession(sessionToken, requestId);
       request.session = session;
       request.user = toPrincipal(session);
       return true;
