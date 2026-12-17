@@ -376,7 +376,7 @@ export class PostgresDeliveryReadStore implements DeliveryReadStore {
                         )
                         AND ae.action IN ('delivery.started','delivery.milestone.completed')
                         AND ae.outcome='SUCCEEDED'
-                      ORDER BY (ae.after_summary->>'deliveryEventId'=de.id::text) DESC,ae.created_at DESC,ae.id DESC LIMIT 1) AS note
+                      ORDER BY (ae.after_summary->>'deliveryEventId'=de.id::text) DESC NULLS LAST,ae.created_at DESC,ae.id DESC LIMIT 1) AS note
                FROM operations.delivery_event de
               WHERE de.organization_id=$1::uuid AND de.delivery_id=$2::uuid
                 AND de.request_id IS NOT NULL AND de.event_type=ANY($3::text[])

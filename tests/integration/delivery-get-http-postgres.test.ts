@@ -14,7 +14,6 @@ import { ControlledAuthenticationProvider, hashControlledPassword } from '../../
 import { hashToken } from '../../apps/api/src/modules/identity/application/session.service.js';
 import { PostgresIdentityStore } from '../../apps/api/src/modules/identity/infrastructure/postgres-identity.store.js';
 import { PostgresDeliverySnapshotReader } from '../../apps/api/src/modules/operations/delivery/infrastructure/postgres-delivery-snapshot.reader.js';
-import { PostgresDeliveryReadStore } from '../../apps/api/src/modules/operations/delivery/infrastructure/postgres-delivery-read.store.js';
 import { canonicalRequestHash } from '../../apps/api/src/common/security/canonical-request.js';
 import { IDEMPOTENCY_REPOSITORY, type PostgresIdempotencyRepository } from '../../apps/api/src/modules/integration/idempotency/postgres-idempotency-repository.js';
 
@@ -1355,6 +1354,57 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     expect(startFactBinding.rows).toHaveLength(1);
     expect(startFactBinding.rows[0]?.audit_event_id).toBe(startFactBinding.rows[0]?.delivery_event_id);
 
+    const startedEvent = await testPool.query<{ id: string; request_id: string; trace_id: string }>(
+      `SELECT id::text AS id,request_id::text AS request_id,trace_id::text AS trace_id
+         FROM operations.delivery_event
+        WHERE organization_id=$1::uuid AND delivery_id=$2::uuid
+          AND event_type='DELIVERY_STARTED' AND payload->'event'->>'version'='2'`,
+      [organizationId, progressDeliveryId],
+    );
+    const started = startedEvent.rows[0];
+    expect(started).toBeDefined();
+    await testPool.query(
+      `INSERT INTO audit.audit_event
+        (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,trace_id,before_summary,after_summary)
+       VALUES ($1,$2,$3,'delivery.started','DELIVERY',$4,'SUCCEEDED',$5::uuid,$6::uuid,'{}'::jsonb,$7::jsonb)`,
+      [randomUUID(), organizationId, orderContextViewerId, progressDeliveryId, started!.request_id, started!.trace_id, JSON.stringify({ note: 'Legacy note must lose to the bound fact.' })],
+    );
+    const legacyOnlyRequestId = randomUUID();
+    const legacyOnlyTraceId = randomUUID();
+    const legacyOnlyEventId = randomUUID();
+    const legacyOnlyPayload = {
+      profile: 'JOYHO40_DELIVERY_FACT_V1', profileVersion: 1, kind: 'DOMAIN_EVENT',
+      organizationId, deliveryId: progressDeliveryId, orderId: progressOrderId,
+      event: {
+        type: 'DELIVERY_STARTED', deliveryId: progressDeliveryId, status: 'IN_PROGRESS', milestone: null,
+        actualAt: '2026-12-04T09:00:00.000000Z', version: 1,
+      },
+    };
+    await testPool.query(
+      `INSERT INTO operations.delivery_event
+        (id,organization_id,delivery_id,event_type,payload,actor_user_id,request_id,trace_id)
+       VALUES ($1,$2,$3,'DELIVERY_STARTED',$4::jsonb,$5,$6::uuid,$7::uuid)`,
+      [legacyOnlyEventId, organizationId, progressDeliveryId, JSON.stringify(legacyOnlyPayload), orderContextViewerId, legacyOnlyRequestId, legacyOnlyTraceId],
+    );
+    await testPool.query(
+      `INSERT INTO audit.audit_event
+        (id,organization_id,actor_user_id,action,resource_type,resource_id,outcome,request_id,trace_id,before_summary,after_summary)
+       VALUES ($1,$2,$3,'delivery.started','DELIVERY',$4,'SUCCEEDED',$5::uuid,$6::uuid,'{}'::jsonb,$7::jsonb)`,
+      [randomUUID(), organizationId, orderContextViewerId, progressDeliveryId, legacyOnlyRequestId, legacyOnlyTraceId, JSON.stringify({ note: 'Legacy-only note remains readable.' })],
+    );
+    const activityWithLegacyRows = await request(client, 'GET', `/api/v2/deliveries/${progressDeliveryId}/activity`, session);
+    expect(activityWithLegacyRows.statusCode).toBe(200);
+    expect(activityWithLegacyRows.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'DELIVERY_STARTED', requestId: started!.request_id, note: 'Carrier accepted the shipment.' }),
+      expect.objectContaining({ action: 'DELIVERY_STARTED', requestId: legacyOnlyRequestId, note: 'Legacy-only note remains readable.' }),
+    ]));
+    await testPool.query('DELETE FROM operations.delivery_event WHERE id=$1::uuid', [legacyOnlyEventId]);
+    const startReplayAfterAuditFallback = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/start`, session,
+      { 'idempotency-key': startKey, 'if-match': '"v1"' }, startBody);
+    expect(startReplayAfterAuditFallback.statusCode).toBe(200);
+    expect(startReplayAfterAuditFallback.headers.get('etag')).toBe(start.headers.get('etag'));
+    expect(startReplayAfterAuditFallback.body).toEqual(start.body);
+
     const highException = await request(client, 'POST', `/api/v2/deliveries/${progressDeliveryId}/exceptions`, session,
       { 'idempotency-key': randomUUID(), 'if-match': '"v2"' }, { category: 'DELAY', severity: 'HIGH', summary: 'Carrier hold' });
     expect(highException.statusCode).toBe(200);
@@ -2565,7 +2615,7 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     }
   });
 
-  it('keeps PostgreSQL 57014 recoverable across snapshot, command clock, and success-receipt reads', async () => {
+  it('keeps PostgreSQL 57014 recoverable at Delivery snapshot, COMPLETE time canonicalization, and success-receipt query boundaries', async () => {
     const testPool = requirePool(pool);
     const client = requireHttp(baseUrl);
     const session = requireSession(orderContextViewer);
@@ -2599,62 +2649,94 @@ describe.skipIf(databaseUrl === undefined)('getDeliveryV2 HTTP and PostgreSQL', 
     }
 
     const injectPgTimeout = () => Object.assign(new Error('synthetic query cancellation'), { code: '57014' });
-    const snapshotFailure = vi.spyOn(PostgresDeliverySnapshotReader.prototype, 'load').mockRejectedValueOnce(injectPgTimeout());
-    const cases: Array<{ readonly name: string; readonly install: () => { mockRestore(): void } }> = [
-      { name: 'snapshot load', install: () => snapshotFailure },
+    type QueryFault = { readonly mockRestore: () => void; readonly wasInjected: () => boolean };
+    const installQueryFailure = (matches: (text: string, values: readonly unknown[]) => boolean): QueryFault => {
+      const queryPrototype = pg.Client.prototype as unknown as { query: (...args: unknown[]) => Promise<unknown> };
+      const originalQuery = queryPrototype.query;
+      let injected = false;
+      const mock = vi.spyOn(queryPrototype, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+        const query = args[0];
+        const text = typeof query === 'string'
+          ? query
+          : query !== null && typeof query === 'object' && 'text' in query && typeof query.text === 'string'
+            ? query.text
+            : undefined;
+        const values = Array.isArray(args[1]) ? args[1] : [];
+        if (!injected && text !== undefined && matches(text, values)) {
+          injected = true;
+          return Promise.reject(injectPgTimeout());
+        }
+        return originalQuery.apply(this, args);
+      });
+      return { mockRestore: () => mock.mockRestore(), wasInjected: () => injected };
+    };
+    const scenarios: Array<{
+      readonly name: string;
+      readonly matches: (deliveryIdValue: string, actualAt: string) => (text: string, values: readonly unknown[]) => boolean;
+    }> = [
       {
-        name: 'database clock query',
-        install: () => {
-          const queryPrototype = pg.Client.prototype as unknown as { query: (...args: unknown[]) => Promise<unknown> };
-          const originalQuery = queryPrototype.query;
-          let injected = false;
-          return vi.spyOn(queryPrototype, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
-            const query = args[0];
-            const text = typeof query === 'string' ? query : query !== null && typeof query === 'object' && 'text' in query ? query.text : undefined;
-            if (!injected && typeof text === 'string' && text.includes('SELECT to_char(clock_timestamp()')) {
-              injected = true;
-              return Promise.reject(injectPgTimeout());
-            }
-            return originalQuery.apply(this, args);
-          });
-        },
+        name: 'snapshot milestone query',
+        matches: (deliveryIdValue) => (text, values) => text.includes('FROM operations.delivery_milestone')
+          && text.includes('ORDER BY sequence_no ASC, id ASC') && values[1] === deliveryIdValue,
       },
-      { name: 'success receipt read', install: () => vi.spyOn(PostgresDeliveryReadStore.prototype, 'getDeliveryForProgressCommand').mockRejectedValueOnce(injectPgTimeout()) },
+      {
+        name: 'COMPLETE actual-time canonicalization query',
+        matches: (_deliveryIdValue, actualAt) => (text, values) => text.includes("SELECT to_char($1::timestamptz AT TIME ZONE 'UTC'")
+          && values[0] === actualAt,
+      },
+      {
+        name: 'success receipt projection query',
+        matches: (deliveryIdValue) => (text, values) => text.includes('owner.display_name AS owner_label')
+          && text.includes('FROM operations.delivery d') && values[1] === deliveryIdValue,
+      },
     ];
 
-    for (const [index, scenario] of cases.entries()) {
+    for (const [index, scenario] of scenarios.entries()) {
       const deliveryIdValue = deliveryIds[index]!;
-      const path = `/api/v2/deliveries/${deliveryIdValue}/start`;
+      const milestonePath = `/api/v2/deliveries/${deliveryIdValue}/milestones/SHIPPED/complete`;
+      const start = await request(client, 'POST', `/api/v2/deliveries/${deliveryIdValue}/start`, session,
+        { 'idempotency-key': randomUUID(), 'if-match': '"v1"' }, {});
+      expect(start.statusCode, `${scenario.name} setup start: ${JSON.stringify(start.body)}`).toBe(200);
+      expect(start.body).toMatchObject({ status: 'IN_PROGRESS', version: 2 });
+
       const key = randomUUID();
-      const headers = { 'idempotency-key': key, 'if-match': '"v1"' };
+      const actualAt = `2026-12-12T10:00:0${index}.123456Z`;
+      const body = { actualAt, note: `recover ${scenario.name}` };
+      const headers = { 'idempotency-key': key, 'if-match': '"v2"' };
       const before = await deliveryFacts(testPool, deliveryIdValue);
-      const fault = scenario.install();
+      const fault = installQueryFailure(scenario.matches(deliveryIdValue, actualAt));
+      let unavailable: HttpResult;
       try {
-        const unavailable = await request(client, 'POST', path, session, headers, { note: `recover ${scenario.name}` });
-        expect(unavailable.statusCode, `${scenario.name}: ${JSON.stringify(unavailable.body)}`).toBe(503);
-        expect(unavailable.body).toMatchObject({ status: 503, retryable: true });
+        unavailable = await request(client, 'POST', milestonePath, session, headers, body);
       } finally {
         fault.mockRestore();
       }
+      expect(fault.wasInjected(), `${scenario.name} did not reach the injected SQL query`).toBe(true);
+      expect(unavailable!.statusCode, `${scenario.name}: ${JSON.stringify(unavailable!.body)}`).toBe(503);
+      expect(unavailable!.body).toMatchObject({ status: 503, retryable: true });
+      expect(unavailable!.headers.get('content-location')).toBe('/api/v2/commands/status');
+      expect(unavailable!.headers.get('retry-after')).toBe('1');
+      expect(unavailable!.headers.get('cache-control')).toContain('no-store');
       expect(await deliveryFacts(testPool, deliveryIdValue)).toEqual(before);
 
-      const recovered = await request(client, 'POST', path, session, headers, { note: `recover ${scenario.name}` });
-      expect(recovered.statusCode, `${scenario.name}: ${JSON.stringify(recovered.body)}`).toBe(200);
-      expect(recovered.body).toMatchObject({ status: 'IN_PROGRESS', version: 2 });
-      const replay = await request(client, 'POST', path, session, headers, { note: `recover ${scenario.name}` });
+      const recovered = await request(client, 'POST', milestonePath, session, headers, body);
+      expect(recovered.statusCode, `${scenario.name} retry: ${JSON.stringify(recovered.body)}`).toBe(200);
+      expect(recovered.body).toMatchObject({ status: 'IN_PROGRESS', version: 3 });
+      const replay = await request(client, 'POST', milestonePath, session, headers, body);
       expect(replay.statusCode).toBe(200);
       expect(replay.headers.get('idempotent-replay')).toBe('true');
       expect(replay.headers.get('etag')).toBe(recovered.headers.get('etag'));
       expect(replay.body).toEqual(recovered.body);
-      const writeCounts = await testPool.query<{ facts: string; audits: string; outbox: string; status: string }>(
+      const writeCounts = await testPool.query<{ facts: string; audits: string; outbox: string; status: string; version: string }>(
         `SELECT
-           (SELECT count(*)::text FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND event_type='DELIVERY_STARTED') AS facts,
-           (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_id=$2::uuid AND action='delivery.started') AS audits,
-           (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type IN ('delivery.milestone.completed','delivery.milestone.skipped')) AS outbox,
-           (SELECT status FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid) AS status`,
+           (SELECT count(*)::text FROM operations.delivery_event WHERE organization_id=$1::uuid AND delivery_id=$2::uuid AND event_type='DELIVERY_MILESTONE_COMPLETED' AND payload->'event'->>'milestone'='SHIPPED') AS facts,
+           (SELECT count(*)::text FROM audit.audit_event WHERE organization_id=$1::uuid AND resource_id=$2::uuid AND action='delivery.milestone.completed' AND after_summary->>'milestoneCode'='SHIPPED') AS audits,
+           (SELECT count(*)::text FROM integration.outbox_event WHERE organization_id=$1::uuid AND aggregate_id=$2::uuid AND event_type='delivery.milestone.completed') AS outbox,
+           (SELECT status FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid) AS status,
+           (SELECT version::text FROM operations.delivery WHERE organization_id=$1::uuid AND id=$2::uuid) AS version`,
         [organizationId, deliveryIdValue],
       );
-      expect(writeCounts.rows[0]).toEqual({ facts: '1', audits: '1', outbox: '0', status: 'IN_PROGRESS' });
+      expect(writeCounts.rows[0]).toEqual({ facts: '1', audits: '1', outbox: '1', status: 'IN_PROGRESS', version: '3' });
     }
   });
 
